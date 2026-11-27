@@ -41,6 +41,8 @@ pub mod skill_smoke;
 pub mod skeletal_lod;
 pub mod skeletal_material;
 pub mod textures;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod texture_pack;
 pub mod texture_modifier;
 pub mod tiles;
 pub mod timeenv;

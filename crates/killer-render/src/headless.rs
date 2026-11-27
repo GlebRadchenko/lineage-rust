@@ -20,6 +20,7 @@ pub enum RenderError {
 
 pub struct Headless {
     pub(crate) renderer: Renderer,
+    adapter: wgpu::Adapter,
     color: wgpu::Texture,
     depth: wgpu::Texture,
     width: u32,
@@ -35,7 +36,12 @@ impl Headless {
         let color = target(&device, width, height, COLOR_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let depth = target(&device, width, height, DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
         let renderer = Renderer::new(device, queue, COLOR_FORMAT);
-        Ok(Self { renderer, color, depth, width, height })
+        Ok(Self { renderer, adapter, color, depth, width, height })
+    }
+
+    /// Applies the non-original rendering options, as the windowed client does; returns what the adapter allows.
+    pub fn set_enhancements(&mut self, enhancements: crate::video::Enhancements) -> crate::video::Enhancements {
+        self.renderer.set_enhancements(&self.adapter, enhancements)
     }
 
     pub fn renderer_mut(&mut self) -> &mut Renderer {
@@ -104,8 +110,8 @@ mod tests {
     use super::*;
     use crate::environment::TIMEENV_FIXTURE;
     use crate::postprocess::PostProcessSettings;
-    use glam::{Vec3, vec3};
-    use killer_assets::characters::CharacterMesh;
+    use glam::{Mat4, Vec3, vec3};
+    use killer_assets::characters::{CharacterMesh, CharacterSection};
     use crate::renderer::Viewer;
     use killer_assets::scene::{ActorCull, DrawKind, FogParams, GlobalFog, LodSelect, MeshDraw, Pass, SectorBounds, Vertex, ZoneLighting, texture_material};
     use l2_catalog::{BlendFactor, Material, UvModifier};
@@ -166,6 +172,50 @@ mod tests {
         fn texture(&mut self, _: &str) -> Arc<TextureData> {
             static DATA: std::sync::OnceLock<Arc<TextureData>> = std::sync::OnceLock::new();
             DATA.get_or_init(|| Arc::new(TextureData { width: 4, height: 4, format: TextureFormatKind::Rgba8, mips: vec![gray_rgba()] })).clone()
+        }
+    }
+
+    /// A sharp luminance step across the texture's columns: the left half `STEP_DARK`, the right half
+    /// `STEP_LIGHT`, uniform along a column, for the texture-relief tests (`Enhancements::normal_maps`). The
+    /// step runs across the screen horizontally, and the tests look at a morning hour, whose sun has a
+    /// horizontal share the horizontal relief tilts against (noon's sun has none).
+    const STEP_DARK: u8 = 40;
+    const STEP_LIGHT: u8 = 215;
+
+    struct Step;
+
+    impl TextureSource for Step {
+        fn texture(&mut self, _: &str) -> Arc<TextureData> {
+            static DATA: std::sync::OnceLock<Arc<TextureData>> = std::sync::OnceLock::new();
+            DATA.get_or_init(|| {
+                let mut rgba = Vec::with_capacity(64 * 4 * 4);
+                for _ in 0..4 {
+                    for x in 0..64u32 {
+                        let value = if x < 32 { STEP_DARK } else { STEP_LIGHT };
+                        rgba.extend_from_slice(&[value, value, value, 255]);
+                    }
+                }
+                Arc::new(TextureData { width: 64, height: 4, format: TextureFormatKind::Rgba8, mips: vec![rgba] })
+            })
+            .clone()
+        }
+    }
+
+    /// Four texel columns whose luminance climbs faster and faster (`CURVE`), uniform along a column: stretched over
+    /// many screen pixels, the slope between two columns differs from the next pair's, which is what the relief of a
+    /// magnified texture has to carry smoothly across a texel border.
+    const CURVE: [u8; 4] = [20, 60, 140, 255];
+
+    struct Curve;
+
+    impl TextureSource for Curve {
+        fn texture(&mut self, _: &str) -> Arc<TextureData> {
+            static DATA: std::sync::OnceLock<Arc<TextureData>> = std::sync::OnceLock::new();
+            DATA.get_or_init(|| {
+                let rgba = (0..4).flat_map(|_| CURVE).flat_map(|value| [value, value, value, 255]).collect();
+                Arc::new(TextureData { width: 4, height: 4, format: TextureFormatKind::Rgba8, mips: vec![rgba] })
+            })
+            .clone()
         }
     }
 
@@ -805,6 +855,35 @@ mod tests {
         assert_ne!(center_pixel(&headless.render(&cam, &night).unwrap()), &CLEAR_RGBA[..]);
     }
 
+    #[test]
+    fn a_lod_scale_of_two_keeps_level_zero_at_a_distance_that_used_to_switch_meshes() {
+        use crate::video::Enhancements;
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let cam = camera();
+        let actor_at = |level: u8, color: [f32; 4]| {
+            let mut draw = flat(quad_vertices(color, [0.0, 0.0]), 0);
+            draw.actor = Some(ActorCull { id: 1, ambient: Default::default(), xy: [0.0, 0.0], range: 8192.0, ignored_range: false, time_reactor: None, lod: Some(LodSelect { level, blend: false, ranges: [4096.0, 8192.0] }), sway: None });
+            draw
+        };
+        let lods = vec![actor_at(0, [0.5, 0.0, 0.0, 1.0]), actor_at(1, [0.0, 0.5, 0.0, 1.0])];
+        headless.upload(&Scene { zones: vec![unlit_zone()], draws: lods, ..Default::default() }, &mut Checker);
+        let applied = headless.renderer.set_enhancements(&adapter, Enhancements { lod_scale: 2.0, ..Default::default() });
+        assert_eq!(applied.lod_scale, 2.0);
+        headless.renderer.set_view_target(None);
+        let near = center_pixel(&headless.render(&cam, &noon()).unwrap()).to_vec();
+        assert!(near[0] > near[1], "near the pawn level 0 draws: {near:?}");
+        headless.renderer.set_view_target(Some(vec3(4100.0, 0.0, 0.0)));
+        let scaled = center_pixel(&headless.render(&cam, &noon()).unwrap()).to_vec();
+        assert!(scaled[0] > scaled[1], "with lod_scale 2 the pawn at 4100 still draws level 0: {scaled:?}");
+        headless.renderer.set_view_target(Some(vec3(8448.0, 0.0, 0.0)));
+        assert_eq!(center_pixel(&headless.render(&cam, &noon()).unwrap()), &CLEAR_RGBA[..], "the draw-distance cut does not scale");
+        assert_eq!(headless.renderer.set_enhancements(&adapter, Enhancements::default()), Enhancements::default());
+        headless.renderer.set_view_target(Some(vec3(4100.0, 0.0, 0.0)));
+        let restored = center_pixel(&headless.render(&cam, &noon()).unwrap()).to_vec();
+        assert!(restored[1] > restored[0], "back at 1.0 the original switch returns: {restored:?}");
+    }
+
     fn fading_actor(id: u32, lod: Option<LodSelect>, color: [f32; 4]) -> MeshDraw {
         let mut draw = flat(quad_vertices(color, [0.0, 0.0]), 0);
         draw.actor = Some(ActorCull { id, ambient: Default::default(), xy: [0.0, 0.0], range: 8192.0, ignored_range: false, time_reactor: None, lod, sway: None });
@@ -1318,6 +1397,361 @@ mod tests {
     }
 
     #[test]
+    fn enhanced_scene_paths_keep_flat_areas_and_the_label_depth_test() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let camera = camera();
+        let depth = |y| {
+            let clip = camera.view_proj(1.0) * vec3(0.0, y, 0.0).extend(1.0);
+            clip.z / clip.w
+        };
+        let pixel = |rgba: &[u8], x: usize, y: usize| -> [u8; 4] { rgba[(y * 64 + x) * 4..][..4].try_into().unwrap() };
+        gpu.upload(&quad([0.2, 0.2, 0.2, 1.0]), &mut White);
+        let plain = gpu.render(&camera, &noon()).unwrap();
+        assert_ne!(pixel(&plain, 32, 32), CLEAR_RGBA);
+        assert_eq!(pixel(&plain, 2, 2), CLEAR_RGBA);
+        let off = crate::postprocess::PostProcessSettings::read(0, false, &killer_ui::ini::parse_ini(""));
+        let hdr = crate::postprocess::PostProcessSettings::read(1, false, &killer_ui::ini::parse_ini("[S1]\nGlow=true\nHdr=true"));
+        let default = Enhancements::default();
+        let cases = [
+            Enhancements { fxaa: true, ..default },
+            Enhancements { multisample: 4, alpha_to_coverage: true, ..default },
+            Enhancements { multisample: 4, fxaa: true, ..default },
+            Enhancements { render_scale: 2.0, ..default },
+            Enhancements { render_scale: 1.5, multisample: 4, ..default },
+            Enhancements { render_scale: 0.5, fxaa: true, ..default },
+            Enhancements { anisotropy: 16, multisample: 8, alpha_to_coverage: true, fxaa: true, render_scale: 2.0, ..default },
+            Enhancements { sharpen: 1.0, ..default },
+            Enhancements { sharpen: 0.5, multisample: 4, fxaa: true, render_scale: 1.5, ..default },
+            Enhancements { ambient_occlusion: true, ..default },
+            Enhancements { ambient_occlusion: true, multisample: 4, render_scale: 1.5, fxaa: true, ..default },
+            Enhancements { soft_particles: true, ..default },
+            Enhancements { soft_particles: true, multisample: 4, render_scale: 1.5, ..default },
+            Enhancements { sun_shadows: true, ..default },
+            // The quad's texture is uniform white, so the texture-derived relief has nothing to see.
+            Enhancements { normal_maps: true, ..default },
+        ];
+        for post in [false, true] {
+            for case in cases {
+                gpu.renderer.set_postprocess(if post { hdr } else { off }).unwrap();
+                let applied = gpu.renderer.set_enhancements(&adapter, case);
+                assert_eq!(gpu.renderer.enhancements(), applied);
+                assert_eq!(gpu.renderer.texture_filtering().anisotropy, case.anisotropy);
+                gpu.renderer.clear_ui();
+                let baseline = gpu.render(&camera, &noon()).unwrap();
+                if !post {
+                    assert_eq!(pixel(&baseline, 32, 32), pixel(&plain, 32, 32), "{applied:?}");
+                    assert_eq!(pixel(&baseline, 2, 2), CLEAR_RGBA, "{applied:?}");
+                }
+                let mut labels = killer_ui::draw::DrawList::default();
+                labels.draw_texture(0, 28, 64, 8, 0, 0, 1, 1, "white", 1.0);
+                labels.quads[0].depth = depth(200.0);
+                gpu.renderer.set_ui(&labels, &mut White);
+                let hidden = gpu.render(&camera, &noon()).unwrap();
+                assert_eq!(pixel(&hidden, 32, 32), pixel(&baseline, 32, 32), "post={post} {applied:?}");
+                assert_eq!(pixel(&hidden, 2, 32), [255; 4], "post={post} {applied:?}");
+                labels.quads[0].depth = depth(-100.0);
+                gpu.renderer.set_ui(&labels, &mut White);
+                assert_eq!(pixel(&gpu.render(&camera, &noon()).unwrap(), 32, 32), [255; 4], "post={post} {applied:?}");
+            }
+        }
+        gpu.renderer.clear_ui();
+        gpu.renderer.set_postprocess(off).unwrap();
+        assert_eq!(gpu.renderer.set_enhancements(&adapter, default), default);
+        assert_eq!(gpu.render(&camera, &noon()).unwrap(), plain);
+    }
+
+    #[test]
+    fn ambient_occlusion_shades_a_crease_and_leaves_flat_areas_alone() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let pixel = |rgba: &[u8], x: usize, y: usize| -> [u8; 4] { rgba[(y * 64 + x) * 4..][..4].try_into().unwrap() };
+        // A second quad turned into a side wall receding from the camera, meeting the facing one along its right
+        // edge: an inside corner through the middle of the view.
+        let mut corner = quad([0.4, 0.4, 0.4, 1.0]);
+        let mut wall = flat(quad_vertices([0.4, 0.4, 0.4, 1.0], [0.0, 0.0]), 0);
+        for vertex in &mut wall.vertices {
+            let [x, _, z] = vertex.position;
+            vertex.position = [-100.0, x, z];
+            vertex.normal = [1.0, 0.0, 0.0];
+        }
+        corner.draws.push(wall);
+        gpu.upload(&corner, &mut White);
+        let plain = gpu.render(&camera(), &noon()).unwrap();
+        assert_ne!(pixel(&plain, 47, 32), CLEAR_RGBA);
+        assert_ne!(pixel(&plain, 57, 32), CLEAR_RGBA);
+        // The facing quad's pixels beside the corner shade themselves against the wall; the ones far along either
+        // surface keep their colour to the byte, the term is exactly 1.0 there and the composite is a pass-through.
+        gpu.renderer.set_enhancements(&adapter, Enhancements { ambient_occlusion: true, ..Default::default() });
+        let shaded = gpu.render(&camera(), &noon()).unwrap();
+        assert!(pixel(&shaded, 47, 32)[0] < pixel(&plain, 47, 32)[0] - 3, "beside the corner: {shaded:?}");
+        assert_eq!(pixel(&shaded, 30, 32), pixel(&plain, 30, 32), "far along the facing quad");
+        assert_eq!(pixel(&shaded, 57, 32), pixel(&plain, 57, 32), "far along the side wall");
+    }
+
+    #[test]
+    fn ambient_occlusion_keeps_a_wall_clean_far_from_the_world_origin_at_a_fine_pixel_footprint() {
+        use crate::video::Enhancements;
+        // The conditions of the real client that a scene around the origin never meets: world coordinates in the tens
+        // of thousands and a pixel footprint of a fraction of a unit. Reconstructing positions in world space there
+        // loses the difference between neighbouring pixels to rounding, and a flat wall comes out covered in noise.
+        let Ok(mut gpu) = Headless::new(1024, 1024) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let pixel = |rgba: &[u8], x: usize, y: usize| -> [u8; 4] { rgba[(y * 1024 + x) * 4..][..4].try_into().unwrap() };
+        let origin = vec3(46934.0, 51467.0, -2977.0);
+        let mut wall = quad([0.4, 0.4, 0.4, 1.0]);
+        for vertex in &mut wall.draws[0].vertices {
+            let [x, _, z] = vertex.position;
+            let (sine, cosine) = (0.8660254, 0.5);
+            let slanted = vec3(x * 20.0, -z * 15.0 * sine, z * 15.0 * cosine) + origin;
+            vertex.position = slanted.to_array();
+            vertex.normal = [0.0, -cosine, -sine];
+        }
+        gpu.upload(&wall, &mut White);
+        let camera = Camera { eye: origin + vec3(0.0, -300.0, 0.0), target: origin, fov_x_deg: 60.0, near: 10.0, far: 65536.0 };
+        let interior = pixel(&gpu.render(&camera, &noon()).unwrap(), 512, 512);
+        assert_ne!(interior, CLEAR_RGBA, "the wall misses the gaze");
+        for multisample in [0, 4] {
+            gpu.renderer.set_enhancements(&adapter, Enhancements::default());
+            let plain = gpu.render(&camera, &noon()).unwrap();
+            gpu.renderer.set_enhancements(&adapter, Enhancements { ambient_occlusion: true, multisample, ..Default::default() });
+            let shaded = gpu.render(&camera, &noon()).unwrap();
+            let mut changed = 0usize;
+            for y in (8..1016usize).step_by(3) {
+                for x in (8..1016usize).step_by(3) {
+                    let base = pixel(&plain, x, y);
+                    if base == interior && pixel(&shaded, x, y).iter().zip(base.iter()).any(|(shaded, base)| shaded.abs_diff(*base) > 1) {
+                        changed += 1;
+                    }
+                }
+            }
+            assert_eq!(changed, 0, "multisample {multisample}: flat wall pixels changed by ambient occlusion");
+        }
+    }
+
+    #[test]
+    fn ambient_occlusion_keeps_a_slanted_plane_clean_from_far_away() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(512, 512) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let pixel = |rgba: &[u8], x: usize, y: usize| -> [u8; 4] { rgba[(y * 512 + x) * 4..][..4].try_into().unwrap() };
+        // A big plane tilted to recede from a camera with the game's near and far planes, from about seven hundred to
+        // three and a half thousand units away over the height of the view.
+        let mut plane = quad([0.4, 0.4, 0.4, 1.0]);
+        for vertex in &mut plane.draws[0].vertices {
+            let [x, _, z] = vertex.position;
+            let (sine, cosine) = (0.8660254, 0.5);
+            vertex.position = [x * 20.0, -z * 15.0 * sine, z * 15.0 * cosine];
+            vertex.normal = [0.0, -cosine, -sine];
+        }
+        gpu.upload(&plane, &mut White);
+        let far_camera = Camera { eye: vec3(0.0, -2000.0, 0.0), target: vec3(0.0, 0.0, 0.0), fov_x_deg: 60.0, near: 10.0, far: 60000.0 };
+        let interior = pixel(&gpu.render(&far_camera, &noon()).unwrap(), 256, 256);
+        assert_ne!(interior, CLEAR_RGBA, "the plane misses the gaze");
+        let cases = [
+            Enhancements { ambient_occlusion: true, ..Default::default() },
+            Enhancements { ambient_occlusion: true, multisample: 4, ..Default::default() },
+            Enhancements { ambient_occlusion: true, multisample: 4, render_scale: 1.5, ..Default::default() },
+            Enhancements { ambient_occlusion: true, render_scale: 1.5, ..Default::default() },
+        ];
+        for case in cases {
+            gpu.renderer.set_enhancements(&adapter, crate::video::Enhancements::default());
+            let plain = gpu.render(&far_camera, &noon()).unwrap();
+            gpu.renderer.set_enhancements(&adapter, case);
+            let shaded = gpu.render(&far_camera, &noon()).unwrap();
+            // The plane's interior, a pixel in from its edges, keeps its colour within a single step of the quantised
+            // output: nothing occludes a flat plane, however slanted or far away.
+            let mut kept = 0usize;
+            for y in 1..511usize {
+                for x in 1..511usize {
+                    let base = pixel(&plain, x, y);
+                    if base != interior
+                        || pixel(&plain, x - 1, y) != interior
+                        || pixel(&plain, x + 1, y) != interior
+                        || pixel(&plain, x, y - 1) != interior
+                        || pixel(&plain, x, y + 1) != interior
+                    {
+                        continue;
+                    }
+                    kept += 1;
+                    let shaded_pixel = pixel(&shaded, x, y);
+                    assert!(
+                        shaded_pixel.iter().zip(base.iter()).all(|(shaded, base)| shaded.abs_diff(*base) <= 1),
+                        "{case:?} at {x},{y}: {shaded_pixel:?} against {base:?}"
+                    );
+                }
+            }
+            assert!(kept > 10000, "{case:?}: only {kept} interior pixels");
+        }
+    }
+
+    #[test]
+    fn soft_particles_fade_a_sprite_against_the_scene_behind_it() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let camera = camera();
+        let pixel = |rgba: &[u8], x: usize, y: usize| -> [u8; 4] { rgba[(y * 64 + x) * 4..][..4].try_into().unwrap() };
+        // An opaque wall quad facing the camera from 300 units, and an additive sprite card leaning against it: its
+        // top edge lies in the wall's plane (nothing between sprite and wall) and its bottom edge stands 30 units in
+        // front, so on the centre column the fade grows from almost nothing at the contact line to full strength.
+        // From the camera geometry the card crosses screen rows 14 to 31, all inside the wall, and the fade reaches
+        // one around row 28, so the contact row is faint and the rows past it keep the sprite whole.
+        let mut with_sprite = quad([0.2, 0.2, 0.2, 1.0]);
+        let corners = [(-100.0, 0.0, 100.0), (100.0, 0.0, 100.0), (100.0, -30.0, 0.0), (-100.0, -30.0, 0.0)];
+        with_sprite.draws.push(MeshDraw {
+            instances: Vec::new(),
+            vertices: corners.map(|(x, y, z)| Vertex { position: [x, y, z], normal: [0.0, -1.0, 0.0], uv: [0.0; 2], mask_uv: [0.0; 2], color: [1.0; 4] }).into(),
+            indices: vec![0, 1, 2, 0, 2, 3],
+            material: blended("", BlendFactor::One, BlendFactor::One),
+            mask: None,
+            kind: DrawKind::Sprite,
+            sun_affect: false,
+            pass: Pass::Translucent,
+            zone: 0,
+            lightmap: None,
+            modulate_2x: true,
+            sector: None,
+            fade: None,
+            tint: None,
+            actor: None,
+        });
+        with_sprite.draws[1].material.passes[0].two_sided = true;
+        let (faint, whole) = (16, 31);
+        let mut first_plain = None;
+        for (multisample, render_scale) in [(0, 1.0), (4, 1.0), (0, 1.5)] {
+            let base = Enhancements { multisample, render_scale, ..Default::default() };
+            if multisample != 0 && gpu.renderer.set_enhancements(&adapter, base).multisample != multisample {
+                continue;
+            }
+            gpu.upload(&with_sprite, &mut White);
+            gpu.renderer.set_enhancements(&adapter, base);
+            let off = gpu.render(&camera, &noon()).unwrap();
+            gpu.renderer.set_enhancements(&adapter, Enhancements { soft_particles: true, ..base });
+            let on = gpu.render(&camera, &noon()).unwrap();
+            gpu.upload(&quad([0.2, 0.2, 0.2, 1.0]), &mut White);
+            let plain = gpu.render(&camera, &noon()).unwrap();
+            if first_plain.is_none() {
+                first_plain = Some(plain.clone());
+            }
+            // At the contact line the sprite is there without the option and much fainter with it.
+            for channel in 0..3 {
+                let (plain_c, off_c, on_c) = (f32::from(pixel(&plain, 32, faint)[channel]), f32::from(pixel(&off, 32, faint)[channel]), f32::from(pixel(&on, 32, faint)[channel]));
+                assert!(off_c > plain_c, "multisample {multisample} scale {render_scale}: the sprite misses the contact line ({off_c} over {plain_c})");
+                assert!(on_c < off_c - 20.0 && on_c > plain_c, "multisample {multisample} scale {render_scale}: the fade missed the contact line ({on_c} between {plain_c} and {off_c})");
+                assert!((on_c - plain_c).abs() < (off_c - plain_c).abs(), "multisample {multisample} scale {render_scale}: the faded pixel is not closer to the plain one");
+            }
+            // Past the fade the sprite is whole: bit-identical to the render without the option.
+            assert_eq!(pixel(&on, 32, whole), pixel(&off, 32, whole), "multisample {multisample} scale {render_scale}");
+            // A pixel without sprite is untouched by the option.
+            assert_eq!(pixel(&on, 32, 45), pixel(&off, 32, 45), "multisample {multisample} scale {render_scale}");
+        }
+        // And with the option off again the frame is the plain one it started as.
+        gpu.upload(&quad([0.2, 0.2, 0.2, 1.0]), &mut White);
+        gpu.renderer.set_enhancements(&adapter, Default::default());
+        assert_eq!(gpu.render(&camera, &noon()).unwrap(), first_plain.unwrap());
+    }
+
+    #[test]
+    fn supersampling_and_fxaa_soften_the_edge_of_a_quad() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        // Rotated so its edges cross the pixel grid at an angle.
+        let mut scene = quad([1.0; 4]);
+        for vertex in &mut scene.draws[0].vertices {
+            let [x, _, z] = vertex.position;
+            vertex.position = [x * 0.8 - z * 0.6, 0.0, x * 0.6 + z * 0.8];
+        }
+        gpu.upload(&scene, &mut White);
+        let shades = |rgba: &[u8]| rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[0]).collect::<std::collections::HashSet<_>>().len();
+        let default = Enhancements::default();
+        assert_eq!(shades(&gpu.render(&camera(), &noon()).unwrap()), 2);
+        for case in [Enhancements { fxaa: true, ..default }, Enhancements { render_scale: 2.0, ..default }, Enhancements { multisample: 4, fxaa: true, ..default }] {
+            gpu.renderer.set_enhancements(&adapter, case);
+            assert!(shades(&gpu.render(&camera(), &noon()).unwrap()) > 2, "{case:?}");
+        }
+    }
+
+    #[test]
+    fn sharpening_raises_contrast_on_an_antialiased_edge_and_leaves_flat_areas_alone() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let default = Enhancements::default();
+        if gpu.renderer.set_enhancements(&adapter, Enhancements { multisample: 4, ..default }).multisample != 4 {
+            return;
+        }
+        let render_at = |gpu: &mut Headless, sharpen: f32| {
+            gpu.renderer.set_enhancements(&adapter, Enhancements { multisample: 4, sharpen, ..default });
+            gpu.render(&camera(), &noon()).unwrap()
+        };
+        // Total variation of the row with the most adjacent change, one unsigned byte per channel component.
+        let row_contrast = |rgba: &[u8]| {
+            rgba.as_chunks::<4>().0.chunks(64)
+                .map(|row| row.windows(2).map(|pair| u32::from(pair[0][0].abs_diff(pair[1][0]))).sum::<u32>())
+                .max().unwrap()
+        };
+        // The pass only works on neighbourhoods that stay away from 0 and 1, so the edge sits between two mid-tone
+        // quads and crosses the pixel grid at an angle, resolved by multisampling.
+        let mut edges = quad([0.2, 0.2, 0.2, 1.0]);
+        let mut on_top = flat(quad_vertices([0.6, 0.6, 0.6, 1.0], [0.0, 0.0]), 0);
+        for vertex in &mut on_top.vertices {
+            let [x, _, z] = vertex.position;
+            vertex.position = [x * 0.8 - z * 0.6, 0.0, x * 0.6 + z * 0.8];
+        }
+        edges.draws.push(on_top);
+        gpu.upload(&edges, &mut White);
+        let sharpened = row_contrast(&render_at(&mut gpu, 1.0));
+        let plain = row_contrast(&render_at(&mut gpu, 0.0));
+        assert!(sharpened > plain, "sharpened {sharpened} == plain {plain}");
+        // Every texel of a fully flat frame keeps its value at the strongest sharpening.
+        let mut flat_scene = quad([0.4, 0.4, 0.4, 1.0]);
+        for vertex in &mut flat_scene.draws[0].vertices {
+            let [x, _, z] = vertex.position;
+            vertex.position = [x * 8.0, 0.0, z * 8.0];
+        }
+        gpu.upload(&flat_scene, &mut White);
+        assert_eq!(render_at(&mut gpu, 1.0), render_at(&mut gpu, 0.0));
+    }
+
+    #[test]
+    fn alpha_to_coverage_keeps_a_cutout_solid_inside_and_empty_outside() {
+        use crate::video::Enhancements;
+        struct HalfCut;
+        impl TextureSource for HalfCut {
+            fn texture(&mut self, _: &str) -> Arc<TextureData> {
+                let rgba = (0..64 * 64).flat_map(|index| [255, 255, 255, if index % 64 < 32 { 255 } else { 0 }]).collect();
+                Arc::new(TextureData { width: 64, height: 64, format: TextureFormatKind::Rgba8, mips: vec![rgba] })
+            }
+        }
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let pixel = |rgba: &[u8], x: usize| -> [u8; 4] { rgba[(32 * 64 + x) * 4..][..4].try_into().unwrap() };
+        let mut scene = quad([1.0; 4]);
+        let draw = &mut scene.draws[0];
+        for (vertex, uv) in draw.vertices.iter_mut().zip([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]) {
+            vertex.uv = uv;
+        }
+        draw.material = texture_material("cut");
+        draw.material.passes[0].alpha_test = Some(127);
+        gpu.upload(&scene, &mut HalfCut);
+        let plain = gpu.render(&camera(), &noon()).unwrap();
+        let (solid, empty) = if pixel(&plain, 24) == CLEAR_RGBA { (40, 24) } else { (24, 40) };
+        assert_ne!(pixel(&plain, solid), CLEAR_RGBA);
+        assert_eq!(pixel(&plain, empty), CLEAR_RGBA);
+        let applied = gpu.renderer.set_enhancements(&adapter, Enhancements { multisample: 4, alpha_to_coverage: true, ..Default::default() });
+        if applied.multisample != 4 {
+            return;
+        }
+        let covered = gpu.render(&camera(), &noon()).unwrap();
+        assert_eq!(pixel(&covered, solid), pixel(&plain, solid));
+        assert_eq!(pixel(&covered, empty), CLEAR_RGBA);
+    }
+
+    #[test]
     fn a_clear_texel_of_an_alpha_tested_material_with_reference_zero_hides_nothing() {
         struct Faint(u8);
         impl TextureSource for Faint {
@@ -1456,6 +1890,153 @@ mod tests {
         let white_share = 1.0 - texels_per_pixel.log2().clamp(0.0, 1.0);
         let unbiased = byte(white_share * 0.5);
         assert!(center[0] > unbiased + 30, "{center:?} vs {unbiased}");
+    }
+
+    // `sun_shadows`: one opaque static mesh standing between the sun and a sun-lit surface takes the surface's sun
+    // term away under itself and leaves the rest of it alone. The blocker is a smaller copy of the receiver's wall
+    // translated straight back towards the sun, so its shadow falls on exactly the footprint it spans, and it
+    // stands past the camera's eye, so the frame still shows the receiver.
+    fn rgba_rgb(rgba: &[u8], x: usize, y: usize) -> [u8; 3] {
+        let start = (y * 64 + x) * 4;
+        rgba[start..start + 3].try_into().unwrap()
+    }
+
+    fn blocker_between_the_sun(height: f32, fraction: f32) -> impl Fn(&Environment) -> MeshDraw {
+        move |env: &Environment| {
+            let toward = sun_toward(env);
+            let mut blocker = draw_of(quad_vertices_facing([0.0; 4], [0.0; 2], toward), DrawKind::StaticMesh, true, "", 0);
+            for vertex in &mut blocker.vertices {
+                let [x, _, z] = vertex.position;
+                vertex.position = (Vec3::new(x * fraction, 0.0, z * fraction) - env.sun_dir * height).to_array();
+            }
+            blocker
+        }
+    }
+
+    #[test]
+    fn a_blocker_between_the_sun_and_a_static_mesh_takes_the_sun_term_away_under_it() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let env = noon();
+        let mut scene = Scene::default();
+        scene.draws.push(draw_of(quad_vertices([0.0; 4], [0.0; 2]), DrawKind::StaticMesh, true, "", 0));
+        scene.draws.push(blocker_between_the_sun(500.0, 0.6)(&env));
+        gpu.upload(&scene, &mut Checker);
+        let baseline = gpu.render(&camera(), &env).unwrap();
+        gpu.renderer_mut().set_enhancements(&adapter, Enhancements { sun_shadows: true, ..Default::default() });
+        let shadowed = gpu.render(&camera(), &env).unwrap();
+        let mut no_sun = env;
+        no_sun.sun_brightness = 0.0;
+        let without_sun = gpu.render(&camera(), &no_sun).unwrap();
+        // The middle of the wall sits inside the blocker's footprint: the sun term is gone there, back to what the
+        // surface shows on a sunless day; the wall beside it keeps the lit value the option-off frame had.
+        let covered = rgba_rgb(&shadowed, 32, 32);
+        let uncovered = rgba_rgb(&shadowed, 48, 32);
+        let sunless = rgba_rgb(&without_sun, 32, 32);
+        let plain = rgba_rgb(&baseline, 48, 32);
+        let lit = rgba_rgb(&baseline, 32, 32);
+        for channel in 0..3 {
+            // A full shadow takes `STRENGTH` of the way from the lit value to the sunless one.
+            let expected = f32::from(lit[channel]) - crate::sun_shadow::STRENGTH * (f32::from(lit[channel]) - f32::from(sunless[channel]));
+            assert!((f32::from(covered[channel]) - expected).abs() <= 3.0, "covered {covered:?} vs lit {lit:?} and sunless {sunless:?}");
+            assert!(lit[channel] > sunless[channel] && covered[channel] < lit[channel], "no sun term to shadow: lit {lit:?} sunless {sunless:?}");
+            assert!((uncovered[channel] as i32 - plain[channel] as i32).abs() <= 1, "uncovered {uncovered:?} vs baseline {plain:?}");
+        }
+        gpu.renderer_mut().set_enhancements(&adapter, Enhancements::default());
+        assert_eq!(gpu.render(&camera(), &env).unwrap(), baseline);
+    }
+
+    #[test]
+    fn the_lightmapped_kinds_catch_no_second_shadow_from_the_map() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        for kind in [DrawKind::Bsp, DrawKind::Terrain] {
+            let mut scene = Scene::default();
+            scene.draws.push(draw_of(quad_vertices([0.5; 4], [0.0; 2]), kind, true, "Synthetic.Gray", 0));
+            scene.draws.push(blocker_between_the_sun(500.0, 0.6)(&noon()));
+            gpu.upload(&scene, &mut Gray);
+            gpu.renderer_mut().set_enhancements(&adapter, Enhancements { sun_shadows: true, ..Default::default() });
+            let shadowed = gpu.render(&camera(), &noon()).unwrap();
+            gpu.renderer_mut().set_enhancements(&adapter, Enhancements::default());
+            let plain = gpu.render(&camera(), &noon()).unwrap();
+            assert_eq!(shadowed, plain, "{kind:?}");
+        }
+    }
+
+    fn sun_walk_mesh() -> CharacterMesh {
+        let vertex = |x: f32, z: f32, bone: u16| ue2_assets::SkinVertex { position: [x, 0.0, z], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], bones: [bone, 0, 0, 0], weights: [1.0, 0.0, 0.0, 0.0] };
+        let quad = |x0: f32, x1: f32, bone: u16| vec![vertex(x0, -50.0, bone), vertex(x1, -50.0, bone), vertex(x1, 50.0, bone), vertex(x0, 50.0, bone)];
+        let mut vertices = quad(-40.0, -10.0, 0);
+        vertices.extend(quad(80.0, 110.0, 1));
+        CharacterMesh {
+            bones: vec![ue2_assets::Bone { name: "Bip01".into(), parent: 0, rotation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] }, ue2_assets::Bone { name: "Bip01_Spine".into(), parent: 0, rotation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] }],
+            vertices,
+            indices: vec![0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6],
+            sections: vec![CharacterSection { first_index: 0, index_count: 12, material: texture_material(""), pass: Pass::Opaque }],
+            bind: vec![Mat4::IDENTITY; 2],
+            inverse_bind: vec![Mat4::IDENTITY; 2],
+            ..CharacterMesh::empty()
+        }
+    }
+
+    fn sun_walk_instance(id: crate::skinned::CharacterId) -> crate::skinned::CharacterInstance {
+        crate::skinned::CharacterInstance {
+            overlay: [0.0; 4],
+            actor_id: 1,
+            actor_position: Vec3::ZERO,
+            collision_height: 22.0,
+            shadow_caster: false,
+            light_sphere: [0.0, 0.0, 0.0, 100.0],
+            mesh: id,
+            world: Mat4::IDENTITY,
+            palette: vec![Mat4::IDENTITY; 2].into(),
+            zone: 0,
+            lights: Vec::new(),
+            pawn_lights: Vec::new(),
+            ambient: [0; 3],
+            sun_affect: true,
+        }
+    }
+
+    #[test]
+    fn a_blocker_between_the_sun_and_a_character_takes_the_sun_term_away_under_it() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let env = noon();
+        let id = gpu.renderer_mut().upload_character(&sun_walk_mesh(), &mut White);
+        let mut scene = Scene::default();
+        // A wide blocker whose footprint covers the left sheet of the character (world x -40..-10, screen columns
+        // 34..39) but not the right one (world x 80..110, columns 12..17).
+        scene.draws.push(blocker_between_the_sun(500.0, 0.6)(&env));
+        gpu.upload(&scene, &mut White);
+        gpu.renderer_mut().set_instances(&[sun_walk_instance(id)]);
+        let baseline = gpu.render(&camera(), &env).unwrap();
+        gpu.renderer_mut().set_enhancements(&adapter, Enhancements { sun_shadows: true, ..Default::default() });
+        let shadowed = gpu.render(&camera(), &env).unwrap();
+        let mut no_sun = env;
+        no_sun.sun_brightness = 0.0;
+        let without_sun = gpu.render(&camera(), &no_sun).unwrap();
+        let covered = rgba_rgb(&shadowed, 36, 32);
+        let uncovered = rgba_rgb(&shadowed, 14, 32);
+        let sunless = rgba_rgb(&without_sun, 36, 32);
+        let plain = rgba_rgb(&baseline, 14, 32);
+        let lit = rgba_rgb(&baseline, 36, 32);
+        for channel in 0..3 {
+            // The sun-lit character saturates the output, so the shadow's exact share cannot be read back here (the
+            // static-mesh test does that): the covered part is darker than lit and, the shadow being partial, not as
+            // dark as on a sunless day.
+            assert!(sunless[channel] < covered[channel] && covered[channel] < lit[channel], "covered {covered:?} vs lit {lit:?} and sunless {sunless:?}");
+            assert!((i32::from(uncovered[channel]) - i32::from(plain[channel])).abs() <= 1, "uncovered {uncovered:?} vs baseline {plain:?}");
+        }
+        // The right sheet keeps its full sun; only the pixel columns its quads fill are non-clear.
+        for x in 12..17 {
+            assert_ne!(rgba_rgb(&shadowed, x, 32), [0; 3], "the sheet out of the shadow is lit");
+        }
+        gpu.renderer_mut().set_enhancements(&adapter, Enhancements::default());
+        assert_eq!(gpu.render(&camera(), &env).unwrap(), baseline);
     }
 
     #[test]
@@ -1747,6 +2328,124 @@ mod tests {
         expect_rgb(center_pixel(&render(&mut headless, 10.5)), expected(153.0 / 255.0, 12.0), 3);
         expect_rgb(center_pixel(&render(&mut headless, 13.5)), expected(131.0 / 255.0, 12.0), 3);
         expect_rgb(center_pixel(&render(&mut headless, 23.0)), expected(43.0 / 255.0, 12.0), 3);
+    }
+
+    // The texture-relief tests (`Enhancements::normal_maps`). The quad spans 200 units across 37 or so screen
+    // pixels, so `u` runs 0..1 horizontally and `Step`'s luminance step lands around the middle column.
+    fn step_quad(kind: DrawKind) -> Scene {
+        let v = |x: f32, z: f32, u: f32| Vertex { position: [x, 0.0, z], normal: [0.0, -1.0, 0.0], uv: [u, 0.0], mask_uv: [0.0; 2], color: [0.0, 0.0, 0.0, 1.0] };
+        let mut scene = Scene::default();
+        scene.draws.push(draw_of(vec![v(-100.0, -100.0, 0.0), v(100.0, -100.0, 1.0), v(100.0, 100.0, 1.0), v(-100.0, 100.0, 0.0)], kind, true, "Synthetic.Step", 0));
+        scene
+    }
+
+    /// A morning hour: the sun stands to the side, so a horizontally-running luminance step answers first-order.
+    fn morning() -> Environment {
+        Environment::from_time(&TimeEnv::parse(TIMEENV_FIXTURE), 8.0)
+    }
+
+    fn adapter() -> wgpu::Adapter {
+        pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap()
+    }
+
+    fn set_relief(adapter: &wgpu::Adapter, headless: &mut Headless, on: bool) {
+        use crate::video::Enhancements;
+        let applied = headless.renderer_mut().set_enhancements(adapter, Enhancements { normal_maps: on, ..Default::default() });
+        assert_eq!(applied.normal_maps, on);
+    }
+
+    fn row_pixel(rgba: &[u8], x: usize) -> [u8; 3] {
+        rgba[(32 * 64 + x) * 4..][..3].try_into().unwrap()
+    }
+
+    #[test]
+    fn a_uniform_texture_renders_the_same_with_the_relief_on_and_back_off() {
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let adapter = adapter();
+        let env = noon();
+        for kind in [DrawKind::StaticMesh, DrawKind::Actor, DrawKind::Bsp, DrawKind::Terrain] {
+            let mut scene = Scene::default();
+            scene.draws.push(draw_of(quad_vertices([0.0, 0.0, 0.0, 1.0], [0.0; 2]), kind, true, "Synthetic.Gray", 0));
+            headless.upload(&scene, &mut Gray);
+            let original = headless.render(&camera(), &env).unwrap();
+            set_relief(&adapter, &mut headless, true);
+            assert_eq!(headless.render(&camera(), &env).unwrap(), original, "{kind:?}");
+            set_relief(&adapter, &mut headless, false);
+            assert_eq!(headless.render(&camera(), &env).unwrap(), original, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_luminance_step_in_a_static_mesh_texture_shades_the_step_and_leaves_the_halves() {
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let adapter = adapter();
+        let env = morning();
+        headless.upload(&step_quad(DrawKind::StaticMesh), &mut Step);
+        let base = headless.render(&camera(), &env).unwrap();
+        set_relief(&adapter, &mut headless, true);
+        let relief = headless.render(&camera(), &env).unwrap();
+        // Well inside each half every height tap sees the same texels, so the screen-space height is flat and the
+        // pixel keeps the plain lighting; at the step the gradient tilts the normal and the slanted sun answers.
+        expect_rgb(&relief[(32 * 64 + 18) * 4..][..4], row_pixel(&base, 18), 1);
+        expect_rgb(&relief[(32 * 64 + 46) * 4..][..4], row_pixel(&base, 46), 1);
+        assert!(
+            (28..=35).any(|x| row_pixel(&relief, x) != row_pixel(&base, x)),
+            "the step does not answer to the relief: {}",
+            (14..=50).map(|x| format!("{x}:{}->{}", row_pixel(&base, x)[0], row_pixel(&relief, x)[0])).collect::<Vec<_>>().join(" ")
+        );
+        set_relief(&adapter, &mut headless, false);
+        assert_eq!(headless.render(&camera(), &env).unwrap(), base);
+    }
+
+    #[test]
+    fn a_luminance_step_moves_the_baked_light_of_bsp_and_terrain_at_the_step_only() {
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let adapter = adapter();
+        let env = morning();
+        for kind in [DrawKind::Bsp, DrawKind::Terrain] {
+            headless.upload(&step_quad(kind), &mut Step);
+            let base = headless.render(&camera(), &env).unwrap();
+            set_relief(&adapter, &mut headless, true);
+            let relief = headless.render(&camera(), &env).unwrap();
+            expect_rgb(&relief[(32 * 64 + 18) * 4..][..4], row_pixel(&base, 18), 1);
+            expect_rgb(&relief[(32 * 64 + 46) * 4..][..4], row_pixel(&base, 46), 1);
+            assert!(
+                (28..=35).any(|x| row_pixel(&relief, x) != row_pixel(&base, x)),
+                "the step does not answer at {kind:?}: {}",
+                (14..=50).map(|x| format!("{x}:{}->{}", row_pixel(&base, x)[0], row_pixel(&relief, x)[0])).collect::<Vec<_>>().join(" ")
+            );
+            set_relief(&adapter, &mut headless, false);
+            assert_eq!(headless.render(&camera(), &env).unwrap(), base, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_relief_of_a_magnified_texture_changes_gradually_across_a_texel_border() {
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let adapter = adapter();
+        let env = morning();
+        // A close look at the ground: the quad is 20 units across some 37 pixels and carries four texels, so each
+        // texel covers about 9 pixels. Texel centres sit near the columns 18, 27, 37 and 46.
+        let near = Camera { eye: vec3(0.0, -30.0, 0.0), ..camera() };
+        let v = |x: f32, z: f32, u: f32| Vertex { position: [x, 0.0, z], normal: [0.0, -1.0, 0.0], uv: [u, 0.0], mask_uv: [0.0; 2], color: [0.0, 0.0, 0.0, 1.0] };
+        for kind in [DrawKind::Terrain, DrawKind::Bsp] {
+            let mut scene = Scene::default();
+            scene.draws.push(draw_of(vec![v(-10.0, -10.0, 0.0), v(10.0, -10.0, 1.0), v(10.0, 10.0, 1.0), v(-10.0, 10.0, 0.0)], kind, true, "Synthetic.Curve", 0));
+            headless.upload(&scene, &mut Curve);
+            let base = headless.render(&near, &env).unwrap();
+            set_relief(&adapter, &mut headless, true);
+            let relief = headless.render(&near, &env).unwrap();
+            set_relief(&adapter, &mut headless, false);
+            // The factor the relief multiplies the baked light by, between the first and the third texel centre.
+            let factor: Vec<f32> = (20..=36).map(|x| f32::from(row_pixel(&relief, x)[0]) / f32::from(row_pixel(&base, x)[0].max(1))).collect();
+            let range = factor.iter().copied().fold(f32::MIN, f32::max) - factor.iter().copied().fold(f32::MAX, f32::min);
+            let jump = factor.windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max);
+            let shown = || factor.iter().map(|value| format!("{value:.3}")).collect::<Vec<_>>().join(" ");
+            assert!(range > 0.03, "the relief does not answer at {kind:?}: {}", shown());
+            // Read one pixel apart, the slope of the stretched texture is one value inside a texel and another in
+            // the next, and the border between them shows as a square; it has to move over the texel's width.
+            assert!(jump < range * 0.4, "{kind:?}: a jump of {jump:.3} in a range of {range:.3}: {}", shown());
+        }
     }
 
     fn textured_quad(uv_scale: f32) -> Scene {
@@ -2125,7 +2824,7 @@ mod tests {
             }
         }
         let Ok(mut gpu) = Headless::new(64, 64) else { return };
-        gpu.renderer_mut().set_texture_filtering(crate::video::TextureFiltering { trilinear: false, mipmaps: false });
+        gpu.renderer_mut().set_texture_filtering(crate::video::TextureFiltering { trilinear: false, mipmaps: false, anisotropy: 1 });
         // The whole quad has the coordinate (1.25, 1.25): the first texel if repeated, the last one if clamped.
         for (clamp, texel) in [([false, false], 0), ([true, false], 1), ([false, true], 2), ([true, true], 3)] {
             let mut vertices = quad_vertices([0.5, 0.5, 0.5, 1.0], [0.0; 2]);

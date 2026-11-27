@@ -247,7 +247,10 @@ impl GpuTextures {
         if let Some(entry) = self.cached(&key) {
             return entry.clone();
         }
-        let original_size = paths.first().filter(|path| !path.is_empty()).map(|path| source.texture(path)).map(|data| [data.width as f32, data.height as f32]);
+        let original_size = paths.first().filter(|path| !path.is_empty()).map(|path| {
+            let data = source.texture(path);
+            source.logical_size(path).unwrap_or([data.width as f32, data.height as f32])
+        });
         let layers: Vec<Arc<TextureData>> = paths.iter().map(|path| if path.is_empty() { white_data() } else { self.texture_data(source, path) }).collect();
         let mut entry = upload_layers(device, queue, &layers, dimension, self.bc_supported);
         if let Some(size) = original_size { entry.1 = size; }

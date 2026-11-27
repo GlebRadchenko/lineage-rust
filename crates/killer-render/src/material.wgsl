@@ -241,9 +241,100 @@ fn deco_fade(dist: f32) -> f32 {
     return 1.0 - (dist - material.fade.x) / (material.fade.y - material.fade.x);
 }
 
+const COVERAGE_MIN_WIDTH: f32 = 0.0001;
+
+// The texture-derived relief (`Enhancements::normal_maps`). The game has no normal maps, so the luminance of what
+// stage 0 samples stands in for a height and the shading normal is perturbed with the surface-gradient method
+// (Morten Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU"), which needs no tangents — only the
+// screen-space derivatives of the world position and of the height.
+// `BUMP_HEIGHT` is the relief depth a full 0..1 luminance step stands for, in world units (a character is about 50
+// tall); `HEIGHT_MIP_BIAS` samples the height from the blurrier side of the mip ladder, so noisy textures (grass,
+// gravel) do not sparkle; the `RELIEF_*` constants shape the factor the baked lightmaps of `KIND_BSP` and
+// `KIND_TERRAIN` answer with, which leaves their average brightness as it was.
+const BUMP_HEIGHT: f32 = 1.5;
+// The steepest the relief may tilt the normal, as a slope (0.6 is about 31 degrees). Up close, or on a fine pixel
+// grid, a luminance edge spans a fraction of a unit and `BUMP_HEIGHT` alone would lay the normal flat.
+const BUMP_MAX_SLOPE: f32 = 0.6;
+const HEIGHT_MIP_BIAS: f32 = 0.5;
+const RELIEF_STRENGTH: f32 = 1.0;
+const RELIEF_MIN: f32 = 0.7;
+const RELIEF_MAX: f32 = 1.3;
+
+fn bump_luminance(sample: vec4<f32>) -> f32 {
+    return dot(sample.rgb, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+/// Returns `(normal, relief)`: `xyz` is the shading normal the real-time sun term of `KIND_STATIC_MESH` uses, `w` the factor the baked light of `KIND_BSP` and `KIND_TERRAIN`
+/// multiplies by. A uniform texture leaves both at exactly the plain values (`input.normal` and 1.0), so an even
+/// surface can never change with the option on. Only a plain 2D texture stage read through one of the two UV
+/// streams serves as a height — not the cube or factor/diffuse source, not a projected or environment coordinate,
+/// not a stage the texture loop never combines (sprites, sky and the projector kinds are out too).
+/// The early-outs sit on uniform-buffer values, so the derivative ops below them stay in uniform control flow; the
+/// `dhdx`/`dhdy` branch afterwards involves fragments but no derivative op.
+fn bump_shading(input: VertexOutput) -> vec4<f32> {
+    let kind = material.kind;
+    // Characters are left out: the shading painted into skin and cloth textures is not a height, and read as one it
+    // turns faces and arms rough.
+    if (environment.bump.x == 0.0 || (kind != KIND_STATIC_MESH && kind != KIND_BSP && kind != KIND_TERRAIN)) {
+        return vec4<f32>(input.normal, 1.0);
+    }
+    if (material.stage_count == 0u) {
+        return vec4<f32>(input.normal, 1.0);
+    }
+    let stage = material.stages[0];
+    let source = (stage.flags >> 1u) & 7u;
+    let coord = (stage.flags >> 4u) & 7u;
+    if (source != SOURCE_TEXTURE || (coord != COORD_STREAM0 && coord != COORD_STREAM1) || stage.color_op == 23u) {
+        return vec4<f32>(input.normal, 1.0);
+    }
+    var uv = input.uv;
+    if (coord == COORD_STREAM1) {
+        uv = input.mask_uv;
+    }
+    let height_uv = stage_uv(0u, uv);
+    // One gradient from three samples of the height field at this fragment's own mip bias, rather than `dpdx` of a
+    // single filtered sample: all three taps feel the same filtering, and the height stays the value this pixel
+    // itself sees instead of borrowing the neighbouring invocation's.
+    // Where the texture is magnified a pixel step stays inside one texel, and the slope of a bilinear height is one
+    // value there and another in the next texel: the border between them shows as a square. So the taps reach at
+    // least a texel away, and the difference is scaled back to the pixel step; the slope then moves over the texel's
+    // width. A minified texture keeps the pixel step exactly.
+    let texels = vec2<f32>(textureDimensions(stage_texture0));
+    let step_x = dpdx(height_uv);
+    let step_y = dpdy(height_uv);
+    let reach_x = max(1.0, 1.0 / max(length(step_x * texels), 1e-6));
+    let reach_y = max(1.0, 1.0 / max(length(step_y * texels), 1e-6));
+    let centre = bump_luminance(textureSampleBias(stage_texture0, stage_sampler0, height_uv, stage.frame, HEIGHT_MIP_BIAS));
+    let to_x = bump_luminance(textureSampleBias(stage_texture0, stage_sampler0, height_uv + step_x * reach_x, stage.frame, HEIGHT_MIP_BIAS));
+    let to_y = bump_luminance(textureSampleBias(stage_texture0, stage_sampler0, height_uv + step_y * reach_y, stage.frame, HEIGHT_MIP_BIAS));
+    let dhdx = (to_x - centre) / reach_x;
+    let dhdy = (to_y - centre) / reach_y;
+    let n = normalize(input.normal);
+    let dpx = dpdx(input.world_pos);
+    let dpy = dpdy(input.world_pos);
+    let r1 = cross(dpy, n);
+    let r2 = cross(n, dpx);
+    let det = dot(dpx, r1);
+    var bumped = n;
+    var relief = 1.0;
+    if (dhdx != 0.0 || dhdy != 0.0) {
+        let scale = max(abs(det), 1e-8);
+        var tilt = BUMP_HEIGHT * sign(det) * (dhdx * r1 + dhdy * r2);
+        let steepness = length(tilt) / scale;
+        if (steepness > BUMP_MAX_SLOPE) {
+            tilt = tilt * (BUMP_MAX_SLOPE / steepness);
+        }
+        bumped = normalize(scale * n - tilt);
+        let light_dir = normalize(-environment.sun_dir.xyz);
+        relief = clamp(1.0 + RELIEF_STRENGTH * (dot(bumped, light_dir) - dot(n, light_dir)), RELIEF_MIN, RELIEF_MAX);
+    }
+    return vec4<f32>(bumped, relief);
+}
+
 // The colour of a pass before its fog, for every pixel of the triangle.
 fn material_color(input: VertexOutput) -> vec4<f32> {
-    let diffuse = vec4<f32>(light_factor(input.normal, input.color, input.mask_uv) * 0.5, input.color.a);
+    let bump = bump_shading(input);
+    let diffuse = vec4<f32>(light_factor(bump.xyz, input.color, input.mask_uv, input.world_pos, bump.w) * 0.5, input.color.a);
     var current = diffuse;
     var premodulate = false;
     var disabled = false;
@@ -292,7 +383,9 @@ fn material_color(input: VertexOutput) -> vec4<f32> {
     return current;
 }
 
-fn shade_material(input: VertexOutput) -> vec4<f32> {
+// `coverage` is the alpha-to-coverage variant of a cutout pass: instead of the alpha test's hard discard, the alpha is
+// sharpened around `alpha_ref` to one pixel wide, so the multisample mask takes the edge. Not original behaviour.
+fn shade_material(input: VertexOutput, coverage: bool) -> vec4<f32> {
     if (material.kind == 6u && ((material.stages[0].flags >> 4u) & 7u) == 5u) {
         let projected = material.projection[0] * vec4<f32>(input.world_pos, 1.0);
         let uv = projected.xy / projected.z;
@@ -302,7 +395,7 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
             discard;
         }
     }
-    let current = material_color(input);
+    var current = material_color(input);
     let visibility = object_visibility();
     if (visibility < 1.0) {
         // screen-door transparency of a stealthed character: an ordered 4x4 pattern keeps that share of the pixels
@@ -314,17 +407,31 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
             discard;
         }
     }
-    // `D3DCMP_GREATER` (D3DDrv 10042c22): a texel at the reference is cut too.
-    if (material.alpha_test == 1u && current.a <= material.alpha_ref) {
-        discard;
+    if (material.alpha_test == 1u) {
+        if (coverage) {
+            let edge = (current.a - material.alpha_ref) / max(fwidth(current.a), COVERAGE_MIN_WIDTH) + 0.5;
+            if (edge <= 0.0) {
+                discard;
+            }
+            current.a = min(edge, 1.0);
+        } else if (current.a <= material.alpha_ref) {
+            // `D3DCMP_GREATER` (D3DDrv 10042c22): a texel at the reference is cut too.
+            discard;
+        }
     }
-    return vec4<f32>(distance_fog(current.rgb, input.world_pos), current.a);
+    return soft_shaded(input.clip, vec4<f32>(distance_fog(current.rgb, input.world_pos), current.a));
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     begin_fragment(input);
-    return shade_material(input);
+    return shade_material(input, false);
+}
+
+@fragment
+fn fs_coverage(input: VertexOutput) -> @location(0) vec4<f32> {
+    begin_fragment(input);
+    return shade_material(input, true);
 }
 
 // A pass that keeps every pixel. `discard` in a shader stops the GPU from skipping the pixels behind a nearer surface.
@@ -332,7 +439,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 fn fs_whole(input: VertexOutput) -> @location(0) vec4<f32> {
     begin_fragment(input);
     let current = material_color(input);
-    return vec4<f32>(distance_fog(current.rgb, input.world_pos), current.a);
+    return soft_shaded(input.clip, vec4<f32>(distance_fog(current.rgb, input.world_pos), current.a));
 }
 
 // The shadow of a pawn on the ground: what `shade_material` gives for `shadow_material`, a black silhouette as opaque
@@ -357,5 +464,5 @@ fn fs_pawn_shadow(input: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_bsp_projector(input: VertexOutput) -> @location(0) vec4<f32> {
     begin_fragment(input);
-    return shade_material(input);
+    return shade_material(input, false);
 }

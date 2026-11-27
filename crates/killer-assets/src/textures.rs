@@ -29,6 +29,10 @@ pub trait TextureSource {
 
     fn texture(&mut self, path: &str) -> Arc<TextureData>;
 
+    /// The size the object has in the client, when the data returned for it is of another resolution (a texture
+    /// pack's replacement). What measures in texels, like the interface, goes by this size.
+    fn logical_size(&mut self, _path: &str) -> Option<[f32; 2]> { None }
+
     fn wet_texture(&mut self, _path: &str) -> Option<Arc<l2_catalog::WetTexture>> { None }
 
     fn alpha_map(&mut self, path: &str) -> Arc<TextureData> {
@@ -89,6 +93,19 @@ impl TextureBank {
         }
         if let Some((width, height, rgba)) = killer_font::rgba_for_texture(path) {
             let data = Arc::new(TextureData { width, height, format: TextureFormatKind::Rgba8, mips: vec![rgba] });
+            self.textures.insert(key, data.clone());
+            return data;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(data) = crate::texture_pack::load(path) {
+            let original = catalog.texture_size(path).or_else(|| {
+                let raw = catalog.texture_raw(path)?;
+                raw.mips.first().map(|mip| [mip.width as f32, mip.height as f32])
+            });
+            if let Some(size) = original {
+                crate::texture_pack::remember_size(&key, size);
+            }
+            let data = Arc::new(data);
             self.textures.insert(key, data.clone());
             return data;
         }
@@ -222,6 +239,11 @@ impl TextureSource for BankSource<'_> {
         self.bank.texture(self.catalog, path)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn logical_size(&mut self, path: &str) -> Option<[f32; 2]> {
+        crate::texture_pack::logical_size(path)
+    }
+
     fn alpha_map(&mut self, path: &str) -> Arc<TextureData> {
         self.bank.alpha_map(self.catalog, path)
     }
@@ -315,6 +337,24 @@ const DDPF_FOURCC: u32 = 0x4;
 const DDPF_RGB: u32 = 0x40;
 const DDPF_ALPHAPIXELS: u32 = 0x1;
 
+const DDS_MIP_COUNT_OFFSET: usize = 28;
+const DDSD_REQUIRED: u32 = 0x1 | 0x2 | 0x4 | 0x1000;
+const DDSD_MIPMAPCOUNT: u32 = 0x2_0000;
+const DDSD_LINEARSIZE: u32 = 0x8_0000;
+const DDSCAPS_TEXTURE: u32 = 0x1000;
+const DDSCAPS_MIPMAP: u32 = 0x40_0008;
+
+fn dds_level_size(format: TextureFormatKind, width: u32, height: u32) -> usize {
+    let blocks = (width.max(1).div_ceil(4) * height.max(1).div_ceil(4)) as usize;
+    match format {
+        TextureFormatKind::Bc1 => blocks * 8,
+        TextureFormatKind::Bc2 | TextureFormatKind::Bc3 => blocks * 16,
+        TextureFormatKind::Rgba8 => (width * height * 4) as usize,
+    }
+}
+
+/// Reads a DDS of DXT1/3/5 or 32-bit RGBA. Its mip chain is kept as far as the file holds it whole; compressed levels
+/// stop before either side drops under a block, like the client's own textures (`build_texture_data`).
 pub fn dds_texture_data(bytes: &[u8]) -> Result<TextureData, String> {
     if bytes.len() < DDS_HEADER_SIZE || &bytes[..4] != DDS_MAGIC {
         return Err(format!("DDS: invalid header ({} bytes)", bytes.len()));
@@ -326,32 +366,83 @@ pub fn dds_texture_data(bytes: &[u8]) -> Result<TextureData, String> {
     let fourcc = &bytes[84..88];
     let bit_count = u32_at(88);
     let body = &bytes[DDS_HEADER_SIZE..];
-    let (format, size) = if pf_flags & DDPF_FOURCC != 0 {
-        let blocks = (width.max(1).div_ceil(4) * height.max(1).div_ceil(4)) as usize;
+    let format = if pf_flags & DDPF_FOURCC != 0 {
         match fourcc {
-            b"DXT1" => (TextureFormatKind::Bc1, blocks * 8),
-            b"DXT3" => (TextureFormatKind::Bc2, blocks * 16),
-            b"DXT5" => (TextureFormatKind::Bc3, blocks * 16),
+            b"DXT1" => TextureFormatKind::Bc1,
+            b"DXT3" => TextureFormatKind::Bc2,
+            b"DXT5" => TextureFormatKind::Bc3,
             other => return Err(format!("DDS: fourcc {:?} not supported", String::from_utf8_lossy(other))),
         }
     } else if pf_flags & DDPF_RGB != 0 && bit_count == 32 && pf_flags & DDPF_ALPHAPIXELS != 0 {
-        (TextureFormatKind::Rgba8, (width * height * 4) as usize)
+        TextureFormatKind::Rgba8
     } else {
         return Err(format!("DDS: pixel format {pf_flags:#x}/{bit_count} bits not supported"));
     };
+    let size = dds_level_size(format, width, height);
     if body.len() < size {
         return Err(format!("DDS: {} image bytes, expected {size}", body.len()));
     }
-    let mut mip = body[..size].to_vec();
-    if format == TextureFormatKind::Rgba8 {
-        let (r_mask, b_mask) = (u32_at(92), u32_at(100));
-        if r_mask == 0x00ff_0000 && b_mask == 0x0000_00ff {
+    let swap_red_blue = format == TextureFormatKind::Rgba8 && u32_at(92) == 0x00ff_0000 && u32_at(100) == 0x0000_00ff;
+    let compressed = format != TextureFormatKind::Rgba8;
+    let levels = if u32_at(8) & DDSD_MIPMAPCOUNT != 0 { u32_at(DDS_MIP_COUNT_OFFSET).max(1) } else { 1 };
+    let mut mips = Vec::new();
+    let mut offset = 0;
+    for level in 0..levels {
+        let (w, h) = ((width >> level).max(1), (height >> level).max(1));
+        let size = dds_level_size(format, w, h);
+        if level > 0 && (offset + size > body.len() || (compressed && (w < MIN_BC_MIP_EXTENT || h < MIN_BC_MIP_EXTENT))) {
+            break;
+        }
+        let mut mip = body[offset..offset + size].to_vec();
+        if swap_red_blue {
             for px in mip.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
             }
         }
+        mips.push(mip);
+        offset += size;
     }
-    Ok(TextureData { width, height, format, mips: vec![mip] })
+    Ok(TextureData { width, height, format, mips })
+}
+
+/// Writes a texture as the DDS `dds_texture_data` reads back: DXT1/3/5 or 32-bit RGBA, with every mip it has.
+pub fn dds_bytes(data: &TextureData) -> Vec<u8> {
+    let mut out = vec![0u8; DDS_HEADER_SIZE];
+    let mut put = |at: usize, value: u32| out[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let levels = data.mips.len().max(1) as u32;
+    let compressed = data.format != TextureFormatKind::Rgba8;
+    put(4, 124);
+    put(8, DDSD_REQUIRED | if levels > 1 { DDSD_MIPMAPCOUNT } else { 0 } | if compressed { DDSD_LINEARSIZE } else { 0 });
+    put(12, data.height);
+    put(16, data.width);
+    put(20, data.mips.first().map_or(0, |mip| mip.len() as u32));
+    put(DDS_MIP_COUNT_OFFSET, levels);
+    put(76, 32);
+    match data.format {
+        TextureFormatKind::Rgba8 => {
+            put(80, DDPF_RGB | DDPF_ALPHAPIXELS);
+            put(88, 32);
+            put(92, 0x0000_00ff);
+            put(96, 0x0000_ff00);
+            put(100, 0x00ff_0000);
+            put(104, 0xff00_0000);
+        }
+        format => {
+            put(80, DDPF_FOURCC);
+            let fourcc = match format {
+                TextureFormatKind::Bc1 => b"DXT1",
+                TextureFormatKind::Bc2 => b"DXT3",
+                _ => b"DXT5",
+            };
+            put(84, u32::from_le_bytes(*fourcc));
+        }
+    }
+    put(108, DDSCAPS_TEXTURE | if levels > 1 { DDSCAPS_MIPMAP } else { 0 });
+    out[..4].copy_from_slice(DDS_MAGIC);
+    for mip in &data.mips {
+        out.extend_from_slice(mip);
+    }
+    out
 }
 
 fn checker_texture_data() -> TextureData {
@@ -406,6 +497,24 @@ mod tests {
         let mut bank = TextureBank::new();
         assert_eq!(bank.insert_dds("crest.crest_5", &dds(b"DXT1", 16, 16, 128)), Ok((16, 16)));
         assert!(bank.textures.contains_key("crest.crest_5"));
+    }
+
+    #[test]
+    fn a_dds_keeps_its_mip_chain_and_round_trips_through_dds_bytes() {
+        let level = |w: u32, h: u32, byte: u8| vec![byte; (w.div_ceil(4) * h.div_ceil(4) * 16) as usize];
+        let data = TextureData { width: 16, height: 8, format: TextureFormatKind::Bc3, mips: vec![level(16, 8, 1), level(8, 4, 2)] };
+        let bytes = dds_bytes(&data);
+        assert_eq!(dds_texture_data(&bytes).unwrap(), data);
+        // Levels under a block (4x2 here) are in the file of other tools, but are not kept.
+        let mut with_tail = bytes.clone();
+        with_tail[DDS_MIP_COUNT_OFFSET..DDS_MIP_COUNT_OFFSET + 4].copy_from_slice(&5u32.to_le_bytes());
+        with_tail.extend(level(4, 2, 3));
+        assert_eq!(dds_texture_data(&with_tail).unwrap(), data);
+        // A chain cut short by the file ends where the data does.
+        let cut = &bytes[..bytes.len() - 1];
+        assert_eq!(dds_texture_data(cut).unwrap().mips, vec![level(16, 8, 1)]);
+        let rgba = TextureData { width: 2, height: 2, format: TextureFormatKind::Rgba8, mips: vec![(0..16).collect(), vec![9, 8, 7, 6]] };
+        assert_eq!(dds_texture_data(&dds_bytes(&rgba)).unwrap(), rgba);
     }
 
     #[test]

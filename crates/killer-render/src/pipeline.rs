@@ -17,6 +17,11 @@ pub struct CameraUniform {
     pub view_proj: [[f32; 4]; 4],
     pub view: [[f32; 4]; 4],
     pub eye: [f32; 4],
+    /// The soft-particle control (`Enhancements::soft_particles`), per pass because the uniform is per group: `x`
+    /// is the flag that makes `KIND_SPRITE` fragments fade against group 0's scene depth, `y`/`z` are the camera's
+    /// near and far planes, with which a 0..1 depth becomes a view distance, and `w` is `SOFT_FADE_DISTANCE`.
+    /// Passes that bind the blank depth carry `[0.0; 4]`.
+    pub soft: [f32; 4],
     /// `view_proj` for a point relative to `eye`. Far from the origin a float holds 1/64 of a unit, and `view_proj` applied
     /// to a world position loses a few hundredths differently at every camera turn; subtracting the eye first is exact.
     pub relative_view_proj: [[f32; 4]; 4],
@@ -27,6 +32,10 @@ impl CameraUniform {
         (view_proj.as_dmat4() * glam::DMat4::from_translation(eye.as_dvec3())).as_mat4().to_cols_array_2d()
     }
 }
+
+/// How far in front of the scene behind it a soft-particle sprite blends at full strength, in world units; a
+/// character is roughly 50 units tall. `shader_common.wgsl`'s `SOFT_FADE` must match.
+pub const SOFT_FADE_DISTANCE: f32 = 24.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
@@ -236,7 +245,7 @@ impl MaterialGpu {
             lightmap_slices: context.lightmap_slices,
             modulate_2x: u32::from(context.modulate_2x),
             fade: context.fade.unwrap_or([0.0; 2]),
-            padding: [0, modifier_class(pass)],
+            padding: [0, modifier_class(pass) | (soft_class(pass) << SOFT_CLASS_SHIFT)],
             projection,
             ambient: {
                 let color = context.ambient.color(time).map(|c| f32::from(c >> 1) / 255.0);
@@ -269,6 +278,7 @@ pub struct PipelineKey {
     pub turned: bool,
     /// The pass can drop pixels: by its alpha test, outside a projector, or as a stealthed character's screen door.
     pub discards: bool,
+    pub alpha_test: bool,
 }
 
 impl PipelineKey {
@@ -290,8 +300,14 @@ impl PipelineKey {
             instanced: false,
             faded: false,
             turned: false,
+            alpha_test: pass.alpha_test.is_some(),
             discards: pass.alpha_test.is_some() || kind == DrawKind::Projector,
         }
+    }
+
+    /// Whether the pass is a plain cutout, whose edge a multisampled target can take as coverage instead of a discard.
+    pub fn cutout(&self) -> bool {
+        self.alpha_test && !self.alpha_blend && !self.bsp_projector
     }
 
     /// The pipeline of a pass under `UL2ColorModifier`'s alpha: `ONE/ZERO` is promoted to `SRCALPHA/INVSRCALPHA` and the alpha comes from the instance.
@@ -321,6 +337,46 @@ pub fn modifier_class(pass: &Pass) -> u32 {
 
 const MASKED_ALPHA_REF: u8 = 127;
 
+/// Where in `MaterialGpu::padding[1]` the `soft_class` bits sit, above `modifier_class`'s bits 0-2 (`L2ColorModifier`
+/// owns bit 2 as well).
+const SOFT_CLASS_SHIFT: u32 = 4;
+
+/// How the soft-particle fade (`Enhancements::soft_particles`) scales a `KIND_SPRITE` fragment's opacity, decided
+/// from the pass's blend factors when the material uniform is built and packed at `SOFT_CLASS_SHIFT`. The sprite
+/// quads blend in a handful of ways, and the one channel that carries what the sprite adds differs per way:
+/// 0 — no fade: the pass is not blended (an opaque or cutout quad), so dimming it would only darken the picture
+///     where the quad lands;
+/// 1 — the rgb carries the opacity: every other blended pass (additive `ONE/ONE`, `ONE/INVSRCALPHA`,
+///     `DSTCOLOR`/`SRCCOLOR` modulate, `SRCCOLOR` and so on), where the target's rgb is driven by the source rgb;
+/// 2 — the alpha carries it: `SRCALPHA`-source passes, whose rgb arrives already multiplied by `src.a`, so fading
+///     the alpha fades exactly the contribution (and `wgpu`'s alpha channel blend is `OVER` for all of them, while
+///     the original target alpha is `src.a + dst.a` and carries no picture).
+pub fn soft_class(pass: &Pass) -> u32 {
+    if !pass.alpha_blend {
+        return 0;
+    }
+    u32::from(pass.src == BlendFactor::SrcAlpha) + 1
+}
+
+/// A pass the client draws as "blend by alpha, cut only what is nearly transparent, write depth" — tree crowns and
+/// similar cards. Faithful to the original, it turns such cards into soft translucent sheets from a distance.
+pub fn blended_cutout(pass: &Pass) -> bool {
+    pass.alpha_blend && pass.z_write && pass.alpha_test.is_some() && pass.src == BlendFactor::SrcAlpha && pass.dst == BlendFactor::InvSrcAlpha
+}
+
+/// The `foliage_cutout` enhancement: the material with its `blended_cutout` passes drawn as plain cutouts at half
+/// alpha instead (which alpha-to-coverage can then smooth). Not original behaviour.
+pub fn foliage_cutout(material: &Material) -> Material {
+    let mut material = material.clone();
+    for pass in material.passes.iter_mut().filter(|pass| blended_cutout(pass)) {
+        pass.alpha_blend = false;
+        pass.src = BlendFactor::One;
+        pass.dst = BlendFactor::Zero;
+        pass.alpha_test = Some(MASKED_ALPHA_REF);
+    }
+    material
+}
+
 pub fn blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
     match factor {
         BlendFactor::Zero => wgpu::BlendFactor::Zero,
@@ -348,6 +404,7 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const PROJECTOR_DEPTH_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState { constant: -16, slope_scale: -4.0, clamp: 0.0 };
 
 pub const STATIC_SHADER: &str = concat!(include_str!("shader_common.wgsl"), include_str!("material.wgsl"), include_str!("shader.wgsl"));
+pub const SUN_SHADOW_SHADER: &str = include_str!("sun_shadow.wgsl");
 pub const SKINNED_SHADER: &str = concat!(include_str!("shader_common.wgsl"), include_str!("material.wgsl"), include_str!("skinned.wgsl"));
 pub const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
 
@@ -420,14 +477,18 @@ struct Variant {
     pipelines: FxHashMap<PipelineKey, wgpu::RenderPipeline>,
 }
 
-impl Variant {
-    fn rebuild(&mut self, device: &wgpu::Device, color_format: wgpu::TextureFormat, sample_count: u32) {
-        for key in std::mem::take(&mut self.pipelines).into_keys() {
-            self.prepare(device, color_format, key, sample_count);
-        }
-    }
+/// What the pipelines of a variant draw into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Target {
+    format: wgpu::TextureFormat,
+    samples: u32,
+    alpha_to_coverage: bool,
+}
 
-    fn prepare(&mut self, device: &wgpu::Device, color_format: wgpu::TextureFormat, key: PipelineKey, sample_count: u32) {
+impl Variant {
+    fn prepare(&mut self, device: &wgpu::Device, target: Target, key: PipelineKey) {
+        let Target { format: color_format, samples: sample_count, .. } = target;
+        let coverage = target.alpha_to_coverage && sample_count > 1 && key.cutout();
         self.pipelines.entry(key).or_insert_with(|| {
             let mut buffers = vec![Some(self.vertex.clone())];
             if key.instanced { buffers.push(Some(decoration_instance_layout())); }
@@ -448,6 +509,7 @@ impl Variant {
                     entry_point: Some(match key {
                         PipelineKey { bsp_projector: true, .. } => "fs_bsp_projector",
                         PipelineKey { pawn_shadow: true, .. } => "fs_pawn_shadow",
+                        _ if coverage => "fs_coverage",
                         PipelineKey { discards: true, .. } => "fs_main",
                         _ => "fs_whole",
                     }),
@@ -471,11 +533,17 @@ impl Variant {
                     stencil: Default::default(),
                     bias: if key.bsp_projector { PROJECTOR_DEPTH_BIAS } else { Default::default() },
                 }),
-                multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
+                multisample: wgpu::MultisampleState { count: sample_count, alpha_to_coverage_enabled: coverage, ..Default::default() },
                 multiview_mask: None,
                 cache: None,
             })
         });
+    }
+
+    fn rebuild(&mut self, device: &wgpu::Device, target: Target) {
+        let keys: Vec<_> = self.pipelines.keys().copied().collect();
+        self.pipelines.clear();
+        for key in keys { self.prepare(device, target, key); }
     }
 }
 
@@ -484,12 +552,15 @@ pub struct Pipelines {
     pub material_layout: wgpu::BindGroupLayout,
     pub object_layout: wgpu::BindGroupLayout,
     pub shadow: wgpu::RenderPipeline,
-    color_format: wgpu::TextureFormat,
-    sample_count: u32,
+    /// Depth-only casters of the sun's shadow map: the static vertex layout and the skinned one (same skinning as
+    /// `shadow`). No fragment stage, so the shadow map is rendered with no colour target.
+    pub sun_static: wgpu::RenderPipeline,
+    pub sun_skinned: wgpu::RenderPipeline,
+    target: Target,
     statics: Variant,
     skinned: Variant,
-    /// Skinned meshes of the interface pass, which keeps `COLOR_FORMAT` when the scene is drawn in HDR.
-    interface: Variant,
+    overlay_samples: u32,
+    overlay: Variant,
 }
 
 impl Pipelines {
@@ -511,7 +582,43 @@ impl Pipelines {
         };
         let group0_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("group0"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT), uniform_entry(1, wgpu::ShaderStages::FRAGMENT), storage_entry(2, wgpu::ShaderStages::FRAGMENT)],
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(1, wgpu::ShaderStages::FRAGMENT),
+                storage_entry(2, wgpu::ShaderStages::FRAGMENT),
+                // The scene depth behind the draws of the pass (`soft_particles`): single-sample and of the scene's
+                // size, or the renderer's blank when the pass has none (the flag in `CameraUniform::soft` skips the
+                // lookup then).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                // The sun's shadow map (`Enhancements::sun_shadows`), compared with a linear `LessEqual`-ordered
+                // sampler; the renderer's blank depth and the zero flag in `EnvironmentUniform::sun_shadow` stand
+                // in for the passes that do not cast shadows.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
         });
         let texture_entry = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
             binding,
@@ -595,38 +702,67 @@ impl Pipelines {
             multiview_mask: None,
             cache: None,
         });
+        let sun_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sombra do sol"), source: wgpu::ShaderSource::Wgsl(SUN_SHADOW_SHADER.into()) });
+        let sun_static_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sombra do sol"),
+            bind_group_layouts: &[Some(&group0_layout)],
+            immediate_size: 0,
+        });
+        let sun_skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sombra do silhueta"),
+            bind_group_layouts: &[Some(&group0_layout), Some(&object_layout)],
+            immediate_size: 0,
+        });
+        // Both cull nothing: terrain sheets and BSP walls face the light with the side the shadow should fall
+        // from, so a face cull would silently drop whole surfaces; the acne is kept away by the slope bias of
+        // `shader_common.wgsl`'s `sun_shadow` instead.
+        let sun_depth = || wgpu::DepthStencilState { format: DEPTH_FORMAT, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::LessEqual), stencil: Default::default(), bias: Default::default() };
+        let sun_static = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sombra do sol"),
+            layout: Some(&sun_static_layout),
+            vertex: wgpu::VertexState { module: &sun_shader, entry_point: Some("vs_static"), buffers: &[Some(vertex_layout())], compilation_options: Default::default() },
+            fragment: None,
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(sun_depth()),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sun_skinned = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sombra do silhueta"),
+            layout: Some(&sun_skinned_layout),
+            vertex: wgpu::VertexState { module: &sun_shader, entry_point: Some("vs_skinned"), buffers: &[Some(skinned_vertex_layout())], compilation_options: Default::default() },
+            fragment: None,
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(sun_depth()),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let overlay = Variant { label: "skinned overlay", layout: skinned_layout.clone(), shader: skinned_shader.clone(), vertex: skinned_vertex_layout(), pipelines: FxHashMap::default() };
         let statics = Variant { label: "killer", layout: statics_layout, shader: statics_shader, vertex: vertex_layout(), pipelines: FxHashMap::default() };
-        let skinned_variant = |label| Variant {
-            label,
-            layout: skinned_layout.clone(),
-            shader: skinned_shader.clone(),
-            vertex: skinned_vertex_layout(),
-            pipelines: FxHashMap::default(),
-        };
-        let (skinned, interface) = (skinned_variant("skinned"), skinned_variant("skinned interface"));
-        Self { group0_layout, material_layout, object_layout, shadow, color_format, sample_count: 1, statics, skinned, interface }
+        let skinned = Variant { label: "skinned", layout: skinned_layout, shader: skinned_shader, vertex: skinned_vertex_layout(), pipelines: FxHashMap::default() };
+        let target = Target { format: color_format, samples: 1, alpha_to_coverage: false };
+        Self { group0_layout, material_layout, object_layout, shadow, sun_static, sun_skinned, target, statics, skinned, overlay_samples: 1, overlay }
     }
 
     pub fn prepare(&mut self, device: &wgpu::Device, key: PipelineKey, skinned: bool) {
         let variant = if skinned { &mut self.skinned } else { &mut self.statics };
-        variant.prepare(device, self.color_format, key, self.sample_count);
+        variant.prepare(device, self.target, key);
     }
 
-    pub fn prepare_interface(&mut self, device: &wgpu::Device, key: PipelineKey) {
-        self.interface.prepare(device, COLOR_FORMAT, key, self.sample_count);
+    fn set_target(&mut self, device: &wgpu::Device, target: Target) {
+        if self.target == target { return; }
+        self.target = target;
+        for variant in [&mut self.statics, &mut self.skinned] { variant.rebuild(device, target); }
     }
 
     pub fn set_color_format(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        if self.color_format == format { return; }
-        self.color_format = format;
-        for variant in [&mut self.statics, &mut self.skinned] { variant.rebuild(device, format, self.sample_count); }
+        self.set_target(device, Target { format, ..self.target });
     }
 
-    pub fn set_sample_count(&mut self, device: &wgpu::Device, count: u32) {
-        if self.sample_count == count { return; }
-        self.sample_count = count;
-        for variant in [&mut self.statics, &mut self.skinned] { variant.rebuild(device, self.color_format, count); }
-        self.interface.rebuild(device, COLOR_FORMAT, count);
+    pub fn set_multisample(&mut self, device: &wgpu::Device, samples: u32, alpha_to_coverage: bool) {
+        self.set_target(device, Target { samples, alpha_to_coverage, ..self.target });
     }
 
     pub fn statics(&self, key: &PipelineKey) -> Option<&wgpu::RenderPipeline> {
@@ -637,16 +773,36 @@ impl Pipelines {
         self.skinned.pipelines.get(key)
     }
 
-    pub fn interface(&self, key: &PipelineKey) -> Option<&wgpu::RenderPipeline> {
-        self.interface.pipelines.get(key)
+    fn overlay_target(&self) -> Target {
+        Target { format: COLOR_FORMAT, samples: self.overlay_samples, alpha_to_coverage: false }
+    }
+
+    /// Skinned pipelines for what is drawn over the finished frame (the radar): always in `COLOR_FORMAT`, whatever
+    /// the scene is rendered into.
+    pub fn prepare_overlay(&mut self, device: &wgpu::Device, key: PipelineKey) {
+        self.overlay.prepare(device, self.overlay_target(), key);
+    }
+
+    pub fn set_overlay_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        if self.overlay_samples == samples { return; }
+        self.overlay_samples = samples;
+        self.overlay.rebuild(device, self.overlay_target());
+    }
+
+    pub fn overlay(&self, key: &PipelineKey) -> Option<&wgpu::RenderPipeline> {
+        self.overlay.pipelines.get(key)
+    }
+
+    pub fn overlay_samples(&self) -> u32 {
+        self.overlay_samples
     }
 
     pub fn color_format(&self) -> wgpu::TextureFormat {
-        self.color_format
+        self.target.format
     }
 
     pub fn sample_count(&self) -> u32 {
-        self.sample_count
+        self.target.samples
     }
 }
 
@@ -690,6 +846,20 @@ mod tests {
         assert_eq!((gpu.kind, gpu.sun_affect, gpu.zone, gpu.lit, gpu.light_after, gpu.alpha_test), (1, 1, 3, 1, 1, 0));
         assert_eq!(gpu.tfactor, [1.0; 4]);
         assert_eq!((gpu.lightmap_slices, gpu.modulate_2x), (8, 1));
+        // The soft-particle rule rides beside `modifier_class` in the padding: an opaque pass fades nothing.
+        assert_eq!(gpu.padding[1], modifier_class(&material.passes[0]));
+        let mut additive = material.passes[0].clone();
+        additive.alpha_blend = true;
+        additive.src = BlendFactor::One;
+        additive.dst = BlendFactor::One;
+        let gpu = MaterialGpu::new(&material, &additive, &context, 0.0);
+        assert_eq!(gpu.padding[1] >> 4, 1, "additive passes fade through the rgb");
+        let mut alpha_sourced = additive;
+        alpha_sourced.src = BlendFactor::SrcAlpha;
+        assert_eq!(MaterialGpu::new(&material, &alpha_sourced, &context, 0.0).padding[1] >> 4, 2, "alpha carries the opacity");
+        let mut masked = alpha_sourced;
+        masked.alpha_blend = false;
+        assert_eq!(MaterialGpu::new(&material, &masked, &context, 0.0).padding[1] >> 4, 0, "an unblended pass fades nothing");
     }
 
     #[test]
@@ -721,7 +891,22 @@ mod tests {
     fn the_pipeline_key_carries_blend_depth_and_cull_from_the_pass() {
         let material = texture_material("Pack.Tex");
         let key = PipelineKey::of(&material.passes[0], DrawKind::Bsp);
-        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, pawn_shadow: false, instanced: false, faded: false, turned: false, discards: false });
+        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, pawn_shadow: false, instanced: false, faded: false, turned: false, alpha_test: false, discards: false });
+        let mut masked = material.passes[0].clone();
+        masked.alpha_test = Some(127);
+        assert!(PipelineKey::of(&masked, DrawKind::StaticMesh).cutout());
+        assert!(!PipelineKey::of(&masked, DrawKind::StaticMesh).faded().cutout());
+        assert!(!key.cutout());
+        // A tree crown: blended, depth-writing, cut at 10/255. The enhancement makes it a cutout at half alpha.
+        let mut crown = texture_material("Pack.Leaf");
+        assert!(!blended_cutout(&crown.passes[0]));
+        crown.passes[0] = Pass { alpha_blend: true, src: BlendFactor::SrcAlpha, dst: BlendFactor::InvSrcAlpha, alpha_test: Some(10), z_write: true, ..crown.passes[0].clone() };
+        assert!(blended_cutout(&crown.passes[0]));
+        assert!(!PipelineKey::of(&crown.passes[0], DrawKind::StaticMesh).cutout());
+        let cut = foliage_cutout(&crown);
+        assert_eq!((cut.passes[0].alpha_blend, cut.passes[0].src, cut.passes[0].dst, cut.passes[0].alpha_test), (false, BlendFactor::One, BlendFactor::Zero, Some(127)));
+        assert!(PipelineKey::of(&cut.passes[0], DrawKind::StaticMesh).cutout());
+        assert_eq!(foliage_cutout(&material), material);
         let mut bsp_two_sided = material.passes[0].clone();
         bsp_two_sided.two_sided = true;
         assert_eq!(PipelineKey::of(&bsp_two_sided, DrawKind::Bsp).cull, CullMode::None);

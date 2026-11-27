@@ -2,6 +2,7 @@ mod assets_cmd;
 mod census_cmd;
 mod login_cmd;
 mod render_cmd;
+mod texture_pack_cmd;
 mod watch_cmd;
 mod web_cmd;
 
@@ -25,6 +26,8 @@ enum Command {
     Object(assets_cmd::ObjectArgs),
     System(assets_cmd::SystemArgs),
     Render(render_cmd::Args),
+    /// Export textures for upscaling and build a texture pack from the result.
+    TexturePack(texture_pack_cmd::Args),
     WebExport(web_cmd::Args),
 }
 
@@ -40,6 +43,7 @@ fn main() {
         Command::Object(args) => assets_cmd::object(args),
         Command::System(args) => assets_cmd::system(args),
         Command::Render(args) => render_cmd::run(args),
+        Command::TexturePack(args) => texture_pack_cmd::run(args),
         Command::WebExport(args) => web_cmd::run(args),
     };
     if let Err(err) = result {

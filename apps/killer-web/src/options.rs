@@ -140,7 +140,7 @@ impl Runtime {
     pub fn initialize_video(&mut self,renderer: &mut Renderer,adapter: &wgpu::Adapter,mut video: Video) -> Result<(),String> {
         let settings=video.runtime.settings();
         let post=killer_render::postprocess::PostProcessSettings::read(settings.post_process_type,settings.keep_min_frame_rate!=0,&video.env);
-        renderer.set_antialiasing(adapter,if post.active(){0}else{settings.antialiasing})?;
+        renderer.set_antialiasing(adapter,if post.hdr{0}else{settings.antialiasing})?;
         renderer.set_postprocess(post)?;
         video.runtime.apply_render_state(renderer,&mut self.options);
         self.video=Some(video);
@@ -302,7 +302,7 @@ impl LobbyOptions {
             let video=Video::load(client,&self.options,renderer,adapter,size)?;
             let settings=video.runtime.settings();
             let post=killer_render::postprocess::PostProcessSettings::read(settings.post_process_type,settings.keep_min_frame_rate!=0,&video.env);
-            renderer.set_antialiasing(adapter,if post.active(){0}else{settings.antialiasing})?;
+            renderer.set_antialiasing(adapter,if post.hdr{0}else{settings.antialiasing})?;
             renderer.set_postprocess(post)?;
             let detail=if settings.keep_min_frame_rate!=0 {2}else{settings.texture_detail};
             let mut bank=TextureBank::new();

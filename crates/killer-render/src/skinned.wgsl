@@ -67,6 +67,13 @@ fn point_lights(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     return sum;
 }
 
+// The fragment stage can see the object uniform (`@group(2) @binding(0)` is visible to vertex and fragment), so the
+// same point light sum is available per pixel. With `fog_range.z` off `light_factor` keeps the vertex sum in
+// `VertexOutput.color`, which is what the original client interpolates.
+fn object_point_lights(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    return point_lights(world_pos, normal);
+}
+
 @vertex
 fn vs_main(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
     object_index = instance;

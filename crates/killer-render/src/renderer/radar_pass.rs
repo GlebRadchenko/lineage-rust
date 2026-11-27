@@ -95,7 +95,7 @@ impl Renderer {
             }
             let character = self.gpu_character(&unlit, textures);
             for pass in character.sections.iter().flat_map(|section| &section.material.passes) {
-                self.pipelines.prepare_interface(&self.device, pass.key);
+                self.pipelines.prepare_overlay(&self.device, pass.key);
             }
             self.radar.meshes[mesh.index()] = Some(character);
             self.radar.locals[mesh.index()] = unlit.local;
@@ -139,6 +139,12 @@ impl Renderer {
         let mut quiet = *environment;
         quiet.fog_color[3] = 0.0;
         quiet.fog_range = [0.0; 4];
+        // The radar sees from above the pawn's head, not from anywhere the sun shines from: the copied
+        // environment brings the main view's map and flag along, and blanking the flag keeps the radar's
+        // characters out of them. The texture-relief flag goes the same way, for the same reason.
+        quiet.sun_shadow = [0.0; 4];
+        quiet.sun_map = Mat4::IDENTITY.to_cols_array_2d();
+        quiet.bump = [0.0; 4];
         self.queue.write_buffer(&self.radar.environment, 0, bytemuck::bytes_of(&quiet));
         let stride = self.object_buffers.stride;
         let mut objects = Vec::new();
@@ -155,7 +161,7 @@ impl Renderer {
             objects.extend_from_slice(bytemuck::bytes_of(&uniform));
             objects.resize(offset + stride as usize, 0);
             let view = view_matrix(&camera);
-            cameras.push(CameraUniform { view_proj: (proj * view).to_cols_array_2d(), view: view.to_cols_array_2d(), eye: camera.location.extend(1.0).to_array(), relative_view_proj: CameraUniform::relative(proj * view, camera.location) });
+            cameras.push(CameraUniform { view_proj: (proj * view).to_cols_array_2d(), view: view.to_cols_array_2d(), eye: camera.location.extend(1.0).to_array(), soft: [0.0; 4], relative_view_proj: CameraUniform::relative(proj * view, camera.location) });
             draws.push(RadarDraw { mesh: mesh.index(), object: (offset as u64 / stride) as u32, camera: cameras.len() - 1 });
         }
         let slots = (objects.len() as u64 / stride).max(1);
@@ -171,6 +177,9 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: self.radar.environment.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: self.zone_buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.blank_depth) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.blank_depth) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sun_sampler) },
                 ],
             });
             self.radar.cameras.push((buffer, group));
@@ -178,7 +187,7 @@ impl Renderer {
         for (uniform, (buffer, _)) in cameras.iter().zip(&self.radar.cameras) {
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(uniform));
         }
-        let samples = self.pipelines.sample_count();
+        let samples = self.pipelines.overlay_samples();
         if self.radar.clears.as_ref().is_none_or(|clears| clears.samples != samples) {
             self.radar.clears = Some(clear_pipelines(&self.device, samples));
         }
@@ -209,7 +218,7 @@ impl Renderer {
                     pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
                     for section in &character.sections {
                         for gpu_pass in &section.material.passes {
-                            let Some(pipeline) = self.pipelines.interface(&gpu_pass.key) else { continue };
+                            let Some(pipeline) = self.pipelines.overlay(&gpu_pass.key) else { continue };
                             self.textures.evaluate_material(&self.queue, gpu_pass.slot, f64::from(self.time));
                             pass.set_pipeline(pipeline);
                             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);

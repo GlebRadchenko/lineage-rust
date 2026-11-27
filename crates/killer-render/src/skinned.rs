@@ -630,6 +630,50 @@ mod tests {
     }
 
     #[test]
+    fn pixel_lights_light_the_middle_of_a_large_surface_whose_vertices_the_light_never_reaches() {
+        use crate::video::Enhancements;
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        // One quad of two triangles, wide enough that the light's whole radius lives inside it, farther from every
+        // vertex than from the middle: per-vertex light can never touch the middle, per-pixel light can. The normal
+        // is the default `[0, -1, 0]`, facing the camera, so the light right in front of the middle lights it.
+        // Midnight keeps the shaded surface well below saturation, so the light shows in the byte.
+        let extent = 120.0f32;
+        let corner = |x: f32, z: f32| vertex(x, z, 0);
+        let mesh = CharacterMesh {
+            bones: vec![bone("Bip01")],
+            vertices: vec![corner(-extent, -extent), corner(extent, -extent), corner(extent, extent), corner(-extent, extent)],
+            indices: vec![0, 2, 1, 0, 3, 2],
+            sections: vec![section(0, 6)],
+            bind: vec![Mat4::IDENTITY],
+            inverse_bind: vec![Mat4::IDENTITY],
+            ..CharacterMesh::empty()
+        };
+        let id = headless.renderer_mut().upload_character(&mesh, &mut Checker);
+        let env = Environment::from_time(&TimeEnv::parse(TIMEENV_FIXTURE), 0.0);
+        headless.upload(&Scene { zones: vec![ZoneLighting::default()], ..Default::default() }, &mut Checker);
+        let with_lights = |lights: Vec<PointLight>| CharacterInstance { overlay: [0.0; 4], lights, ..instance(id, 0.0, vec![Mat4::IDENTITY]) };
+        let lamp = PointLight { position: Vec3::new(0.0, -100.0, 0.0), radius: 150.0, color: [1.0, 1.0, 1.0], brightness: 64.0, ..Default::default() };
+        let brightness_total = |rgba: &[u8]| {
+            let base = (32 * 64 + 32) * 4;
+            (rgba[base] as i32) + (rgba[base + 1] as i32) + (rgba[base + 2] as i32)
+        };
+        headless.renderer_mut().set_instances(&[with_lights(Vec::new())]);
+        let unlit = headless.render(&camera(), &env).unwrap();
+        assert!(covered(&unlit, 32, 32), "the quad covers the middle of the surface");
+        headless.renderer_mut().set_instances(&[with_lights(vec![lamp])]);
+        let vertex_only = headless.render(&camera(), &env).unwrap();
+        // The flag off must leave the frame exactly as it was before any enhancement was touched and give the middle
+        // of the surface the unlit look: the vertex sum is zero everywhere on it.
+        assert_eq!(headless.renderer_mut().set_enhancements(&adapter, Enhancements::default()), Enhancements::default());
+        assert_eq!(headless.render(&camera(), &env).unwrap(), unlit);
+        assert_eq!(headless.render(&camera(), &env).unwrap(), vertex_only, "the middle does not see the point light");
+        headless.renderer_mut().set_enhancements(&adapter, Enhancements { pixel_lights: true, ..Enhancements::default() });
+        let per_pixel = headless.render(&camera(), &env).unwrap();
+        assert!(brightness_total(&per_pixel) > brightness_total(&vertex_only), "{} vs {}", brightness_total(&per_pixel), brightness_total(&vertex_only));
+    }
+
+    #[test]
     fn pawn_lights_take_the_hardware_slots_after_the_level_lights_1069b051() {
         let Ok(mut headless) = Headless::new(64, 64) else { return };
         let mut mesh = two_quads_two_bones();

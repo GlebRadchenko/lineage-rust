@@ -46,6 +46,11 @@ fn object_sun_visible() -> f32 {
     return 1.0;
 }
 
+// Static geometry has no per-object point lights; the pixel-lights flag only ever fires in the skinned variant.
+fn object_point_lights(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(0.0);
+}
+
 struct DecorationInput {
     @location(5) world_x: vec4<f32>,
     @location(6) world_y: vec4<f32>,

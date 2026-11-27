@@ -110,6 +110,51 @@ Credentials are never written to logs.
 | `--hour 12` | Fix the time of day |
 | `--screenshot out.png` | Render one frame, save it and exit |
 
+Graphics beyond the original client. All are off by default, so the picture stays the original one; each
+flag is remembered in `graphics.ini` next to the other preferences:
+
+| Option | What it does |
+|---|---|
+| `--anisotropy 1..16` | Anisotropic texture filtering (1 = off); keeps the ground and walls sharp at grazing angles |
+| `--msaa 0\|2\|4\|8` | Multisampling regardless of the in-game antialiasing option, also together with HDR and glow (0 = follow the in-game option) |
+| `--alpha-to-coverage on\|off` | With multisampling: smooth the edges of alpha-tested textures (foliage, fences, hair) |
+| `--fxaa on\|off` | FXAA over the finished scene; works with HDR and glow, the interface stays sharp |
+| `--render-scale 0.5..2.0` | Render the scene at a multiple of the window resolution (above 1.0 is supersampling); the interface stays at the window resolution |
+| `--sharpen 0..1` | Contrast-adaptive sharpening of the finished scene (0 = off); brings back the crispness a render scale above 1 softens |
+| `--ssao on\|off` | Screen-space ambient occlusion: soft shading in corners, under ledges and where objects meet the floor |
+| `--pixel-lights on\|off` | Point lights on characters per pixel instead of per vertex |
+| `--soft-particles on\|off` | Effects fade out where they meet the ground and walls instead of being cut along a line |
+| `--sun-shadows on\|off` | Shadows from the sun on static meshes and characters (terrain and BSP keep the shadows baked into their lightmaps) |
+| `--normal-maps on\|off` | Surface relief derived from each surface's own texture (world geometry; characters are left as they are) |
+| `--lod-scale 1..8` | Keep the detailed levels of static meshes this many times farther away |
+| `--foliage-cutout on\|off` | Draw tree crowns as cut-out leaves instead of the original's soft translucent cards (takes effect when an area is loaded) |
+| `--texture-pack <dir>\|off` | Use the higher-resolution textures of a texture pack in place of the client's own (see below) |
+| `--graphics-window` | Start with the graphics window open |
+
+Every one of these except the texture pack can also be changed while the client runs: press
+`Ctrl+Shift+G` (in the world or a lobby screen) to open a `Graphics` window that lists the options and
+applies each change as it is made, remembering it in `graphics.ini` like the flags are.
+
+#### Texture packs
+
+A texture pack is a folder of DDS files that replace the client's textures of the same name. It is made
+from your own client, so nothing of it is in this repository:
+
+```sh
+# 1. originals as PNG: everything a map tile draws and/or whole texture packages
+cargo run --release -p killer-cli -- texture-pack export work/src --tile 21_19 --package FElf --package LineageWeaponsTex
+# 2. upscale work/src into work/up with any image upscaler (Real-ESRGAN, chaiNNer, ...), keeping the file names;
+#    with VapourSynth + vs-mlrt installed: python scripts/upscale_textures.py work/src work/up
+#    (add --model path/to/4x-model.onnx for another model, e.g. 4x-UltraSharpV2)
+# 3. upscaled PNGs into the pack: DXT1/DXT5 with mips
+cargo run --release -p killer-cli -- texture-pack build work/up path/to/pack
+# 4. use it (remembered in graphics.ini)
+cargo run --release -p killer -- --texture-pack path/to/pack
+```
+
+The interface keeps laying textures out by their original size, so interface textures can be in a pack too.
+A pack is desktop-only for now.
+
 `RUST_LOG=killer=info,killer_world=info` prints what arrives from the server (tables, shortcuts,
 inventory, skills, unhandled or malformed packets).
 

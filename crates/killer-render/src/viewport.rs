@@ -1,12 +1,12 @@
 use crate::pipeline::{COLOR_FORMAT, DEPTH_FORMAT};
-use crate::video::MultisampleFrame;
+use crate::video::SceneFrame;
 use std::sync::Arc;
 
 pub struct ViewportTarget {
     pub(crate) size: (u32, u32),
     pub(crate) color_view: Arc<wgpu::TextureView>,
     pub(crate) depth_view: wgpu::TextureView,
-    pub(crate) multisample: Option<MultisampleFrame>,
+    pub(crate) multisample: Option<SceneFrame>,
     texture: Arc<wgpu::Texture>,
 }
 

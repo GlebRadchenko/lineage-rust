@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Mat4, Vec3};
 use killer_assets::timeenv::{AmbientKind, LightKind, PHASE_NIGHT, TimeEnv, phase};
 use killer_assets::weather::Weather;
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -196,6 +196,18 @@ pub struct EnvironmentUniform {
     pub fog_color: [f32; 4],
     /// `(start, end)` in view depth.
     pub fog_range: [f32; 4],
+    /// The world-to-clip matrix of the sun's shadow box (`Enhancements::sun_shadows`,
+    /// `crate::sun_shadow::SunLight::view_proj`); identity when the frame has no shadow map, in which case
+    /// `sun_shadow.x` is zero and the shaders skip the lookup.
+    pub sun_map: [[f32; 4]; 4],
+    /// The sun-shadow control as the shaders read it: `x` is the flag that makes `KIND_STATIC_MESH` and
+    /// `KIND_ACTOR` fragment look their sun term up in group 0's shadow map, `y` the texel size it filters by,
+    /// `z` the depth bias per unit of slope, `w` the edge-fraction the shadow fades out over.
+    pub sun_shadow: [f32; 4],
+    /// The texture-derived relief control (`Enhancements::normal_maps`): `x` is the flag that makes the shading
+    /// shaders perturb the normal from the luminance of the material's own stage-0 texture. `[0.0; 4]` keeps the
+    /// plain picture, which every viewport render and the radar ask for.
+    pub bump: [f32; 4],
 }
 
 fn with_w(rgb: [f32; 3], w: f32) -> [f32; 4] {
@@ -216,6 +228,9 @@ impl From<&Environment> for EnvironmentUniform {
             hour: [e.hour, 0.0, 0.0, 0.0],
             fog_color: [0.0; 4],
             fog_range: [0.0; 4],
+            sun_map: Mat4::IDENTITY.to_cols_array_2d(),
+            sun_shadow: [0.0; 4],
+            bump: [0.0; 4],
         }
     }
 }
@@ -406,5 +421,6 @@ mod tests {
         assert_eq!(uniform.terrain_sun[3], env.terrain_sun.1);
         assert_eq!(uniform.sun_dir[3], 0.0);
         assert!((uniform.sun_dir[2] - env.sun_dir.z).abs() < 1e-6);
+        assert_eq!(uniform.bump, [0.0; 4], "the relief flag stays off until the renderer fills it");
     }
 }

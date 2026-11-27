@@ -7,6 +7,8 @@ mod level_up;
 mod item_effects;
 mod stealth;
 mod gpu;
+mod graphics;
+mod ui_graphics;
 mod splash;
 mod ground;
 mod ignored;
@@ -124,6 +126,77 @@ struct Args {
     demo_crowd: usize,
     #[arg(long, conflicts_with = "tile")]
     lobby: Option<String>,
+    /// Anisotropic texture filtering, 1 (off, as the original client) to 16. Like the other graphics flags below, it
+    /// is saved to graphics.ini and stays in effect on later runs.
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..=16))]
+    anisotropy: Option<u16>,
+    /// Multisampling regardless of the in-game antialiasing option, also together with HDR and glow: 2, 4 or 8
+    /// samples; 0 follows the in-game option again.
+    #[arg(long, value_parser = ["0", "2", "4", "8"])]
+    msaa: Option<String>,
+    /// Smooth the edges of alpha-tested textures (foliage, fences, hair) when multisampling is on.
+    #[arg(long, value_parser = ["on", "off"])]
+    alpha_to_coverage: Option<String>,
+    /// FXAA over the finished scene; works with HDR and glow, the interface stays sharp.
+    #[arg(long, value_parser = ["on", "off"])]
+    fxaa: Option<String>,
+    /// Render the scene at this multiple of the window resolution, 0.5 to 2.0 (above 1.0 is supersampling); the
+    /// interface stays at the window resolution.
+    #[arg(long)]
+    render_scale: Option<f32>,
+    /// Sharpen the finished scene, 0 (off) to 1; brings back the crispness a render scale above 1 softens.
+    #[arg(long)]
+    sharpen: Option<f32>,
+    /// Screen-space ambient occlusion: soft shading in corners and under objects.
+    #[arg(long, value_parser = ["on", "off"])]
+    ssao: Option<String>,
+    /// Evaluate point lights on characters per pixel instead of per vertex.
+    #[arg(long, value_parser = ["on", "off"])]
+    pixel_lights: Option<String>,
+    /// Fade particles out where they meet the scene instead of cutting into it.
+    #[arg(long, value_parser = ["on", "off"])]
+    soft_particles: Option<String>,
+    /// Keep the detailed levels of meshes this many times farther away, 1 (as the original client) to 8.
+    #[arg(long)]
+    lod_scale: Option<f32>,
+    /// Shadows cast by the sun.
+    #[arg(long, value_parser = ["on", "off"])]
+    sun_shadows: Option<String>,
+    /// Shade surfaces with relief derived from their own texture: its luminance stands in for a height.
+    #[arg(long, value_parser = ["on", "off"])]
+    normal_maps: Option<String>,
+    /// Draw tree crowns as cut-out leaves instead of the original's soft translucent cards (takes effect on load).
+    #[arg(long, value_parser = ["on", "off"])]
+    foliage_cutout: Option<String>,
+    /// Start with the graphics window (Ctrl+Shift+G) open.
+    #[arg(long)]
+    graphics_window: bool,
+    /// Folder of higher-resolution textures made with `killer-cli texture-pack`, used in place of the client's own
+    /// textures of the same name; `off` stops using one.
+    #[arg(long)]
+    texture_pack: Option<String>,
+}
+
+impl Args {
+    fn graphics(&self) -> graphics::Overrides {
+        let switch = |value: &Option<String>| value.as_deref().map(|value| value == "on");
+        graphics::Overrides {
+            anisotropy: self.anisotropy,
+            msaa: self.msaa.as_deref().and_then(|value| value.parse().ok()),
+            alpha_to_coverage: switch(&self.alpha_to_coverage),
+            fxaa: switch(&self.fxaa),
+            render_scale: self.render_scale,
+            sharpen: self.sharpen,
+            ambient_occlusion: switch(&self.ssao),
+            pixel_lights: switch(&self.pixel_lights),
+            soft_particles: switch(&self.soft_particles),
+            lod_scale: self.lod_scale,
+            sun_shadows: switch(&self.sun_shadows),
+            normal_maps: switch(&self.normal_maps),
+            foliage_cutout: switch(&self.foliage_cutout),
+            texture_pack: self.texture_pack.clone(),
+        }
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -173,10 +246,21 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
         }
         None => None,
     };
+    let graphics = graphics::configure(&args.graphics());
+    if let Some(folder) = &graphics.texture_pack {
+        match killer_assets::texture_pack::set_texture_pack(folder) {
+            Ok(count) => log::info!("texture pack {}: {count} textures", folder.display()),
+            Err(error) => log::warn!("texture pack {}: {error}", folder.display()),
+        }
+    }
     let mut app =
         app::App::new(args.client, args.tile, args.hour, args.screenshot, args.demo, args.demo_crowd, lobby_demo);
     app.adopt_detected_chronicle();
     app.configure_hud(args.hud.as_deref());
+    app.configure_graphics(graphics);
+    if args.graphics_window {
+        app.open_graphics_window();
+    }
     app.configure_download(
         args.client_url.or_else(|| option_env!("KILLER_CLIENT_URL").map(str::to_owned)),
         args.client_token.or_else(|| option_env!("KILLER_CLIENT_TOKEN").map(str::to_owned)),

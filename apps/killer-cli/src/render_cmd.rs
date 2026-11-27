@@ -44,6 +44,25 @@ pub struct Args {
     without_emitters: bool,
     #[arg(long)]
     without_projectors: bool,
+    /// The graphics options of the windowed client, to look at them on a real scene.
+    #[arg(long, default_value_t = 1)]
+    anisotropy: u16,
+    #[arg(long, default_value_t = 0)]
+    msaa: u32,
+    #[arg(long)]
+    alpha_to_coverage: bool,
+    #[arg(long, default_value_t = 1.0)]
+    render_scale: f32,
+    #[arg(long, default_value_t = 0.0)]
+    sharpen: f32,
+    #[arg(long)]
+    ssao: bool,
+    #[arg(long)]
+    normal_maps: bool,
+    #[arg(long)]
+    foliage_cutout: bool,
+    #[arg(long)]
+    texture_pack: Option<PathBuf>,
 }
 
 fn parse_vec3(text: &str) -> Result<Vec3, Box<dyn Error>> {
@@ -103,6 +122,23 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     println!("scene: {} draws, {} triangles, bounds {:?}..{:?} in {:.1?}", scene.draws.len(), triangles, scene.bounds_min, scene.bounds_max, started.elapsed());
     let (width, height) = parse_size(&args.size)?;
     let mut headless = Headless::new(width, height)?;
+    if let Some(pack) = &args.texture_pack {
+        println!("pacote de texturas: {} texturas", killer_assets::texture_pack::set_texture_pack(pack)?);
+    }
+    let wanted = killer_render::video::Enhancements {
+        anisotropy: args.anisotropy,
+        multisample: args.msaa,
+        alpha_to_coverage: args.alpha_to_coverage,
+        render_scale: args.render_scale,
+        sharpen: args.sharpen,
+        ambient_occlusion: args.ssao,
+        normal_maps: args.normal_maps,
+        foliage_cutout: args.foliage_cutout,
+        ..Default::default()
+    };
+    if wanted != killer_render::video::Enhancements::default() {
+        println!("graphics options: {:?}", headless.set_enhancements(wanted));
+    }
     let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
     headless.renderer_mut().set_time(args.time);
     headless.renderer_mut().set_no_fractal_anim(options.no_fractal_anim);

@@ -200,7 +200,7 @@ impl UiRenderer {
         let depth_pipeline = make_pipeline(depth_state(), blend);
         let additive_pipeline = make_pipeline(None, additive_blend);
         let additive_depth_pipeline = make_pipeline(depth_state(), additive_blend);
-        let sampler = Self::sampler_descriptor(crate::video::TextureFiltering { trilinear: true, mipmaps: true }, false);
+        let sampler = Self::sampler_descriptor(crate::video::TextureFiltering { trilinear: true, mipmaps: true, anisotropy: 1 }, false);
         let sampler = device.create_sampler(&sampler);
         let screen_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ui screen"),
@@ -218,7 +218,7 @@ impl UiRenderer {
             pipeline, depth_pipeline, additive_pipeline, additive_depth_pipeline, premultiplied,
             texture_layout,
             sampler,
-            filtering: crate::video::TextureFiltering { trilinear: true, mipmaps: true },
+            filtering: crate::video::TextureFiltering { trilinear: true, mipmaps: true, anisotropy: 1 },
             mag_nearest: false,
             screen_buffer,
             screen_group,

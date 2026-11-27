@@ -46,6 +46,7 @@ struct GpuCorona {
     material: GpuMaterial,
     tile: usize,
 }
+const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const PALETTE_MATRICES: u64 = 256;
 /// The slots of the first material buffer. Every other one has as many as all before it.
 const MATERIAL_SLOTS: u32 = 1024;
@@ -211,6 +212,10 @@ const SHARED_INDEX_BYTES: u64 = 24 << 20;
 #[derive(Default)]
 struct UniformSlots {
     groups: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Whether a group binds the copied scene depth (`soft_particles`' translucent half) instead of the blank.
+    depths: Vec<bool>,
+    /// Whether a group binds the sun's shadow map instead of the blank (`Enhancements::sun_shadows`).
+    suns: Vec<bool>,
     next: usize,
 }
 
@@ -560,11 +565,21 @@ pub struct Renderer {
     samplers: [wgpu::Sampler; 4],
     texture_filtering: crate::video::TextureFiltering,
     color_format: wgpu::TextureFormat,
+    /// The sample count the scene is rendered with: `option_samples` or the enhancements' override, as far as the
+    /// scene's format supports it.
     sample_count: u32,
-    multisample_frame: Option<crate::video::MultisampleFrame>,
     /// The sky pass's own depth: on the Adreno X1 Vulkan driver, sky draws into the world's depth buffer left its
     /// low-resolution Z wrong for the next pass, and whole screen tiles of the world went missing for a frame.
     sky_depth: Option<((u32, u32), u32, wgpu::TextureView)>,
+    option_samples: u32,
+    /// `video::sample_count_mask` of `COLOR_FORMAT` and of the HDR scene format.
+    sample_masks: [u32; 2],
+    enhancements: crate::video::Enhancements,
+    scene_frame: Option<crate::video::SceneFrame>,
+    resampler: Option<crate::resample::Resampler>,
+    ambient_occlusion: Option<crate::ambient_occlusion::AmbientOcclusion>,
+    fxaa: Option<crate::fxaa::Fxaa>,
+    sharpen: Option<crate::sharpen::Sharpen>,
     draws: Vec<GpuDraw>,
     draw_runs: Vec<DrawRun>,
     bodies: Vec<GpuBody>,
@@ -611,6 +626,18 @@ pub struct Renderer {
     zone_buffer: wgpu::Buffer,
     env_buffer: wgpu::Buffer,
     uniform_slots: std::cell::RefCell<UniformSlots>,
+    /// The 1x1 depth that stands in for the scene depth in every group-0 bind group without one.
+    blank_depth: wgpu::TextureView,
+    /// The sun's shadow map (`Enhancements::sun_shadows`) and its comparison sampler; the map is created on first
+    /// use and a pooled group-0 bind group holds whichever of it and the blank the frame's passes asked for.
+    sun_map: Option<(wgpu::Texture, wgpu::TextureView)>,
+    sun_sampler: wgpu::Sampler,
+    /// Whether the pooled group-0 bind groups currently bind the shadow map at binding 4 or the blank; the pool
+    /// is dropped when that changes, which happens when `sun_shadows` turns on, off, or a night falls.
+    sun_bound: bool,
+    /// The single-sample copy of the scene depth the translucent half fades against, of the scene's size, when
+    /// `Enhancements::soft_particles` is on, and the size it was copied for.
+    soft_depth: Option<(wgpu::TextureView, (u32, u32))>,
     characters: Vec<Option<GpuCharacter>>,
     instances: Vec<DrawInstance>,
     object_bytes: Vec<u8>,
@@ -635,6 +662,7 @@ pub struct Renderer {
     pub(crate) ui: UiRenderer,
     world_text: UiRenderer,
     lines: crate::lines::LineRenderer,
+    lines_target: (wgpu::TextureFormat, u32),
     radar: radar_pass::RadarGpu,
     veil: crate::veil::VeilRenderer,
     veil_fade: VeilFade,
@@ -646,7 +674,7 @@ impl Renderer {
         let pipelines = Pipelines::new(&device, COLOR_FORMAT);
         let present = (color_format != COLOR_FORMAT).then(|| Present::new(&device, color_format));
         let textures = GpuTextures::new(&device, &queue);
-        let texture_filtering = crate::video::TextureFiltering { trilinear: true, mipmaps: true };
+        let texture_filtering = crate::video::TextureFiltering { trilinear: true, mipmaps: true, anisotropy: 1 };
         let samplers = stage_samplers(&device, texture_filtering);
         let zone_buffer = zone_buffer(&device, &[], 0);
         let env_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("environment"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -663,6 +691,31 @@ impl Renderer {
         let turn_buffer = turn_buffer(&device, FADE_CAPACITY);
         let radar = radar_pass::RadarGpu::new(&device);
         let veil = crate::veil::VeilRenderer::new(&device);
+        let sample_masks = [COLOR_FORMAT, HDR_FORMAT].map(|format| crate::video::sample_count_mask(None, &device, format));
+        let blank_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("profundidade vazia"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: crate::pipeline::DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&Default::default());
+        let sun_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("amostrador da sombra do sol"),
+            // The map stores the depth of what stood in front of the light: a receiver is lit where the stored
+            // texel is no closer than its own depth less the slope bias, hence this ordering for
+            // `textureSampleCompareLevel`.
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
         Self {
             device,
             queue,
@@ -672,8 +725,15 @@ impl Renderer {
             texture_filtering,
             color_format,
             sample_count: 1,
-            multisample_frame: None,
             sky_depth: None,
+            option_samples: 1,
+            sample_masks,
+            enhancements: Default::default(),
+            scene_frame: None,
+            resampler: None,
+            ambient_occlusion: None,
+            fxaa: None,
+            sharpen: None,
             draws: Vec::new(),
             draw_runs: Vec::new(),
             bodies: Vec::new(),
@@ -720,6 +780,11 @@ impl Renderer {
             zone_buffer,
             env_buffer,
             uniform_slots: Default::default(),
+            blank_depth,
+            sun_map: None,
+            sun_sampler,
+            sun_bound: false,
+            soft_depth: None,
             characters: Vec::new(),
             instances: Vec::new(),
             object_bytes: Vec::new(),
@@ -741,6 +806,7 @@ impl Renderer {
             present,
             postprocess: None,
             ui, world_text, lines,
+            lines_target: (COLOR_FORMAT, 1),
             radar,
             veil,
             veil_fade: Default::default(),
@@ -797,14 +863,14 @@ impl Renderer {
     pub fn set_postprocess(&mut self, settings: crate::postprocess::PostProcessSettings) -> Result<(), &'static str> {
         settings.validate()?;
         if settings.active() && !crate::postprocess::supported(&self.device) { return Err("postprocess target formats unavailable"); }
-        if settings.active() && self.sample_count != 1 { return Err("postprocess requires antialiasing disabled"); }
         if !settings.active() {
             self.set_scene_format(COLOR_FORMAT);
             if let Some(postprocess) = &mut self.postprocess { postprocess.settings = settings; }
+            self.sync_scene_targets();
             return Ok(());
         }
         self.present.get_or_insert_with(|| Present::new(&self.device, self.color_format));
-        let format = if settings.hdr { wgpu::TextureFormat::Rgba16Float } else { COLOR_FORMAT };
+        let format = if settings.hdr { HDR_FORMAT } else { COLOR_FORMAT };
         if self.postprocess.is_none() {
             self.postprocess = Some(crate::postprocess::PostProcess::new(&self.device, settings, self.time));
         } else if let Some(postprocess) = &mut self.postprocess { postprocess.set_settings(&self.device, settings); }
@@ -813,26 +879,73 @@ impl Renderer {
     }
 
     fn set_scene_format(&mut self, format: wgpu::TextureFormat) {
-        if self.pipelines.color_format() == format { return; }
         self.pipelines.set_color_format(&self.device, format);
-        self.lines.set_target(&self.device, format, self.sample_count);
+        self.sync_scene_targets();
     }
 
+    /// The client's own antialiasing option: 0 off, 1 two samples, 2 four.
     pub fn set_antialiasing(&mut self, adapter: &wgpu::Adapter, index: i32) -> Result<(), &'static str> {
         if index < 0 || index > crate::video::multisample_capability(adapter, &self.device) {
             return Err("unsupported multisample selection");
         }
-        let count = match index { 1 => 2, 2 => 4, _ => 1 };
-        if count != 1 && self.postprocess.as_ref().is_some_and(|postprocess| postprocess.settings.active()) { return Err("antialiasing requires postprocess disabled"); }
-        if count != self.sample_count {
-            self.pipelines.set_sample_count(&self.device, count);
-            self.ui.set_sample_count(&self.device, COLOR_FORMAT, count);
-            self.world_text.set_sample_count(&self.device, COLOR_FORMAT, count);
-            self.lines.set_target(&self.device, COLOR_FORMAT, count);
-            self.sample_count = count;
-            self.multisample_frame = None;
-        }
+        self.option_samples = match index { 1 => 2, 2 => 4, _ => 1 };
+        self.query_sample_counts(adapter);
+        self.sync_scene_targets();
         Ok(())
+    }
+
+    pub fn enhancements(&self) -> crate::video::Enhancements {
+        self.enhancements
+    }
+
+    /// Applies the options the original client does not have, and returns them as they took effect: out-of-range
+    /// values are clamped and a sample count the adapter cannot render falls back to the highest one it can.
+    pub fn set_enhancements(&mut self, adapter: &wgpu::Adapter, enhancements: crate::video::Enhancements) -> crate::video::Enhancements {
+        self.query_sample_counts(adapter);
+        let mut enhancements = enhancements.sanitized();
+        let supported = crate::video::highest_sample_count(self.sample_masks[0], enhancements.multisample);
+        enhancements.multisample = if supported > 1 { supported } else { 0 };
+        self.enhancements = enhancements;
+        self.set_texture_filtering(crate::video::TextureFiltering { anisotropy: enhancements.anisotropy, ..self.texture_filtering });
+        self.sync_scene_targets();
+        enhancements
+    }
+
+    fn query_sample_counts(&mut self, adapter: &wgpu::Adapter) {
+        self.sample_masks = [COLOR_FORMAT, HDR_FORMAT].map(|format| crate::video::sample_count_mask(Some(adapter), &self.device, format));
+    }
+
+    fn postprocess_active(&self) -> bool {
+        self.postprocess.as_ref().is_some_and(|postprocess| postprocess.settings.active())
+    }
+
+    /// Whether the interface is drawn into the multisampled scene and resolved with it, as it always was while
+    /// multisampling excluded everything else. Once the scene is post-processed, smoothed, sharpened, resampled,
+    /// shaded by the ambient occlusion or split for the soft particles, the interface goes over the finished frame
+    /// instead, against a copy of the scene's depth.
+    fn overlay_in_scene(&self) -> bool {
+        self.sample_count > 1 && !self.postprocess_active() && !self.enhancements.fxaa
+            && self.enhancements.sharpen == 0.0 && self.enhancements.render_scale == 1.0
+            && !self.enhancements.ambient_occlusion && !self.enhancements.soft_particles
+    }
+
+    /// Brings every pipeline in line with the targets the scene and the interface are about to be drawn into.
+    fn sync_scene_targets(&mut self) {
+        let format = self.pipelines.color_format();
+        let wanted = if self.enhancements.multisample != 0 { self.enhancements.multisample } else { self.option_samples };
+        let samples = crate::video::highest_sample_count(self.sample_masks[usize::from(format != COLOR_FORMAT)], wanted);
+        self.sample_count = samples;
+        self.pipelines.set_multisample(&self.device, samples, self.enhancements.alpha_to_coverage && samples > 1);
+        if self.lines_target != (format, samples) {
+            self.lines.set_target(&self.device, format, samples);
+            self.lines_target = (format, samples);
+        }
+        let overlay = if self.overlay_in_scene() { samples } else { 1 };
+        if overlay != self.pipelines.overlay_samples() {
+            self.pipelines.set_overlay_samples(&self.device, overlay);
+            self.ui.set_sample_count(&self.device, COLOR_FORMAT, overlay);
+            self.world_text.set_sample_count(&self.device, COLOR_FORMAT, overlay);
+        }
     }
 
     pub fn texture_filtering(&self) -> crate::video::TextureFiltering {
@@ -842,7 +955,7 @@ impl Renderer {
     pub fn set_texture_filtering(&mut self, filtering: crate::video::TextureFiltering) {
         if self.texture_filtering == filtering { return; }
         self.texture_filtering = filtering;
-        self.ui.set_texture_filtering(&self.device, filtering);
+        self.ui.set_texture_filtering(&self.device, crate::video::TextureFiltering { anisotropy: 1, ..filtering });
         self.samplers = stage_samplers(&self.device, filtering);
         self.refresh_materials();
     }
@@ -909,6 +1022,12 @@ impl Renderer {
         self.view_target = target;
     }
 
+    /// `lod_scale` multiplies the distances at which meshes switch level of detail, so the detailed ones stay farther
+    /// away. The draw-distance cut (`actor.range`) is not touched.
+    fn lod_ranges(&self, ranges: [f32; 2]) -> [f32; 2] {
+        [ranges[0] * self.enhancements.lod_scale, ranges[1] * self.enhancements.lod_scale]
+    }
+
     /// `RenderLevel`'s distance cut and `RenderStaticMesh`'s time reactor and LOD choice, all 2D from the pawn.
     fn actor_visible(&self, draw: &GpuDraw, eye: glam::Vec3) -> bool {
         let Some(actor) = draw.actor else { return true };
@@ -925,7 +1044,10 @@ impl Renderer {
         if !actor.ignored_range && distance >= actor.range {
             return false;
         }
-        actor.lod.is_none_or(|lod| lod_for(distance, lod.ranges[0], lod.ranges[1]) == lod.level)
+        actor.lod.is_none_or(|lod| {
+            let ranges = self.lod_ranges(lod.ranges);
+            lod_for(distance, ranges[0], ranges[1]) == lod.level
+        })
     }
 
     /// `RenderLevel` and `RenderStaticMesh` for every actor with a draw inside the frustum: the range band and LOD blend decide, per
@@ -939,17 +1061,17 @@ impl Renderer {
         let pawn = self.view_target.unwrap_or(eye);
         for draw in in_view.iter().map(|&index| &self.draws[index]) {
             let (Some(index), Some(actor)) = (draw.view, draw.actor) else { continue };
+            let lod = actor.lod.map(|lod| LodInput { ranges: self.lod_ranges(lod.ranges), blend: lod.blend });
             let Some(tile) = self.tiles.get_mut(draw.tile) else { continue };
             if !frustum.contains_sphere(draw.center, draw.radius) {
                 continue;
             }
+            let distance = ((actor.xy[0] - pawn.x).powi(2) + (actor.xy[1] - pawn.y).powi(2)).sqrt();
             let state = &mut tile.views[index];
             if state.stamp == self.frame_stamp {
                 continue;
             }
             state.stamp = self.frame_stamp;
-            let distance = ((actor.xy[0] - pawn.x).powi(2) + (actor.xy[1] - pawn.y).powi(2)).sqrt();
-            let lod = actor.lod.map(|lod| LodInput { ranges: lod.ranges, blend: lod.blend });
             state.levels = state.view.frame(FrameInput { distance, range: actor.range, ignored_range: actor.ignored_range, lod });
             state.slots = [NO_FADE; 3];
             for (level, entry) in state.levels.iter().enumerate() {
@@ -1407,7 +1529,7 @@ impl Renderer {
             *zone = scene.zones.get(id).copied().unwrap_or_default();
         }
         self.zone_buffer = zone_buffer(&self.device, &self.zones, 0);
-        self.uniform_slots.get_mut().groups.clear();
+        self.clear_group0_pool();
         let mut lightmaps = Vec::with_capacity(scene.lightmaps.len());
         for (index, group) in scene.lightmaps.iter().enumerate() {
             let layers: Vec<Arc<TextureData>> = group
@@ -1585,6 +1707,13 @@ impl Renderer {
     }
 
     fn gpu_material(&mut self, material: &Material, context: DrawContext, mask: Option<&str>, lightmap: Option<SharedView>, textures: &mut dyn TextureSource, skinned: bool) -> Option<GpuMaterial> {
+        let cutout;
+        let material = if self.enhancements.foliage_cutout && context.kind == DrawKind::StaticMesh && material.passes.iter().any(crate::pipeline::blended_cutout) {
+            cutout = crate::pipeline::foliage_cutout(material);
+            &cutout
+        } else {
+            material
+        };
         self.reserve_materials(material.passes.len() as u32);
         let mut passes = Vec::with_capacity(material.passes.len());
         for (index, pass) in material.passes.iter().enumerate() {
@@ -1933,10 +2062,152 @@ impl Renderer {
         })
     }
 
-    fn slot_group(&self, uniform: &CameraUniform) -> wgpu::BindGroup {
+    /// The single-sample depth of the scene's size, filled from the scene's depth before the translucent half of
+    /// the world pass draws. Ready for `RENDER_ATTACHMENT` (the copy writes into it) and `TEXTURE_BINDING`.
+    fn soft_depth_view(&mut self, size: (u32, u32)) -> wgpu::TextureView {
+        if self.soft_depth.as_ref().is_none_or(|(_, known)| *known != size) {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("profundidade da cena"),
+                size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::pipeline::DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            self.soft_depth = Some((view, size));
+            // The pooled group-0 bind groups hold the old copy; they are so few that rebuilding them is free.
+            self.clear_group0_pool();
+        }
+        match &self.soft_depth {
+            Some((view, _)) => view.clone(),
+            None => self.blank_depth.clone(),
+        }
+    }
+
+    /// The pooled group-0 bind groups are so few that dropping them outright, when what they bind changes (a tile's
+    /// zones, the soft depth, the sun's shadow map), is free.
+    fn clear_group0_pool(&mut self) {
+        let slots = self.uniform_slots.get_mut();
+        slots.groups.clear();
+        slots.depths.clear();
+        slots.suns.clear();
+        slots.next = 0;
+    }
+
+    /// The sun's shadow map of `Enhancements::sun_shadows`: the depth of what stands between the sun and the world
+    /// around the focus, from an ortho box along the sun direction covering `2 * sun_shadow::SUN_SHADOW_EXTENT`
+    /// across the viewer's pawn (else the view target, else the camera target). Drawn once per frame, before the
+    /// scene passes, out of the depth-only `sun_static`/`sun_skinned` pipelines. The returned light brings the
+    /// matrix the shading shaders look the receiver depth up by, through `EnvironmentUniform::sun_map`.
+    fn render_sun_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, environment: &Environment, camera: &Camera) -> Option<crate::sun_shadow::SunLight> {
+        if !self.enhancements.sun_shadows || environment.sun_brightness <= 0.0 || environment.sun_dir.z >= 0.0 {
+            return None;
+        }
+        let focus = self.viewer.map(|viewer| viewer.position).or(self.view_target).unwrap_or(camera.target);
+        let mut light = crate::sun_shadow::SunLight::new(focus, environment.sun_dir);
+        // The draws are kept as indices: the pool clearing below takes `self` mutable across both loops.
+        let shadow_meshes: Vec<usize> = self
+            .draws
+            .iter()
+            .enumerate()
+            .filter(|(_, draw)| {
+                // Opaque, not instanced, of the kinds the shading shaders shade by the sun, and only as much of
+                // their material as is not translucent or cut out: a foliage card would cast a solid rectangle.
+                draw.index_count != 0
+                    && draw.pass == Pass::Opaque
+                    && draw.instances.is_none()
+                    && matches!(draw.material.context.kind, DrawKind::StaticMesh | DrawKind::Bsp | DrawKind::Terrain)
+                    && draw.material.passes.iter().any(|pass| !pass.key.alpha_blend && !pass.key.alpha_test)
+                    && self.tile_visible(draw)
+                    && light.covers(draw.center, draw.radius)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let shadow_actors: Vec<usize> = self
+            .instances
+            .iter()
+            .enumerate()
+            .filter(|(_, instance)| self.characters.get(instance.character).is_some_and(Option::is_some))
+            .map(|(index, _)| index)
+            .collect();
+        if shadow_meshes.is_empty() && shadow_actors.is_empty() {
+            return None;
+        }
+        let side = crate::sun_shadow::SUN_SHADOW_MAP.min(self.device.limits().max_texture_dimension_2d);
+        if self.sun_map.is_none() {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("sombra do sol"),
+                size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::pipeline::DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            self.sun_map = Some((texture, view));
+            // The pooled group-0 bind groups still hold the blank at binding 4.
+            self.clear_group0_pool();
+        }
+        light.texel = 2.0 * crate::sun_shadow::SUN_SHADOW_EXTENT / side as f32;
+        let (_, sun_view) = self.sun_map.as_ref()?;
+        let group0 = self.slot_group(&CameraUniform { view_proj: light.view_proj.to_cols_array_2d(), view: light.view.to_cols_array_2d(), eye: light.eye.extend(1.0).to_array(), soft: [0.0; 4], relative_view_proj: CameraUniform::relative(light.view_proj, light.eye) }, None, false);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sombra do sol"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: sun_view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &group0, &[]);
+        pass.set_pipeline(&self.pipelines.sun_static);
+        let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
+        for index in &shadow_meshes {
+            let draw = &self.draws[*index];
+            if bound != Some((&draw.vertices, &draw.indices)) {
+                pass.set_vertex_buffer(0, draw.vertices.slice(..));
+                pass.set_index_buffer(draw.indices.slice(..), wgpu::IndexFormat::Uint32);
+                bound = Some((&draw.vertices, &draw.indices));
+            }
+            pass.draw_indexed(draw.first_index..draw.first_index + draw.index_count, draw.base_vertex, 0..1);
+        }
+        pass.set_pipeline(&self.pipelines.sun_skinned);
+        pass.set_bind_group(1, &self.object_buffers.bind_group, &[]);
+        bound = None;
+        for index in &shadow_actors {
+            let Some(character) = self.characters.get(self.instances[*index].character).and_then(Option::as_ref) else { continue };
+            if bound != Some((&character.vertices, &character.indices)) {
+                pass.set_vertex_buffer(0, character.vertices.slice(..));
+                pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
+                bound = Some((&character.vertices, &character.indices));
+            }
+            let object = self.instances[*index].object;
+            for section in character.sections.iter().filter(|section| !section.translucent) {
+                pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, object..object + 1);
+            }
+        }
+        drop(pass);
+        Some(light)
+    }
+
+    fn slot_group(&self, uniform: &CameraUniform, scene_depth: Option<&wgpu::TextureView>, sun: bool) -> wgpu::BindGroup {
         let mut slots = self.uniform_slots.borrow_mut();
-        if slots.next == slots.groups.len() {
+        let wanted = scene_depth.is_some();
+        let mut index = slots.next;
+        while index < slots.groups.len() && (slots.depths[index] != wanted || slots.suns[index] != sun) {
+            index += 1;
+        }
+        if index == slots.groups.len() {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("camera"), size: size_of::<CameraUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            let depth = scene_depth.unwrap_or(&self.blank_depth);
+            let map = self.sun_map.as_ref().map(|(_, view)| view).filter(|_| sun).unwrap_or(&self.blank_depth);
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("camera group"),
                 layout: &self.pipelines.group0_layout,
@@ -1944,23 +2215,39 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: self.env_buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: self.zone_buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(map) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sun_sampler) },
                 ],
             });
             slots.groups.push((buffer, group));
+            slots.depths.push(wanted);
+            slots.suns.push(sun);
         }
-        let (buffer, group) = &slots.groups[slots.next];
+        let (buffer, group) = &slots.groups[index];
         self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(uniform));
         let group = group.clone();
-        slots.next += 1;
+        slots.next = index + 1;
         group
     }
 
     fn group0(&self, camera: &Camera, aspect: f32) -> wgpu::BindGroup {
-        self.slot_group(&CameraUniform { view_proj: camera.view_proj(aspect).to_cols_array_2d(), view: camera.view().to_cols_array_2d(), eye: camera.eye.extend(1.0).to_array(), relative_view_proj: camera.relative_view_proj(aspect).to_cols_array_2d() })
+        self.camera_group0(camera, aspect, [0.0; 4], None, self.sun_bound)
+    }
+
+    /// Group 0 with the copied scene depth and the flag that turns the sprite fade on, for the translucent half of
+    /// the world pass.
+    fn translucent_group0(&self, camera: &Camera, aspect: f32, depth: &wgpu::TextureView) -> wgpu::BindGroup {
+        let soft = [1.0, camera.near, camera.far, crate::pipeline::SOFT_FADE_DISTANCE];
+        self.camera_group0(camera, aspect, soft, Some(depth), self.sun_bound)
+    }
+
+    fn camera_group0(&self, camera: &Camera, aspect: f32, soft: [f32; 4], depth: Option<&wgpu::TextureView>, sun: bool) -> wgpu::BindGroup {
+        self.slot_group(&CameraUniform { view_proj: camera.view_proj(aspect).to_cols_array_2d(), view: camera.view().to_cols_array_2d(), eye: camera.eye.extend(1.0).to_array(), soft, relative_view_proj: camera.relative_view_proj(aspect).to_cols_array_2d() }, depth, sun)
     }
 
     fn shadow_group0(&self, projection: &crate::shadow::Projection) -> wgpu::BindGroup {
-        self.slot_group(&CameraUniform { view_proj: projection.view_proj.to_cols_array_2d(), view: Mat4::IDENTITY.to_cols_array_2d(), eye: projection.camera.extend(1.0).to_array(), relative_view_proj: CameraUniform::relative(projection.view_proj, projection.camera) })
+        self.slot_group(&CameraUniform { view_proj: projection.view_proj.to_cols_array_2d(), view: Mat4::IDENTITY.to_cols_array_2d(), eye: projection.camera.extend(1.0).to_array(), soft: [0.0; 4], relative_view_proj: CameraUniform::relative(projection.view_proj, projection.camera) }, None, false)
     }
 
     fn shadow_material(&mut self, target: usize, projection: &crate::shadow::Projection) -> Option<GpuMaterial> {
@@ -2221,18 +2508,30 @@ impl Renderer {
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let present = self.present.take();
-        std::mem::swap(&mut self.multisample_frame, &mut target.multisample);
+        std::mem::swap(&mut self.scene_frame, &mut target.multisample);
         let particle_delta = self.particle_delta.replace(0.0);
         let (color, depth, size) = (target.color_view.clone(), target.depth_view.clone(), target.size);
         self.render_scene(&mut encoder, (&color, &depth), size, camera, environment, false);
         self.particle_delta = particle_delta;
-        std::mem::swap(&mut self.multisample_frame, &mut target.multisample);
+        std::mem::swap(&mut self.scene_frame, &mut target.multisample);
         self.present = present;
         self.queue.submit([encoder.finish()]);
         true
     }
 
-    fn render_scene(&mut self, encoder: &mut wgpu::CommandEncoder, (output, depth): (&wgpu::TextureView, &wgpu::TextureView), size: (u32, u32), camera: &Camera, environment: &Environment, overlay: bool) {
+    /// The scene is rasterised straight into the frame when nothing else is asked for. Otherwise it goes through
+    /// these steps, each one only when its option is on, and each writing where the next one reads:
+    /// multisampled and/or scaled scene targets -> resolve -> copy of the scene depth for the occlusion, or, before
+    /// the world pass's translucent half, for the soft particles -> resample to the output size -> ambient occlusion
+    /// composite -> HDR/glow -> FXAA -> contrast-adaptive sharpening. The interface is drawn last at the output size
+    /// (except in the `overlay_in_scene` case). A viewport render (`overlay` off) only ever multisamples. With
+    /// `soft_particles` on the world pass is split where the draws turn translucent: the solid half clears, then
+    /// the scene depth is copied to the soft particles' texture, and the translucent half loads colour and depth
+    /// and fades the sprites against the copy. With `sun_shadows` on (main view only) a first pass renders the
+    /// sun's shadow map — the opaque static geometry and the characters around the viewer's pawn, from an ortho
+    /// box along the sun direction — and only the sun term of static meshes and characters consults it; the
+    /// lightmapped terrain and BSP keep their own baked shadows.
+    fn render_scene(&mut self, encoder: &mut wgpu::CommandEncoder, (output, output_depth): (&wgpu::TextureView, &wgpu::TextureView), size: (u32, u32), camera: &Camera, environment: &Environment, overlay: bool) {
         self.update_projector_visibility();
         let dt = self.viewer.map_or((self.time - self.moving_time).max(0.0), |v| v.dt);
         if overlay {
@@ -2244,14 +2543,44 @@ impl Renderer {
         self.prepare_particles(camera, size.0 as f32 / size.1 as f32);
         let frame = self.present.as_mut().map(|present| present.frame_view(&self.device, size));
         let resolved_color = frame.as_ref().unwrap_or(output);
+        let enhancements = if overlay { self.enhancements } else { Default::default() };
+        let fxaa_input = enhancements.fxaa.then(|| self.fxaa.get_or_insert_with(|| crate::fxaa::Fxaa::new(&self.device)).input(&self.device, size));
+        let sharpen_input = (enhancements.sharpen > 0.0)
+            .then(|| self.sharpen.get_or_insert_with(|| crate::sharpen::Sharpen::new(&self.device)).input(&self.device, size));
+        // Whatever used to write `resolved_color` last writes into the sharpening input instead, and the sharpening
+        // pass writes `resolved_color` afterwards.
+        let sharpened = sharpen_input.as_ref().unwrap_or(resolved_color);
+        let display_color = fxaa_input.as_ref().unwrap_or(sharpened);
         let post_input = self.postprocess.as_mut().filter(|postprocess| postprocess.settings.active()).map(|postprocess| postprocess.input(&self.device, size));
-        let scene_color = post_input.as_ref().unwrap_or(resolved_color);
-        if self.sample_count > 1 && self.multisample_frame.as_ref().is_none_or(|frame| frame.size != size) {
-            self.multisample_frame = Some(crate::video::MultisampleFrame::new(&self.device, size, self.sample_count));
+        let scene_color = post_input.as_ref().unwrap_or(display_color);
+        let scene_format = self.pipelines.color_format();
+        // With the ambient occlusion the scene depth is read back as a texture even when nothing else would ask for
+        // it: the effect is estimated from a copy of it and multiplied into the scene colour. The soft particles
+        // need the same kind of copy, taken in the middle of the world pass, at the scene's own resolution.
+        let ao_depth = enhancements.ambient_occlusion.then(|| {
+            let ao = self.ambient_occlusion.get_or_insert_with(|| crate::ambient_occlusion::AmbientOcclusion::new(&self.device));
+            ao.depth_target(&self.device, size, scene_format)
+        });
+        let soft = enhancements.soft_particles;
+        let scaled = enhancements.render_scale != 1.0;
+        let scene_size = if scaled { crate::video::scaled_size(size, enhancements.render_scale, self.device.limits().max_texture_dimension_2d) } else { size };
+        let overlay_in_scene = overlay && self.overlay_in_scene();
+        let offscreen = self.sample_count > 1 || scaled || ao_depth.is_some() || soft;
+        if offscreen {
+            let key = crate::video::SceneFrameKey {
+                size: scene_size,
+                samples: self.sample_count,
+                format: scene_format,
+                sampled: scaled || ao_depth.is_some() || soft,
+                depth_sampled: (overlay && !overlay_in_scene) || ao_depth.is_some() || soft,
+            };
+            if self.scene_frame.as_ref().is_none_or(|frame| frame.key != key) {
+                self.scene_frame = Some(crate::video::SceneFrame::new(&self.device, key));
+            }
         }
-        let multisample = self.multisample_frame.as_ref().map(|frame| (frame.color.clone(), frame.depth.clone()));
-        let color = multisample.as_ref().map_or(scene_color, |frame| &frame.0);
-        let depth = multisample.as_ref().map_or(depth, |frame| &frame.1);
+        let scene_frame = self.scene_frame.as_ref().filter(|_| offscreen).map(|frame| (frame.color.clone(), frame.depth.clone(), frame.resolved.clone()));
+        let color = scene_frame.as_ref().map_or(scene_color, |frame| &frame.0);
+        let depth = scene_frame.as_ref().map_or(output_depth, |frame| &frame.1);
         self.sky = environment.sky;
         self.sky_hour = environment.hour;
         let fog = self.fog_frame(environment, camera.eye);
@@ -2271,8 +2600,32 @@ impl Renderer {
         self.animate_materials(&in_view);
         let mut env_uniform: EnvironmentUniform = environment.into();
         env_uniform.fog_color = [fog.values.color[0], fog.values.color[1], fog.values.color[2], if fog.enabled { 1.0 } else { 0.0 }];
-        env_uniform.fog_range = [fog.values.start, fog.values.end, 0.0, 0.0];
+        // The third lane is the pixel-lights flag: point lights on characters are summed per pixel instead of per
+        // vertex. The radar zeroes `fog_range` for its own copy, so it keeps the per-vertex look.
+        env_uniform.fog_range = [fog.values.start, fog.values.end, f32::from(self.enhancements.pixel_lights), 0.0];
         self.last_fog = Some(fog);
+        // The sun's shadow map, before the scene passes read it: only the main view carries the enhancements (a
+        // viewport render takes the default ones), and the map must not run for a sun already down or dead.
+        let sun = (overlay && self.enhancements.sun_shadows).then(|| self.render_sun_shadows(encoder, environment, camera)).flatten();
+        let sun_bound = sun.is_some();
+        if sun_bound != self.sun_bound {
+            // The pooled group-0 bind groups hold whichever of the shadow map and the blank the last frame bound.
+            self.clear_group0_pool();
+            self.sun_bound = sun_bound;
+        }
+        match &sun {
+            Some(light) => {
+                env_uniform.sun_map = light.view_proj.to_cols_array_2d();
+                env_uniform.sun_shadow = crate::sun_shadow::sun_shadow_params();
+            }
+            None => {
+                env_uniform.sun_map = glam::Mat4::IDENTITY.to_cols_array_2d();
+                env_uniform.sun_shadow = [0.0; 4];
+            }
+        }
+        // The texture-relief flag: only the main view carries the enhancements (a viewport render takes the default
+        // ones), and the radar zeroes the lane again for its own copy.
+        env_uniform.bump = [f32::from(overlay && self.enhancements.normal_maps), 0.0, 0.0, 0.0];
         self.queue.write_buffer(&self.env_buffer, 0, bytemuck::bytes_of(&env_uniform));
         self.uniform_slots.get_mut().next = 0;
         if !skipped("shadows") {
@@ -2284,6 +2637,8 @@ impl Renderer {
             _ => wgpu::Color { r: f64::from(CLEAR_RGBA[0]) / 255.0, g: f64::from(CLEAR_RGBA[1]) / 255.0, b: f64::from(CLEAR_RGBA[2]) / 255.0, a: 1.0 },
         };
         self.update_actor_views(&in_view, &frustum, camera.eye);
+        // The soft particles' depth copy, before the draws of the frame borrow the renderer's tables.
+        let soft_copy = soft.then(|| self.soft_depth_view(scene_size));
         let particles = self.particle_actors.iter().flat_map(|actor| actor.draws.iter().flatten());
         let particles = particles.filter(|draw| draw.index_count != 0 && self.tile_visible(draw));
         let draws = in_view.iter().map(|&index| &self.draws[index]).chain(particles);
@@ -2292,11 +2647,12 @@ impl Renderer {
         let mut sky_zones: Vec<u32> = sky.iter().map(|draw| draw.zone).chain(self.bodies.iter().filter(|body| self.tiles.get(body.tile).is_none_or(|tile| tile.visible)).map(|body| body.zone)).collect();
         sky_zones.sort_unstable();
         sky_zones.dedup();
-        let samples = if multisample.is_some() { self.sample_count } else { 1 };
-        if !sky_zones.is_empty() && self.sky_depth.as_ref().is_none_or(|(at, count, _)| *at != size || *count != samples) {
+        // The sky's depth matches the colour target it draws into: the scene frame when offscreen, else the output.
+        let (sky_size, samples) = if offscreen { (scene_size, self.sample_count) } else { (size, 1) };
+        if !sky_zones.is_empty() && self.sky_depth.as_ref().is_none_or(|(at, count, _)| *at != sky_size || *count != samples) {
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("sky depth"),
-                size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: sky_size.0.max(1), height: sky_size.1.max(1), depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: samples,
                 dimension: wgpu::TextureDimension::D2,
@@ -2304,10 +2660,10 @@ impl Renderer {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
-            self.sky_depth = Some((size, samples, texture.create_view(&wgpu::TextureViewDescriptor::default())));
+            self.sky_depth = Some((sky_size, samples, texture.create_view(&wgpu::TextureViewDescriptor::default())));
         }
         if !sky_zones.is_empty() && !skipped("sky") && let Some((_, _, sky_depth)) = &self.sky_depth {
-            let mut pass = begin_pass(encoder, "sky", color, sky_depth, color_load);
+            let mut pass = begin_pass(encoder, "sky", color, sky_depth, color_load, wgpu::LoadOp::Clear(1.0));
             for zone in sky_zones {
                 let sky_view = sky_camera(camera, glam::Vec3::from(self.zone(zone).sky_location));
                 let group0 = self.group0(&sky_view, aspect);
@@ -2320,27 +2676,140 @@ impl Renderer {
             }
             color_load = wgpu::LoadOp::Load;
         }
-        let group0 = self.group0(camera, aspect);
-        // Everything on top of the world goes to its pass as well: four more passes over the whole screen for a few quads
-        // cost time on tiled GPUs, and the Adreno X1 has hung between the world and the first of them
-        let mut pass = begin_pass(encoder, "world", color, depth, color_load).forget_lifetime();
-        pass.set_bind_group(0, &group0, &[]);
         let visible = world.into_iter().filter(|draw| self.sector_visible(draw, &frustum, camera.eye));
         let (solid, translucent) = ordered(visible, camera.eye, |draw| self.fading(draw));
+        let group0 = self.group0(camera, aspect);
+        // Without a step between the world and the interface everything on top of the world goes to its pass as well: four
+        // more passes over the whole screen for a few quads cost time on tiled GPUs, and the Adreno X1 has hung between
+        // the world and the first of them
+        let pass = match soft_copy.as_ref() {
+            Some(copy) => {
+                // The solid half clears; then the scene depth is copied at the scene's own resolution, and the
+                // translucent half loads colour and depth and fades the sprites against the copy.
+                let mut pass = begin_pass(encoder, "solid world", color, depth, color_load, wgpu::LoadOp::Clear(1.0));
+                pass.set_bind_group(0, &group0, &[]);
+                self.draw_solid_half(&mut pass, &solid, &in_view, scene_size, camera, aspect);
+                drop(pass);
+                let resampler = self.resampler.get_or_insert_with(|| crate::resample::Resampler::new(&self.device));
+                resampler.depth(&self.device, encoder, crate::resample::DepthCopyArgs { source: depth, target: copy, multisampled: self.sample_count > 1, near: camera.near, far: camera.far });
+                let group0 = self.translucent_group0(camera, aspect, copy);
+                let mut pass = begin_pass(encoder, "translucent world", color, depth, wgpu::LoadOp::Load, wgpu::LoadOp::Load).forget_lifetime();
+                pass.set_bind_group(0, &group0, &[]);
+                self.draw_translucent_tail(&mut pass, &translucent, scene_size, camera, aspect);
+                pass
+            }
+            None => {
+                let mut pass = begin_pass(encoder, "world", color, depth, color_load, wgpu::LoadOp::Clear(1.0)).forget_lifetime();
+                pass.set_bind_group(0, &group0, &[]);
+                self.draw_solid_half(&mut pass, &solid, &in_view, scene_size, camera, aspect);
+                self.draw_translucent_tail(&mut pass, &translucent, scene_size, camera, aspect);
+                pass
+            }
+        };
+        let overlay_drawn = overlay && !skipped("ui");
+        let veil = if overlay_drawn { self.veil_fade.advance(self.veil_target, dt) } else { None };
+        let direct = overlay_in_scene || !(offscreen || post_input.is_some() || fxaa_input.is_some() || sharpen_input.is_some());
+        let separate = !direct || veil.is_some_and(|veil| veil[3] > 0.0);
+        let mut world_pass = (!separate).then_some(pass);
+        if overlay_drawn && direct {
+            self.draw_overlay(encoder, world_pass.take(), (color, depth), size, veil, &env_uniform);
+        }
+        drop(world_pass);
+        if let Some(target) = &ao_depth {
+            let resampler = self.resampler.get_or_insert_with(|| crate::resample::Resampler::new(&self.device));
+            resampler.depth(&self.device, encoder, crate::resample::DepthCopyArgs { source: depth, target, multisampled: self.sample_count > 1, near: camera.near, far: camera.far });
+        }
+        if let Some((_, _, resolved)) = &scene_frame {
+            if self.sample_count > 1 {
+                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("video resolve"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: color, resolve_target: Some(resolved.as_ref().unwrap_or(scene_color)), depth_slice: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
+            }
+            // With the occlusion on, or the soft particles having kept the scene in its own targets, the scene
+            // colour reaches `scene_color` through the copy even when nothing is scaled, and the composite that
+            // follows multiplies it in place.
+            if scaled || ao_depth.is_some() || soft {
+                let resampler = self.resampler.get_or_insert_with(|| crate::resample::Resampler::new(&self.device));
+                resampler.color(&self.device, encoder, (resolved.as_ref().unwrap_or(color), scene_size), (scene_color, size), scene_format);
+            }
+        }
+        if let Some(ao) = self.ambient_occlusion.as_mut()
+            && ao_depth.is_some()
+        {
+            ao.render(&self.device, encoder, camera, aspect, scene_format, scene_color);
+        }
+        if post_input.is_some() && !skipped("post") && let Some(postprocess) = &mut self.postprocess {
+            postprocess.render(&self.device, encoder, display_color, self.time, self.texture_filtering.trilinear);
+        }
+        if fxaa_input.is_some() && let Some(fxaa) = &self.fxaa {
+            fxaa.render(encoder, sharpened);
+        }
+        if sharpen_input.is_some() && let Some(sharpen) = &self.sharpen {
+            sharpen.render(&self.device, encoder, enhancements.sharpen, resolved_color);
+        }
+        if overlay_drawn && !direct {
+            if scene_frame.is_some() {
+                let resampler = self.resampler.get_or_insert_with(|| crate::resample::Resampler::new(&self.device));
+                resampler.depth(&self.device, encoder, crate::resample::DepthCopyArgs { source: depth, target: output_depth, multisampled: self.sample_count > 1, near: camera.near, far: camera.far });
+            }
+            self.draw_overlay(encoder, None, (resolved_color, output_depth), size, veil, &env_uniform);
+        }
+        if let Some(present) = &self.present {
+            present.blit(encoder, output);
+        }
+        if overlay {
+            self.tick_actor_views(dt);
+        }
+    }
+
+    /// World labels, the interface and the radar, over a frame of `COLOR_FORMAT` and its depth: in the open `pass` of the
+    /// world, or in one of their own behind the veil.
+    fn draw_overlay(&mut self, encoder: &mut wgpu::CommandEncoder, pass: Option<wgpu::RenderPass<'static>>, (color, depth): (&wgpu::TextureView, &wgpu::TextureView), size: (u32, u32), veil: Option<crate::veil::Veil>, environment: &EnvironmentUniform) {
+        let mut pass = match pass {
+            Some(pass) => pass,
+            None => {
+                self.veil.draw(&self.device, &self.queue, encoder, color, (COLOR_FORMAT, self.pipelines.overlay_samples()), veil);
+                begin_pass(encoder, "interface", color, depth, wgpu::LoadOp::Load, wgpu::LoadOp::Load).forget_lifetime()
+            }
+        };
+        let pass = &mut pass;
+        let screen_size = self.screen_size.unwrap_or(size);
+        self.world_text.draw_part(pass, &self.queue, (screen_size, size), true, 0..usize::MAX, 1.0);
+        let ui_size = self.ui_size.unwrap_or(screen_size);
+        let snap = size.0 as f32 / ui_size.0.max(1) as f32;
+        self.ui.set_mag_nearest(&self.device, snap > 1.0 && (snap - snap.round()).abs() < 0.001);
+        let radar_batch = self.ui.radar_batch();
+        self.ui.draw_part(pass, &self.queue, (ui_size, size), true, 0..radar_batch, snap);
+        self.render_radar(pass, size, environment);
+        self.ui.draw_part(pass, &self.queue, (ui_size, size), true, radar_batch..usize::MAX, snap);
+    }
+
+    /// The first half of the world pass: the solid draws, the shadows on them and the solid characters.
+    fn draw_solid_half(&self, pass: &mut wgpu::RenderPass<'_>, solid: &[&GpuDraw], in_view: &[usize], size: (u32, u32), camera: &Camera, aspect: f32) {
         if !skipped("world") {
-            self.draw_all(&mut pass, &solid);
+            self.draw_all(pass, solid);
         }
         if !skipped("projectors") {
-            self.draw_shadow_projectors(&mut pass, &in_view, camera.view_proj(aspect), size);
+            self.draw_shadow_projectors(pass, in_view, camera.view_proj(aspect), size);
         }
         if !skipped("characters") {
-            self.draw_characters(&mut pass, false, camera.eye);
+            self.draw_characters(pass, false, camera.eye);
         }
+    }
+
+    /// The second half of the world pass: the translucent draws, the translucent characters, the coronas, the lines and
+    /// the lens flare, after the solid half (in the same pass, or in the split one `soft_particles` draws them in).
+    fn draw_translucent_tail(&self, pass: &mut wgpu::RenderPass<'_>, translucent: &[&GpuDraw], size: (u32, u32), camera: &Camera, aspect: f32) {
         if !skipped("translucent") {
-            self.draw_all(&mut pass, &translucent);
+            self.draw_all(pass, translucent);
         }
         if !skipped("characters") {
-            self.draw_characters(&mut pass, true, camera.eye);
+            self.draw_characters(pass, true, camera.eye);
         }
         for corona in self.coronas.iter().filter(|c| !skipped("coronas") && c.state.fade > 0.0 && self.tiles.get(c.tile).is_some_and(|t| t.visible)) {
             self.queue.write_buffer(&corona.vertices, 0, bytemuck::cast_slice(&crate::coronas::quad(&corona.light, camera, aspect, corona.state.fade)));
@@ -2354,52 +2823,9 @@ impl Renderer {
                 pass.draw_indexed(0..6, 0, 0..1);
             }
         }
-        self.lines.draw(&mut pass, &self.queue, camera.relative_view_proj(aspect), camera.eye);
+        self.lines.draw(pass, &self.queue, camera.relative_view_proj(aspect), camera.eye);
         if !skipped("flare") {
-            self.draw_lens_flare(&mut pass, size, camera, aspect);
-        }
-        let overlay_drawn = overlay && !skipped("ui");
-        let veil = if overlay_drawn { self.veil_fade.advance(self.veil_target, dt) } else { None };
-        let separate = post_input.is_some() || veil.is_some_and(|veil| veil[3] > 0.0);
-        let mut pass = (!separate).then_some(pass);
-        if post_input.is_some() && !skipped("post") && let Some(postprocess) = &mut self.postprocess {
-            postprocess.render(&self.device, encoder, resolved_color, self.time, self.texture_filtering.trilinear);
-        }
-        let ui_color = if post_input.is_some() { resolved_color } else { color };
-        if overlay_drawn {
-            self.veil.draw(&self.device, &self.queue, encoder, ui_color, (COLOR_FORMAT, self.sample_count), veil);
-            let screen_size = self.screen_size.unwrap_or(size);
-            let pass = pass.get_or_insert_with(|| encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("interface"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: ui_color, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }, depth_slice: None })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
-                ..Default::default()
-            }).forget_lifetime());
-            self.world_text.draw_part(pass, &self.queue, (screen_size, size), true, 0..usize::MAX, 1.0);
-            let ui_size = self.ui_size.unwrap_or(screen_size);
-            let snap = size.0 as f32 / ui_size.0.max(1) as f32;
-            self.ui.set_mag_nearest(&self.device, snap > 1.0 && (snap - snap.round()).abs() < 0.001);
-            let radar_batch = self.ui.radar_batch();
-            self.ui.draw_part(pass, &self.queue, (ui_size, size), true, 0..radar_batch, snap);
-            self.render_radar(pass, size, &env_uniform);
-            self.ui.draw_part(pass, &self.queue, (ui_size, size), true, radar_batch..usize::MAX, snap);
-        }
-        drop(pass);
-        if multisample.is_some() {
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("video resolve"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: color, resolve_target: Some(resolved_color), depth_slice: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                ..Default::default()
-            });
-        }
-        if let Some(present) = &self.present {
-            present.blit(encoder, output);
-        }
-        if overlay {
-            self.tick_actor_views(dt);
+            self.draw_lens_flare(pass, size, camera, aspect);
         }
     }
 
@@ -2439,7 +2865,7 @@ impl Renderer {
         let Some(sun) = self.sun_pixel(camera, aspect, size) else { return };
         let (width, height) = (size.0 as f32, size.1 as f32);
         let quads = lens_flare(sun, width, height, &self.flares.iter().map(|flare| flare.flare.clone()).collect::<Vec<_>>());
-        let group0 = self.slot_group(&CameraUniform { view_proj: pixel_projection(width, height).to_cols_array_2d(), view: Mat4::IDENTITY.to_cols_array_2d(), eye: [0.0, 0.0, 0.0, 1.0], relative_view_proj: pixel_projection(width, height).to_cols_array_2d() });
+        let group0 = self.slot_group(&CameraUniform { view_proj: pixel_projection(width, height).to_cols_array_2d(), view: Mat4::IDENTITY.to_cols_array_2d(), eye: [0.0, 0.0, 0.0, 1.0], soft: [0.0; 4], relative_view_proj: pixel_projection(width, height).to_cols_array_2d() }, None, false);
         let drawn = || self.flares.iter().zip(&quads).filter(|(_, quad)| flare_visible(quad));
         for (flare, quad) in drawn() {
             self.queue.write_buffer(&flare.vertices, 0, bytemuck::cast_slice(&flare_quad(*quad)));
@@ -2631,11 +3057,11 @@ fn fade_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor { label: Some("actor alpha"), size: (capacity * size_of::<f32>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
 }
 
-fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str, color: &'a wgpu::TextureView, depth: &'a wgpu::TextureView, color_load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'a> {
+fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str, color: &'a wgpu::TextureView, depth: &'a wgpu::TextureView, color_load: wgpu::LoadOp<wgpu::Color>, depth_load: wgpu::LoadOp<f32>) -> wgpu::RenderPass<'a> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: color, resolve_target: None, ops: wgpu::Operations { load: color_load, store: wgpu::StoreOp::Store }, depth_slice: None })],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }),
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: depth_load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
         ..Default::default()
     })
 }
