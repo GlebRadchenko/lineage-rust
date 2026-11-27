@@ -15,6 +15,8 @@ pub const EXTENSION: &str = "dds";
 struct Pack {
     root: PathBuf,
     names: HashSet<String>,
+    /// See `revision`.
+    revision: u64,
     /// `package.name` to the one file stem of that package with that object name, or `None` where several groups
     /// hold a texture of the name and a reference without a group cannot tell them apart.
     by_name: HashMap<String, Option<String>>,
@@ -28,14 +30,19 @@ fn short_name(stem: &str) -> Option<String> {
 }
 
 impl Pack {
+    #[cfg(test)]
     fn new(root: PathBuf, names: HashSet<String>) -> Self {
+        Self::with_revision(root, names, 0)
+    }
+
+    fn with_revision(root: PathBuf, names: HashSet<String>, revision: u64) -> Self {
         let mut by_name: HashMap<String, Option<String>> = HashMap::new();
         for stem in &names {
             if let Some(short) = short_name(stem) {
                 by_name.entry(short).and_modify(|known| *known = None).or_insert_with(|| Some(stem.clone()));
             }
         }
-        Self { root, names, by_name }
+        Self { root, names, by_name, revision }
     }
 
     /// The file stem that answers an object path: the path itself, or, for a path without a group, the only file
@@ -73,20 +80,48 @@ pub fn file_stem(path: &str) -> String {
     path.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect()
 }
 
+/// A number that is another one for another pack: its folder and the name, size and time of writing of every
+/// file in it. Never 0, which stands for no pack at all.
+fn revision_of(root: &Path, mut files: Vec<(String, u64, u128)>) -> u64 {
+    files.sort_unstable();
+    let mut bytes = root.to_string_lossy().into_owned().into_bytes();
+    for (name, size, modified) in files {
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&size.to_le_bytes());
+        bytes.extend_from_slice(&modified.to_le_bytes());
+    }
+    crate::cache::fnv1a(&bytes).max(1)
+}
+
 /// Makes `root` the process's texture pack and returns how many textures it holds. Only the first call takes effect.
 pub fn set_texture_pack(root: &Path) -> std::io::Result<usize> {
     let mut names = HashSet::new();
+    let mut files = Vec::new();
     for entry in std::fs::read_dir(root)? {
-        let path = entry?.path();
+        let entry = entry?;
+        let path = entry.path();
         if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION))
             && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
         {
-            names.insert(stem.to_lowercase());
+            let stem = stem.to_lowercase();
+            let metadata = entry.metadata().ok();
+            let modified = metadata.as_ref().and_then(|metadata| metadata.modified().ok());
+            let modified = modified.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+            files.push((stem.clone(), metadata.map_or(0, |metadata| metadata.len()), modified.map_or(0, |time| time.as_nanos())));
+            names.insert(stem);
         }
     }
     let count = names.len();
-    let _ = PACK.set(Pack::new(root.to_owned(), names));
+    let revision = revision_of(root, files);
+    let _ = PACK.set(Pack::with_revision(root.to_owned(), names, revision));
     Ok(count)
+}
+
+/// What tells one state of the process's texture pack from another, 0 without a pack: what was built from
+/// textures (a cached scene) is stale when this is no longer what it was built with.
+pub fn revision() -> u64 {
+    PACK.get().map_or(0, |pack| pack.revision)
 }
 
 pub fn active() -> bool {
@@ -106,6 +141,22 @@ pub(crate) fn load(path: &str) -> Option<TextureData> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_revision_of_a_pack_changes_with_any_of_its_files() {
+        let files = |list: &[(&str, u64, u128)]| list.iter().map(|(name, size, modified)| (name.to_string(), *size, *modified)).collect::<Vec<_>>();
+        let root = Path::new("pack");
+        let base = revision_of(root, files(&[("a.x", 10, 100), ("b.y", 20, 200)]));
+        assert_ne!(base, 0);
+        // The order the folder was listed in does not matter.
+        assert_eq!(revision_of(root, files(&[("b.y", 20, 200), ("a.x", 10, 100)])), base);
+        // One more file, another size, another time of writing, another folder: another pack.
+        assert_ne!(revision_of(root, files(&[("a.x", 10, 100), ("b.y", 20, 200), ("c.z", 1, 1)])), base);
+        assert_ne!(revision_of(root, files(&[("a.x", 11, 100), ("b.y", 20, 200)])), base);
+        assert_ne!(revision_of(root, files(&[("a.x", 10, 101), ("b.y", 20, 200)])), base);
+        assert_ne!(revision_of(Path::new("other"), files(&[("a.x", 10, 100), ("b.y", 20, 200)])), base);
+        assert_ne!(revision_of(root, Vec::new()), 0);
+    }
 
     #[test]
     fn file_stems_are_lower_case_and_safe_as_file_names() {

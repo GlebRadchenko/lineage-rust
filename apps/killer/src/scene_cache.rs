@@ -3,13 +3,21 @@ use killer_assets::client::Client;
 use std::time::UNIX_EPOCH;
 
 pub fn stamp(client: &mut Client, raw: &[u8]) -> SourceStamp {
-    with_revision(client, raw, env!("KILLER_GIT_HASH"))
+    with_pack(client, raw, env!("KILLER_GIT_HASH"), killer_assets::texture_pack::revision())
 }
 
+#[cfg(test)]
 fn with_revision(client: &mut Client, raw: &[u8], revision: &str) -> SourceStamp {
+    with_pack(client, raw, revision, 0)
+}
+
+/// `pack` is `texture_pack::revision()`: the cache holds the scene's textures, and those of another state of the
+/// texture pack (none, half built, rebuilt) are not the ones to show.
+fn with_pack(client: &mut Client, raw: &[u8], revision: &str, pack: u64) -> SourceStamp {
     let mut stamp = SourceStamp::of(raw);
-    stamp.include(b"scene-cache-context-v1");
+    stamp.include(b"scene-cache-context-v2");
     stamp.include(revision.as_bytes());
+    stamp.include(&pack.to_le_bytes());
     for name in ["option.ini", "l2.ini", "env.int"] {
         stamp.include(name.as_bytes());
         match client.read_system_text(name) {
@@ -62,6 +70,24 @@ mod tests {
         assert_eq!(with_revision(&mut client, b"map", "build-a"), stamp);
         std::fs::write(&package, b"updated-resource").unwrap();
         assert!(cache.read(&map, &with_revision(&mut client, b"map", "build-a")).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cache_rejects_another_state_of_the_texture_pack() {
+        // The cache holds the textures a scene was built with: one written before a texture reached the pack
+        // kept showing the client's own for as long as nothing else changed.
+        let root = std::env::temp_dir().join(format!("killer-scene-pack-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("system")).unwrap();
+        let mut client = Client::open(&root).unwrap();
+        let map = root.join("map.unr");
+        let cache = SceneCache::at(root.join("cache"));
+        let scene = CachedScene { scene: Scene::default(), textures: Vec::new(), alpha_maps: Vec::new() };
+        let without = with_pack(&mut client, b"map", "build-a", 0);
+        cache.write(&map, &without, &scene).unwrap();
+        assert_eq!(cache.read(&map, &with_pack(&mut client, b"map", "build-a", 0)), Some(scene));
+        assert!(cache.read(&map, &with_pack(&mut client, b"map", "build-a", 7)).is_none());
+        assert_ne!(with_pack(&mut client, b"map", "build-a", 7), with_pack(&mut client, b"map", "build-a", 8));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
