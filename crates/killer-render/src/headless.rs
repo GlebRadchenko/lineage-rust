@@ -1947,6 +1947,59 @@ mod tests {
         assert_eq!(gpu.render(&camera(), &env).unwrap(), baseline);
     }
 
+    // The sun's shadow pass and the lens flare's pass both take their camera uniform from the pooled group-0 slots
+    // with the flags `(no scene depth, no shadow map)`. The pool is rewound to its first slot before the sun's pass,
+    // so the flare, later in the same frame, must land on a different one: were the rewind to run after the sun's
+    // pass instead, the flare would be given the very buffer the sun's pass already bound and its write would
+    // replace the sun's camera for the whole submission, leaving the shadow map of that frame empty.
+    #[test]
+    fn the_lens_flare_camera_request_does_not_replace_the_sun_shadow_pass_camera() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let env = noon();
+        let sky_location = [100_000.0, 0.0, 0.0];
+        let mut scene = Scene { zones: vec![ZoneLighting::default(), ZoneLighting { is_sky: true, sky_location, ..ZoneLighting::default() }], ..Default::default() };
+        scene.draws.push(draw_of(quad_vertices([0.0; 4], [0.0; 2]), DrawKind::StaticMesh, true, "", 0));
+        scene.draws.push(blocker_between_the_sun(500.0, 0.6)(&env));
+        // The noon sun sits behind this camera (`sun_body` points into -y), so the sun body borrows a negative
+        // radius to put its sprite in front of it: only `sun_pixel`'s yes matters, to fire the flare's request. A
+        // scale of 0 makes every flare quad degenerate, so the flare's own pixels cannot touch the frame.
+        let material = killer_assets::scene::sky::body_material("Sun");
+        scene.sky_bodies.push(killer_assets::scene::sky::SkyBodyDraw { kind: killer_assets::scene::sky::BodyKind::Sun, env_type: 0, origin: sky_location, radius: -350.0, half_width_per_scale: 128.0, material, zone: 1 });
+        scene.flares.push(killer_assets::scene::sky::Flare { texture: String::new(), offset: 0.0, scale: 0.0 });
+        gpu.upload(&scene, &mut White);
+        // The flare may ask for its camera only on the frame under test: an earlier request would park a pooled
+        // slot of its flags that the flare then keeps reusing, out of the sun's reach.
+        gpu.renderer_mut().set_lens_flare_clear(false);
+        let baseline = gpu.render(&camera(), &env).unwrap();
+        gpu.set_enhancements(Enhancements { sun_shadows: true, ..Default::default() });
+        // Two frames with the sun's pass but without the flare steady the pool: the sun's slot settles on the first
+        // pooled group of its flags.
+        gpu.render(&camera(), &env).unwrap();
+        gpu.render(&camera(), &env).unwrap();
+        gpu.renderer_mut().set_lens_flare_clear(true);
+        let flared = gpu.render(&camera(), &env).unwrap();
+        gpu.renderer_mut().set_lens_flare_clear(false);
+        let shadowed = gpu.render(&camera(), &env).unwrap();
+        // The frame with the flare's camera request must be pixel-identical to the same frame without it.
+        assert_eq!(flared, shadowed);
+        let mut no_sun = env;
+        no_sun.sun_brightness = 0.0;
+        let without_sun = gpu.render(&camera(), &no_sun).unwrap();
+        gpu.set_enhancements(Enhancements::default());
+        let plain = gpu.render(&camera(), &env).unwrap();
+        let covered = rgba_rgb(&shadowed, 32, 32);
+        let lit = rgba_rgb(&plain, 32, 32);
+        let sunless = rgba_rgb(&without_sun, 32, 32);
+        for channel in 0..3 {
+            // A full shadow takes `STRENGTH` of the way from the lit value to the sunless one.
+            let expected = f32::from(lit[channel]) - crate::sun_shadow::STRENGTH * (f32::from(lit[channel]) - f32::from(sunless[channel]));
+            assert!((f32::from(covered[channel]) - expected).abs() <= 3.0, "covered {covered:?} vs lit {lit:?} and sunless {sunless:?}");
+            assert!(lit[channel] > sunless[channel] && covered[channel] < lit[channel], "no sun term to shadow: lit {lit:?} sunless {sunless:?}");
+        }
+        assert_eq!(plain, baseline);
+    }
+
     #[test]
     fn the_lightmapped_kinds_catch_no_second_shadow_from_the_map() {
         use crate::video::Enhancements;
