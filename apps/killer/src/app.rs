@@ -2090,6 +2090,7 @@ impl App {
         self.neighbour_upload = None;
         if self.demo && self.net.is_none() && self.world.me.is_none() {
             self.world = characters::demo_world(camera.target, camera.facing(), self.demo_crowd);
+            characters::add_demo_extra_npc(&mut self.world, camera.target, camera.facing());
             ui_keys::demo_fill(&mut self.world);
             if let Some(ui) = self.game_ui.as_mut() {
                 let windows = std::env::var("KILLER_DEMO_WINDOWS").unwrap_or_default();

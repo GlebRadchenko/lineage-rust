@@ -3603,6 +3603,33 @@ pub fn demo_entity(object_id: i32, kind: EntityKind, position: Vec3, heading: i3
     }
 }
 
+pub const DEMO_EXTRA_NPC_ID: i32 = 9;
+
+/// One more NPC for the demo scene, from `npc_id,ahead,side,collision_height` (the `KILLER_DEMO_NPC` variable): placed
+/// relative to the anchor like `DEMO_NPCS` and turned back toward the camera, to look at one model up close.
+pub fn demo_extra_npc(text: &str, anchor: Vec3, heading: i32) -> Option<Entity> {
+    let mut parts = text.split(',').map(str::trim);
+    let npc_id: i32 = parts.next()?.parse().ok()?;
+    let mut number = || parts.next().and_then(|part| part.parse::<f32>().ok());
+    let (ahead, side, collision_height) = (number()?, number()?, number()?);
+    let angle = heading as f32 * TAU / HEADING_UNITS_PER_TURN;
+    let forward = Vec3::new(angle.cos(), angle.sin(), 0.0);
+    let right = forward.cross(Vec3::Z);
+    let kind = EntityKind::Npc { npc_id, rhand: 0, chest: 0, lhand: 0, attackable: true };
+    let facing = (heading + 32768).rem_euclid(HEADING_UNITS_PER_TURN as i32);
+    Some(demo_entity(DEMO_EXTRA_NPC_ID, kind, anchor + forward * ahead + right * side, facing, collision_height))
+}
+
+/// Adds the NPC `KILLER_DEMO_NPC` asks for, when it does. Kept out of line: an `Entity` is large, and built inside
+/// the caller it would grow the frame of the tile loader, which the main thread's stack has little room for.
+#[inline(never)]
+pub fn add_demo_extra_npc(world: &mut World, anchor: Vec3, heading: i32) {
+    let Ok(text) = std::env::var("KILLER_DEMO_NPC") else { return };
+    if let Some(npc) = demo_extra_npc(&text, anchor, heading) {
+        world.entities.insert(npc.object_id, npc);
+    }
+}
+
 fn spawned_anim() -> AnimPlayer {
     let mut anim = AnimPlayer::default();
     anim.push(Trigger::Spawn);
@@ -7614,6 +7641,17 @@ mod tests {
         );
         assert!((sitter.position - Vec3::new(150.0, 230.0, -30.0)).length() < 1e-3, "{}", sitter.position);
         assert!(world.entities.values().filter(|e| e.object_id != DEMO_SITTING_PLAYER_ID).all(|e| !e.sitting));
+    }
+
+    #[test]
+    fn the_extra_demo_npc_stands_where_asked_and_faces_back() {
+        let npc = demo_extra_npc("20545, -100, 20, 11.5", Vec3::new(10.0, 20.0, 30.0), 0).unwrap();
+        assert_eq!(npc.object_id, DEMO_EXTRA_NPC_ID);
+        assert!(matches!(npc.kind, EntityKind::Npc { npc_id: 20545, .. }));
+        assert!((npc.position - Vec3::new(-90.0, 0.0, 30.0)).length() < 1e-3, "{:?}", npc.position);
+        assert_eq!((npc.heading, npc.collision_height), (32768, 11.5));
+        assert!(demo_extra_npc("20545,1,2", Vec3::ZERO, 0).is_none());
+        assert!(demo_extra_npc("keltir,1,2,3", Vec3::ZERO, 0).is_none());
     }
 
     #[test]
