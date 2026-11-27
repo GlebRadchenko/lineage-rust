@@ -1492,6 +1492,35 @@ mod tests {
     }
 
     #[test]
+    fn ambient_occlusion_leaves_fogged_scenery_alone() {
+        use crate::video::Enhancements;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let pixel = |rgba: &[u8], x: usize, y: usize| -> [u8; 4] { rgba[(y * 64 + x) * 4..][..4].try_into().unwrap() };
+        // The inside corner of the crease test, in a zone whose fog is complete well before the corner.
+        let mut corner = quad([0.4, 0.4, 0.4, 1.0]);
+        let mut wall = flat(quad_vertices([0.4, 0.4, 0.4, 1.0], [0.0, 0.0]), 0);
+        for vertex in &mut wall.vertices {
+            let [x, _, z] = vertex.position;
+            vertex.position = [-100.0, x, z];
+            vertex.normal = [1.0, 0.0, 0.0];
+        }
+        corner.draws.push(wall);
+        let fog = FogParams { color: [0.5, 0.6, 0.5], start: 100.0, end: 200.0, blend_time: 1.0 };
+        corner.zones = vec![unlit_zone(), ZoneLighting { fog: Some(fog), ..unlit_zone() }];
+        gpu.upload(&corner, &mut White);
+        gpu.renderer.set_viewer(viewer_in(1));
+        gpu.render(&camera(), &noon()).unwrap();
+        let plain = gpu.render(&camera(), &noon()).unwrap();
+        assert!(gpu.renderer.fog().unwrap().enabled);
+        gpu.renderer.set_enhancements(&adapter, Enhancements { ambient_occlusion: true, ..Default::default() });
+        let shaded = gpu.render(&camera(), &noon()).unwrap();
+        // Beside the corner, where the occlusion is strongest without fog, the fog's colour stays as it was.
+        assert_eq!(pixel(&shaded, 47, 32), pixel(&plain, 47, 32), "beside the corner");
+        assert_eq!(shaded, plain);
+    }
+
+    #[test]
     fn ambient_occlusion_keeps_a_wall_clean_far_from_the_world_origin_at_a_fine_pixel_footprint() {
         use crate::video::Enhancements;
         // The conditions of the real client that a scene around the origin never meets: world coordinates in the tens

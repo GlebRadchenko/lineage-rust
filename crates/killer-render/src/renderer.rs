@@ -2770,7 +2770,8 @@ impl Renderer {
         if let Some(ao) = self.ambient_occlusion.as_mut()
             && ao_depth.is_some()
         {
-            ao.render(&self.device, encoder, camera, aspect, scene_format, scene_color);
+            let fog = self.last_fog.as_ref().filter(|fog| fog.enabled).map(|fog| (fog.values.start, fog.values.end));
+            ao.render(&self.device, encoder, camera, aspect, (scene_format, scene_color), fog);
         }
         if post_input.is_some() && !skipped("post") && let Some(postprocess) = &mut self.postprocess {
             postprocess.render(&self.device, encoder, display_color, self.time, self.texture_filtering.trilinear);

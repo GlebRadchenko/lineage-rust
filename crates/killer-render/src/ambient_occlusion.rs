@@ -12,6 +12,8 @@ struct Params {
     inv_proj: [[f32; 4]; 4],
     // The eye in the space the effect works in (view space, so the origin), and x: near plane, y: far plane, z: occlusion radius, w: strength.
     eye_range: [[f32; 4]; 2],
+    // The scene's fog in view depth: x where it starts, y where it is complete; all zero without fog.
+    fog: [f32; 4],
 }
 
 struct Frame {
@@ -224,8 +226,8 @@ impl AmbientOcclusion {
         encoder: &mut wgpu::CommandEncoder,
         camera: &crate::camera::Camera,
         aspect: f32,
-        format: wgpu::TextureFormat,
-        target: &wgpu::TextureView,
+        (format, target): (wgpu::TextureFormat, &wgpu::TextureView),
+        fog: Option<(f32, f32)>,
     ) {
         let index = self.composite_pipeline(device, format);
         let Some(frame) = &self.frame else { return };
@@ -239,6 +241,7 @@ impl AmbientOcclusion {
                 proj: proj.to_cols_array_2d(),
                 inv_proj: proj.inverse().to_cols_array_2d(),
                 eye_range: [[0.0, 0.0, 0.0, 1.0], [camera.near, camera.far, RADIUS, STRENGTH]],
+                fog: fog.map_or([0.0; 4], |(start, end)| [start, end, 0.0, 0.0]),
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });

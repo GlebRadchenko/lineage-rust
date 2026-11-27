@@ -11,6 +11,8 @@ struct Params {
     eye: vec4<f32>,
     // x: near plane, y: far plane, z: occlusion search radius, w: strength.
     range: vec4<f32>,
+    // The scene's fog in view depth, x: where it starts, y: where it is complete; no fog when y is not past x.
+    fog: vec4<f32>,
 };
 
 // A surface reaching further than this in front of the tangent plane through the pixel occludes it, in world units.
@@ -124,5 +126,11 @@ fn fs_main(input: Vertex) -> @location(0) f32 {
         occlusion += select(0.0, weight, hidden);
     }
     let shaded = clamp(1.0 - params.range.w * occlusion / f32(SAMPLES), 0.0, 1.0);
-    return mix(shaded, 1.0, smoothstep(FADE.x, FADE.y, center.w));
+    // Scenery inside the fog shows the fog's colour, which nothing occludes: the shading leaves at the rate the fog
+    // comes, or a tree in a marsh keeps dark rims around every leaf of its washed-out crown.
+    var kept = 1.0 - smoothstep(FADE.x, FADE.y, center.w);
+    if (params.fog.y > params.fog.x) {
+        kept *= 1.0 - clamp((center.w - params.fog.x) / (params.fog.y - params.fog.x), 0.0, 1.0);
+    }
+    return mix(1.0, shaded, kept);
 }
