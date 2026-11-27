@@ -66,7 +66,9 @@ def upscale(size, images, chosen, model):
             network_path=model,
             backend=chosen,
             tilesize=(min(TILE, width), min(TILE, height)) if tiled else None,
-            overlap=(TILE_OVERLAP, TILE_OVERLAP) if tiled else (0, 0),
+            # Only along a side that is cut into tiles: a strip a few texels thick is one tile across, and an
+            # overlap there is larger than the tile allows.
+            overlap=(TILE_OVERLAP if width > TILE else 0, TILE_OVERLAP if height > TILE else 0),
         )
     else:
         clip = vsmlrt.RealESRGAN(clip, model=vsmlrt.RealESRGANModel.animevideov3, backend=chosen)
