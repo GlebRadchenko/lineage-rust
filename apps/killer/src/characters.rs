@@ -3605,8 +3605,9 @@ pub fn demo_entity(object_id: i32, kind: EntityKind, position: Vec3, heading: i3
 
 pub const DEMO_EXTRA_NPC_ID: i32 = 9;
 
-/// One more NPC for the demo scene, from `npc_id,ahead,side,collision_height` (the `KILLER_DEMO_NPC` variable): placed
-/// relative to the anchor like `DEMO_NPCS` and turned back toward the camera, to look at one model up close.
+/// One more NPC for the demo scene, from `npc_id,ahead,side,collision_height[,abnormal states]` (the `KILLER_DEMO_NPC`
+/// variable): placed relative to the anchor like `DEMO_NPCS` and turned back toward the camera, to look at one model
+/// up close. The optional last number is the mask of abnormal states it stands in (hexadecimal, like `100` for mute).
 pub fn demo_extra_npc(text: &str, anchor: Vec3, heading: i32) -> Option<Entity> {
     let mut parts = text.split(',').map(str::trim);
     let npc_id: i32 = parts.next()?.parse().ok()?;
@@ -3617,7 +3618,11 @@ pub fn demo_extra_npc(text: &str, anchor: Vec3, heading: i32) -> Option<Entity> 
     let right = forward.cross(Vec3::Z);
     let kind = EntityKind::Npc { npc_id, rhand: 0, chest: 0, lhand: 0, attackable: true };
     let facing = (heading + 32768).rem_euclid(HEADING_UNITS_PER_TURN as i32);
-    Some(demo_entity(DEMO_EXTRA_NPC_ID, kind, anchor + forward * ahead + right * side, facing, collision_height))
+    let mut npc = demo_entity(DEMO_EXTRA_NPC_ID, kind, anchor + forward * ahead + right * side, facing, collision_height);
+    if let Some(mask) = parts.next().and_then(|part| i32::from_str_radix(part, 16).ok()) {
+        npc.abnormal_effect = mask;
+    }
+    Some(npc)
 }
 
 /// Adds the NPC `KILLER_DEMO_NPC` asks for, when it does. Kept out of line: an `Entity` is large, and built inside
@@ -7652,6 +7657,9 @@ mod tests {
         assert_eq!((npc.heading, npc.collision_height), (32768, 11.5));
         assert!(demo_extra_npc("20545,1,2", Vec3::ZERO, 0).is_none());
         assert!(demo_extra_npc("keltir,1,2,3", Vec3::ZERO, 0).is_none());
+        assert_eq!(npc.abnormal_effect, 0);
+        let muted = demo_extra_npc("20545,1,2,3,100", Vec3::ZERO, 0).unwrap();
+        assert_eq!(muted.abnormal_effect, 0x100);
     }
 
     #[test]
