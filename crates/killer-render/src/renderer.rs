@@ -5,7 +5,7 @@ use crate::fog::{FogFrame, FogInput, FogState};
 use crate::headless::CLEAR_RGBA;
 use crate::pipeline::{COLOR_FORMAT, CameraUniform, CullMode, DrawContext, MATERIAL_STRIDE, MAX_STAGES, MaterialGpu, PipelineKey, Pipelines, TurnInstance, ZoneUniform};
 use crate::present::Present;
-use crate::skinned::{CharacterId, CharacterInstance, ObjectUniform, SkinnedVertex, valid_sections};
+use crate::skinned::{CharacterId, CharacterInstance, ObjectUniform, SkinnedVertex};
 use crate::sky::{QUAD_INDICES, body_quad, flare_quad, flare_visible, lens_flare, pixel_projection, place_body, project, sky_camera};
 use crate::textures::{GpuTextures, SharedView, TextureSource};
 pub use crate::viewport::ViewportTarget;
@@ -1831,14 +1831,40 @@ impl Renderer {
     }
 
     fn gpu_character(&mut self, mesh: &CharacterMesh, textures: &mut dyn TextureSource) -> GpuCharacter {
-        let vertices: Vec<SkinnedVertex> = mesh.vertices.iter().map(SkinnedVertex::from).collect();
+        // The optional model smoothing divides only the most detailed level; 0 keeps the meshes exactly as they
+        // came. The smoothed mesh keeps the original vertices first, and each section maps to its smoothed range
+        // by position, so the validity of the original section decides whether it is drawn.
+        let levels = (self.enhancements.model_smoothing > 0 && mesh.lod.as_ref().is_none_or(|lod| lod.index == 0))
+            .then_some(self.enhancements.model_smoothing);
+        let smoothed = levels.map(|levels| {
+            let ranges: Vec<(u32, u32)> =
+                mesh.sections.iter().map(|section| (section.first_index, section.index_count)).collect();
+            killer_assets::mesh_smoothing::smooth(&mesh.vertices, &mesh.indices, &ranges, levels)
+        });
+        let vertices: Vec<SkinnedVertex> = match &smoothed {
+            Some(smoothed) => smoothed.vertices.iter().map(SkinnedVertex::from).collect(),
+            None => mesh.vertices.iter().map(SkinnedVertex::from).collect(),
+        };
+        let indices: &[u32] = match &smoothed {
+            Some(smoothed) => &smoothed.indices,
+            None => &mesh.indices,
+        };
         let vertices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("character"), contents: bytemuck::cast_slice(&vertices), usage: wgpu::BufferUsages::VERTEX });
-        let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("character"), contents: bytemuck::cast_slice(&mesh.indices), usage: wgpu::BufferUsages::INDEX });
+        let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("character"), contents: bytemuck::cast_slice(indices), usage: wgpu::BufferUsages::INDEX });
+        let total = mesh.indices.len() as u64;
         let mut sections = Vec::with_capacity(mesh.sections.len());
-        for section in valid_sections(mesh) {
+        for (position, section) in mesh.sections.iter().enumerate() {
+            // The same range test `valid_sections` applies, checked against the original index buffer.
+            if section.index_count == 0 || u64::from(section.first_index) + u64::from(section.index_count) > total {
+                continue;
+            }
             let context = DrawContext { ambient: Default::default(), kind: DrawKind::Actor, sun_affect: true, zone: 0, has_mask: false, lightmap_slices: 0, modulate_2x: true, fade: None, tint: None };
             let Some(material) = self.gpu_material(&section.material, context, None, None, textures, true) else { continue };
-            sections.push(GpuSection { first_index: section.first_index, index_count: section.index_count, material, translucent: section.pass == Pass::Translucent });
+            let (first_index, index_count) = match &smoothed {
+                Some(smoothed) => smoothed.sections[position],
+                None => (section.first_index, section.index_count),
+            };
+            sections.push(GpuSection { first_index, index_count, material, translucent: section.pass == Pass::Translucent });
         }
         let mut bone_boxes = Vec::new();
         for vertex in &mesh.vertices {

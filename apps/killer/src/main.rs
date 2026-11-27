@@ -168,6 +168,10 @@ struct Args {
     /// Draw tree crowns as cut-out leaves instead of the original's soft translucent cards (takes effect on load).
     #[arg(long, value_parser = ["on", "off"])]
     foliage_cutout: Option<String>,
+    /// Subdivide character and monster meshes when they are loaded, rounding their silhouettes along the vertex
+    /// normals: 0 keeps the original client's meshes, 1 smooths; takes effect for models loaded after the change.
+    #[arg(long, value_parser = ["0", "1"])]
+    model_smoothing: Option<String>,
     /// Start with the graphics window (Ctrl+Shift+G) open.
     #[arg(long)]
     graphics_window: bool,
@@ -194,6 +198,7 @@ impl Args {
             sun_shadows: switch(&self.sun_shadows),
             normal_maps: switch(&self.normal_maps),
             foliage_cutout: switch(&self.foliage_cutout),
+            model_smoothing: self.model_smoothing.as_deref().and_then(|value| value.parse().ok()),
             texture_pack: self.texture_pack.clone(),
         }
     }

@@ -103,6 +103,10 @@ pub struct Enhancements {
     /// Static meshes whose cards blend by alpha (tree crowns) are drawn as cutouts instead. Read when a scene is
     /// uploaded, so a change takes effect on the next load.
     pub foliage_cutout: bool,
+    /// Skinned meshes (characters, monsters) are subdivided this many times when they are uploaded, rounding
+    /// low-polygon silhouettes along their vertex normals; 0 keeps the original client's meshes. Read when a model
+    /// is uploaded, so a change takes effect for models loaded after it.
+    pub model_smoothing: u32,
 }
 
 impl Default for Enhancements {
@@ -121,6 +125,7 @@ impl Default for Enhancements {
             sun_shadows: false,
             normal_maps: false,
             foliage_cutout: false,
+            model_smoothing: 0,
         }
     }
 }
@@ -141,6 +146,7 @@ impl Enhancements {
             },
             sharpen: if self.sharpen.is_finite() { self.sharpen.clamp(0.0, 1.0) } else { 0.0 },
             lod_scale: if self.lod_scale.is_finite() { self.lod_scale.clamp(LOD_SCALE_RANGE.0, LOD_SCALE_RANGE.1) } else { 1.0 },
+            model_smoothing: self.model_smoothing.min(killer_assets::mesh_smoothing::MAX_LEVELS),
             ..self
         }
     }
@@ -303,8 +309,19 @@ mod tests {
         let default = Enhancements::default();
         assert_eq!(default.sanitized(), default);
         assert_eq!((default.anisotropy, default.multisample, default.render_scale), (1, 0, 1.0));
-        let wild = Enhancements { anisotropy: 99, multisample: 7, alpha_to_coverage: true, fxaa: true, render_scale: 9.0, sharpen: 3.0, lod_scale: 99.0, ..default };
-        assert_eq!(wild.sanitized(), Enhancements { anisotropy: 16, multisample: 4, render_scale: 2.0, sharpen: 1.0, lod_scale: 8.0, ..wild });
+        let wild = Enhancements {
+            anisotropy: 99, multisample: 7, alpha_to_coverage: true, fxaa: true, render_scale: 9.0, sharpen: 3.0,
+            lod_scale: 99.0, model_smoothing: 9, ..default
+        };
+        assert_eq!(
+            wild.sanitized(),
+            Enhancements {
+                anisotropy: 16, multisample: 4, render_scale: 2.0, sharpen: 1.0, lod_scale: 8.0, model_smoothing: 1,
+                ..wild
+            }
+        );
+        assert_eq!((default.foliage_cutout, default.model_smoothing), (false, 0));
+        assert_eq!(Enhancements { model_smoothing: 3, ..default }.sanitized().model_smoothing, 1);
         assert_eq!(Enhancements { sharpen: f32::NAN, lod_scale: 0.2, ..default }.sanitized(), default);
         assert_eq!(Enhancements { multisample: 1, render_scale: f32::NAN, ..default }.sanitized(), default);
         assert_eq!(Enhancements { multisample: 64, ..default }.sanitized().multisample, 8);

@@ -127,6 +127,7 @@ flag is remembered in `graphics.ini` next to the other preferences:
 | `--sun-shadows on\|off` | Shadows from the sun on static meshes and characters (terrain and BSP keep the shadows baked into their lightmaps) |
 | `--normal-maps on\|off` | Surface relief derived from each surface's own texture (world geometry; characters are left as they are) |
 | `--lod-scale 1..8` | Keep the detailed levels of static meshes this many times farther away |
+| `--model-smoothing 0\|1` | Subdivide character and monster models when they load and round them along their normals, so low-polygon silhouettes look less angular (0 = off; takes effect for models loaded after the change) |
 | `--foliage-cutout on\|off` | Draw tree crowns as cut-out leaves instead of the original's soft translucent cards (takes effect when an area is loaded) |
 | `--texture-pack <dir>\|off` | Use the higher-resolution textures of a texture pack in place of the client's own (see below) |
 | `--graphics-window` | Start with the graphics window open |

@@ -67,10 +67,11 @@ pub enum Switch {
     SunShadows,
     NormalMaps,
     FoliageCutout,
+    ModelSmoothing,
 }
 
 impl Switch {
-    pub const ALL: [Switch; 8] = [
+    pub const ALL: [Switch; 9] = [
         Switch::AlphaToCoverage,
         Switch::Fxaa,
         Switch::AmbientOcclusion,
@@ -79,6 +80,7 @@ impl Switch {
         Switch::SunShadows,
         Switch::NormalMaps,
         Switch::FoliageCutout,
+        Switch::ModelSmoothing,
     ];
 
     /// The options the renderer does not implement yet: shown disabled with a hint, and never written to
@@ -99,6 +101,7 @@ impl Switch {
             Switch::SunShadows => "Sun shadows",
             Switch::NormalMaps => "Normal maps",
             Switch::FoliageCutout => "Foliage cut-out",
+            Switch::ModelSmoothing => "Model smoothing",
         }
     }
 
@@ -106,6 +109,7 @@ impl Switch {
     fn note(self) -> Option<&'static str> {
         match self {
             Switch::FoliageCutout => Some("takes effect when the area is loaded again"),
+            Switch::ModelSmoothing => Some("takes effect for models loaded afterwards"),
             _ => None,
         }
     }
@@ -143,6 +147,11 @@ impl Switch {
                 "Draws tree crowns as cut-out leaves instead of the original's soft translucent cards, which removes \
                  the light halo around the leaves. Takes effect when the area is loaded again."
             }
+            Switch::ModelSmoothing => {
+                "Subdivides character and monster models and rounds them along their normals, so low-polygon \
+                 silhouettes look less angular. Costs four times their triangles. Takes effect for models loaded \
+                 after the change."
+            }
         }
     }
 
@@ -156,6 +165,7 @@ impl Switch {
             Switch::FoliageCutout => enhancements.foliage_cutout,
             Switch::SunShadows => enhancements.sun_shadows,
             Switch::NormalMaps => enhancements.normal_maps,
+            Switch::ModelSmoothing => enhancements.model_smoothing > 0,
         }
     }
 
@@ -169,6 +179,8 @@ impl Switch {
             Switch::FoliageCutout => enhancements.foliage_cutout = on,
             Switch::SunShadows => enhancements.sun_shadows = on,
             Switch::NormalMaps => enhancements.normal_maps = on,
+            // One level of subdivision; 0 keeps the original client's meshes.
+            Switch::ModelSmoothing => enhancements.model_smoothing = u32::from(on),
         }
     }
 }
@@ -234,6 +246,7 @@ impl Preset {
                 sun_shadows: true,
                 normal_maps: true,
                 foliage_cutout: true,
+                model_smoothing: 1,
                 ..Enhancements::default()
             },
             Preset::Ultra => Enhancements {
@@ -249,6 +262,7 @@ impl Preset {
                 sun_shadows: true,
                 normal_maps: true,
                 foliage_cutout: true,
+                model_smoothing: 1,
                 ..Enhancements::default()
             },
         }
@@ -573,6 +587,7 @@ mod tests {
             sun_shadows: true,
             normal_maps: true,
             foliage_cutout: true,
+            model_smoothing: 1,
         }
     }
 
@@ -607,6 +622,10 @@ mod tests {
         assert_eq!(window.settings.enhancements.sharpen, 0.35);
         assert!(window.set_lod_scale(1.5));
         assert_eq!(window.settings.enhancements.lod_scale, 1.5);
+        assert!(window.set_switch(Switch::ModelSmoothing, true));
+        assert_eq!(window.settings.enhancements.model_smoothing, 1);
+        assert!(window.set_switch(Switch::ModelSmoothing, false));
+        assert_eq!(window.settings.enhancements.model_smoothing, 0);
         // Above 1.0 is offered in steps of 0.25 from the window; other values are clamped, not rejected.
         assert!(window.set_multisample(99));
         assert_eq!(window.settings.enhancements.multisample, 8);
@@ -722,6 +741,7 @@ mod tests {
                 "anisotropy=4\nmsaa=0\nalpha_to_coverage=false\nfxaa=false\nrender_scale=1\nsharpen=0\nambient_occlusion=false\n"
                     .to_string()
                     + "pixel_lights=false\nsoft_particles=false\nlod_scale=1\nsun_shadows=false\nnormal_maps=false\nfoliage_cutout=false\n"
+                    + "model_smoothing=0\n"
                     + "texture_pack=pack\n"
             )
         );

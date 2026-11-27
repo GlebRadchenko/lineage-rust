@@ -186,6 +186,26 @@ mod tests {
     const LIFT: f32 = 1000.0;
 
     #[test]
+    fn model_smoothing_leaves_a_flat_skinned_quad_exactly_where_it_was() {
+        use crate::video::Enhancements;
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let mesh = two_quads_two_bones();
+        let id = headless.renderer_mut().upload_character(&mesh, &mut Checker);
+        let env = noon();
+        headless.renderer_mut().set_instances(&[instance(id, 0.0, vec![Mat4::IDENTITY; 2])]);
+        let plain = headless.render(&camera(), &env).unwrap();
+        assert!(covered(&plain, 24, 32) && covered(&plain, 40, 32) && !covered(&plain, 32, 32));
+        // Smoothing makes four times the triangles, but a flat surface with flat normals has nothing to round.
+        let accepted = headless.set_enhancements(Enhancements { model_smoothing: 1, ..Default::default() });
+        assert_eq!(accepted.model_smoothing, 1);
+        let smoothed = headless.renderer_mut().upload_character(&mesh, &mut Checker);
+        assert_ne!(smoothed, id, "the smoothed mesh is uploaded again");
+        headless.renderer_mut().set_instances(&[instance(smoothed, 0.0, vec![Mat4::IDENTITY; 2])]);
+        let rounded = headless.render(&camera(), &env).unwrap();
+        assert_eq!(rounded, plain, "the subdivided flat quad draws the same picture");
+    }
+
+    #[test]
     fn two_bone_quads_move_with_the_palette() {
         let Ok(mut headless) = Headless::new(64, 64) else { return };
         let id = headless.renderer_mut().upload_character(&two_quads_two_bones(), &mut Checker);

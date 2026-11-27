@@ -34,6 +34,7 @@ pub mod fishing_float;
 pub mod gfx_lib;
 pub mod loading_image;
 pub mod material_sequence;
+pub mod mesh_smoothing;
 pub mod skill_attacks;
 pub mod skill_effects;
 pub mod skill_visual;

@@ -27,6 +27,7 @@ pub struct Overrides {
     pub sun_shadows: Option<bool>,
     pub normal_maps: Option<bool>,
     pub foliage_cutout: Option<bool>,
+    pub model_smoothing: Option<u32>,
     /// A folder, or `off` to stop using a pack.
     pub texture_pack: Option<String>,
 }
@@ -54,6 +55,7 @@ impl Overrides {
             sun_shadows: self.sun_shadows.unwrap_or(old.sun_shadows),
             normal_maps: self.normal_maps.unwrap_or(old.normal_maps),
             foliage_cutout: self.foliage_cutout.unwrap_or(old.foliage_cutout),
+            model_smoothing: self.model_smoothing.unwrap_or(old.model_smoothing),
         };
         Settings {
             enhancements: enhancements.sanitized(),
@@ -86,6 +88,7 @@ pub fn parse(text: &str) -> Settings {
             "sun_shadows" => value.sun_shadows = on,
             "normal_maps" => value.normal_maps = on,
             "foliage_cutout" => value.foliage_cutout = on,
+            "model_smoothing" => value.model_smoothing = raw.parse().unwrap_or(value.model_smoothing),
             "texture_pack" => texture_pack = pack_folder(raw),
             _ => {}
         }
@@ -110,6 +113,7 @@ pub fn text(settings: &Settings) -> String {
         format!("sun_shadows={}", value.sun_shadows),
         format!("normal_maps={}", value.normal_maps),
         format!("foliage_cutout={}", value.foliage_cutout),
+        format!("model_smoothing={}", value.model_smoothing),
         format!("texture_pack={pack}"),
     ]
     .join("\n")
@@ -166,6 +170,7 @@ mod tests {
             sun_shadows: true,
             normal_maps: true,
             foliage_cutout: true,
+            model_smoothing: 1,
         }
     }
 
@@ -181,8 +186,8 @@ mod tests {
         let settings = Settings { enhancements: full(), texture_pack: Some(PathBuf::from(r"D:\packs\elven x4")) };
         assert_eq!(parse(&text(&settings)), settings);
         assert_eq!(parse(&text(&Settings::default())), Settings::default());
-        let wild = parse("anisotropy = 400\nmsaa = 3\nrender_scale = 12\nfxaa = yes\nsharpen = 7\nlod_scale = 0\n");
-        assert_eq!(wild.enhancements, Enhancements { anisotropy: 16, multisample: 2, render_scale: 2.0, sharpen: 1.0, ..Default::default() });
+        let wild = parse("anisotropy = 400\nmsaa = 3\nrender_scale = 12\nfxaa = yes\nsharpen = 7\nlod_scale = 0\nmodel_smoothing = 9\n");
+        assert_eq!(wild.enhancements, Enhancements { anisotropy: 16, multisample: 2, render_scale: 2.0, sharpen: 1.0, model_smoothing: 1, ..Default::default() });
     }
 
     #[test]
@@ -196,8 +201,8 @@ mod tests {
     fn the_command_line_overrides_only_the_keys_it_names() {
         let saved = Settings { enhancements: full(), texture_pack: Some(PathBuf::from("pack")) };
         assert_eq!(Overrides::default().apply(&saved), saved);
-        let overrides = Overrides { msaa: Some(0), fxaa: Some(false), render_scale: Some(0.1), ambient_occlusion: Some(false), lod_scale: Some(2.0), ..Default::default() };
-        let expected = Enhancements { multisample: 0, fxaa: false, render_scale: 0.5, ambient_occlusion: false, lod_scale: 2.0, ..full() };
+        let overrides = Overrides { msaa: Some(0), fxaa: Some(false), render_scale: Some(0.1), ambient_occlusion: Some(false), lod_scale: Some(2.0), model_smoothing: Some(1), ..Default::default() };
+        let expected = Enhancements { multisample: 0, fxaa: false, render_scale: 0.5, ambient_occlusion: false, lod_scale: 2.0, model_smoothing: 1, ..full() };
         assert_eq!(overrides.apply(&saved), Settings { enhancements: expected, ..saved.clone() });
         let off = Overrides { texture_pack: Some("off".into()), ..Default::default() };
         assert_eq!(off.apply(&saved).texture_pack, None);
