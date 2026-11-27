@@ -2,6 +2,9 @@
 //! Not part of the original client: it is how higher-resolution textures (upscaled from the user's own client with
 //! `killer-cli texture-pack`) reach the renderer. Each file is `<object path, lower case>.dds`: DXT1 or DXT5 with
 //! its mip chain. The object keeps its original size for everything that measures in texels (the interface).
+//! The client's tables often name a texture without its group (`LineageMonstersTex.keltir_t00` for the object
+//! `LineageMonstersTex.keltir.keltir_t00`), which the catalog answers with the object of that name; the pack does
+//! the same when exactly one of its files of that package has the name.
 use crate::textures::{TextureData, dds_texture_data};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,6 +15,41 @@ pub const EXTENSION: &str = "dds";
 struct Pack {
     root: PathBuf,
     names: HashSet<String>,
+    /// `package.name` to the one file stem of that package with that object name, or `None` where several groups
+    /// hold a texture of the name and a reference without a group cannot tell them apart.
+    by_name: HashMap<String, Option<String>>,
+}
+
+/// `package.name` of a file stem: its first and last components.
+fn short_name(stem: &str) -> Option<String> {
+    let (package, object) = stem.split_once('.')?;
+    let name = object.rsplit_once('.').map_or(object, |(_, name)| name);
+    Some(format!("{package}.{name}"))
+}
+
+impl Pack {
+    fn new(root: PathBuf, names: HashSet<String>) -> Self {
+        let mut by_name: HashMap<String, Option<String>> = HashMap::new();
+        for stem in &names {
+            if let Some(short) = short_name(stem) {
+                by_name.entry(short).and_modify(|known| *known = None).or_insert_with(|| Some(stem.clone()));
+            }
+        }
+        Self { root, names, by_name }
+    }
+
+    /// The file stem that answers an object path: the path itself, or, for a path without a group, the only file
+    /// of the package with that object name.
+    fn stem_for(&self, path: &str) -> Option<String> {
+        let stem = file_stem(path);
+        if self.names.contains(&stem) {
+            return Some(stem);
+        }
+        if stem.matches('.').count() != 1 {
+            return None;
+        }
+        self.by_name.get(&stem)?.clone()
+    }
 }
 
 static PACK: OnceLock<Pack> = OnceLock::new();
@@ -47,7 +85,7 @@ pub fn set_texture_pack(root: &Path) -> std::io::Result<usize> {
         }
     }
     let count = names.len();
-    let _ = PACK.set(Pack { root: root.to_owned(), names });
+    let _ = PACK.set(Pack::new(root.to_owned(), names));
     Ok(count)
 }
 
@@ -58,10 +96,7 @@ pub fn active() -> bool {
 /// The pack's texture for an object path, when it has one that can be read.
 pub(crate) fn load(path: &str) -> Option<TextureData> {
     let pack = PACK.get()?;
-    let stem = file_stem(path);
-    if !pack.names.contains(&stem) {
-        return None;
-    }
+    let stem = pack.stem_for(path)?;
     let file = pack.root.join(format!("{stem}.{EXTENSION}"));
     let bytes = std::fs::read(&file).map_err(|error| log::warn!("texture pack {}: {error}", file.display())).ok()?;
     let data = dds_texture_data(&bytes).map_err(|error| log::warn!("texture pack {}: {error}", file.display())).ok()?;
@@ -80,6 +115,24 @@ mod tests {
     }
 
     #[test]
+    fn a_path_without_its_group_finds_the_only_file_of_that_name() {
+        let names = ["mon.keltir.keltir_t00", "mon.top", "mon.a.twin", "mon.b.twin", "mon.c.both", "mon.both"];
+        let pack = Pack::new(PathBuf::new(), names.iter().map(|name| name.to_string()).collect());
+        assert_eq!(pack.stem_for("Mon.keltir_t00").as_deref(), Some("mon.keltir.keltir_t00"));
+        assert_eq!(pack.stem_for("Mon.Keltir.Keltir_t00").as_deref(), Some("mon.keltir.keltir_t00"));
+        assert_eq!(pack.stem_for("Mon.top").as_deref(), Some("mon.top"));
+        // Two groups hold a `twin`: a path without a group cannot tell which one the client means.
+        assert_eq!(pack.stem_for("Mon.twin"), None);
+        assert_eq!(pack.stem_for("Mon.a.twin").as_deref(), Some("mon.a.twin"));
+        // The object at the top of the package answers its own path first.
+        assert_eq!(pack.stem_for("Mon.both").as_deref(), Some("mon.both"));
+        // A group the pack does not have is another texture, even when the name is known.
+        assert_eq!(pack.stem_for("Mon.other.keltir_t00"), None);
+        assert_eq!(pack.stem_for("Other.keltir_t00"), None);
+        assert_eq!(pack.stem_for("keltir_t00"), None);
+    }
+
+    #[test]
     fn a_pack_serves_its_files_by_object_path_and_remembers_the_client_size() {
         use crate::textures::{TextureFormatKind, dds_bytes};
         let root = std::env::temp_dir().join(format!("killer-texture-pack-test-{}", std::process::id()));
@@ -90,7 +143,8 @@ mod tests {
         std::fs::write(root.join("notes.txt"), b"ignored").unwrap();
         assert_eq!(set_texture_pack(&root).unwrap(), 2);
         assert!(active());
-        assert_eq!(load("PackTest.Group.Wall01"), Some(data));
+        assert_eq!(load("PackTest.Group.Wall01"), Some(data.clone()));
+        assert_eq!(load("PackTest.Wall01"), Some(data));
         assert_eq!(load("PackTest.Broken"), None);
         assert_eq!(load("PackTest.Group.Missing"), None);
         assert_eq!(logical_size("PackTest.Group.Wall01"), None);
