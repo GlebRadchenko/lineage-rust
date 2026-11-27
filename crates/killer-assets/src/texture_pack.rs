@@ -128,6 +128,11 @@ pub fn active() -> bool {
     PACK.get().is_some_and(|pack| !pack.names.is_empty())
 }
 
+/// Whether the pack has a texture for an object path.
+pub fn replaces(path: &str) -> bool {
+    PACK.get().is_some_and(|pack| pack.stem_for(path).is_some())
+}
+
 /// The pack's texture for an object path, when it has one that can be read.
 pub(crate) fn load(path: &str) -> Option<TextureData> {
     let pack = PACK.get()?;
@@ -198,6 +203,8 @@ mod tests {
         assert_eq!(load("PackTest.Wall01"), Some(data));
         assert_eq!(load("PackTest.Broken"), None);
         assert_eq!(load("PackTest.Group.Missing"), None);
+        assert!(replaces("PackTest.Group.Wall01") && replaces("PackTest.Wall01"));
+        assert!(!replaces("PackTest.Group.Missing") && !replaces("Other.Wall01"));
         assert_eq!(logical_size("PackTest.Group.Wall01"), None);
         remember_size("packtest.group.wall01", [2.0, 2.0]);
         assert_eq!(logical_size("PackTest.Group.Wall01"), Some([2.0, 2.0]));

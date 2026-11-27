@@ -230,6 +230,11 @@ pub struct BankSource<'a> {
 impl TextureSource for BankSource<'_> {
     fn texture_lod(&mut self, path: &str) -> Option<(i32, i32)> {
         if self.bank.textures.get(&path.to_lowercase()).is_some_and(|data| data.mips.len() == 1) { return Some((0, 0)); }
+        // A texture of the pack keeps every level whatever the client's texture detail: with `IsKeepMinFrameRate`
+        // the two largest went, and a texture enlarged four times was shown at the size of the client's own, one
+        // enlarged twice at half of it. The pack is there to be seen.
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::texture_pack::replaces(path) { return Some((0, 0)); }
         self.catalog.texture_lod(path)
     }
     fn wet_texture(&mut self, path: &str) -> Option<Arc<l2_catalog::WetTexture>> {
