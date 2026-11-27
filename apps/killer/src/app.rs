@@ -2457,6 +2457,7 @@ impl App {
         let Some(me) = self.world.me.as_ref() else { return };
         self.demo_cast = 0.0;
         let skill_id = DEMO_CAST_SKILLS[self.demo_cast_index % DEMO_CAST_SKILLS.len()];
+        let skill_id = std::env::var("KILLER_DEMO_CAST").ok().and_then(|value| value.parse().ok()).unwrap_or(skill_id);
         self.demo_cast_index += 1;
         let event = WorldEvent::MagicSkillUse(l2_net::game::MagicSkillUse {
             caster_id: me.object_id,
