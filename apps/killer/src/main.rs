@@ -222,7 +222,16 @@ fn init_logging() {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn init_logging() {
-    env_logger::init();
+    // A portable install may run without a console: its log goes to a file in its config folder.
+    let file = killer_assets::cache::portable_root()
+        .and_then(|root| std::fs::File::create(root.join(killer_assets::cache::PORTABLE_DIR).join("killer.log")).ok());
+    let Some(file) = file else {
+        env_logger::init();
+        return;
+    };
+    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"));
+    builder.target(env_logger::Target::Pipe(Box::new(file))).init();
+    std::panic::set_hook(Box::new(|info| log::error!("pânico: {info}")));
 }
 
 #[cfg(not(target_os = "android"))]
