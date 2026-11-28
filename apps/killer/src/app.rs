@@ -4556,6 +4556,22 @@ impl App {
     }
 }
 
+
+/// The icon `build.rs` puts in the executable's resources (id 1), for the title bar and the taskbar.
+#[cfg(target_os = "windows")]
+fn with_executable_icon(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+    match (winit::window::Icon::from_resource(1, None), winit::window::Icon::from_resource(1, None)) {
+        (Ok(small), Ok(big)) => attributes.with_window_icon(Some(small)).with_taskbar_icon(Some(big)),
+        _ => attributes,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn with_executable_icon(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    attributes
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.stage.is_some() {
@@ -4584,6 +4600,7 @@ impl ApplicationHandler for App {
             Some(screen) => attributes.with_position(screen.position()),
             None => attributes,
         };
+        let attributes = with_executable_icon(attributes);
         let window = match event_loop.create_window(attributes) {
             Ok(w) => Arc::new(w),
             Err(e) => {

@@ -24,6 +24,13 @@ fn main() {
         // `KILLER_WINDOWS_GUI=1` builds a windowed executable that opens no console (for a player's install; a portable
         // install then logs to `config/killer.log`). Development builds keep the console and its log.
         println!("cargo:rerun-if-env-changed=KILLER_WINDOWS_GUI");
+        // The executable's icon (resource id 1), also used for the window by `app.rs`.
+        println!("cargo:rerun-if-changed=assets/arena.rc");
+        println!("cargo:rerun-if-changed=assets/arena.ico");
+        #[cfg(windows)]
+        if let Err(error) = embed_resource::compile("assets/arena.rc", embed_resource::NONE).manifest_optional() {
+            println!("cargo:warning=icon not embedded: {error}");
+        }
         if std::env::var_os("KILLER_WINDOWS_GUI").is_some_and(|value| value == "1") {
             if msvc {
                 println!("cargo:rustc-link-arg-bins=/SUBSYSTEM:WINDOWS");

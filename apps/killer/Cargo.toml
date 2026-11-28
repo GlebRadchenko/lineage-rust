@@ -68,3 +68,6 @@ label = "Killer"
 [package.metadata.android.application.activity]
 orientation = "landscape"
 config_changes = "orientation|keyboardHidden|screenSize"
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
