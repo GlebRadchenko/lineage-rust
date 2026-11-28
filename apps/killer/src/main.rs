@@ -99,6 +99,9 @@ use clap::Parser;
 use std::path::PathBuf;
 use winit::event_loop::{ControlFlow, EventLoop};
 
+/// Folder of a portable install that holds the game client.
+const PORTABLE_CLIENT_DIR: &str = "client";
+
 #[derive(Parser, Default)]
 #[command(name = "killer", about = "Killer Client")]
 struct Args {
@@ -232,8 +235,17 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
     if let Some(base) = args.base_client.clone() {
         killer_assets::client::set_base_root(base);
     }
+    // A portable install (a `config` folder beside the executable) carries the game client in `client` beside it and
+    // runs without arguments: the chronicle is read from that client's files.
+    let portable = killer_assets::cache::portable_root();
+    let mut args = args;
+    if args.client.is_none() {
+        args.client = portable.as_ref().map(|root| root.join(PORTABLE_CLIENT_DIR)).filter(|dir| dir.join("system").is_dir());
+    }
     if let Some(chronicle) = args.chronicle.as_deref().and_then(l2_dat::Chronicle::parse) {
         l2_dat::Chronicle::set_override(chronicle);
+    } else if let (Some(_), Some(client)) = (&portable, &args.client) {
+        l2_dat::Chronicle::set_override(killer_assets::client::detect_chronicle(client));
     }
     let event_loop = match event_loop {
         Ok(l) => l,
@@ -253,6 +265,12 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
     };
     let graphics = graphics::configure(&args.graphics());
     if let Some(folder) = &graphics.texture_pack {
+        // A relative pack folder is taken from a portable install's folder.
+        let folder = match &portable {
+            Some(root) if folder.is_relative() => root.join(folder),
+            _ => folder.clone(),
+        };
+        let folder = &folder;
         match killer_assets::texture_pack::set_texture_pack(folder) {
             Ok(count) => log::info!("texture pack {}: {count} textures", folder.display()),
             Err(error) => log::warn!("texture pack {}: {error}", folder.display()),

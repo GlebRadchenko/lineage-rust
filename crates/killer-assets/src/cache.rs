@@ -26,7 +26,26 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(FNV_OFFSET, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME))
 }
 
+/// Folder beside the executable that makes an install portable: preferences, caches and `config.toml` live there
+/// instead of the user's application data folder.
+pub const PORTABLE_DIR: &str = "config";
+
+/// The executable's folder when it holds a [`PORTABLE_DIR`] folder.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn portable_root() -> Option<PathBuf> {
+    let root = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    root.join(PORTABLE_DIR).is_dir().then_some(root)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn portable_root() -> Option<PathBuf> {
+    None
+}
+
 pub fn app_dir() -> Option<PathBuf> {
+    if let Some(root) = portable_root() {
+        return Some(root.join(PORTABLE_DIR));
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let base = if cfg!(target_os = "macos") {
         home?.join("Library/Application Support")

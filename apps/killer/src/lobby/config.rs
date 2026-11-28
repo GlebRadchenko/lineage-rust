@@ -19,6 +19,9 @@ impl Default for ServerConfig {
 
 impl ServerConfig {
     pub fn path() -> Option<PathBuf> {
+        if let Some(root) = killer_assets::cache::portable_root() {
+            return Some(root.join(killer_assets::cache::PORTABLE_DIR).join(FILE_NAME));
+        }
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let base = if cfg!(target_os = "macos") {
             home?.join("Library/Application Support")
