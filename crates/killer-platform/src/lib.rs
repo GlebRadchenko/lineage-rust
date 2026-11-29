@@ -19,6 +19,7 @@ pub fn set_hud_preferences(text: String) { HUD.with(|value| *value.borrow_mut() 
 #[cfg(not(target_arch = "wasm32"))]
 pub use std::fs;
 
+pub mod config;
 #[cfg(target_arch = "wasm32")]
 pub mod fs;
 
@@ -57,27 +58,13 @@ pub fn restore_settings(files: std::collections::BTreeMap<String,String>) -> Res
 pub fn settings_revision() -> u32 {SETTINGS.with(|settings|settings.borrow().revision())}
 
 #[cfg(not(target_arch = "wasm32"))]
-static ORDER_ROOT: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn set_item_order_root(root: std::path::PathBuf) {
-    if let Ok(mut guard) = ORDER_ROOT.lock() {
-        *guard = Some(root);
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 pub fn read_item_order(file: &str) -> Option<Vec<u8>> {
-    let root = ORDER_ROOT.lock().ok()?.clone()?;
-    std::fs::read(root.join("iwo").join(file)).ok()
+    config::item_order(file)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_item_order(file: &str, bytes: &[u8]) -> Result<(), String> {
-    let root = ORDER_ROOT.lock().map_err(|e| e.to_string())?.clone().ok_or("no client folder")?;
-    let dir = root.join("iwo");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(file), bytes).map_err(|e| e.to_string())
+    config::set_item_order(file, bytes).map_err(|e| e.to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -97,7 +84,7 @@ mod order_tests {
     #[test]
     fn the_item_order_file_goes_to_the_iwo_folder_of_the_client_and_comes_back_byte_for_byte() {
         let root = std::env::temp_dir().join(format!("killer-iwo-{}", std::process::id()));
-        super::set_item_order_root(root.clone());
+        super::config::set_client_root(root.clone());
         assert_eq!(super::read_item_order("a_1.dat"), None);
         super::write_item_order("a_1.dat", &[1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]).unwrap();
         assert_eq!(super::read_item_order("a_1.dat"), Some(vec![1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]));

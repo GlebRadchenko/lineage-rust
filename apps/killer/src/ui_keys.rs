@@ -8508,7 +8508,7 @@ mod tests {
     #[test]
     fn closing_the_inventory_saves_the_item_order_and_opening_it_reads_and_applies_it() {
         let root = std::env::temp_dir().join(format!("killer-iwo-keys-{}", std::process::id()));
-        killer_platform::set_item_order_root(root.clone());
+        killer_platform::config::set_client_root(root.clone());
         let (mut keys, _, _, mut world) = setup();
         let item = |object_id: i32, item_id: i32| l2_net::game::InventoryItem { object_id, item_id, count: 1, ..Default::default() };
         world.inventory.items = vec![item(1, 57), item(2, 1060), item(3, 1061)];

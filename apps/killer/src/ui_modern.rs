@@ -1,5 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
-use crate::lobby::config::ServerConfig;
+const HUD_FILE: &str = "hud.ini";
 use crate::ui2d::{GameUi, status_view};
 use egui::{Align2, Color32, Context, FontId, Id, LayerId, Order, Painter, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2};
 use killer_assets::client::Client;
@@ -63,20 +63,13 @@ impl HudPreferences {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn path() -> Option<std::path::PathBuf> { ServerConfig::path().map(|path| path.with_file_name("hud.ini")) }
-
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> Self {
-        Self::path().and_then(|path| std::fs::read_to_string(path).ok()).map(|text| Self::parse(&text)).unwrap_or_default()
+        killer_platform::config::ini_text(HUD_FILE).map(|text| Self::parse(&text)).unwrap_or_default()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn save(self) -> std::io::Result<()> {
-        let path = Self::path().ok_or_else(|| std::io::Error::other("config directory unavailable"))?;
-        if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
-        let temporary = path.with_extension("ini.tmp");
-        std::fs::write(&temporary, self.text())?;
-        std::fs::rename(temporary, path)
+        killer_platform::config::set_ini_text(HUD_FILE, &self.text())
     }
 
     #[cfg(target_arch = "wasm32")]

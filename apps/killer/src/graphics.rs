@@ -1,7 +1,6 @@
 //! Rendering options the original client does not have: `killer_render::video::Enhancements` and the texture pack
 //! (`killer_assets::texture_pack`). They live in `graphics.ini` beside the other preferences; a command-line flag
 //! overrides its key and is saved back, like `--hud`.
-use crate::lobby::config::ServerConfig;
 use killer_render::video::Enhancements;
 use std::path::PathBuf;
 
@@ -120,23 +119,14 @@ pub fn text(settings: &Settings) -> String {
         + "\n"
 }
 
-fn path() -> Option<PathBuf> {
-    ServerConfig::path().map(|path| path.with_file_name("graphics.ini"))
-}
+const FILE_NAME: &str = "graphics.ini";
 
 pub fn save(settings: &Settings) -> std::io::Result<()> {
-    let path = path().ok_or_else(|| std::io::Error::other("no configuration folder"))?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let temporary = path.with_extension("ini.tmp");
-    std::fs::write(&temporary, text(settings))?;
-    std::fs::rename(temporary, path)
+    killer_platform::config::set_ini_text(FILE_NAME, &text(settings))
 }
 
 pub fn load() -> Settings {
-    let saved = path().and_then(|path| std::fs::read_to_string(path).ok());
-    saved.as_deref().map(parse).unwrap_or_default()
+    killer_platform::config::ini_text(FILE_NAME).as_deref().map(parse).unwrap_or_default()
 }
 
 /// The saved options with the command line's on top; what the command line changed is saved.

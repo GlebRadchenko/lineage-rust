@@ -2960,6 +2960,7 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "js-sys",
+ "toml 1.1.6+spec-1.1.0",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

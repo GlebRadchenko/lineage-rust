@@ -42,6 +42,7 @@ pub fn edits(ui: &GameUi) -> Vec<ConfigEdit> {
     edits
 }
 
+#[cfg(test)]
 pub fn save(path: &std::path::Path, ui: &GameUi) -> std::io::Result<()> {
     crate::ui_option_config::save_or_create(path, &edits(ui))
 }

@@ -99,8 +99,36 @@ use clap::Parser;
 use std::path::PathBuf;
 use winit::event_loop::{ControlFlow, EventLoop};
 
-/// Folder of a portable install that holds the game client.
-const PORTABLE_CLIENT_DIR: &str = "client";
+/// A portable install keeps every setting, as plain text, in its one `config.toml` beside the executable. The game
+/// client's INI files (`l2.ini`, `Option.ini`, ...) and a `graphics.ini` / `hud.ini` of an earlier version found
+/// beside it are taken into it the first time.
+fn portable_config(dir: &std::path::Path, client: Option<&std::path::Path>) -> Box<dyn killer_platform::config::ConfigStore> {
+    let mut config = match killer_platform::config::TomlConfig::open(dir.join("config.toml")) {
+        Ok(config) => config,
+        Err(error) => {
+            log::error!("config.toml: {error}");
+            return Box::new(killer_platform::config::LegacyConfig::new(Some(dir.to_path_buf())));
+        }
+    };
+    let mut imported = false;
+    for name in ["graphics.ini", "hud.ini"] {
+        if let Ok(text) = std::fs::read_to_string(dir.join(name)) {
+            imported |= config.import_ini(name, &text);
+        }
+    }
+    match client.map(killer_assets::client::settings_files).transpose() {
+        Ok(files) => {
+            for (name, text) in files.unwrap_or_default() {
+                imported |= config.import_ini(&name, &text);
+            }
+        }
+        Err(error) => log::warn!("config.toml: {error}"),
+    }
+    if imported && let Err(error) = config.save() {
+        log::warn!("config.toml: {error}");
+    }
+    Box::new(config)
+}
 
 #[derive(Parser, Default)]
 #[command(name = "killer", about = "Killer Client")]
@@ -222,9 +250,9 @@ fn init_logging() {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn init_logging() {
-    // A portable install may run without a console: its log goes to a file in its config folder.
+    // A portable install may run without a console: its log goes to `killer.log` beside the executable.
     let file = killer_assets::cache::portable_root()
-        .and_then(|root| std::fs::File::create(root.join(killer_assets::cache::PORTABLE_DIR).join("killer.log")).ok());
+        .and_then(|root| std::fs::File::create(root.join("killer.log")).ok());
     let Some(file) = file else {
         env_logger::init();
         return;
@@ -244,13 +272,18 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
     if let Some(base) = args.base_client.clone() {
         killer_assets::client::set_base_root(base);
     }
-    // A portable install (a `config` folder beside the executable) carries the game client in `client` beside it and
-    // runs without arguments: the chronicle is read from that client's files.
+    // A portable install (a game client in a `client` folder beside the executable) runs from that client without
+    // arguments: the chronicle is read from that client's files.
     let portable = killer_assets::cache::portable_root();
     let mut args = args;
     if args.client.is_none() {
-        args.client = portable.as_ref().map(|root| root.join(PORTABLE_CLIENT_DIR)).filter(|dir| dir.join("system").is_dir());
+        args.client = portable.as_ref().map(|root| root.join(killer_assets::cache::PORTABLE_CLIENT_DIR));
     }
+    // The one place that decides where the settings live; everything else asks `killer_platform::config`.
+    killer_platform::config::install(match &portable {
+        Some(root) => portable_config(root, args.client.as_deref()),
+        None => Box::new(killer_platform::config::LegacyConfig::new(killer_assets::cache::app_dir())),
+    });
     if let Some(chronicle) = args.chronicle.as_deref().and_then(l2_dat::Chronicle::parse) {
         l2_dat::Chronicle::set_override(chronicle);
     } else if let (Some(_), Some(client)) = (&portable, &args.client) {

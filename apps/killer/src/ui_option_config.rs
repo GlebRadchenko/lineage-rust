@@ -1,4 +1,5 @@
 use std::io;
+#[cfg(test)]
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +50,7 @@ pub fn edit_ini(text: &str, edits: &[ConfigEdit]) -> String {
     result
 }
 
+#[cfg(test)]
 pub fn save(path: &Path, edits: &[ConfigEdit]) -> io::Result<String> {
     use std::io::Write;
     let original = std::fs::read(path)?;
@@ -82,6 +84,15 @@ pub fn save(path: &Path, edits: &[ConfigEdit]) -> io::Result<String> {
     Ok(result)
 }
 
+/// Saves edits to one of the client's INI settings (`Option.ini`, `WindowsInfo.ini`, ...) in the settings store and
+/// returns the whole INI text after them.
+pub fn save_setting(name: &str, edits: &[ConfigEdit]) -> io::Result<String> {
+    let result = edit_ini(&killer_platform::config::ini_text(name).unwrap_or_default(), edits);
+    killer_platform::config::set_ini_text(name, &result)?;
+    Ok(result)
+}
+
+#[cfg(test)]
 pub fn save_or_create(path: &Path, edits: &[ConfigEdit]) -> io::Result<()> {
     match save(path, edits) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => std::fs::write(path, edit_ini("", edits)),
