@@ -4395,12 +4395,14 @@ impl App {
         stage.renderer.set_time(self.material_clock.elapsed().as_secs_f32());
         stage.renderer.set_view_target(self.world.me.as_ref().map(|me| me.position));
         stage.renderer.set_character_visibility(crate::stealth::visibilities(&self.world));
+        let mut diag = None;
         if let Some(view) = &self.world_view {
             let position = viewer_position(&self.world, &view.camera);
             let eye = view.current().eye;
             let views = crate::items::views(view, Some(&stage.renderer), eye);
             let veil = self.walk.veil_at(&views, eye).map(killer_render::veil::from_bytes);
             stage.renderer.set_viewer(Viewer { zone: view.zone_at(position), position, dt, veil });
+            diag = hud_diag(stage, view, &self.world, eye, veil, self.graphics.settings.enhancements.sun_shadows, hour);
         } else {
             stage.renderer.set_veil(None);
         }
@@ -4439,6 +4441,7 @@ impl App {
                     ignored_top: self.ignored.top(HUD_TOP),
                     tables_error: self.tables_error.as_deref(),
                     ui_error: self.ui_error.as_deref(),
+                    diag: diag.clone(),
                 };
                 if ui::hud(&egui.ctx, view, &self.world, &info, self.hud) {
                     action = Some(Action::Leave);
@@ -5108,6 +5111,33 @@ fn viewer_position(world: &World, camera: &OrbitCamera) -> Vec3 {
     world.me.as_ref().map_or(camera.target, |me| me.position)
 }
 
+/// The state that decides whole-frame shading, shown in the expanded HUD: the zone at the camera's eye and at the
+/// pawn, the water veil of the eye, the environment the materials are lit with, the fog, and whether the sun shadow
+/// option is on. Toggling the hue of a building with a nudge of the camera should flip exactly one of these.
+fn hud_diag(stage: &Stage, view: &WorldView, world: &World, eye: Vec3, veil: Option<[f32; 4]>, sun_shadows: bool, hour: f32) -> Option<String> {
+    let pawn_zone = world.me.as_ref().map(|me| view.zone_at(me.position));
+    let env = killer_render::environment::Environment::from_time(&view.timeenv, hour);
+    let fog = stage.renderer.fog().map(|fog| {
+        format!(
+            "{} {:.0}..{:.0} {:?}",
+            if fog.enabled { "вкл" } else { "выкл" },
+            fog.values.start, fog.values.end, fog.values.color,
+        )
+    });
+    let (r, g, b) = (env.sun_color[0], env.sun_color[1], env.sun_color[2]);
+    Some(format!(
+        "diag: глаз {} ({:.0},{:.0},{:.0}) пешка {:?} | вейл {} | BSP свет {:.2},{:.2},{:.2} | солнце {:.2}×{:.2},{:.2},{:.2} | тень {} | туман {}",
+        view.zone_at(eye),
+        eye.x, eye.y, eye.z,
+        pawn_zone,
+        veil.is_some(),
+        env.bsp_ambient[0], env.bsp_ambient[1], env.bsp_ambient[2],
+        env.sun_brightness, r, g, b,
+        if sun_shadows { "вкл" } else { "выкл" },
+        fog.unwrap_or_else(|| "нет".into()),
+    ))
+}
+
 /// The size of the window is the one the client has configured: `GamePlayViewportX/Y` of `option.ini`,
 /// and without it `WindowedViewportX/Y` of the section `[WinDrv.WindowsClient]` of `lineage2.ini`. It
 /// is a **logical** measure: on a screen with a scale factor of 2 the window takes the same space as in
@@ -5637,7 +5667,7 @@ mod tests {
     fn hud_pass(ctx: &egui::Context, pointer: egui::Pos2) {
         let view = test_view();
         let world = characters::demo_world(view.camera.target, view.camera.facing(), 0);
-        let info = HudInfo { fps: 60.0, hour: 12.0, ignored_total: 0, ignored_distinct: 0, ignored_top: Vec::new(), tables_error: None, ui_error: None };
+        let info = HudInfo { fps: 60.0, hour: 12.0, ignored_total: 0, ignored_distinct: 0, ignored_top: Vec::new(), tables_error: None, ui_error: None, diag: None };
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SCREEN.0, SCREEN.1))),
             events: vec![egui::Event::PointerMoved(pointer)],

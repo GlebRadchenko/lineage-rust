@@ -62,6 +62,8 @@ pub struct HudInfo<'a> {
     pub ignored_top: Vec<(u8, u32)>,
     pub tables_error: Option<&'a str>,
     pub ui_error: Option<&'a str>,
+    /// One line of live renderer diagnostics, for chasing state that flips with the camera.
+    pub diag: Option<String>,
 }
 
 pub fn hud(ctx: &Context, view: &WorldView, world: &World, info: &HudInfo, mode: HudMode) -> bool {
@@ -90,7 +92,7 @@ pub fn expanded_hud_offset(pixels_per_point: f32) -> [f32; 2] {
 }
 
 fn expanded_hud(ctx: &Context, view: &WorldView, world: &World, info: &HudInfo) -> bool {
-    let HudInfo { fps, hour, ignored_total, ignored_distinct, ignored_top, tables_error, ui_error } = info;
+    let HudInfo { fps, hour, ignored_total, ignored_distinct, ignored_top, tables_error, ui_error, diag } = info;
     let camera = view.current();
     let me = world.me.as_ref();
     let mut leave = false;
@@ -114,6 +116,9 @@ fn expanded_hud(ctx: &Context, view: &WorldView, world: &World, info: &HudInfo) 
                 ui.colored_label(Color32::LIGHT_RED, format!("interface: {error}"));
             }
             ui.monospace(format!("camera {:.0} {:.0} {:.0}", camera.eye.x, camera.eye.y, camera.eye.z));
+            if let Some(line) = diag {
+                ui.monospace(line);
+            }
             let mode = if view.use_free { "free (WASD, Shift, mouse drag)" } else { "orbit (mouse drag, scroll)" };
             ui.monospace(format!("F toggles: {mode}"));
             ui.monospace("F12: screenshot to ~/Pictures/killer");
