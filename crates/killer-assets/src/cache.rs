@@ -14,10 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const MAGIC: &[u8; 8] = b"KLRSCN\0\0";
-pub const FORMAT_VERSION: u32 = 30;
+pub const FORMAT_VERSION: u32 = 31;
 mod movers;
 const APP_DIR: &str = "killer";
 const CACHE_DIR: &str = "cache";
+/// The scene files kept at most: past it, the ones opened longest ago go. A scene is 50 to 100 MB without the texture
+/// pack's textures, so this holds a few dozen places.
+pub const MAX_CACHE_BYTES: u64 = 4 << 30;
 const EXTENSION: &str = "scene";
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -124,8 +127,40 @@ impl SceneCache {
     }
 
     pub fn read(&self, map: &Path, stamp: &SourceStamp) -> Option<CachedScene> {
-        let file = fs::File::open(self.file_for(map)).ok()?;
-        decode(BufReader::with_capacity(1 << 20, file), stamp).ok()
+        let path = self.file_for(map);
+        let file = fs::File::open(&path).ok()?;
+        let cached = decode(BufReader::with_capacity(1 << 20, file), stamp).ok()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        touch(&path);
+        Some(cached)
+    }
+
+    /// Removes the scene files opened longest ago (by modification time, which [`SceneCache::read`] renews) until the
+    /// folder holds at most `limit` bytes; `keep` stays whatever its age.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn trim(&self, limit: u64, keep: &Path) -> io::Result<()> {
+        let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = fs::read_dir(&self.dir)?
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                let metadata = entry.metadata().ok()?;
+                (path.extension().is_some_and(|extension| extension == EXTENSION) && metadata.is_file()).then_some(())?;
+                Some((metadata.modified().ok()?, metadata.len(), path))
+            })
+            .collect();
+        let mut total: u64 = files.iter().map(|(_, len, _)| len).sum();
+        files.sort_by_key(|(modified, _, _)| *modified);
+        for (_, len, path) in files {
+            if total <= limit {
+                break;
+            }
+            if path == keep {
+                continue;
+            }
+            fs::remove_file(&path)?;
+            total -= len;
+        }
+        Ok(())
     }
 
     pub fn write(&self, map: &Path, stamp: &SourceStamp, cached: &CachedScene) -> io::Result<PathBuf> {
@@ -145,7 +180,21 @@ impl SceneCache {
         if result.is_err() {
             let _ = fs::remove_file(&temp);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if result.is_ok()
+            && let Err(error) = self.trim(MAX_CACHE_BYTES, &path)
+        {
+            log::warn!("cache {}: {error}", self.dir.display());
+        }
         result.map(|()| path)
+    }
+}
+
+/// Marks a scene file as just used, for [`SceneCache::trim`].
+#[cfg(not(target_arch = "wasm32"))]
+fn touch(path: &Path) {
+    if let Ok(file) = fs::File::options().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
     }
 }
 
@@ -992,6 +1041,71 @@ fn write_texture<W: Write>(w: &mut Writer<W>, t: &TextureData) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn in_texture_pack(name: &str) -> bool {
+    crate::texture_pack::replaces(name)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn from_texture_pack(name: &str) -> Option<TextureData> {
+    crate::texture_pack::load(name)
+}
+
+/// The browser has no texture pack.
+#[cfg(target_arch = "wasm32")]
+fn in_texture_pack(_: &str) -> bool {
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+fn from_texture_pack(_: &str) -> Option<TextureData> {
+    None
+}
+
+const TEXTURE_INLINE: u8 = 0;
+const TEXTURE_FROM_PACK: u8 = 1;
+
+/// A texture of a scene file: its data, or `None` for one the texture pack holds.
+fn read_named_texture<I: Read>(r: &mut Reader<I>) -> R<(String, Option<TextureData>)> {
+    let name = r.str()?;
+    let data = match r.u8()? {
+        TEXTURE_INLINE => Some(read_texture(r)?),
+        TEXTURE_FROM_PACK => None,
+        _ => return Err(CacheError::Invalid("origem de textura")),
+    };
+    Ok((name, data))
+}
+
+/// Reads the textures a scene file left to the texture pack, several files at a time: a scene names hundreds of them,
+/// and one after the other they took longer than the rest of the scene.
+fn resolve_textures(textures: Vec<(String, Option<TextureData>)>) -> R<Vec<(String, Arc<TextureData>)>> {
+    let missing: Vec<usize> = textures.iter().enumerate().filter(|(_, (_, data))| data.is_none()).map(|(index, _)| index).collect();
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).clamp(1, 8);
+    let chunk = missing.len().div_ceil(threads).max(1);
+    let loaded: Vec<Option<TextureData>> = if missing.len() > 1 && threads > 1 {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = missing
+                .chunks(chunk)
+                .map(|indices| scope.spawn(|| indices.iter().map(|&index| from_texture_pack(&textures[index].0)).collect::<Vec<_>>()))
+                .collect();
+            handles.into_iter().flat_map(|handle| handle.join().unwrap_or_default()).collect()
+        })
+    } else {
+        missing.iter().map(|&index| from_texture_pack(&textures[index].0)).collect()
+    };
+    if loaded.len() != missing.len() {
+        return Err(CacheError::Stale);
+    }
+    let mut loaded = loaded.into_iter();
+    textures
+        .into_iter()
+        .map(|(name, data)| match data {
+            Some(data) => Ok((name, Arc::new(data))),
+            None => loaded.next().flatten().map(|data| (name, Arc::new(data))).ok_or(CacheError::Stale),
+        })
+        .collect()
+}
+
 fn read_texture<I: Read>(r: &mut Reader<I>) -> R<TextureData> {
     Ok(TextureData { width: r.u32()?, height: r.u32()?, format: format(r.u8()?)?, mips: r.vec(|r| r.bytes())? })
 }
@@ -1209,11 +1323,18 @@ fn encode_draws<W: Write, T: std::borrow::Borrow<MeshDraw>>(out: W, stamp: &Sour
     for info in &scene.fog_infos {
         write_fog_info(&mut w, info);
     }
-    for list in [textures, alpha_maps] {
+    // A texture of the texture pack is kept by name only: the pack already holds it ready for the GPU, and it was
+    // nine tenths of a scene file. The cache stamp carries the pack's revision, so the name finds the same data.
+    for (list, from_pack) in [(textures, true), (alpha_maps, false)] {
         w.len(list.len());
         for (name, data) in list {
             w.str(name);
-            write_texture(&mut w, data);
+            if from_pack && in_texture_pack(name) {
+                w.u8(TEXTURE_FROM_PACK);
+            } else {
+                w.u8(TEXTURE_INLINE);
+                write_texture(&mut w, data);
+            }
         }
     }
     match w.error {
@@ -1269,8 +1390,8 @@ pub fn decode<I: Read>(input: I, stamp: &SourceStamp) -> R<CachedScene> {
     let global_fog = GlobalFog { start: r.f32()?, end: r.f32()?, speed: r.f32()?, level: r.u32()? as usize };
     let wind = r.option(|r| Ok(crate::scene::sway::Wind { strength: r.f32()?, direction: glam::Vec3::from(r.f32s::<3>()?) }))?;
     let fog_infos = r.vec(read_fog_info)?;
-    let textures = r.vec(|r| Ok((r.str()?, Arc::new(read_texture(r)?))))?;
-    let alpha_maps = r.vec(|r| Ok((r.str()?, Arc::new(read_texture(r)?))))?;
+    let textures = resolve_textures(r.vec(read_named_texture)?)?;
+    let alpha_maps = resolve_textures(r.vec(read_named_texture)?)?;
     if !r.at_end()? {
         return Err(CacheError::Invalid("trailing data"));
     }
@@ -1280,6 +1401,29 @@ pub fn decode<I: Read>(input: I, stamp: &SourceStamp) -> R<CachedScene> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn trimming_drops_the_scenes_opened_longest_ago_and_keeps_the_new_one() {
+        use std::time::{Duration, SystemTime};
+        let dir = std::env::temp_dir().join(format!("killer-cache-trim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cache = SceneCache::at(dir.clone());
+        let now = SystemTime::now();
+        let file = |name: &str, age: u64| {
+            let path = dir.join(format!("{name}.{EXTENSION}"));
+            fs::write(&path, vec![0u8; 100]).unwrap();
+            fs::File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(age)).unwrap();
+            path
+        };
+        let (old, middle, recent, kept) = (file("old", 300), file("middle", 200), file("recent", 100), file("kept", 400));
+        fs::write(dir.join("notes.txt"), vec![0u8; 1000]).unwrap();
+        cache.trim(250, &kept).unwrap();
+        assert!(!old.exists() && !middle.exists(), "the two oldest go");
+        assert!(recent.exists() && kept.exists(), "the newest stays, and the one just written whatever its time");
+        assert!(dir.join("notes.txt").exists(), "only scene files count");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn texture_operation_codes_preserve_old_values_and_round_trip_new_operators() {
         use super::{color_op, color_op_code};
