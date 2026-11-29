@@ -62,6 +62,12 @@ pub struct Args {
     #[arg(long)]
     foliage_cutout: bool,
     #[arg(long)]
+    sun_shadows: bool,
+    #[arg(long)]
+    pixel_lights: bool,
+    #[arg(long)]
+    lod_scale: Option<f32>,
+    #[arg(long)]
     texture_pack: Option<PathBuf>,
 }
 
@@ -134,6 +140,9 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
         ambient_occlusion: args.ssao,
         normal_maps: args.normal_maps,
         foliage_cutout: args.foliage_cutout,
+        sun_shadows: args.sun_shadows,
+        pixel_lights: args.pixel_lights,
+        lod_scale: args.lod_scale.unwrap_or(1.0),
         ..Default::default()
     };
     if wanted != killer_render::video::Enhancements::default() {
@@ -159,7 +168,10 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     for _ in 0..ticks { headless.renderer_mut().tick_particles(1.0 / 30.0, camera.eye); }
     headless.renderer_mut().tick_particles(args.time.max(0.0) - ticks as f32 / 30.0, camera.eye);
     headless.renderer_mut().set_viewer(Viewer {
-        zone, position: camera.eye, dt: FOG_SETTLE_SECONDS, veil: volume_veil(&mut client, &args.tile, camera.eye),
+        zone,
+        position: camera.eye,
+        dt: FOG_SETTLE_SECONDS,
+        veil: volume_veil(&mut client, &args.tile, camera.eye),
     });
     headless.renderer_mut().update_coronas(&camera, width as f32 / height as f32, FOG_SETTLE_SECONDS, |a, b| killer_render::coronas::scene_clear(&scene, a, b));
     headless.render(&camera, &env)?;
