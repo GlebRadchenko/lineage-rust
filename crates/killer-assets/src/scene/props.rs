@@ -92,7 +92,10 @@ fn mesh_draws(client: &mut Client, loaded: &mut LoadedMeshes, actor: &ue2_level:
     let baked = level == 0 && baked_lighting_carries_light(actor.lighting.as_slice());
     let mut draws = Vec::new();
     for (section_index, section) in mesh.mesh.sections.iter().enumerate() {
-        let material_path = section_material(&actor.skins, &mesh.materials, section_index).unwrap_or_default();
+        // `UStaticMesh::GetSkin` (Interlude engine 103786d0) ends in the default material.
+        let material_path = section_material(&actor.skins, &mesh.materials, section_index)
+            .or_else(|| client.catalog().default_material_path())
+            .unwrap_or_default();
         let material = loaded.material(client, &material_path);
         let first = section.first_index as usize;
         let count = section.index_count() as usize;
@@ -344,6 +347,19 @@ mod tests {
         let materials = vec![Some("Mesh.Mat0".to_owned()), Some("Mesh.Mat1".to_owned())];
         assert_eq!(section_material(&skins, &materials, 0), Some("Mesh.Mat0".to_owned()));
         assert_eq!(section_material(&skins, &materials, 1), Some("A.b".to_owned()));
+    }
+
+    #[test]
+    #[ignore = "reads the client"]
+    fn a_part_with_no_material_draws_with_the_default_one() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = Client::open(std::path::Path::new(&root)).unwrap();
+        // `Orcguild_simbol001` in the orc guild of Giran has no material in its tenth section.
+        let loaded = client.load_level("22_22").unwrap();
+        let scene = super::super::build_scene_with(&mut client, &loaded.level, &Default::default(), Default::default());
+        let paths: Vec<_> = scene.draws.iter().flat_map(|draw| draw.material.texture_paths()).collect();
+        assert!(!paths.contains(&""));
+        assert!(paths.iter().any(|path| path.eq_ignore_ascii_case("Engine.DefaultTexture")));
     }
 
     #[test]
