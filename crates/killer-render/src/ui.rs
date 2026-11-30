@@ -1,5 +1,6 @@
 use crate::textures::{GpuTextures, SharedView, TextureSource};
 use bytemuck::{Pod, Zeroable};
+use killer_font::sharp::{Letter, SharpFont};
 use killer_ui::draw::{DrawList, Quad};
 use std::collections::HashMap;
 use std::mem::size_of;
@@ -75,6 +76,8 @@ pub struct UiRenderer {
     used: Vec<Arc<str>>,
     batches: Vec<Batch>,
     radar_batch: Option<usize>,
+    /// Screen pixels per interface unit of the last frame, which the letters of the next one are drawn for.
+    scale: f32,
 }
 
 impl UiRenderer {
@@ -233,7 +236,12 @@ impl UiRenderer {
             used: Vec::new(),
             batches: Vec::new(),
             radar_batch: None,
+            scale: 1.0,
         }
+    }
+
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
     }
 
     pub fn set_texture_filtering(&mut self, device: &wgpu::Device, filtering: crate::video::TextureFiltering) {
@@ -320,7 +328,7 @@ impl UiRenderer {
     ) {
         self.batches.clear();
         self.used.clear();
-        let vertices = &mut self.vertex_scratch;
+        let mut vertices = std::mem::take(&mut self.vertex_scratch);
         vertices.clear();
         self.radar_batch = None;
         let split = list.radar_at.map(|at| at.min(list.quads.len()));
@@ -333,44 +341,24 @@ impl UiRenderer {
                 self.radar_batch = Some(self.batches.len());
                 fresh = true;
             }
-            let quad = &run[0];
-            let cached = self.resolved.get(quad.texture.as_str()).filter(|r| self.bind_groups.contains_key(&*r.key));
-            let (key, size, uses_alpha) = match cached {
-                Some(r) => (r.key.clone(), r.size, r.uses_alpha),
-                None => {
-                    let (view, size, uses_alpha) = match self.external.get(&quad.texture.to_lowercase()) {
-                        Some((view, size)) => (view.clone(), *size, true),
-                        None => {
-                            let (view, size) = textures.sized_view(device, queue, source, &quad.texture);
-                            (view, size, source.texture_uses_alpha(&quad.texture))
-                        }
-                    };
-                    let key: Arc<str> = quad.texture.to_lowercase().into();
-                    if !self.bind_groups.contains_key(&*key) {
-                        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("ui texture"),
-                            layout: &self.texture_layout,
-                            entries: &[
-                                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                            ],
-                        });
-                        self.texture_views.insert(key.to_string(), view);
-                        self.bind_groups.insert(key.to_string(), group);
-                    }
-                    self.resolved.insert(quad.texture.to_string(), Resolved { key: key.clone(), size, uses_alpha });
-                    (key, size, uses_alpha)
-                }
+            let texture = run[0].texture.as_str();
+            let sharp = killer_font::sharp::font(texture, self.scale).filter(|_| !run[0].additive);
+            let Some(font) = sharp else {
+                let (key, size, uses_alpha) = self.texture(device, queue, textures, source, texture);
+                let additive = run[0].additive;
+                self.batch(&mut vertices, key, additive, &mut fresh, run.iter().map(|quad| quad_vertices(quad, size, uses_alpha)));
+                continue;
             };
-            let start = (vertices.len() / 4 * 6) as u32;
-            for quad in run { vertices.extend(quad_vertices(quad, size, uses_alpha)); }
-            let end = (vertices.len() / 4 * 6) as u32;
-            match self.batches.last_mut() {
-                Some(batch) if batch.texture == key && batch.additive == quad.additive && !fresh => batch.indices.end = end,
-                _ => self.batches.push(Batch { texture: key.clone(), indices: start..end, clip: None, additive: quad.additive }),
+            let (words, plain) = sharp_words(&font, run);
+            if !plain.is_empty() {
+                let (key, size, uses_alpha) = self.texture(device, queue, textures, source, texture);
+                self.batch(&mut vertices, key, false, &mut fresh, plain.into_iter().map(|quad| quad_vertices(quad, size, uses_alpha)));
             }
-            fresh = false;
-            if self.used.last() != Some(&key) { self.used.push(key); }
+            if !words.is_empty() {
+                let (key, size, uses_alpha) = self.texture(device, queue, textures, source, &font.texture);
+                let quads = word_quads(&font, &words, self.scale);
+                self.batch(&mut vertices, key, false, &mut fresh, quads.iter().map(|quad| quad_vertices(quad, size, uses_alpha)));
+            }
         }
         if split.is_some() && self.radar_batch.is_none() {
             self.radar_batch = Some(self.batches.len());
@@ -382,15 +370,60 @@ impl UiRenderer {
         self.bind_groups.retain(|key, _| listed(key));
         self.texture_views.retain(|key, _| listed(key));
         self.resolved.retain(|_, r| listed(&r.key));
-        write_growable(device, queue, &mut self.vertices, wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(vertices));
-        if list.quads.len() > self.index_quads {
-            let indices: Vec<u32> = (0..list.quads.len() as u32).flat_map(|quad| {
+        write_growable(device, queue, &mut self.vertices, wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&vertices));
+        let quads = vertices.len() / 4;
+        self.vertex_scratch = vertices;
+        if quads > self.index_quads {
+            let indices: Vec<u32> = (0..quads as u32).flat_map(|quad| {
                 let base = quad * 4;
                 [base, base + 1, base + 2, base, base + 2, base + 3]
             }).collect();
             write_growable(device, queue, &mut self.indices, wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&indices));
-            self.index_quads = list.quads.len();
+            self.index_quads = quads;
         }
+    }
+
+    /// The key and the size in texels of an interface texture, and whether the client blends it by its alpha; uploaded when
+    /// it is new.
+    fn texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, textures: &mut GpuTextures, source: &mut dyn TextureSource, name: &str) -> (Arc<str>, [f32; 2], bool) {
+        if let Some(known) = self.resolved.get(name).filter(|r| self.bind_groups.contains_key(&*r.key)) {
+            return (known.key.clone(), known.size, known.uses_alpha);
+        }
+        let (view, size, uses_alpha) = match self.external.get(&name.to_lowercase()) {
+            Some((view, size)) => (view.clone(), *size, true),
+            None => {
+                let (view, size) = textures.sized_view(device, queue, source, name);
+                (view, size, source.texture_uses_alpha(name))
+            }
+        };
+        let key: Arc<str> = name.to_lowercase().into();
+        if !self.bind_groups.contains_key(&*key) {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("ui texture"),
+                layout: &self.texture_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            });
+            self.texture_views.insert(key.to_string(), view);
+            self.bind_groups.insert(key.to_string(), group);
+        }
+        self.resolved.insert(name.to_string(), Resolved { key: key.clone(), size, uses_alpha });
+        (key, size, uses_alpha)
+    }
+
+    /// Adds quads of one texture, to the last batch when it can go on; `fresh` keeps it from doing so once.
+    fn batch(&mut self, vertices: &mut Vec<UiVertex>, key: Arc<str>, additive: bool, fresh: &mut bool, quads: impl Iterator<Item = [UiVertex; 4]>) {
+        let start = (vertices.len() / 4 * 6) as u32;
+        vertices.extend(quads.flatten());
+        let end = (vertices.len() / 4 * 6) as u32;
+        match self.batches.last_mut() {
+            Some(batch) if batch.texture == key && batch.additive == additive && !*fresh => batch.indices.end = end,
+            _ => self.batches.push(Batch { texture: key.clone(), indices: start..end, clip: None, additive }),
+        }
+        *fresh = false;
+        if self.used.last() != Some(&key) { self.used.push(key); }
     }
 
     pub fn upload_mesh(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mesh: &UiMesh, texture: &wgpu::TextureView) {
@@ -530,6 +563,95 @@ mod stretched_tests {
         assert_eq!(stretched([100,0,10,10],(100,100),(50,50)),None);
         assert_eq!(stretched([0,0,0,10],(100,100),(50,50)),None);
     }
+}
+
+/// The rectangle of the texture a quad shows texel for unit, unless it is turned, resized or between texels.
+fn unscaled_part(quad: &Quad) -> Option<[i32; 4]> {
+    let part = [quad.u, quad.v, quad.uw, quad.vh];
+    let plain = quad.rotation == 0.0 && quad.w == quad.uw && quad.h == quad.vh && part.iter().all(|v| v.fract() == 0.0);
+    plain.then(|| part.map(|v| v as i32))
+}
+
+/// A quad that shows `part` of a letter's cell, all of it or what a clip left.
+struct LetterQuad<'a> {
+    quad: &'a Quad,
+    part: [i32; 4],
+    letter: &'a Letter,
+}
+
+impl LetterQuad<'_> {
+    /// Where the whole cell would begin.
+    fn origin(&self) -> [f32; 2] {
+        [self.quad.x - (self.part[0] - self.letter.cell[0]) as f32, self.quad.y - (self.part[1] - self.letter.cell[1]) as f32]
+    }
+
+    /// Whether the cell begins where the one of `last` ends.
+    fn follows(&self, last: &LetterQuad) -> bool {
+        let [x, y] = last.origin();
+        self.origin() == [x + last.letter.cell[2] as f32, y]
+    }
+}
+
+/// The letters of a run of the bitmap font that can be drawn sharp, in words of cells that touch, and its other quads.
+fn sharp_words<'a>(font: &'a SharpFont, run: &'a [Quad]) -> (Vec<Vec<LetterQuad<'a>>>, Vec<&'a Quad>) {
+    let mut words: Vec<Vec<LetterQuad>> = Vec::new();
+    let mut plain = Vec::new();
+    for quad in run {
+        let Some((part, letter)) = unscaled_part(quad).and_then(|part| Some((part, font.letter(part)?))) else {
+            plain.push(quad);
+            continue;
+        };
+        let found = LetterQuad { quad, part, letter };
+        match words.last_mut() {
+            Some(word) if word.last().is_some_and(|last| found.follows(last)) => word.push(found),
+            _ => words.push(vec![found]),
+        }
+    }
+    (words, plain)
+}
+
+/// The quads of words drawn for the screen, texel to pixel: what is behind the letters comes before all of them.
+fn word_quads(font: &SharpFont, words: &[Vec<LetterQuad>], scale: f32) -> Vec<Quad> {
+    let margin = font.margin as f32;
+    let (mut quads, mut letters) = (Vec::new(), Vec::new());
+    for word in words {
+        let Some(first) = word.first() else { continue };
+        let places = font.place(first.origin()[0] * scale, &word.iter().map(|found| found.letter).collect::<Vec<_>>());
+        for (found, (left, phase)) in word.iter().zip(places) {
+            let top = (found.origin()[1] * scale + 0.5).floor() + found.letter.top;
+            let [r, g, b, a] = found.quad.color;
+            let color = [r * font.back_color[0], g * font.back_color[1], b * font.back_color[2], a];
+            let back = letter_quad(found, found.letter.backs[phase], [left - margin, top - margin], scale);
+            quads.extend(back.map(|quad| Quad { color, ..quad }));
+            letters.extend(letter_quad(found, found.letter.shapes[phase], [left, top], scale));
+        }
+    }
+    quads.append(&mut letters);
+    quads
+}
+
+/// The quad that shows a rectangle of the new atlas at a pixel; `None` when the clip leaves nothing of it.
+fn letter_quad(found: &LetterQuad, rect: [u32; 4], [left, top]: [f32; 2], scale: f32) -> Option<Quad> {
+    let LetterQuad { quad, part, letter } = found;
+    let [x, y, w, h] = rect.map(|v| v as f32);
+    let pixel = |v: f32| (v * scale + 0.5).floor();
+    let [cell_x, cell_y, cell_w, cell_h] = letter.cell;
+    // The letter may reach past its cell, but not past the sides a clip has cut.
+    let x0 = if part[0] > cell_x { left.max(pixel(quad.x)) } else { left };
+    let y0 = if part[1] > cell_y { top.max(pixel(quad.y)) } else { top };
+    let x1 = if part[0] + part[2] < cell_x + cell_w { (left + w).min(pixel(quad.x + quad.w)) } else { left + w };
+    let y1 = if part[1] + part[3] < cell_y + cell_h { (top + h).min(pixel(quad.y + quad.h)) } else { top + h };
+    (x1 > x0 && y1 > y0).then(|| Quad {
+        x: x0 / scale,
+        y: y0 / scale,
+        w: (x1 - x0) / scale,
+        h: (y1 - y0) / scale,
+        u: x + x0 - left,
+        v: y + y0 - top,
+        uw: x1 - x0,
+        vh: y1 - y0,
+        ..(*quad).clone()
+    })
 }
 
 fn quad_vertices(quad: &Quad, size: [f32; 2], uses_alpha: bool) -> [UiVertex; 4] {
@@ -675,6 +797,71 @@ mod tests {
         let v = quad_vertices(&turned, [16.0, 32.0], true);
         assert!((v[0].position[0] - 10.0).abs() < 1e-4 && v[0].position[1].abs() < 1e-4);
         assert!((v[1].position[0] - 10.0).abs() < 1e-4 && (v[1].position[1] - 10.0).abs() < 1e-4);
+    }
+
+    const LETTER: Letter = Letter {
+        cell: [40, 0, 7, 13],
+        top: 5.0,
+        left: 0.0,
+        advance: 10.0,
+        shapes: [[100, 1, 9, 12]; killer_font::sharp::PHASES],
+        backs: [[200, 1, 15, 18]; killer_font::sharp::PHASES],
+    };
+
+    fn letter_fixture() -> Quad {
+        Quad {
+            x: 11.0, y: 20.0, w: 7.0, h: 13.0, u: 40.0, v: 0.0, uw: 7.0, vh: 13.0,
+            texture: "font".into(), color: [0.5, 1.0, 1.0, 0.75], rotation: 0.0, depth: 0.25, additive: false, page_image: false,
+        }
+    }
+
+    fn found(quad: &Quad) -> LetterQuad<'_> {
+        LetterQuad { quad, part: unscaled_part(quad).unwrap(), letter: &LETTER }
+    }
+
+    fn clipped(dx: f32, dy: f32, w: f32, h: f32) -> Quad {
+        let whole = letter_fixture();
+        Quad { x: whole.x + dx, y: whole.y + dy, w, h, u: whole.u + dx, v: whole.v + dy, uw: w, vh: h, ..whole }
+    }
+
+    #[test]
+    fn a_sharp_letter_covers_whole_screen_pixels_one_texel_each() {
+        let quad = letter_fixture();
+        let drawn = letter_quad(&found(&quad), LETTER.shapes[0], [17.0, 35.0], 1.5).unwrap();
+        assert_eq!([drawn.x * 1.5, drawn.y * 1.5, drawn.w * 1.5, drawn.h * 1.5].map(f32::round), [17.0, 35.0, 9.0, 12.0]);
+        assert_eq!([drawn.u, drawn.v, drawn.uw, drawn.vh], [100.0, 1.0, 9.0, 12.0]);
+        assert_eq!((drawn.color, drawn.depth), (quad.color, quad.depth));
+    }
+
+    #[test]
+    fn a_clip_cuts_a_sharp_letter_where_it_cuts_the_cell() {
+        let drawn = |quad: &Quad| {
+            assert_eq!(found(quad).origin(), [11.0, 20.0]);
+            letter_quad(&found(quad), LETTER.shapes[0], [17.0, 35.0], 1.5)
+        };
+        let bottom = drawn(&clipped(0.0, 0.0, 7.0, 6.0)).unwrap();
+        assert_eq!([bottom.y * 1.5, bottom.h * 1.5, bottom.v, bottom.vh].map(f32::round), [35.0, 4.0, 1.0, 4.0]);
+        let right = drawn(&clipped(3.0, 0.0, 4.0, 13.0)).unwrap();
+        assert_eq!([right.x * 1.5, right.w * 1.5, right.u, right.uw].map(f32::round), [21.0, 5.0, 104.0, 5.0]);
+        assert!(drawn(&clipped(0.0, 0.0, 7.0, 3.0)).is_none());
+    }
+
+    #[test]
+    fn letters_whose_cells_touch_are_one_word() {
+        let follows = |x: f32, y: f32| found(&Quad { x, y, ..letter_fixture() }).follows(&found(&letter_fixture()));
+        assert!(follows(18.0, 20.0));
+        assert!(!follows(21.0, 20.0), "a space");
+        assert!(!follows(18.0, 37.0), "the next line");
+        assert!(found(&Quad { x: 18.0, ..letter_fixture() }).follows(&found(&clipped(3.0, 0.0, 4.0, 13.0))));
+    }
+
+    #[test]
+    fn resized_or_turned_text_keeps_the_bitmap_font() {
+        let quad = letter_fixture();
+        assert_eq!(unscaled_part(&quad), Some([40, 0, 7, 13]));
+        assert_eq!(unscaled_part(&Quad { w: 14.0, ..quad.clone() }), None);
+        assert_eq!(unscaled_part(&Quad { rotation: 1.0, ..quad.clone() }), None);
+        assert_eq!(unscaled_part(&Quad { u: 40.5, ..quad }), None);
     }
 
     #[test]

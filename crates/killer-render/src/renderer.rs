@@ -2812,6 +2812,7 @@ impl Renderer {
         self.world_text.draw_part(pass, &self.queue, (screen_size, size), true, 0..usize::MAX, 1.0);
         let ui_size = self.ui_size.unwrap_or(screen_size);
         let snap = size.0 as f32 / ui_size.0.max(1) as f32;
+        self.ui.set_scale(snap);
         self.ui.set_mag_nearest(&self.device, snap > 1.0 && (snap - snap.round()).abs() < 0.001);
         let radar_batch = self.ui.radar_batch();
         self.ui.draw_part(pass, &self.queue, (ui_size, size), true, 0..radar_batch, snap);

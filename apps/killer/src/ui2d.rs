@@ -1065,6 +1065,8 @@ impl GameUi {
         } else {
             (load_font(client, &fonts.small)?, load_font(client, &fonts.large)?, Vec::new())
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        install_sharp_fonts(client, [&small, &large]);
         let mut windows_info = WindowsInfo::from_ini(&optional_ini(client, WINDOWS_INFO_INI));
         let option_ini = optional_ini(client, OPTION_INI);
         let mut options = Options::from_ini(&option_ini);
@@ -5648,6 +5650,31 @@ fn load_font(client: &mut Client, font: &(String, String)) -> Result<BitmapFont,
     let bytes = client.read_system_file(&font.1)?;
     let glyphs = Glyphs::parse(&bytes).map_err(|e| AssetError::Package(format!("{}: {e}", font.1)))?;
     Ok(BitmapFont::new(font.0.clone(), glyphs))
+}
+
+/// Offers the system's Tahoma, which the client's fonts were made with, for the letters and the digits of an enlarged
+/// interface.
+#[cfg(not(target_arch = "wasm32"))]
+fn install_sharp_fonts(client: &mut Client, fonts: [&BitmapFont; 2]) {
+    use killer_ui::draw::{DIGIT_CELL, DIGIT_CELLS, DIGIT_TEXTURE};
+    let Some(path) = std::env::var_os("WINDIR").map(|root| std::path::Path::new(&root).join("Fonts/tahoma.ttf")) else { return };
+    let file = match killer_platform::fs::read(&path) {
+        Ok(file) => std::sync::Arc::new(file),
+        Err(why) => return log::info!("{}: {why}; letras do cliente ampliadas", path.display()),
+    };
+    let letters = fonts.map(|font| {
+        let cells: Vec<_> = font.glyphs.glyphs.iter().map(|(c, g)| (*c, [g.x, g.y as i32, g.width as i32, g.height as i32])).collect();
+        (font.atlas.as_str(), cells, false)
+    });
+    let digits = (0..).step_by(DIGIT_CELL as usize).zip(DIGIT_CELLS.chars()).map(|(x, c)| (c, [x, 0, DIGIT_CELL, DIGIT_CELL]));
+    for (atlas, cells, digits) in letters.into_iter().chain([(DIGIT_TEXTURE, digits.collect(), true)]) {
+        let Some(image) = client.catalog().texture(atlas) else { continue };
+        let source = killer_font::sharp::Source { atlas: atlas.into(), size: (image.width, image.height), rgba: image.rgba, cells, digits };
+        match killer_font::sharp::install(source, file.clone()) {
+            Some(size) => log::info!("{atlas}: Tahoma de {size} px"),
+            None => log::info!("{atlas}: não é Tahoma; letras do cliente ampliadas"),
+        }
+    }
 }
 
 fn optional_ini(client: &mut Client, name: &str) -> IniFile {

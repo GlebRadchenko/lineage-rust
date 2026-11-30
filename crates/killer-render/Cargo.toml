@@ -9,6 +9,7 @@ license.workspace = true
 ue2-level = { path = "../ue2-level" }
 killer-assets = { path = "../killer-assets" }
 killer-ui = { path = "../killer-ui" }
+killer-font = { path = "../killer-font" }
 ue2-assets = { path = "../ue2-assets" }
 l2-catalog = { path = "../l2-catalog" }
 wgpu.workspace = true

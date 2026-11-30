@@ -1,3 +1,6 @@
+mod outline;
+pub mod sharp;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -199,6 +202,9 @@ pub fn installed(slot: u8) -> Option<Installed> {
 }
 
 pub fn rgba_for_texture(name: &str) -> Option<(u32, u32, Vec<u8>)> {
+    if let Some(texture) = sharp::rgba_for_texture(name) {
+        return Some(texture);
+    }
     let (slot, text) = parse_texture_name(name)?;
     let installed = installed(slot)?;
     let bitmap = installed.face.raster_line(installed.style, &text)?;

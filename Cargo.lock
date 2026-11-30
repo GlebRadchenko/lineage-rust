@@ -2941,6 +2941,7 @@ name = "killer-font"
 version = "0.1.0"
 dependencies = [
  "fontdue",
+ "skrifa",
  "ttf-parser",
 ]
 
@@ -2974,6 +2975,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "killer-assets",
+ "killer-font",
  "killer-ui",
  "l2-catalog",
  "l2-dat",
