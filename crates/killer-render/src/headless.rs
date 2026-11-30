@@ -1227,6 +1227,34 @@ mod tests {
     }
 
     #[test]
+    fn a_clear_texel_of_an_alpha_tested_material_with_reference_zero_hides_nothing() {
+        struct Faint(u8);
+        impl TextureSource for Faint {
+            fn texture(&mut self, path: &str) -> Arc<TextureData> {
+                let alpha = if path == "faint" { self.0 } else { 255 };
+                Arc::new(TextureData { width: 1, height: 1, format: TextureFormatKind::Rgba8, mips: vec![vec![255, 255, 255, alpha]] })
+            }
+        }
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let mut behind = flat(quad_vertices([1.0, 0.0, 0.0, 1.0], [0.0, 0.0]), 0);
+        behind.pass = Pass::Layer(1);
+        let mut front = flat(quad_vertices([1.0; 4], [0.0, 0.0]), 0);
+        front.vertices.iter_mut().for_each(|vertex| vertex.position[1] = -50.0);
+        front.material = alpha_material("faint");
+        front.material.passes[0].z_write = true;
+        front.material.passes[0].alpha_test = Some(0);
+        front.pass = Pass::Layer(0);
+        let mut render = |alpha: u8, draws: Vec<MeshDraw>| {
+            gpu.upload(&Scene { zones: vec![unlit_zone()], draws, ..Default::default() }, &mut Faint(alpha));
+            center_pixel(&gpu.render(&camera(), &noon()).unwrap()).to_vec()
+        };
+        let alone = render(0, vec![behind.clone()]);
+        assert_ne!(alone, CLEAR_RGBA);
+        assert_eq!(render(0, vec![front.clone(), behind.clone()]), alone);
+        assert_ne!(render(1, vec![front, behind]), alone);
+    }
+
+    #[test]
     fn renders_a_vertex_colored_quad_over_the_clear_color() {
         let Ok(mut headless) = Headless::new(64, 64) else { return };
         headless.upload(&quad([0.4, 0.4, 0.4, 1.0]), &mut Checker);

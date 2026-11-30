@@ -191,8 +191,7 @@ fn giran_deco_instances_follow_the_density_maps() {
     let mut checked = 0;
     for (index, layer) in terrain.deco_layers.iter().enumerate() {
         let raw = client.catalog().texture_raw(&layer.density_map).unwrap();
-        let image = killer_assets::textures::alpha_map_image(raw).unwrap();
-        let density = deco::DensityMap { width: image.width as usize, height: image.height as usize, alpha: image.rgba.as_chunks::<4>().0.iter().map(|px| px[3]).collect() };
+        let density = deco::DensityMap::read(&raw).unwrap();
         let mut total = 0usize;
         let mut expected = 0.0f64;
         for (sector_index, sector) in terrain.sectors.iter().enumerate() {

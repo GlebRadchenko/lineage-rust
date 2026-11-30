@@ -295,7 +295,8 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
             current.a = select(modifier, current.a * modifier, (material.padding.y & 4u) != 0u);
         }
     }
-    if (material.alpha_test == 1u && current.a < material.alpha_ref) {
+    // `D3DCMP_GREATER` (D3DDrv 10042c22): a texel at the reference is cut too.
+    if (material.alpha_test == 1u && current.a <= material.alpha_ref) {
         discard;
     }
     return vec4<f32>(distance_fog(current.rgb, input.world_pos), current.a);

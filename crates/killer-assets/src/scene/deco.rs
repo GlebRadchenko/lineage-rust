@@ -3,10 +3,11 @@ use super::terrain::{Grid, TerrainSeam, mask_uv, quad_visible, runtime_quads, se
 use super::transform::placement_matrix;
 use super::{DecorationInstance, DrawKind, MeshDraw, Pass, Vertex, draw_pass, resolve_material};
 use crate::client::Client;
-use crate::textures::alpha_map_image;
 use glam::Vec3;
+use l2_catalog::RawTexture;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
+use ue2_assets::TextureFormat;
 use ue2_level::{DecoLayer, Range, Terrain, TerrainSector};
 
 const SRAND_MULTIPLIER: u32 = 196_314_165;
@@ -17,6 +18,8 @@ const ROTATOR_TURN: f32 = 65536.0;
 const PITCH_DOWN_QUARTER: i32 = 16384;
 const YAW_RANDOM_SPAN: f32 = 65535.0;
 const DENSITY_STEP: f32 = 1.0 / 255.0;
+/// What `GetLayerAlpha` answers where empty and full texels meet.
+const MIXED_DENSITY: u8 = 100;
 
 /// `appSRand`: the UE2 linear congruential generator seeded per layer and sector.
 pub struct Srand(u32);
@@ -31,8 +34,15 @@ impl Srand {
         f32::from_bits(SRAND_ONE | (self.0 & SRAND_MANTISSA)).fract()
     }
 
+    /// `FRange::GetSRand` (Core 1010e6c0): from the maximum down.
     pub fn range(&mut self, range: Range) -> f32 {
-        range[0] + (range[1] - range[0]) * self.sample()
+        range[1] + (range[0] - range[1]) * self.sample()
+    }
+
+    /// `FRangeVector::GetSRand` (Core 1010ee50): Z is drawn first.
+    fn range_vector(&mut self, ranges: [Range; 3]) -> Vec3 {
+        let [z, y, x] = [ranges[2], ranges[1], ranges[0]].map(|range| self.range(range));
+        Vec3::new(x, y, z)
     }
 }
 
@@ -52,11 +62,60 @@ pub struct DensityMap {
 }
 
 impl DensityMap {
-    pub fn at(&self, x: usize, y: usize, heightmap: [usize; 2]) -> u8 {
-        let tx = (x * self.width / heightmap[0].max(1)).min(self.width.saturating_sub(1));
-        let ty = (y * self.height / heightmap[1].max(1)).min(self.height.saturating_sub(1));
-        self.alpha.get(ty * self.width + tx).copied().unwrap_or(0)
+    /// The texels as `ATerrainInfo::GetLayerAlpha` (1071b6d0) reads them: the palette's red, the average of a DXT1
+    /// colour, the alpha of RGBA8, and zero in any other format.
+    pub fn read(raw: &RawTexture) -> Option<Self> {
+        let mip = raw.mips.first()?;
+        let (width, height) = (mip.width as usize, mip.height as usize);
+        let texel = |index: usize| match raw.format {
+            TextureFormat::P8 => Some(raw.palette.as_ref()?.get(usize::from(*mip.data.get(index)?))?[0]),
+            TextureFormat::Dxt1 => dxt1_average(&mip.data, width, index % width, index / width),
+            TextureFormat::Rgba8 => mip.data.get(index * 4 + 3).copied(),
+            _ => None,
+        };
+        Some(Self { width, height, alpha: (0..width * height).map(|index| texel(index).unwrap_or(0)).collect() })
     }
+
+    /// `GetLayerAlpha` goes over the texels of a heightmap sample until one is neither empty nor full.
+    pub fn at(&self, x: usize, y: usize, heightmap: [usize; 2]) -> u8 {
+        let scale = [self.width as f32 / heightmap[0].max(1) as f32, self.height as f32 / heightmap[1].max(1) as f32];
+        let [columns, rows] = scale.map(|scale| (scale + 0.5) as usize);
+        let (mut empty, mut full, mut value) = (false, false, 0);
+        for row in 0..rows {
+            for column in 0..columns {
+                let tx = ((x as f32 * scale[0] + column as f32) as usize).min(self.width.saturating_sub(1));
+                let ty = ((y as f32 * scale[1] + row as f32) as usize).min(self.height.saturating_sub(1));
+                value = self.alpha.get(ty * self.width + tx).copied().unwrap_or(0);
+                match value {
+                    0 => empty = true,
+                    u8::MAX => full = true,
+                    _ => return value,
+                }
+                if empty && full {
+                    return MIXED_DENSITY;
+                }
+            }
+        }
+        value
+    }
+}
+
+/// The DXT1 read of `GetLayerAlpha` (1071a2c0): the colours between the two of a block are blended as packed 5:6:5
+/// values, and the texel is the average of the three channels (1071a280).
+fn dxt1_average(data: &[u8], width: usize, x: usize, y: usize) -> Option<u8> {
+    let start = ((y / 4) * width / 4 + x / 4) * 8;
+    let &[a0, a1, b0, b1, bits @ ..] = data.get(start..)?.first_chunk::<8>()?;
+    let (a, b) = (u32::from(u16::from_le_bytes([a0, a1])), u32::from(u16::from_le_bytes([b0, b1])));
+    let index = (u32::from_le_bytes(bits) >> (2 * (y % 4 * 4 + x % 4))) & 3;
+    let color = match (index, a > b) {
+        (0, _) => a,
+        (1, _) => b,
+        (2, true) => (2 * a + b + 1) / 3,
+        (2, false) => (a + b) / 2,
+        (_, true) => (a + 2 * b + 1) / 3,
+        (_, false) => return Some(0),
+    };
+    u8::try_from((((color >> 8) & 0xf8) + ((color >> 3) & 0xfc) + ((color & 0x1f) << 3)) / 3).ok()
 }
 
 fn rotator_units(radians: f32) -> i32 {
@@ -80,12 +139,13 @@ pub fn fade(distance: f32, range: Range) -> f32 {
     1.0 - (distance - range[0]) * k
 }
 
+/// The triangles of `UpdateDecorations` (107265d3) share the quad's 00-11 diagonal.
 fn quad_point(corners: [Vec3; 4], r1: f32, r2: f32) -> (Vec3, Vec3) {
     let [v00, v10, v01, v11] = corners;
-    if r1 <= r2 {
-        (v00 + (v10 - v00) * r1 + (v01 - v00) * (1.0 - r2), (v10 - v00).cross(v01 - v00))
+    if r2 < r1 {
+        (v10 + (v00 - v10) * (1.0 - r1) + (v11 - v10) * r2, (v00 - v10).cross(v11 - v10))
     } else {
-        (v11 + (v01 - v11) * (1.0 - r1) + (v10 - v11) * r2, (v01 - v11).cross(v10 - v11))
+        (v01 + (v00 - v01) * r1 + (v11 - v01) * (1.0 - r2), (v00 - v01).cross(v11 - v01))
     }
 }
 
@@ -114,8 +174,12 @@ pub fn instances(
                 continue;
             }
             let corners = [grid.position(gx, gy), grid.position(gx + 1, gy), grid.position(gx, gy + 1), grid.position(gx + 1, gy + 1)].map(Vec3::from);
+            // An empty quad draws no random numbers (107264ff).
+            let dens = f32::from(density.at(gx, gy, [hx, hy])) * DENSITY_STEP;
+            if dens == 0.0 {
+                continue;
+            }
             for _ in 0..layer.max_per_quad {
-                let dens = f32::from(density.at(gx, gy, [hx, hy])) * DENSITY_STEP;
                 if rng.sample() >= rng.range(layer.density_multiplier) * dens {
                     continue;
                 }
@@ -137,7 +201,7 @@ pub fn instances(
                     rotation[1] = (rng.sample() * YAW_RANDOM_SPAN) as i32;
                 }
                 let position = point + normal * terrain.deco_layer_offset;
-                let mut scale = Vec3::new(rng.range(layer.scale[0]), rng.range(layer.scale[1]), rng.range(layer.scale[2]));
+                let mut scale = rng.range_vector(layer.scale);
                 if let Some(map) = scale_map {
                     let [r, g, b] = map.at(gx, gy, [hx, hy]);
                     scale *= Vec3::new(f32::from(b), f32::from(g), f32::from(r)) * DENSITY_STEP;
@@ -164,8 +228,7 @@ impl DensityMapColor {
 }
 
 fn density_map(client: &mut Client, path: &str) -> Option<DensityMap> {
-    let image = alpha_map_image(client.catalog().texture_raw(path)?)?;
-    Some(DensityMap { width: image.width as usize, height: image.height as usize, alpha: image.rgba.as_chunks::<4>().0.iter().map(|px| px[3]).collect() })
+    DensityMap::read(&client.catalog().texture_raw(path)?)
 }
 
 fn color_map(client: &mut Client, path: &str) -> Option<DensityMapColor> {
@@ -577,6 +640,59 @@ mod tests {
         assert!(instances(&grid, &terrain, &terrain.sectors[0], &grass(3), &full, None, &mut rng).is_empty());
         let anywhere = DecoLayer { on_invisible_terrain: true, ..grass(1) };
         assert_eq!(instances(&grid, &terrain, &terrain.sectors[0], &anywhere, &full, None, &mut rng).len(), 9);
+    }
+
+    #[test]
+    fn a_density_map_reads_the_channel_get_layer_alpha_takes_from_each_format() {
+        let read = |format, palette, data: &[u8], side| {
+            let mips = vec![l2_catalog::RawMip { width: side, height: side, data: data.to_vec() }];
+            DensityMap::read(&RawTexture { format, palette, mips }).unwrap().alpha
+        };
+        // Each block's first row picks its four colours in order.
+        let falling = read(TextureFormat::Dxt1, None, &[0xff, 0xff, 0, 0, 0b1110_0100, 0, 0, 0], 4);
+        assert_eq!(falling[..5], [249, 0, 110, 138, 249]);
+        let rising = read(TextureFormat::Dxt1, None, &[0, 0, 0xff, 0xff, 0b1110_0100, 0, 0, 0], 4);
+        assert_eq!(rising[..5], [0, 249, 206, 0, 0]);
+        assert_eq!(read(TextureFormat::P8, Some(vec![[7, 1, 2, 255]]), &[0], 1), [7]);
+        assert_eq!(read(TextureFormat::Rgba8, None, &[1, 2, 3, 9], 1), [9]);
+        assert_eq!(read(TextureFormat::L8, None, &[200], 1), [0]);
+    }
+
+    #[test]
+    fn a_heightmap_sample_takes_the_first_partial_texel_or_mixes_empty_with_full() {
+        let at = |alpha: [u8; 4]| DensityMap { width: 2, height: 2, alpha: alpha.to_vec() }.at(0, 0, [1, 1]);
+        assert_eq!(at([0, 0, 0, 0]), 0);
+        assert_eq!(at([255, 255, 255, 255]), 255);
+        assert_eq!(at([0, 0, 0, 249]), 249);
+        assert_eq!(at([0, 37, 255, 0]), 37);
+        assert_eq!(at([0, 0, 255, 37]), 100);
+        assert_eq!(at([255, 0, 37, 37]), 100);
+    }
+
+    #[test]
+    fn a_plant_stands_where_its_two_random_numbers_point_in_the_quads_triangles() {
+        let corners = [[0.0, 0.0, 0.0], [1.0, 0.0, 10.0], [0.0, 1.0, 20.0], [1.0, 1.0, 50.0]].map(Vec3::from);
+        let near = |point: Vec3, wanted: [f32; 3]| assert!((point - Vec3::from(wanted)).length() < 1e-5, "{point:?}");
+        near(quad_point(corners, 0.75, 0.25).0, [0.75, 0.25, 17.5]);
+        near(quad_point(corners, 0.25, 0.75).0, [0.25, 0.75, 22.5]);
+        near(quad_point(corners, 0.125, 0.25).0, [0.75, 0.875, 40.0]);
+    }
+
+    #[test]
+    fn the_scale_is_drawn_from_z_to_x_and_from_the_maximum_down() {
+        let (mut rng, mut plain) = (Srand::new(7), Srand::new(7));
+        let scale = rng.range_vector([[1.0, 2.0], [10.0, 20.0], [100.0, 200.0]]);
+        let [z, y, x] = std::array::from_fn(|_| plain.sample());
+        assert_eq!(scale, Vec3::new(2.0 - x, 20.0 - 10.0 * y, 200.0 - 100.0 * z));
+    }
+
+    #[test]
+    fn an_empty_quad_draws_no_random_numbers() {
+        let (grid, terrain) = flat_terrain();
+        let empty = DensityMap { width: 4, height: 4, alpha: vec![0; 16] };
+        let mut rng = Srand::new(5);
+        assert!(instances(&grid, &terrain, &terrain.sectors[0], &grass(3), &empty, None, &mut rng).is_empty());
+        assert_eq!(rng.sample(), Srand::new(5).sample());
     }
 
     #[test]
