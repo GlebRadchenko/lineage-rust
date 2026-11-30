@@ -232,11 +232,11 @@ fn skinning_parity(mesh: &CharacterMesh, master: &CharacterMesh, label: &str, re
 
 fn attached_world(character: &LoadedCharacter, part: usize, pose: &[Mat4], collision: Collision) -> Option<Mat4> {
     let palette = character.palette(part, pose, collision)?;
-    Some(character.world(part, Vec3::ZERO, 0) * palette[0])
+    Some(character.world(part, Vec3::ZERO, [0; 3]) * palette[0])
 }
 
 fn bone_world(character: &LoadedCharacter, pose: &[Mat4], bone: usize) -> Vec3 {
-    (character.world(character.master(), Vec3::ZERO, 0) * pose[bone]).transform_point3(Vec3::ZERO)
+    (character.world(character.master(), Vec3::ZERO, [0; 3]) * pose[bone]).transform_point3(Vec3::ZERO)
 }
 
 fn slot_for(weapon: &Weapon, index: usize) -> (u8, Equipped) {
@@ -605,7 +605,7 @@ fn the_beret_sits_on_the_dwarf_head() {
                 .filter(|(_, w)| *w > 0.0)
                 .map(|(b, w)| body_palette[usize::from(*b)].transform_point3(Vec3::from(v.position)) * w)
                 .sum();
-            character.world(body, Vec3::ZERO, 0).transform_point3(skinned).z
+            character.world(body, Vec3::ZERO, [0; 3]).transform_point3(skinned).z
         })
         .fold(f32::MIN, f32::max);
     eprintln!("boina: centro {center:?}, cabeça {head_at:?}, topo do corpo {body_top:.1}");

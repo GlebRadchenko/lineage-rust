@@ -1449,24 +1449,24 @@ impl LoadedCharacter {
         self.effects.get(index)
     }
 
-    pub fn bone_world(&self, bone: usize, pose: &[Mat4], position: Vec3, heading: i32) -> Option<Mat4> {
+    pub fn bone_world(&self, bone: usize, pose: &[Mat4], position: Vec3, rotation: [i32; 3]) -> Option<Mat4> {
         let master = self.master_mesh()?;
         let pose = *pose.get(bone)?;
         let axes = Mat3::from_mat4(pose);
         let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
         Some(
-            attached_world_matrix(position, heading, master.rotation)
+            attached_world_matrix(position, rotation, master.rotation)
                 * Mat4::from_translation(master.scale * self.draw_scale * (pose.transform_point3(Vec3::ZERO) - master.origin))
                 * Mat4::from_mat3(axes),
         )
     }
 
-    pub fn effect_placement(&self, index: usize, pose: &[Mat4], position: Vec3, heading: i32, weapon_scale: f32) -> Option<(Vec3, [i32; 3])> {
+    pub fn effect_placement(&self, index: usize, pose: &[Mat4], position: Vec3, rotation: [i32; 3], weapon_scale: f32) -> Option<(Vec3, [i32; 3])> {
         let effect = self.effects.get(index)?;
         if matches!(effect.effect, PawnEffect::Class) {
-            return Some((position, [0, heading, 0]));
+            return Some((position, rotation));
         }
-        let world = self.bone_world(effect.bone?, pose, position, heading)?;
+        let world = self.bone_world(effect.bone?, pose, position, rotation)?;
         let axes = Mat3::from_mat4(world);
         let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
         let relative = match &effect.effect {
@@ -1509,7 +1509,7 @@ impl LoadedCharacter {
         if self.parts.is_empty() {
             return (Vec3::ZERO, 0.0);
         }
-        let world = self.world(self.master, position, heading);
+        let world = self.world(self.master, position, [0, heading, 0]);
         let mut low = Vec3::splat(f32::INFINITY);
         let mut high = Vec3::splat(f32::NEG_INFINITY);
         for (index, (_, mesh)) in self.parts.iter().enumerate() {
@@ -1525,7 +1525,7 @@ impl LoadedCharacter {
         if self.parts.is_empty() {
             return Bounds::default();
         }
-        let world = self.world(self.master, position, heading);
+        let world = self.world(self.master, position, [0, heading, 0]);
         let mut bounds = Bounds::transformed(self.parts[self.master].1.bounding_box, world);
         for (index, (_, mesh)) in self.parts.iter().enumerate() {
             if index != self.master && mesh.slot <= 6 {
@@ -1595,11 +1595,11 @@ impl LoadedCharacter {
             || (hide.left && (slot == SLOT_LEFT_HAND || slot == SLOT_LEFT_ARM))
     }
 
-    pub fn world(&self, part: usize, position: Vec3, heading: i32) -> Mat4 {
+    pub fn world(&self, part: usize, position: Vec3, rotation: [i32; 3]) -> Mat4 {
         let master = &self.parts[self.master].1;
         match self.kinds[part] {
-            PartKind::Attached { .. } | PartKind::Enchanted { .. } => attached_world_matrix(position, heading, master.rotation),
-            _ => world_matrix(position, heading, self.draw_scale, master.local),
+            PartKind::Attached { .. } | PartKind::Enchanted { .. } => attached_world_matrix(position, rotation, master.rotation),
+            _ => world_matrix(position, rotation, self.draw_scale, master.local),
         }
     }
 
@@ -1725,9 +1725,9 @@ fn attached_palette(
     Mat4::from_translation(origin) * Mat4::from_mat3(rotation) * Mat4::from_scale(scale) * local
 }
 
-pub fn attached_world_matrix(position: Vec3, heading: i32, rot_origin: [i32; 3]) -> Mat4 {
+pub fn attached_world_matrix(position: Vec3, rotation: [i32; 3], rot_origin: [i32; 3]) -> Mat4 {
     Mat4::from_translation(position)
-        * Mat4::from_rotation_z(heading as f32 * TAU / HEADING_UNITS_PER_TURN)
+        * Mat4::from_mat3(rotator_matrix(rotation))
         * Mat4::from_mat3(rotator_matrix(rot_origin))
 }
 
@@ -2334,9 +2334,15 @@ impl CharacterCache {
     }
 }
 
-pub fn world_matrix(position: Vec3, heading: i32, draw_scale: f32, local: Mat4) -> Mat4 {
+/// Where a rider is and how it is turned: attached to a bone of the mount, with the height its mesh is drawn below its
+/// place as the relative location (Interlude engine: `RiderEnter` 1062951a, `SetAttachmentLocation` 106bc398).
+fn rider_seat(bone: Mat4, rider_origin: f32) -> (Vec3, [i32; 3]) {
+    (bone.transform_point3(Vec3::Z * rider_origin), ortho_rotation(Mat3::from_mat4(bone)))
+}
+
+pub fn world_matrix(position: Vec3, rotation: [i32; 3], draw_scale: f32, local: Mat4) -> Mat4 {
     Mat4::from_translation(position)
-        * Mat4::from_rotation_z(heading as f32 * TAU / HEADING_UNITS_PER_TURN)
+        * Mat4::from_mat3(rotator_matrix(rotation))
         * Mat4::from_scale(Vec3::splat(draw_scale))
         * local
 }
@@ -2521,7 +2527,7 @@ pub fn instances_drawn(
                 }
             }
         }
-        let mut place = entity.position;
+        let (mut place, mut rotation) = (entity.position, [0, entity.heading, 0]);
         let mut mount_pose = None;
         if let (Some(state), Some(mount_character)) = (cache.mounts.get_mut(&entity.object_id), mount_slot.as_deref_mut()) {
             let mount_kind = EntityKind::Npc { npc_id: killer_world::anim::ride::mount_npc_id(state.mount), rhand: 0, chest: 0, lhand: 0, attackable: false };
@@ -2535,10 +2541,9 @@ pub fn instances_drawn(
             state.tick(dt, &rider_view, mount_npc.map_or(0.0, |n| n.speed), mount_set, &mount_tables, (entity.dest.is_some(), entity.heading as f32));
             let pose = mount_character.scaled_master_pose(&state.player.channel, cache.mount_poses.entry(entity.object_id).or_default(), None, None);
             if let Some(bone) = mount_character.master_mesh().and_then(|mesh| mesh.match_ref_bone(killer_world::anim::ride::ATTACH_BONE))
-                && let Some(attach) = mount_character.bone_world(bone, &pose, entity.position, entity.heading)
+                && let Some(attach) = mount_character.bone_world(bone, &pose, place, rotation)
             {
-                let pre_pivot = character.master_mesh().map_or(0.0, |mesh| mesh.origin.z) * character.draw_scale;
-                place = attach.transform_point3(Vec3::ZERO) - Vec3::Z * pre_pivot;
+                (place, rotation) = rider_seat(attach, character.master_mesh().map_or(0.0, |mesh| mesh.origin.z));
             }
             mount_pose = Some(pose);
         }
@@ -2556,17 +2561,17 @@ pub fn instances_drawn(
         let damage_yaw = cache.damage_acts.get(&entity.object_id).filter(|act| act.active && !keep_min_frame_rate).map(|act| act.yaw());
         let memory = cache.poses.entry(entity.object_id).or_default();
         let master_pose = character.scaled_master_pose(&entity.anim.channel, memory, cache.bone_scalers.get(&entity.object_id), damage_yaw);
-        if let Some(bone) = character.bone_world(EFFECT_TARGET_BONE, &master_pose, place, entity.heading) {
+        if let Some(bone) = character.bone_world(EFFECT_TARGET_BONE, &master_pose, place, rotation) {
             cache.effect_targets.insert(entity.object_id, bone.transform_point3(Vec3::ZERO));
         }
         if let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(RIGHT_HAND_BONE))
-            && let Some(bone) = character.bone_world(hand, &master_pose, place, entity.heading)
+            && let Some(bone) = character.bone_world(hand, &master_pose, place, rotation)
         {
             cache.hand_positions.insert(entity.object_id, bone.transform_point3(Vec3::ZERO));
         }
         for smoke in bone_smokes.iter().filter(|smoke| smoke.object_id == entity.object_id) {
             let Some(bone) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(smoke.bone)) else { continue };
-            let Some(world) = character.bone_world(bone, &master_pose, place, entity.heading) else { continue };
+            let Some(world) = character.bone_world(bone, &master_pose, place, rotation) else { continue };
             let origin = world.transform_point3(Vec3::ZERO);
             let point = Vec3::new(origin.x, origin.y, smoke.z);
             let random = if killer_assets::skill_smoke::shake_draws_random(smoke.skill_id) {
@@ -2581,7 +2586,7 @@ pub fn instances_drawn(
             let pawn = crate::notifies::EffectPawn { position: entity.position, rotation: [0, entity.heading, 0], draw_scale: character.draw_scale };
             let mesh = crate::notifies::EffectMesh::Skeletal(effect.bone.as_deref().and_then(|name| {
                 let bone = character.master_mesh()?.match_ref_bone(name)?;
-                let world = character.bone_world(bone, &master_pose, place, entity.heading)?;
+                let world = character.bone_world(bone, &master_pose, place, rotation)?;
                 let axes = Mat3::from_mat4(world);
                 Some(crate::notifies::BoneFrame {
                     origin: world.transform_point3(Vec3::ZERO),
@@ -2620,7 +2625,7 @@ pub fn instances_drawn(
         let collision = Collision { radius: entity.collision_radius, height: entity.collision_height };
         let scale = weapon_scale(collision.radius, collision.height, 0.0);
         for (index, effect) in character.effects.iter().enumerate() {
-            let Some((location, rotation)) = character.effect_placement(index, &master_pose, place, entity.heading, scale) else { continue };
+            let Some((location, rotation)) = character.effect_placement(index, &master_pose, place, rotation, scale) else { continue };
             cache.effect_frames.push(EffectFrame {
                 object_id: entity.object_id,
                 key,
@@ -2649,7 +2654,7 @@ pub fn instances_drawn(
                 }
                 continue;
             };
-            let Some(world) = character.bone_world(bone, &master_pose, place, entity.heading) else { continue };
+            let Some(world) = character.bone_world(bone, &master_pose, place, rotation) else { continue };
             let location = transient_location(transient.owner_rotation, world, transient.relative, entity.heading);
             let axes = Mat3::from_mat4(world);
             let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
@@ -2680,7 +2685,7 @@ pub fn instances_drawn(
             if mesh_part.slot == killer_assets::pawn::SLOT_RIGHT_HAND
                 && let (Some(skin), Some(bind)) = (palette.get(killer_assets::fishing_float::LINE_ROD_BONE), mesh_part.bind.get(killer_assets::fishing_float::LINE_ROD_BONE))
             {
-                cache.rod_points.insert(entity.object_id, (character.world(part, place, entity.heading) * *skin * *bind).transform_point3(Vec3::ZERO));
+                cache.rod_points.insert(entity.object_id, (character.world(part, place, rotation) * *skin * *bind).transform_point3(Vec3::ZERO));
             } else if mesh_part.slot == killer_assets::pawn::SLOT_RIGHT_HAND {
                 cache.rod_points.remove(&entity.object_id);
             }
@@ -2695,7 +2700,7 @@ pub fn instances_drawn(
                 shadow_caster: true,
                 light_sphere: light_center.extend(light_radius).to_array(),
                 mesh: character.parts[part].0,
-                world: character.world(part, place, entity.heading),
+                world: character.world(part, place, rotation),
                 palette,
                 zone,
                 lights: lighting.lights.clone(),
@@ -2720,7 +2725,7 @@ pub fn instances_drawn(
                     shadow_caster: true,
                     light_sphere: mount_center.extend(mount_radius).to_array(),
                     mesh: mount_character.parts[part].0,
-                    world: mount_character.world(part, entity.position, entity.heading),
+                    world: mount_character.world(part, entity.position, [0, entity.heading, 0]),
                     palette,
                     zone,
                     lights: mount_lighting.lights.clone(),
@@ -4110,7 +4115,7 @@ mod tests {
                 shadow_caster: false,
                 light_sphere: [0.0, 0.0, 20.0, 100.0],
                 mesh: *mesh,
-                world: character.world(part, Vec3::ZERO, 0),
+                world: character.world(part, Vec3::ZERO, [0; 3]),
                 palette: character.palette(part, pose, collision).unwrap(),
                 zone: 0,
                 ambient: [128; 3],
@@ -4124,7 +4129,7 @@ mod tests {
             let PawnEffect::Weapon(effect) = &loaded.effect else { panic!("efeito de arma") };
             killer_assets::weapon_effects::apply_weapon_scale(&mut asset.definition, effect, scale);
             let id = gpu.renderer_mut().add_effect(&asset, &mut BankSource { bank: &mut effect_bank, catalog: client.catalog() });
-            let (location, rotation) = character.effect_placement(0, pose, Vec3::ZERO, 0, scale).unwrap();
+            let (location, rotation) = character.effect_placement(0, pose, Vec3::ZERO, [0; 3], scale).unwrap();
             gpu.renderer_mut().place_effect(id, EffectPlacement { location, rotation, zone: 0, visible: true });
             assert_eq!(gpu.renderer_mut().effect_count(), 1);
             gpu.renderer_mut().set_particle_delta(Some(0.1));
@@ -4190,7 +4195,7 @@ mod tests {
             shadow_caster: false,
             light_sphere: [0.0, 0.0, 20.0, 100.0],
             mesh: *mesh,
-            world: character.world(part, Vec3::ZERO, 0),
+            world: character.world(part, Vec3::ZERO, [0; 3]),
             palette: character.palette(part, pose, collision).unwrap(),
             zone: 0,
             ambient: [128; 3],
@@ -4203,7 +4208,7 @@ mod tests {
         let mut asset = loaded.asset.clone();
         killer_assets::weapon_effects::set_size_scale(&mut asset.definition, collision.radius * killer_assets::weapon_effects::HERO_AURA_SIZE_PER_RADIUS);
         let id = gpu.renderer_mut().add_effect(&asset, &mut BankSource { bank: &mut effect_bank, catalog: client.catalog() });
-        let (location, rotation) = character.effect_placement(0, pose, Vec3::ZERO, 0, 1.0).unwrap();
+        let (location, rotation) = character.effect_placement(0, pose, Vec3::ZERO, [0; 3], 1.0).unwrap();
         gpu.renderer_mut().place_effect(id, EffectPlacement { location, rotation, zone: 0, visible: false });
         gpu.renderer_mut().set_particle_delta(Some(0.1));
         let camera = killer_render::camera::Camera { eye: Vec3::new(90.0, -120.0, 60.0), target: Vec3::new(0.0, 0.0, 15.0), fov_x_deg: 45.0, near: 1.0, far: 1000.0 };
@@ -4264,7 +4269,7 @@ mod tests {
             shadow_caster: false,
             light_sphere: [0.0, 0.0, 20.0, 100.0],
             mesh: *mesh,
-            world: character.world(part, Vec3::ZERO, 0),
+            world: character.world(part, Vec3::ZERO, [0; 3]),
             palette: character.palette(part, pose, collision).unwrap(),
             zone: 0,
             ambient: [128; 3],
@@ -4280,7 +4285,7 @@ mod tests {
         }
         let id = gpu.renderer_mut().add_effect(&asset, &mut BankSource { bank: &mut TextureBank::new(), catalog: client.catalog() });
         let transient = &cache.transients[0];
-        let world = character.bone_world(transient.bone.unwrap(), pose, Vec3::ZERO, 0).unwrap();
+        let world = character.bone_world(transient.bone.unwrap(), pose, Vec3::ZERO, [0; 3]).unwrap();
         let axes = Mat3::from_mat4(world);
         let axes = Mat3::from_cols(axes.x_axis.normalize(), axes.y_axis.normalize(), axes.z_axis.normalize());
         gpu.renderer_mut().place_effect(id, EffectPlacement { location: world.transform_point3(Vec3::ZERO), rotation: ortho_rotation(axes), zone: 0, visible: true });
@@ -4638,7 +4643,7 @@ mod tests {
                 shadow_caster: false,
                 light_sphere: [0.0, 0.0, 20.0, 100.0],
                 mesh: *mesh,
-                world: character.world(part, Vec3::ZERO, 0),
+                world: character.world(part, Vec3::ZERO, [0; 3]),
                 palette: character.palette(part, pose, collision).unwrap(),
                 zone: 0,
                 ambient: [128; 3],
@@ -4701,7 +4706,7 @@ mod tests {
                 shadow_caster: false,
                 light_sphere: [0.0, 0.0, 20.0, 100.0],
                 mesh: *mesh,
-                world: character.world(part, Vec3::ZERO, 0),
+                world: character.world(part, Vec3::ZERO, [0; 3]),
                 palette: character.palette(part, pose, collision).unwrap(),
                 zone: 0,
                 ambient: [128; 3],
@@ -5354,11 +5359,22 @@ mod tests {
     }
 
     #[test]
+    fn a_rider_is_raised_along_the_bone_of_the_mount_and_turned_with_it() {
+        let seat = |rotation| rider_seat(Mat4::from_translation(Vec3::new(5.0, 6.0, 100.0)) * Mat4::from_mat3(rotator_matrix(rotation)), 25.0);
+        let near = |(place, rotation): (Vec3, [i32; 3]), wanted: Vec3, turned: [i32; 3]| {
+            assert!((place - wanted).length() < 1e-3, "{place}");
+            assert!(rotation.iter().zip(turned).all(|(a, b)| (a - b).abs() <= 1), "{rotation:?}");
+        };
+        near(seat([0, 2821, 0]), Vec3::new(5.0, 6.0, 125.0), [0, 2821, 0]);
+        near(seat([0, 0, 16384]), Vec3::new(5.0, 31.0, 100.0), [0, 0, 16384]);
+    }
+
+    #[test]
     fn world_matrix_turns_plus_x_into_plus_y_at_heading_16384() {
-        let m = world_matrix(Vec3::ZERO, 16384, 1.0, Mat4::IDENTITY);
+        let m = world_matrix(Vec3::ZERO, [0, 16384, 0], 1.0, Mat4::IDENTITY);
         let x = m.transform_vector3(Vec3::X);
         assert!((x - Vec3::Y).length() < 1e-5, "{x}");
-        let m = world_matrix(Vec3::new(10.0, 20.0, 30.0), 0, 10.0, Mat4::from_translation(Vec3::Z));
+        let m = world_matrix(Vec3::new(10.0, 20.0, 30.0), [0; 3], 10.0, Mat4::from_translation(Vec3::Z));
         let p = m.transform_point3(Vec3::X);
         assert!((p - Vec3::new(20.0, 20.0, 40.0)).length() < 1e-4, "{p}");
     }
@@ -5376,7 +5392,7 @@ mod tests {
         assert!(character.animation().is_none());
         let here = Vec3::new(82400.0, 147460.0, -3392.0);
         let yaw = 0x4000;
-        let (location, rotation) = character.effect_placement(0, &[], here, yaw, 1.0).unwrap();
+        let (location, rotation) = character.effect_placement(0, &[], here, [0, yaw, 0], 1.0).unwrap();
         assert_eq!(location, here);
         assert_eq!(rotation, [0, yaw, 0]);
         assert_eq!(character.scale(), 1.0);
@@ -6460,7 +6476,7 @@ mod tests {
                     .filter(|(_, weight)| *weight > 0.0)
                     .map(|(bone, weight)| palette[*bone as usize].transform_point3(bind) * weight)
                     .sum::<Vec3>();
-                lowest = lowest.min(character.world(part, Vec3::ZERO, 0).transform_point3(skinned).z);
+                lowest = lowest.min(character.world(part, Vec3::ZERO, [0; 3]).transform_point3(skinned).z);
             }
         }
         -lowest

@@ -105,7 +105,7 @@ impl FishingHost {
         let heading = view.pawn_rotation[1];
         let (posed, skin) = fishing_float::float_pose(&asset.mesh, &asset.animation, &self.animation, self.clock);
         let ring_point = {
-            let world = world_matrix(actor.location, heading, 1.0, asset.mesh.local);
+            let world = world_matrix(actor.location, [0, heading, 0], 1.0, asset.mesh.local);
             fishing_float::bone_position(&posed, world, LINE_FLOAT_BONE)
         };
         let output = actor.tick(dt, names, false, ring_point);
@@ -125,7 +125,7 @@ impl FishingHost {
                 trailer_physics: None,
             });
         }
-        let world: Mat4 = world_matrix(actor.location, heading, 1.0, asset.mesh.local);
+        let world: Mat4 = world_matrix(actor.location, [0, heading, 0], 1.0, asset.mesh.local);
         let lighting = cache.instance_lighting(me);
         let instance = CharacterInstance {
             actor_id: FLOAT_ACTOR_ID,
