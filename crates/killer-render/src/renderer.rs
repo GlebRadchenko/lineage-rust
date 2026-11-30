@@ -1006,9 +1006,9 @@ impl Renderer {
         }
     }
 
-    /// Swaps the draws of one kind in a loaded tile, keeping its zones and lightmaps (the terrain after a neighbour stitches to it).
+    /// Swaps the draws of one kind in a loaded tile, keeping its zones, lightmaps and decorations (the terrain after a neighbour stitches to it).
     pub fn replace_draws(&mut self, name: &str, kind: DrawKind, draws: &[MeshDraw], textures: &mut dyn TextureSource) {
-        self.replace_draws_matching(name, |kind_value, _| kind_value == kind, draws, textures);
+        self.replace_draws_matching(name, |kind_value, fade| kind_value == kind && !fade, draws, textures);
     }
 
     pub fn replace_decorations(&mut self, name: &str, draws: &[MeshDraw], textures: &mut dyn TextureSource) {

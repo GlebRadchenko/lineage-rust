@@ -275,6 +275,23 @@ mod tests {
     }
 
     #[test]
+    fn the_decorations_stay_when_the_terrain_is_replaced() {
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let ground = draw_of(quad_vertices([1.0, 0.0, 0.0, 1.0], [0.0, 0.0]), DrawKind::Terrain, false, "", 0);
+        let mut grass = draw_of(quad_vertices([0.0, 1.0, 0.0, 1.0], [0.0, 0.0]), DrawKind::Terrain, false, "", 0);
+        grass.vertices.iter_mut().for_each(|vertex| vertex.position[1] = -50.0);
+        grass.fade = Some([200.0, 600.0]);
+        grass.pass = Pass::Layer(u16::MAX);
+        gpu.upload(&Scene { zones: vec![unlit_zone()], draws: vec![ground.clone(), grass], ..Default::default() }, &mut White);
+        let render = |gpu: &mut Headless| center_pixel(&gpu.render(&camera(), &noon()).unwrap()).to_vec();
+        let with_grass = render(&mut gpu);
+        gpu.renderer.replace_draws("", DrawKind::Terrain, &[ground], &mut White);
+        assert_eq!(render(&mut gpu), with_grass);
+        gpu.renderer.replace_decorations("", &[], &mut White);
+        assert_ne!(render(&mut gpu), with_grass);
+    }
+
+    #[test]
     fn instanced_decorations_match_expanded_pixels() {
         use killer_assets::scene::DecorationInstance;
         let mut gpu = Headless::new(128, 128).unwrap();
