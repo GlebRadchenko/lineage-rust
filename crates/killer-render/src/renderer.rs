@@ -20,7 +20,7 @@ use ue2_level::L2FogInfo;
 use killer_assets::textures::TextureData;
 use killer_assets::tiles::tile_name;
 use std::sync::Arc;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use killer_ui::draw::DrawList;
 use l2_catalog::{AlphaOp, BlendFactor, ColorOp, CoordSource, FogMode, Material, StageSource};
 use std::num::NonZeroU64;
@@ -1570,8 +1570,11 @@ impl Renderer {
         material.stages[0].coord_source = CoordSource::Projection { matrix: projection.texture_matrix.to_cols_array_2d(), divide_z: true };
         material.stages[0].color_op = ColorOp::SelectTexture;
         material.stages[0].alpha_op = AlphaOp::Texture;
+        material.stages.push(l2_catalog::Stage { source: StageSource::Factor, uv: Vec::new(), coord_source: CoordSource::Stream(0), color_op: ColorOp::SelectCurrent, alpha_op: AlphaOp::Modulate, swapped: false });
         {
             let pass = material.passes.first_mut()?;
+            pass.stages = 0..2;
+            pass.tfactor = Some([0, 0, 0, crate::shadow::SHADOW_OPACITY]);
             pass.src = BlendFactor::SrcAlpha;
             pass.dst = BlendFactor::InvSrcAlpha;
             pass.alpha_blend = true;
@@ -1616,9 +1619,18 @@ impl Renderer {
         let Some(viewer) = self.viewer else { return };
         self.clear_shadow_projectors();
         self.shadow_targets.begin_frame();
-        let mut seen = HashSet::new();
-        let candidates: Vec<_> = self.instances.iter().filter(|instance| instance.shadow_caster && seen.insert(instance.actor_id)).copied().collect();
-        for instance in candidates {
+        let mut actors: Vec<(DrawInstance, Vec<DrawInstance>)> = Vec::new();
+        let mut indices = HashMap::new();
+        for instance in self.instances.iter().filter(|instance| instance.shadow_caster) {
+            let index = *indices.entry(instance.actor_id).or_insert(actors.len());
+            if index == actors.len() {
+                actors.push((*instance, Vec::new()));
+            }
+            let (actor, parts) = &mut actors[index];
+            actor.radius = actor.radius.max(instance.radius);
+            parts.push(*instance);
+        }
+        for (instance, parts) in actors {
             if crate::shadow::hidden(false, true, instance.position.to_array(), None, Some(crate::shadow::Viewer { controller: viewer.position.to_array(), pawn: None }), 0.2) {
                 continue;
             }
@@ -1630,7 +1642,7 @@ impl Renderer {
                 projector: instance.position.to_array(),
                 owner: None,
                 clipping_range: 0.2,
-                sun: Some(crate::shadow::Sun { hour: f64::from(environment.hour), direction: environment.sun_dir.to_array() }),
+                sun: Some(crate::shadow::Sun { hour: f64::from(environment.hour), direction: (-environment.sun_dir).to_array() }),
                 has_actor: true,
                 collision_height: instance.collision_height,
             });
@@ -1646,12 +1658,14 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipelines.shadow);
             pass.set_bind_group(0, &group0, &[]);
-            pass.set_bind_group(1, &self.object_buffers.bind_group, &[instance.offset]);
-            let Some(character) = self.characters.get(instance.character).and_then(Option::as_ref) else { continue };
-            pass.set_vertex_buffer(0, character.vertices.slice(..));
-            pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for section in &character.sections {
-                pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, 0..1);
+            for part in parts {
+                let Some(character) = self.characters.get(part.character).and_then(Option::as_ref) else { continue };
+                pass.set_bind_group(1, &self.object_buffers.bind_group, &[part.offset]);
+                pass.set_vertex_buffer(0, character.vertices.slice(..));
+                pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
+                for section in &character.sections {
+                    pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, 0..1);
+                }
             }
             drop(pass);
             self.shadow_blur.draw(encoder, &self.shadow_targets.entries[target_index].blur_group, &self.shadow_targets.entries[target_index].blurred_view);
@@ -1664,17 +1678,12 @@ impl Renderer {
     fn draw_shadow_projectors<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         for projector in &self.shadow_projectors {
             let Some(gpu_pass) = projector.material.passes.first() else { continue };
-            let camera = crate::camera::Camera {
-                eye: projector.projection.camera,
-                target: projector.projection.origin,
-                fov_x_deg: projector.projection.fov_deg,
-                near: 1.0,
-                far: projector.projection.distance * 2.0,
-            };
-            let frustum = camera.frustum(1.0);
+            let frustum = crate::camera::Frustum::new(projector.projection.view_proj);
             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
             let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
-            for draw in self.draws.iter().filter(|draw| draw.index_count != 0 && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh) && self.tile_visible(draw) && frustum.contains_sphere(draw.center, draw.radius)) {
+            // The layers of a terrain are the same ground again.
+            let ground = |draw: &&GpuDraw| !matches!(draw.pass, Pass::Layer(_)) && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
+            for draw in self.draws.iter().filter(ground).filter(|draw| draw.index_count != 0 && self.tile_visible(draw) && frustum.contains_sphere(draw.center, draw.radius)) {
                 let key = PipelineKey { instanced: draw.instances.is_some(), ..gpu_pass.key };
                 let Some(pipeline) = self.pipelines.statics(&key) else { continue };
                 pass.set_pipeline(pipeline);

@@ -291,6 +291,78 @@ mod tests {
         assert_eq!(headless.renderer_mut().shadow_count(), 1);
     }
 
+    /// How much darker the shadow of two flat plates, 10 and 40 units above a floor of some layers, makes points of
+    /// that floor.
+    fn shadow_at(hour: f32, layers: u16, points: &[Vec3]) -> Option<Vec<i32>> {
+        use killer_assets::scene::{DrawKind, MeshDraw, Pass, Scene, Vertex, ZoneLighting, texture_material};
+        const SIZE: u32 = 256;
+        let mut headless = Headless::new(SIZE, SIZE).ok()?;
+        let corner = |x: f32, y: f32| Vertex { position: [x, y, -25.0], normal: [0.0, 0.0, 1.0], uv: [0.5; 2], mask_uv: [0.0; 2], color: [0.5, 0.5, 0.5, 1.0] };
+        let floor = |layer: u16| MeshDraw {
+            instances: Vec::new(),
+            vertices: vec![corner(-300.0, -300.0), corner(300.0, -300.0), corner(300.0, 300.0), corner(-300.0, 300.0)],
+            indices: vec![0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3],
+            material: texture_material("floor"),
+            mask: None,
+            kind: DrawKind::StaticMesh,
+            sun_affect: false,
+            pass: if layer == 0 { Pass::Opaque } else { Pass::Layer(layer) },
+            zone: 0,
+            lightmap: None,
+            modulate_2x: true,
+            sector: None,
+            fade: None,
+            tint: None,
+            actor: None,
+        };
+        let zones = vec![ZoneLighting { sun_affect: false, ..ZoneLighting::default() }];
+        headless.upload(&Scene { zones, draws: (0..layers).map(floor).collect(), ..Default::default() }, &mut Checker);
+        let id = headless.renderer_mut().upload_character(&two_quads_two_bones(), &mut Checker);
+        headless.renderer_mut().set_viewer(crate::renderer::Viewer { zone: 0, position: Vec3::ZERO, dt: 0.0, veil: None });
+        let camera = Camera { eye: vec3(40.0, -200.0, 260.0), target: vec3(40.0, 20.0, -25.0), ..camera() };
+        let environment = Environment::from_time(&TimeEnv::parse(TIMEENV_FIXTURE), hour);
+        let mut draw = |shadow_caster: bool| {
+            let flat = Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2) * Mat4::from_scale(Vec3::splat(0.4));
+            let plate = |x: f32, z: f32| CharacterInstance {
+                actor_position: Vec3::ZERO,
+                world: Mat4::from_translation(vec3(x, 0.0, z)) * flat,
+                shadow_caster,
+                ..instance(id, 0.0, vec![Mat4::IDENTITY; 2])
+            };
+            headless.renderer_mut().set_instances(&[plate(0.0, -15.0), plate(60.0, 15.0)]);
+            headless.render(&camera, &environment).unwrap()
+        };
+        let (plain, shadowed) = (draw(false), draw(true));
+        Some(points.iter().map(|point| {
+            let clip = camera.view_proj(1.0) * point.extend(1.0);
+            let pixel = |v: f32| ((v / clip.w * 0.5 + 0.5) * SIZE as f32) as usize;
+            let at = (pixel(-clip.y) * SIZE as usize + pixel(clip.x)) * 4;
+            i32::from(plain[at]) - i32::from(shadowed[at])
+        }).collect())
+    }
+
+    #[test]
+    fn every_part_of_an_actor_casts_its_shadow_where_the_light_takes_it() {
+        // The middles of the plates' right halves, at X 16 and 76, on the floor as the light at (-528, -384, 264)
+        // sees them.
+        let Some(drops) = shadow_at(8.15, 1, &[vec3(35.5, 13.8, -25.0), vec3(173.0, 61.7, -25.0), vec3(-60.0, -60.0, -25.0)]) else { return };
+        assert!(drops[0] > 20 && drops[1] > 20 && drops[2] == 0, "{drops:?}");
+    }
+
+    #[test]
+    fn a_ground_of_layers_is_shadowed_once() {
+        let drops = |layers| shadow_at(3.0, layers, &[vec3(80.0, 0.0, -25.0)]);
+        let Some(single) = drops(1) else { return };
+        assert!(single[0] > 20);
+        assert_eq!(drops(3), Some(single));
+    }
+
+    #[test]
+    fn the_shadow_is_right_below_at_night() {
+        let Some(drops) = shadow_at(3.0, 1, &[vec3(80.0, 0.0, -25.0), vec3(63.0, 0.0, -25.0), vec3(-60.0, -60.0, -25.0)]) else { return };
+        assert!(drops[0] > 20 && drops[1..] == [0, 0], "{drops:?}");
+    }
+
     #[test]
     fn instances_share_one_mesh_at_two_places() {
         let Ok(mut headless) = Headless::new(64, 64) else { return };

@@ -195,10 +195,19 @@ mod tests {
         assert!((projection.fov_deg - expected_fov).abs() < 1e-5);
         assert!((projection.draw_scale - 704.0 * (expected_fov.to_radians() * 0.5).tan() / 128.0).abs() < 1e-5);
         assert!((projection.direction.length() - 1.0).abs() < 1e-6);
-        assert_eq!(projection.camera, projection.origin - projection.direction * 704.0);
+        assert_eq!(projection.camera, projection.origin + projection.direction * 704.0);
         let uv = projection.texture_matrix * projection.origin.extend(1.0);
         assert!((uv.x / uv.w - 0.5).abs() < 1e-5);
         assert!((uv.y / uv.w - 0.5).abs() < 1e-5);
+        let above = projection.texture_matrix * (projection.origin + Vec3::Z * 20.0).extend(1.0);
+        assert!(above.y / above.w < 0.5);
+    }
+
+    #[test]
+    fn a_light_right_above_has_a_projection() {
+        let projection = projection(Vec3::ZERO, 78.0, Vec3::new(0.0, 0.0, 10.0), 704.0);
+        assert_eq!(projection.camera, Vec3::new(0.0, 0.0, 704.0));
+        assert!(projection.view_proj.is_finite());
     }
 
     #[test]
@@ -207,10 +216,13 @@ mod tests {
         assert_eq!(SHADOW_SIZE, 256);
     }
 }
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 
 pub const SHADOW_TARGETS: usize = 20;
 pub const SHADOW_SIZE: u32 = 256;
+/// How much of the ground's light a shadow takes, of 255. Measured on a screenshot of the Interlude client (the ground
+/// keeps 0.46 of its brightness), not found in its code.
+pub const SHADOW_OPACITY: u8 = 138;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Projection {
@@ -224,16 +236,19 @@ pub struct Projection {
     pub texture_matrix: Mat4,
 }
 
+/// The view of an actor from its light, which is in `direction` (Engine `UShadowBitmapMaterial::Get` 106acec0).
 pub fn projection(origin: Vec3, radius: f32, direction: Vec3, distance: f32) -> Projection {
     let direction = direction.normalize_or_zero();
     let fov_deg = (2.0 * radius + 160.0).atan2(distance).to_degrees() + 5.0;
     let draw_scale = distance * (0.5 * fov_deg.to_radians()).tan() / 128.0;
-    let camera = origin - direction * distance;
+    let camera = origin + direction * distance;
     let camera_model = crate::camera::Camera { eye: camera, target: origin, fov_x_deg: fov_deg, near: 1.0, far: distance * 2.0 };
-    let view_proj = camera_model.view_proj(1.0);
+    let up = if direction.truncate() == Vec2::ZERO { Vec3::X } else { Vec3::Z };
+    let view_proj = camera_model.projection(1.0) * glam::camera::lh::view::look_at_mat4(camera, origin, up);
+    // The rows of a texture go down.
     let texture_bias = Mat4::from_cols(
         Vec4::new(0.5, 0.0, 0.0, 0.0),
-        Vec4::new(0.0, 0.5, 0.0, 0.0),
+        Vec4::new(0.0, -0.5, 0.0, 0.0),
         Vec4::new(0.0, 0.0, 1.0, 0.0),
         Vec4::new(0.5, 0.5, 0.0, 1.0),
     );

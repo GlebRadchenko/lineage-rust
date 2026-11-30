@@ -14,7 +14,8 @@ impl Camera {
         glam::camera::lh::view::look_at_mat4(self.eye, self.target, Vec3::Z)
     }
 
-    fn projection(&self, aspect: f32) -> Mat4 {
+    /// The perspective projection alone, from view space to clip space.
+    pub fn projection(&self, aspect: f32) -> Mat4 {
         let fov_y = 2.0 * ((self.fov_x_deg.to_radians() / 2.0).tan() / aspect).atan();
         glam::camera::lh::proj::directx::perspective(fov_y, aspect, self.near, self.far)
     }
@@ -28,10 +29,7 @@ impl Camera {
     }
 
     pub fn frustum(&self, aspect: f32) -> Frustum {
-        let m = self.view_proj(aspect);
-        let (x, y, z, w) = (m.row(0), m.row(1), m.row(2), m.row(3));
-        let planes = [w + x, w - x, w + y, w - y, z, w - z];
-        Frustum { planes, lengths: planes.map(|plane| plane.truncate().length()) }
+        Frustum::new(self.view_proj(aspect))
     }
 }
 
@@ -42,6 +40,12 @@ pub struct Frustum {
 }
 
 impl Frustum {
+    pub fn new(view_proj: Mat4) -> Frustum {
+        let (x, y, z, w) = (view_proj.row(0), view_proj.row(1), view_proj.row(2), view_proj.row(3));
+        let planes = [w + x, w - x, w + y, w - y, z, w - z];
+        Frustum { planes, lengths: planes.map(|plane| plane.truncate().length()) }
+    }
+
     pub fn contains_sphere(&self, center: Vec3, radius: f32) -> bool {
         let point = center.extend(1.0);
         self.planes.iter().zip(&self.lengths).all(|(plane, length)| plane.dot(point) >= -radius * length)
