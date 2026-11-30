@@ -52,7 +52,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ue2_level::{BspTree, Level};
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
@@ -4242,8 +4242,13 @@ impl ApplicationHandler for App {
         if self.stage.is_some() {
             return;
         }
-        let size = client_viewport(&self.client_root);
+        let mut size = client_viewport(&self.client_root);
         self.start_maximized = saved_maximized(&self.client_root);
+        let too_large_for = event_loop.primary_monitor().filter(|screen| !fits_screen(size, screen.size(), screen.scale_factor()));
+        if too_large_for.is_some() {
+            size = DEFAULT_VIEWPORT;
+            self.start_maximized = true;
+        }
         self.splash = crate::splash::Splash::open(event_loop, &self.client_root);
         log::info!("splash: {} em {:?} depois do início", if self.splash.is_some() { "aberta" } else { "não aberta" }, self.started.elapsed());
         let attributes = if cfg!(any(target_os = "ios", target_os = "android")) {
@@ -4255,6 +4260,10 @@ impl ApplicationHandler for App {
                 .with_inner_size(size)
                 .with_visible(self.splash.is_none())
                 .with_maximized(self.start_maximized && self.splash.is_none())
+        };
+        let attributes = match too_large_for {
+            Some(screen) => attributes.with_position(screen.position()),
+            None => attributes,
         };
         let window = match event_loop.create_window(attributes) {
             Ok(w) => Arc::new(w),
@@ -4728,9 +4737,16 @@ fn saved_maximized(root: &Path) -> bool {
         .unwrap_or(false)
 }
 
+const DEFAULT_VIEWPORT: LogicalSize<u32> = LogicalSize::new(1280, 720);
+
+/// The settings save the resolution in pixels, so a scaled screen's own resolution is too large as a logical size.
+fn fits_screen(size: LogicalSize<u32>, screen: PhysicalSize<u32>, scale: f64) -> bool {
+    let size: PhysicalSize<u32> = size.to_physical(scale);
+    size.width <= screen.width && size.height <= screen.height
+}
+
 fn client_viewport(root: &Path) -> LogicalSize<u32> {
-    let fallback = LogicalSize::new(1280, 720);
-    let Ok(mut client) = Client::open(root) else { return fallback };
+    let Ok(mut client) = Client::open(root) else { return DEFAULT_VIEWPORT };
     let read = |client: &mut Client, name: &str| client.read_system_text(name).map(|t| parse_ini(&t)).ok();
     let from_option = read(&mut client, OPTION_INI).and_then(|ini| killer_ui::ini::Options::from_ini(&ini).viewport);
     let from_l2 = || {
@@ -4742,7 +4758,7 @@ fn client_viewport(root: &Path) -> LogicalSize<u32> {
     let (x, y) = from_option.or_else(from_l2).unwrap_or((1280, 720));
     match (u32::try_from(x), u32::try_from(y)) {
         (Ok(x), Ok(y)) if x > 0 && y > 0 => LogicalSize::new(x, y),
-        _ => fallback,
+        _ => DEFAULT_VIEWPORT,
     }
 }
 
@@ -4899,6 +4915,16 @@ mod tests {
         assert_eq!(chronicle_to_adopt(None, HighFive), None);
         assert_eq!(chronicle_to_adopt(Some(C4), Interlude), None);
         assert_eq!(chronicle_to_adopt(Some(HighFive), Interlude), None);
+    }
+
+    #[test]
+    fn a_resolution_saved_in_pixels_does_not_fit_a_scaled_screen() {
+        let screen = PhysicalSize::new(3840, 2160);
+        assert!(fits_screen(LogicalSize::new(3840, 2160), screen, 1.0));
+        assert!(!fits_screen(LogicalSize::new(3840, 2160), screen, 1.5));
+        assert!(fits_screen(LogicalSize::new(2560, 1440), screen, 1.5));
+        assert!(!fits_screen(LogicalSize::new(1280, 1441), screen, 1.5));
+        assert!(fits_screen(DEFAULT_VIEWPORT, screen, 1.5));
     }
 
     /// A janela abre com a resolução que o cliente tem no `option.ini` (`GamePlayViewportX/Y`), em
