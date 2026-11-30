@@ -29,6 +29,8 @@ pub const LEFT_ARM_BONE: &str = "Shield_L_Bone";
 pub const CAPE_BONE: &str = "Cape_Bone";
 pub const LOWBODY_BONE: &str = "bip01_spine";
 pub const HEAD_BONE: &str = "Bip01_head";
+/// The `HeadBone` of the strider's and the wyvern's classes.
+pub const MOUNT_HEAD_BONE: &str = "Bip01 head";
 pub const HAND_ALIAS: &str = "e_hand";
 pub const HEAD_GEAR_MESH: &str = "LineageWeapons.HeadGear_m00";
 pub const DUAL_FIST_LEFT_ROTATION: [i32; 3] = [0x8000, 0, 0];
@@ -583,12 +585,7 @@ impl<'a> Player<'a> {
             if self.mounted.is_some() && (SLOT_RIGHT_HAND..=SLOT_LEFT_ARM).contains(&slot) {
                 continue;
             }
-            let mesh = if slot == SLOT_HELM && self.mounted == Some(1) {
-                Some(HEAD_GEAR_MESH.to_string())
-            } else {
-                self.pc_mesh_name(slot)
-            };
-            if let Some(mesh) = mesh {
+            if let Some(mesh) = self.pc_mesh_name(slot) {
                 let textures = (0..self.pc_tex_num(slot)).map(|i| self.pc_tex_name(slot, i)).collect();
                 push_part(&mut appearance, slot, mesh, textures, accessory);
             }
@@ -690,6 +687,12 @@ impl<'a> NpcPawn<'a> {
         let name = self.items.armor(chest).map_or(self.npc.effect.as_str(), |armor| armor.damage_effect.as_str());
         damage_effect_name(name)
     }
+}
+
+/// What a strider wears while it is ridden (`User::SetPawnResource`, Interlude engine 10487362).
+pub fn head_gear() -> Part {
+    let placement = Placement::Helm { offset: [0.0; 3], rotation: [0; 3] };
+    Part { slot: SLOT_HELM, mesh: HEAD_GEAR_MESH.to_string(), textures: Vec::new(), placement }
 }
 
 fn push_part(appearance: &mut Appearance, slot: u8, mesh: String, textures: Vec<Option<String>>, accessory: Placement) {
@@ -1292,9 +1295,7 @@ mod tests {
             Player { mounted: Some(1), ..fixture.player(0, Equipped { rhand: 1, lhand: 18, ..Default::default() }) }
                 .set_pawn_resource();
         assert!(mounted.part(SLOT_RIGHT_HAND).is_none() && mounted.part(SLOT_LEFT_ARM).is_none());
-        assert_eq!(mounted.part(SLOT_HELM).map(|p| p.mesh.as_str()), Some(HEAD_GEAR_MESH));
-        let wyvern = Player { mounted: Some(2), ..fixture.player(0, Equipped::default()) }.set_pawn_resource();
-        assert!(wyvern.part(SLOT_HELM).is_none());
+        assert!(mounted.part(SLOT_HELM).is_none());
     }
 
     #[test]

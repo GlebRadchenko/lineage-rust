@@ -5,7 +5,7 @@ use killer_assets::animation::{
 use killer_assets::characters::{CharacterMesh, NPC_FALLBACK, fallback_npc_appearance};
 use killer_assets::client::{DatTables, LANGUAGE_KOREA};
 use killer_assets::pawn::{
-    Appearance, CharLook, DUAL_FIST_LEFT_ROTATION, DUAL_FIST_SCALE_DIVISOR, HAND_ALIAS, HEAD_BONE, LEFT_HAND_BONE,
+    Appearance, CharLook, DUAL_FIST_LEFT_ROTATION, DUAL_FIST_SCALE_DIVISOR, HAND_ALIAS, HEAD_BONE, LEFT_HAND_BONE, MOUNT_HEAD_BONE,
     NpcPawn, Part, Placement, Player, RIGHT_HAND_BONE, SLOT_GLOVES, SLOT_HAIR_A, SLOT_HAIR_B, SLOT_LEFT_ARM,
     SLOT_LEFT_HAND, SLOT_RIGHT_ARM, SLOT_RIGHT_HAND, PawnEffect, WeaponEffect, is_dual_fist, weapon_scale,
 };
@@ -192,6 +192,7 @@ pub fn drawn_pawns(world: &World, tables: &DatTables, frame: &Frame) -> Vec<i32>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AppearanceKey {
     Npc { npc_id: i32, equipped: Equipped },
+    Mount { npc_id: i32, ride_type: i32 },
     Player {
         race: i32,
         class_id: i32,
@@ -229,7 +230,7 @@ pub fn appearance_key(kind: &EntityKind) -> Option<AppearanceKey> {
 
 pub fn mount_key(entity: &Entity) -> Option<AppearanceKey> {
     let mount = killer_world::anim::ride::valid(entity.mount)?;
-    Some(AppearanceKey::Npc { npc_id: killer_world::anim::ride::mount_npc_id(mount), equipped: Equipped::default() })
+    Some(AppearanceKey::Mount { npc_id: killer_world::anim::ride::mount_npc_id(mount), ride_type: mount.ride_type })
 }
 
 pub fn entity_key(entity: &Entity) -> Option<AppearanceKey> {
@@ -256,6 +257,13 @@ pub fn look(key: AppearanceKey, tables: &DatTables) -> Option<Look> {
                 }
                 None => Look { appearance: fallback_npc_appearance(), draw_scale: NPC_FALLBACK.draw_scale },
             })
+        }
+        AppearanceKey::Mount { npc_id, ride_type } => {
+            let mut mount = look(AppearanceKey::Npc { npc_id, equipped: Equipped::default() }, tables)?;
+            if ride_type == killer_world::anim::ride::RIDE_STRIDER {
+                mount.appearance.parts.push(killer_assets::pawn::head_gear());
+            }
+            Some(mount)
         }
         AppearanceKey::Player { race, class_id, sex, face, hair_style, hair_color, equipped, enchant_effect, hero, mounted } => {
             let resolved = if tables.chargrp_high_five.is_empty() {
@@ -1651,7 +1659,8 @@ fn part_kind(mesh: &CharacterMesh, master: &CharacterMesh, draw_scale: f32, dual
             } else {
                 Mat4::from_translation(Vec3::from(offset)) * Mat4::from_mat3(rotator_matrix(rotation))
             };
-            PartKind::Attached { bone: master.match_ref_bone(HEAD_BONE), local, dual_fist: None }
+            let bone = master.match_ref_bone(HEAD_BONE).or_else(|| master.match_ref_bone(MOUNT_HEAD_BONE));
+            PartKind::Attached { bone, local, dual_fist: None }
         }
         Placement::Attached { bone } | Placement::Extra { bone: Some(bone) } => {
             let local = Mat4::from_translation(-mesh.origin / draw_scale);
@@ -5263,11 +5272,31 @@ mod tests {
         assert_eq!(mount_key(&rider), None);
         rider.mount = Some(killer_world::Mount { ride_type: 1, ride_class_id: 1_012_526 });
         assert!(matches!(entity_key(&rider), Some(AppearanceKey::Player { mounted: 1, .. })));
-        assert_eq!(mount_key(&rider), Some(npc_key(12_526)));
+        assert_eq!(mount_key(&rider), Some(AppearanceKey::Mount { npc_id: 12_526, ride_type: 1 }));
         rider.mount = Some(killer_world::Mount { ride_type: 2, ride_class_id: 1_012_527 });
         assert!(matches!(entity_key(&rider), Some(AppearanceKey::Player { mounted: 2, .. })));
         rider.mount = Some(killer_world::Mount { ride_type: 3, ride_class_id: 1 });
         assert_eq!(mount_key(&rider), None);
+    }
+
+    #[test]
+    fn head_gear_is_on_the_head_of_a_player_or_a_mount() {
+        for name in [HEAD_BONE, MOUNT_HEAD_BONE] {
+            let (mut master, mut gear) = (CharacterMesh::empty(), CharacterMesh::empty());
+            master.bones = synthetic_bones();
+            master.bones[1].name = name.into();
+            gear.placement = killer_assets::pawn::head_gear().placement;
+            assert!(matches!(part_kind(&gear, &master, 1.0, None), PartKind::Attached { bone: Some(1), .. }), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_a_ridden_strider_wears_the_head_gear() {
+        let tables = synthetic_tables();
+        let gear = |key| look(key, &tables).unwrap().appearance.part(killer_assets::pawn::SLOT_HELM).map(|part| part.mesh.clone());
+        let mount = |ride_type| AppearanceKey::Mount { npc_id: 1, ride_type };
+        assert_eq!(gear(mount(1)).as_deref(), Some(killer_assets::pawn::HEAD_GEAR_MESH));
+        assert_eq!((gear(mount(2)), gear(npc_key(1))), (None, None));
     }
 
     #[test]
