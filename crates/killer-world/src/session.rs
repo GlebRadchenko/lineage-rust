@@ -108,7 +108,8 @@ use crate::world::WorldEvent;
 #[derive(Debug)]
 pub enum SessionEvent {
     Characters(Vec<CharSelectEntry>),
-    Selected,
+    /// `minutes` is the game time, when the chronicle's packet is read for it.
+    Selected { minutes: Option<i32> },
     UserInfo(Box<UserInfoHead>),
     UserInfoHighFive { head: Box<UserInfoHead>, exp_percent: f64, vitality: i32 },
     World(WorldEvent),
@@ -222,7 +223,7 @@ impl Session {
                 (Some(SessionEvent::Refused("game server recusou o AuthLogin".into())), Vec::new(), None)
             }
             hf::OP_CHAR_SELECTED => match hf::read_character_selected(body) {
-                Ok(_) => (Some(SessionEvent::Selected), vec![hw::enter_world()], None),
+                Ok(_) => (Some(SessionEvent::Selected { minutes: None }), vec![hw::enter_world()], None),
                 Err(_) => malformed(),
             },
             hw::OP_RESTART_RESPONSE => match body.get(1..5) {
@@ -333,7 +334,10 @@ impl Session {
                 }
                 Err(why) => malformed(why),
             },
-            OP_CHAR_SELECTED => (Some(SessionEvent::Selected), vec![il::enter_world()], None),
+            OP_CHAR_SELECTED => {
+                let minutes = il::read_char_selected_time(body).ok();
+                (Some(SessionEvent::Selected { minutes }), vec![il::enter_world()], None)
+            }
             OP_USER_INFO if in_world => match il::read_user_info(body) {
                 Ok(head) => {
                     let out = if self.state == SessionState::Entering { vec![request_skill_list()] } else { Vec::new() };
@@ -408,7 +412,7 @@ impl Session {
             OP_AUTH_LOGIN_FAIL => {
                 (Some(SessionEvent::Refused("game server recusou o AuthLogin".into())), Vec::new(), None)
             }
-            OP_CHAR_SELECTED => (Some(SessionEvent::Selected), vec![enter_world()], None),
+            OP_CHAR_SELECTED => (Some(SessionEvent::Selected { minutes: None }), vec![enter_world()], None),
             OP_USER_INFO => match read_user_info_head(body) {
                 Ok(head) => {
                     let out = if self.state == SessionState::Entering { vec![request_skill_list(), request_manor_list()] } else { Vec::new() };
@@ -893,7 +897,7 @@ mod tests {
         assert_eq!(s.select(0)[0], 0x0d);
         assert!(matches!(s.state(), SessionState::Entering));
         let (ev, out, _) = s.on_body(&[0x15, 0, 0, 0, 0]);
-        assert!(matches!(ev, Some(SessionEvent::Selected)));
+        assert!(matches!(ev, Some(SessionEvent::Selected { minutes: None })));
         assert_eq!(out, vec![enter_world()]);
         let (ev, _, _) = s.on_body(&[0x45, 0, 0, 0, 0]);
         assert!(matches!(ev, Some(SessionEvent::World(WorldEvent::ShortCutInit(ref init))) if init.shortcuts.is_empty()));
@@ -1049,6 +1053,21 @@ mod tests {
         w.write_c(0);
         w.write_d(0);
         w.into_bytes()
+    }
+
+    #[test]
+    fn interlude_enters_with_the_time_of_the_selected_character_and_without_it() {
+        let mut body = vec![OP_CHAR_SELECTED];
+        // Empty name, object id, empty title; then 10 ints, 2 doubles, an int and a long, and 41 ints.
+        body.extend([0; 2 + 4 + 2 + 10 * 4 + 2 * 8 + 4 + 8 + 41 * 4]);
+        body.extend(1110i32.to_le_bytes());
+        for (body, expected) in [(&body[..], Some(1110)), (&body[..9], None)] {
+            let mut s = in_world();
+            s.interlude = true;
+            let (event, out, _) = s.on_body(body);
+            assert!(matches!(event, Some(SessionEvent::Selected { minutes }) if minutes == expected));
+            assert_eq!(out.len(), 1);
+        }
     }
 
     #[test]
@@ -1719,7 +1738,7 @@ mod tests {
     fn high_five_session_enters_the_world_and_decodes_the_first_packets_of_the_oracle_sequence() {
         let mut s = high_five_entered_session();
         let (ev, out, _) = s.on_body(&high_five_selected_body());
-        assert!(matches!(ev, Some(SessionEvent::Selected)));
+        assert!(matches!(ev, Some(SessionEvent::Selected { minutes: None })));
         assert_eq!(out, vec![vec![0x11]]);
         assert_eq!(s.state(), SessionState::Entering);
 

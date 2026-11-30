@@ -76,7 +76,7 @@ pub fn next_screen(current: Screen, event: &NetEvent) -> Screen {
         NetEvent::Session(SessionEvent::RestartResponse(_)) => Screen::Characters,
         NetEvent::Session(SessionEvent::UserInfo(_) | SessionEvent::UserInfoHighFive { .. }) => Screen::World,
         NetEvent::Session(
-            SessionEvent::Selected
+            SessionEvent::Selected { .. }
             | SessionEvent::World(_)
             | SessionEvent::Time(_)
             | SessionEvent::Unknown { .. }
@@ -1057,7 +1057,10 @@ impl App {
                     self.drop_world();
                     self.lobby.status = "reinício confirmado; aguardando personagens…".to_string();
                 }
-                NetEvent::Session(SessionEvent::Selected) => self.lobby.status = "entrando…".to_string(),
+                NetEvent::Session(event @ SessionEvent::Selected { .. }) => {
+                    self.lobby.status = "entrando…".to_string();
+                    self.world.apply(&event);
+                }
                 NetEvent::Session(event @ SessionEvent::Time(_)) => self.world.apply(&event),
                 NetEvent::Session(event @ (SessionEvent::UserInfo(_) | SessionEvent::UserInfoHighFive { .. })) => {
                     self.world.apply(&event);
@@ -5328,7 +5331,7 @@ mod tests {
         assert_eq!(next_screen(Screen::Login, &NetEvent::Connecting), Screen::Login);
         assert_eq!(next_screen(Screen::Login, &NetEvent::LoginOk(server)), Screen::Login);
         assert_eq!(next_screen(Screen::Login, &NetEvent::Session(SessionEvent::Characters(Vec::new()))), Screen::Characters);
-        assert_eq!(next_screen(Screen::Characters, &NetEvent::Session(SessionEvent::Selected)), Screen::Characters);
+        assert_eq!(next_screen(Screen::Characters, &NetEvent::Session(SessionEvent::Selected { minutes: None })), Screen::Characters);
         assert_eq!(next_screen(Screen::Characters, &NetEvent::Session(SessionEvent::UserInfo(Box::new(head())))), Screen::World);
         assert_eq!(next_screen(Screen::World, &NetEvent::Session(SessionEvent::UserInfo(Box::new(head())))), Screen::World);
         assert_eq!(next_screen(Screen::World, &NetEvent::Session(SessionEvent::Unknown { opcode: 0x7f, size: 4 })), Screen::World);

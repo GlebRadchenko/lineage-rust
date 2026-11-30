@@ -169,7 +169,7 @@ fn watch(args: &Args, game: &mut GameConnection, session: &mut Session, report: 
                 }
             }
             Some(SessionEvent::Refused(why)) => return Err(why.into()),
-            Some(SessionEvent::Selected) => {
+            Some(SessionEvent::Selected { .. }) => {
                 entry.ok += 1;
                 println!("personagem selecionado; entrando no mundo");
             }

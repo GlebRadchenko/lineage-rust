@@ -5,7 +5,7 @@ pub struct EntryEvents(Vec<SessionEvent>);
 
 impl EntryEvents {
     pub fn push(&mut self, event: SessionEvent) {
-        if matches!(event, SessionEvent::World(_) | SessionEvent::Time(_)) {
+        if matches!(event, SessionEvent::World(_) | SessionEvent::Time(_) | SessionEvent::Selected { .. }) {
             self.0.push(event);
         }
     }
@@ -55,12 +55,13 @@ mod tests {
         pending.push(SessionEvent::World(WorldEvent::ShortCutInit(ShortCutInit {shortcuts:vec![shortcut(100)]})));
         pending.clear();
         pending.push(SessionEvent::Characters(Vec::new()));
-        pending.push(SessionEvent::Selected);
+        pending.push(SessionEvent::Selected { minutes: Some(1110) });
         pending.push(skills(300));
         let mut world=World::default();
         for event in pending.take() {world.apply(&event);}
         assert_eq!(world.skills.len(),1);
         assert_eq!(world.skills[0].id,300);
         assert!(world.shortcuts.is_empty());
+        assert_eq!(world.clock.map(|clock| clock.minutes_at_sync), Some(1110));
     }
 }

@@ -2,6 +2,8 @@ use killer_platform::time::Instant;
 
 pub const SUN_RISE_MINUTES: i32 = 0x1a4;
 pub const SUN_SET_MINUTES: i32 = 0x3c;
+/// The speed `UL2NEnvManager` starts with (Interlude engine 1051d09d); only `ClientSetTime` changes it.
+pub const DEFAULT_RATIO: i32 = 1;
 
 #[derive(Debug, Clone, Copy)]
 pub struct GameClock {

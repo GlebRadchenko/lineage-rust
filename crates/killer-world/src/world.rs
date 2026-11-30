@@ -27,7 +27,7 @@ pub use l2_net::game::UserSocial;
 pub use l2_net::game::UserStats as Stats;
 
 use crate::anim::{AnimEvent, AnimPlayer, Hit, MoveType, PawnView, Tables, Trigger, WaitChange, WaitType};
-use crate::clock::{GameClock, SUN_RISE_MINUTES, SUN_SET_MINUTES};
+use crate::clock::{DEFAULT_RATIO, GameClock, SUN_RISE_MINUTES, SUN_SET_MINUTES};
 use crate::inventory::Inventory;
 use crate::magic::{self, AcceptedCast, CastContext, CastTarget, CastVariant, MagicInfo, MagicState};
 use crate::movement;
@@ -1241,6 +1241,10 @@ impl World {
             SessionEvent::World(event) => self.apply_world(event),
             SessionEvent::Time(time) => {
                 self.clock = Some(GameClock::new(time.minutes, time.ratio, Instant::now()));
+            }
+            SessionEvent::Selected { minutes: Some(minutes) } => {
+                let ratio = self.clock.map_or(DEFAULT_RATIO, |clock| clock.ratio);
+                self.clock = Some(GameClock::new(*minutes, ratio, Instant::now()));
             }
             _ => {}
         }
@@ -3955,6 +3959,19 @@ mod tests {
         let clock = world.clock.expect("clock deveria estar preenchido");
         assert_eq!(clock.minutes_at_sync, 360);
         assert_eq!(clock.ratio, 6);
+    }
+
+    #[test]
+    fn the_selected_character_brings_the_time_and_leaves_the_speed_alone() {
+        let mut world = World::default();
+        let clock = |world: &World| world.clock.map(|clock| (clock.minutes_at_sync, clock.ratio));
+        world.apply(&SessionEvent::Selected { minutes: None });
+        assert_eq!(clock(&world), None);
+        world.apply(&SessionEvent::Selected { minutes: Some(1110) });
+        assert_eq!(clock(&world), Some((1110, 1)));
+        world.apply(&SessionEvent::Time(ClientSetTime { minutes: 360, ratio: 6 }));
+        world.apply(&SessionEvent::Selected { minutes: Some(1200) });
+        assert_eq!(clock(&world), Some((1200, 6)));
     }
 
     const ME: i32 = 268481001;

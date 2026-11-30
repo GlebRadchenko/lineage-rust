@@ -385,6 +385,20 @@ pub fn dlg_answer(message_id: i32, answer: i32, requester: i32) -> Vec<u8> {
     body
 }
 
+/// The game time in minutes: the value before the count that ends the fixed part of `CharacterSelectedPacket`
+/// (engine 1040fde0), which hands it to `OnReceiveServerTime`.
+pub fn read_char_selected_time(body: &[u8]) -> Result<i32> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_s()?;
+    r.read_d()?;
+    r.read_s()?;
+    // The session, clan, look, class and position, then the health, mana, skill points and experience.
+    r.read_b(10 * 4 + 2 * 8 + 4 + 8)?;
+    r.read_b(41 * 4)?;
+    r.read_d()
+}
+
 /// Three ints and three bytes where C4 sent five ints; the heading is gone.
 pub fn read_observer_start(body: &[u8]) -> Result<c4::ObserverStart> {
     let mut r = Reader::new(body);
@@ -626,6 +640,26 @@ pub fn read_short_cut_register(body: &[u8]) -> Result<Shortcut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn char_selected_carries_the_game_time_before_its_last_count() {
+        let mut w = Writer::new();
+        w.write_c(0x15);
+        w.write_s("Spectator");
+        w.write_d(268_480_001);
+        w.write_s("title");
+        (0..10).for_each(|value| w.write_d(value));
+        w.write_f(100.0);
+        w.write_f(50.0);
+        w.write_d(7);
+        w.write_q(1_000_000);
+        (0..41).for_each(|value| w.write_d(value));
+        w.write_d(1110);
+        w.write_d(0);
+        let body = w.into_bytes();
+        assert_eq!(read_char_selected_time(&body).unwrap(), 1110);
+        assert!(read_char_selected_time(&body[..body.len() - 8]).is_err());
+    }
 
     #[test]
     fn observer_start_is_three_ints_and_three_bytes() {
