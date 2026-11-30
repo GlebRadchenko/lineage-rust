@@ -291,14 +291,10 @@ mod tests {
         assert_eq!(headless.renderer_mut().shadow_count(), 1);
     }
 
-    /// How much darker the shadow of two flat plates, 10 and 40 units above a floor of some layers, makes points of
-    /// that floor.
-    fn shadow_at(hour: f32, layers: u16, points: &[Vec3]) -> Option<Vec<i32>> {
-        use killer_assets::scene::{DrawKind, MeshDraw, Pass, Scene, Vertex, ZoneLighting, texture_material};
-        const SIZE: u32 = 256;
-        let mut headless = Headless::new(SIZE, SIZE).ok()?;
-        let corner = |x: f32, y: f32| Vertex { position: [x, y, -25.0], normal: [0.0, 0.0, 1.0], uv: [0.5; 2], mask_uv: [0.0; 2], color: [0.5, 0.5, 0.5, 1.0] };
-        let floor = |layer: u16| MeshDraw {
+    fn floor(z: f32, normal: Vec3) -> killer_assets::scene::MeshDraw {
+        use killer_assets::scene::{DrawKind, MeshDraw, Pass, Vertex, texture_material};
+        let corner = |x: f32, y: f32| Vertex { position: [x, y, z], normal: normal.to_array(), uv: [0.5; 2], mask_uv: [0.0; 2], color: [0.5, 0.5, 0.5, 1.0] };
+        MeshDraw {
             instances: Vec::new(),
             vertices: vec![corner(-300.0, -300.0), corner(300.0, -300.0), corner(300.0, 300.0), corner(-300.0, 300.0)],
             indices: vec![0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3],
@@ -306,7 +302,7 @@ mod tests {
             mask: None,
             kind: DrawKind::StaticMesh,
             sun_affect: false,
-            pass: if layer == 0 { Pass::Opaque } else { Pass::Layer(layer) },
+            pass: Pass::Opaque,
             zone: 0,
             lightmap: None,
             modulate_2x: true,
@@ -314,9 +310,16 @@ mod tests {
             fade: None,
             tint: None,
             actor: None,
-        };
+        }
+    }
+
+    /// How much darker the shadow of two flat plates, at the heights -15 and 15 of an actor at zero, makes points.
+    fn shadow_on(hour: f32, draws: Vec<killer_assets::scene::MeshDraw>, points: &[Vec3]) -> Option<Vec<i32>> {
+        use killer_assets::scene::{Scene, ZoneLighting};
+        const SIZE: u32 = 256;
+        let mut headless = Headless::new(SIZE, SIZE).ok()?;
         let zones = vec![ZoneLighting { sun_affect: false, ..ZoneLighting::default() }];
-        headless.upload(&Scene { zones, draws: (0..layers).map(floor).collect(), ..Default::default() }, &mut Checker);
+        headless.upload(&Scene { zones, draws, ..Default::default() }, &mut Checker);
         let id = headless.renderer_mut().upload_character(&two_quads_two_bones(), &mut Checker);
         headless.renderer_mut().set_viewer(crate::renderer::Viewer { zone: 0, position: Vec3::ZERO, dt: 0.0, veil: None });
         let camera = Camera { eye: vec3(40.0, -200.0, 260.0), target: vec3(40.0, 20.0, -25.0), ..camera() };
@@ -341,12 +344,53 @@ mod tests {
         }).collect())
     }
 
+    /// `shadow_on` a floor of some layers, 25 units below the actor.
+    fn shadow_at(hour: f32, layers: u16, points: &[Vec3]) -> Option<Vec<i32>> {
+        use killer_assets::scene::{MeshDraw, Pass};
+        let layer = |layer| MeshDraw { pass: if layer == 0 { Pass::Opaque } else { Pass::Layer(layer) }, ..floor(-25.0, Vec3::Z) };
+        shadow_on(hour, (0..layers).map(layer).collect(), points)
+    }
+
+    #[test]
+    fn a_shadow_is_not_between_its_actor_and_the_light() {
+        let Some(below) = shadow_on(3.0, vec![floor(-25.0, Vec3::Z)], &[vec3(80.0, 0.0, -25.0)]) else { return };
+        assert!(below[0] > 20, "{below:?}");
+        assert_eq!(shadow_on(3.0, vec![floor(30.0, Vec3::Z)], &[vec3(74.0, 0.0, 30.0)]), Some(vec![0]));
+    }
+
+    #[test]
+    fn a_shadow_is_as_dark_as_its_surface_faces_the_light() {
+        let drop = |normal| shadow_on(3.0, vec![floor(-25.0, normal)], &[vec3(80.0, 0.0, -25.0)]).map(|drops| drops[0]);
+        let Some(flat) = drop(Vec3::Z) else { return };
+        let tilted = drop(vec3(0.0, 0.866, 0.5)).unwrap();
+        assert!(tilted > 20 && flat > tilted + 20, "{flat} {tilted}");
+        assert_eq!(drop(Vec3::NEG_Z), Some(0));
+    }
+
+    #[test]
+    fn a_shadow_is_not_on_the_cards_of_leaves() {
+        use killer_assets::scene::Pass;
+        let drop = |leaves| shadow_on(3.0, vec![leaves], &[vec3(80.0, 0.0, -25.0)]);
+        let mut cutout = floor(-25.0, Vec3::Z);
+        cutout.material.passes[0].alpha_test = Some(10);
+        let Some(drops) = drop(cutout) else { return };
+        assert_eq!(drops, [0]);
+        assert_eq!(drop(killer_assets::scene::MeshDraw { pass: Pass::Translucent, ..floor(-25.0, Vec3::Z) }), Some(vec![0]));
+    }
+
     #[test]
     fn every_part_of_an_actor_casts_its_shadow_where_the_light_takes_it() {
         // The middles of the plates' right halves, at X 16 and 76, on the floor as the light at (-528, -384, 264)
         // sees them.
         let Some(drops) = shadow_at(8.15, 1, &[vec3(35.5, 13.8, -25.0), vec3(173.0, 61.7, -25.0), vec3(-60.0, -60.0, -25.0)]) else { return };
         assert!(drops[0] > 20 && drops[1] > 20 && drops[2] == 0, "{drops:?}");
+    }
+
+    #[test]
+    fn the_sun_in_the_sky_casts_the_shadow_until_midnight() {
+        // The middle of the upper plate's right half, as the sun at (593, 236, 297) sees it.
+        let Some(drops) = shadow_at(23.0, 1, &[vec3(2.5, -33.5, -25.0), vec3(150.0, 30.0, -25.0)]) else { return };
+        assert!(drops[0] > 20 && drops[1] == 0, "{drops:?}");
     }
 
     #[test]

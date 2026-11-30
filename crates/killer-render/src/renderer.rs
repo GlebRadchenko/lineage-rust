@@ -1570,11 +1570,11 @@ impl Renderer {
         material.stages[0].coord_source = CoordSource::Projection { matrix: projection.texture_matrix.to_cols_array_2d(), divide_z: true };
         material.stages[0].color_op = ColorOp::SelectTexture;
         material.stages[0].alpha_op = AlphaOp::Texture;
-        material.stages.push(l2_catalog::Stage { source: StageSource::Factor, uv: Vec::new(), coord_source: CoordSource::Stream(0), color_op: ColorOp::SelectCurrent, alpha_op: AlphaOp::Modulate, swapped: false });
+        // The silhouette is opaque (`ShadowDarkness` is 255), and `bProjectOnBackfaces` is off.
+        material.stages.push(l2_catalog::Stage { source: StageSource::ProjectorFacing, uv: Vec::new(), coord_source: CoordSource::ProjectorNormal { matrix: projection.normal_matrix.to_cols_array_2d() }, color_op: ColorOp::SelectCurrent, alpha_op: AlphaOp::Modulate, swapped: false });
         {
             let pass = material.passes.first_mut()?;
             pass.stages = 0..2;
-            pass.tfactor = Some([0, 0, 0, crate::shadow::SHADOW_OPACITY]);
             pass.src = BlendFactor::SrcAlpha;
             pass.dst = BlendFactor::InvSrcAlpha;
             pass.alpha_blend = true;
@@ -1596,7 +1596,7 @@ impl Renderer {
         let views = PassViews {
             textures: std::iter::once(target_view).chain((1..MAX_STAGES).map(|_| self.textures.white_array())).collect(),
             clamps: vec![true; MAX_STAGES],
-            cube: self.textures.white_cube(),
+            cube: self.textures.projector_facing(&self.device, &self.queue),
             mask: self.textures.white(),
             lightmap: self.textures.white_array(),
         };
@@ -1642,7 +1642,8 @@ impl Renderer {
                 projector: instance.position.to_array(),
                 owner: None,
                 clipping_range: 0.2,
-                sun: Some(crate::shadow::Sun { hour: f64::from(environment.hour), direction: (-environment.sun_dir).to_array() }),
+                // The sun in the sky, not the light of the level (`ANSun::Tick`, Interlude engine 105d79bb).
+                sun: Some(crate::shadow::Sun { hour: f64::from(environment.hour), direction: environment.sky.sun_body.to_array() }),
                 has_actor: true,
                 collision_height: instance.collision_height,
             });
@@ -1681,8 +1682,11 @@ impl Renderer {
             let frustum = crate::camera::Frustum::new(projector.projection.view_proj);
             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
             let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
-            // The layers of a terrain are the same ground again.
-            let ground = |draw: &&GpuDraw| !matches!(draw.pass, Pass::Layer(_)) && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
+            // The layers of a terrain are the same ground again. The cards of leaves would show the shadow on their clear
+            // parts; the sections of leaves have `bNoDynamicShadowCast` in the original.
+            let ground = |draw: &&GpuDraw| draw.pass == Pass::Opaque
+                && draw.material.material.passes.iter().all(|pass| pass.alpha_test.is_none())
+                && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
             for draw in self.draws.iter().filter(ground).filter(|draw| draw.index_count != 0 && self.tile_visible(draw) && frustum.contains_sphere(draw.center, draw.radius)) {
                 let key = PipelineKey { instanced: draw.instances.is_some(), ..gpu_pass.key };
                 let Some(pipeline) = self.pipelines.statics(&key) else { continue };

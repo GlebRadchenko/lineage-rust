@@ -245,7 +245,9 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
     if (material.kind == 6u && ((material.stages[0].flags >> 4u) & 7u) == 5u) {
         let projected = material.projection[0] * vec4<f32>(input.world_pos, 1.0);
         let uv = projected.xy / projected.z;
-        if (projected.z <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        // `w` is the depth behind a shadow's actor, and 1 where the geometry is clipped instead.
+        let outside = projected.w < 0.0 || projected.w > 1.0;
+        if (outside || projected.z <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
             discard;
         }
     }

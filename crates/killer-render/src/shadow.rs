@@ -197,10 +197,20 @@ mod tests {
         assert!((projection.direction.length() - 1.0).abs() < 1e-6);
         assert_eq!(projection.camera, projection.origin + projection.direction * 704.0);
         let uv = projection.texture_matrix * projection.origin.extend(1.0);
-        assert!((uv.x / uv.w - 0.5).abs() < 1e-5);
-        assert!((uv.y / uv.w - 0.5).abs() < 1e-5);
+        assert!((uv.x / uv.z - 0.5).abs() < 1e-5);
+        assert!((uv.y / uv.z - 0.5).abs() < 1e-5);
         let above = projection.texture_matrix * (projection.origin + Vec3::Z * 20.0).extend(1.0);
-        assert!(above.y / above.w < 0.5);
+        assert!(above.y / above.z < 0.5);
+    }
+
+    #[test]
+    fn a_shadow_goes_from_its_actor_to_the_distance_of_its_light() {
+        let projection = projection(Vec3::new(-56236.0, 120926.0, -2960.0), 78.0, Vec3::new(1.0, 2.0, 5.0), 704.0);
+        for (behind, depth) in [(-704.0, -1.0), (0.0, 0.0), (352.0, 0.5), (704.0, 1.0)] {
+            let point = projection.texture_matrix * (projection.origin - projection.direction * behind).extend(1.0);
+            assert!((point.w - depth).abs() < 1e-3, "{behind}: {point}");
+        }
+        assert!((projection.normal_matrix.transform_vector3(projection.direction) - Vec3::Z).length() < 1e-5);
     }
 
     #[test]
@@ -216,13 +226,10 @@ mod tests {
         assert_eq!(SHADOW_SIZE, 256);
     }
 }
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
 pub const SHADOW_TARGETS: usize = 20;
 pub const SHADOW_SIZE: u32 = 256;
-/// How much of the ground's light a shadow takes, of 255. Measured on a screenshot of the Interlude client (the ground
-/// keeps 0.46 of its brightness), not found in its code.
-pub const SHADOW_OPACITY: u8 = 138;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Projection {
@@ -233,7 +240,11 @@ pub struct Projection {
     pub fov_deg: f32,
     pub draw_scale: f32,
     pub view_proj: Mat4,
+    /// To the texture's coordinates times the distance from the light, that distance, and how far behind the actor a
+    /// point is: 0 at the actor, 1 at the end of its shadow (the first and the last plane of `AProjector::CalcMatrix`).
     pub texture_matrix: Mat4,
+    /// Turns a normal so that its Z is how much it faces the light.
+    pub normal_matrix: Mat4,
 }
 
 /// The view of an actor from its light, which is in `direction` (Engine `UShadowBitmapMaterial::Get` 106acec0).
@@ -244,13 +255,17 @@ pub fn projection(origin: Vec3, radius: f32, direction: Vec3, distance: f32) -> 
     let camera = origin + direction * distance;
     let camera_model = crate::camera::Camera { eye: camera, target: origin, fov_x_deg: fov_deg, near: 1.0, far: distance * 2.0 };
     let up = if direction.truncate() == Vec2::ZERO { Vec3::X } else { Vec3::Z };
-    let view_proj = camera_model.projection(1.0) * glam::camera::lh::view::look_at_mat4(camera, origin, up);
+    let view = glam::camera::lh::view::look_at_mat4(camera, origin, up);
+    let view_proj = camera_model.projection(1.0) * view;
     // The rows of a texture go down.
     let texture_bias = Mat4::from_cols(
         Vec4::new(0.5, 0.0, 0.0, 0.0),
         Vec4::new(0.0, -0.5, 0.0, 0.0),
-        Vec4::new(0.0, 0.0, 1.0, 0.0),
-        Vec4::new(0.5, 0.5, 0.0, 1.0),
+        Vec4::ZERO,
+        Vec4::new(0.5, 0.5, 1.0, 1.0 / distance),
     );
-    Projection { origin, camera, direction, distance, fov_deg, draw_scale, view_proj, texture_matrix: texture_bias * view_proj }
+    let mut texture_matrix = texture_bias * view_proj;
+    texture_matrix.w_axis.w -= 1.0;
+    let normal_matrix = Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0)) * Mat4::from_mat3(Mat3::from_mat4(view));
+    Projection { origin, camera, direction, distance, fov_deg, draw_scale, view_proj, texture_matrix, normal_matrix }
 }
