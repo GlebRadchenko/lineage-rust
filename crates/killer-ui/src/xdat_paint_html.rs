@@ -292,7 +292,7 @@ pub fn layout_frame(children: &[HtmlNode], width: i32, font: &BitmapFont) -> Fra
                     fore: button.fore.clone(),
                     action: button.action.clone(),
                 });
-                y += button.height;
+                y += button.height + HTML_LINE_PADDING;
                 index += 1;
             }
             HtmlNode::Table(table) => {
@@ -920,6 +920,15 @@ mod tests {
         assert_eq!(layout.rect.w, edge + 40 + 9 + 50 + 9 - 2);
         assert_eq!(layout.rect.h, second_row + 3 + 6 + 10 - 2);
         assert_eq!(layout.border, 1);
+    }
+
+    #[test]
+    fn rows_of_buttons_do_not_overlap() {
+        let row = "<tr><td><button value=\"a\" width=50 height=15></td></tr>";
+        let doc = crate::html::parse(&format!("<table>{row}{row}</table>"));
+        let frame = layout_frame(&from_document(&doc.body), 296, &font());
+        let Placed::Table(table) = &frame.items[0] else { panic!("{frame:?}") };
+        assert_eq!(table.cells.iter().map(|cell| (cell.rect.y, cell.rect.h)).collect::<Vec<_>>(), [(0, 15), (15, 15)]);
     }
 
     #[test]

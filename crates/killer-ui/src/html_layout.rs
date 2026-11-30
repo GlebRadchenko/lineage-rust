@@ -1,7 +1,7 @@
 use crate::color::Argb;
 use crate::font::BitmapFont;
 use crate::html_tokens::{
-    KIND_A, KIND_BODY, KIND_BR, KIND_BR1, KIND_BUTTON, KIND_CENTER, KIND_COMBOBOX, KIND_EDIT, KIND_HTML, KIND_IMG, KIND_MULTIEDIT,
+    KIND_A, KIND_B, KIND_BODY, KIND_BR, KIND_BR1, KIND_BUTTON, KIND_CENTER, KIND_COMBOBOX, KIND_EDIT, KIND_HTML, KIND_IMG, KIND_MULTIEDIT,
     KIND_TABLE, KIND_TD, KIND_TEXT, KIND_TR, Token,
 };
 use crate::text_align;
@@ -33,6 +33,8 @@ pub struct Leaf {
     pub y: i32,
     pub w: i32,
     pub h: i32,
+    /// Empty rows below it, which are not part of `h`.
+    pub gap: i32,
     pub min_w: i32,
     pub wrap_w: i32,
     pub align: i32,
@@ -47,7 +49,7 @@ pub struct Leaf {
 
 impl Leaf {
     fn new(kind: LeafKind) -> Leaf {
-        Leaf { kind, is_text: false, x: 0, y: 0, w: 0, h: 0, min_w: 0, wrap_w: 0, align: 0, start: 0, end: 0, subtype: 0, text: String::new(), colors: String::new(), action: String::new(), message: String::new() }
+        Leaf { kind, is_text: false, x: 0, y: 0, w: 0, h: 0, gap: 0, min_w: 0, wrap_w: 0, align: 0, start: 0, end: 0, subtype: 0, text: String::new(), colors: String::new(), action: String::new(), message: String::new() }
     }
 }
 
@@ -101,6 +103,7 @@ struct Builder<'a> {
     tokens: &'a [Token],
     position: usize,
     font: &'a BitmapFont,
+    interlude: bool,
     align_stack: Vec<i32>,
     valign_stack: Vec<i32>,
     subtype: i32,
@@ -143,7 +146,11 @@ impl<'a> Builder<'a> {
         if kind == KIND_TD {
             self.cell_attributes(&mut container);
         }
+        let mut texts_width = 0;
         while let Some(token) = self.tokens.get(self.position) {
+            if !matches!(token.kind, KIND_TEXT | KIND_B) {
+                texts_width = 0;
+            }
             if token.kind == kind && !token.open {
                 if kind == KIND_TD {
                     if container.fix_width > 0 {
@@ -216,7 +223,12 @@ impl<'a> Builder<'a> {
                     continue;
                 }
             };
-            let (width, min_width) = (leaf.w, leaf.min_w);
+            let (mut width, min_width) = (leaf.w, leaf.min_w);
+            // Texts that follow each other stand on one line in Interlude (NWindow 100877d0, 10087a6c).
+            if self.interlude && leaf.is_text {
+                texts_width += width;
+                width = texts_width;
+            }
             self.subtype = 0;
             if container.w < width {
                 container.w = width;
@@ -436,6 +448,9 @@ impl<'a> Builder<'a> {
                 leaf.w = width;
                 leaf.min_w = width;
                 leaf.h = height;
+                // Interlude puts the gap below a button that texts have (NWindow 100851af, taken off again at 1008a78a):
+                // a table row, which is that much lower than its cells, is then as high as its buttons.
+                leaf.gap = if self.interlude { LINE_GAP } else { 0 };
             }
             KIND_MULTIEDIT => {
                 let width = attribute_int(token, 3).unwrap_or(50);
@@ -493,12 +508,13 @@ pub struct Tree {
     pub root: Container,
 }
 
-pub fn build(tokens: &[Token], font: &BitmapFont) -> Option<Tree> {
+fn build(tokens: &[Token], font: &BitmapFont, interlude: bool) -> Option<Tree> {
     let start = tokens.iter().position(|token| token.kind == KIND_HTML || token.kind == KIND_BODY)?;
     let mut builder = Builder {
         tokens,
         position: start,
         font,
+        interlude,
         align_stack: vec![0],
         valign_stack: vec![0],
         subtype: 0,
@@ -605,7 +621,7 @@ fn child_align(child: &Child) -> i32 {
 
 fn child_height(child: &Child) -> i32 {
     match child {
-        Child::Leaf(leaf) => leaf.h,
+        Child::Leaf(leaf) => leaf.h + leaf.gap,
         Child::Container(inner) => inner.h,
         Child::Table(table) => table.h,
     }
@@ -929,7 +945,11 @@ fn paint_cell(cell: &Container, origin: (i32, i32), table: &Table, font: &Bitmap
 }
 
 pub fn layout_tree(tokens: &[Token], width: i32, font: &BitmapFont) -> Option<Tree> {
-    let mut tree = build(tokens, font)?;
+    layout_tree_with(tokens, width, font, l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude))
+}
+
+fn layout_tree_with(tokens: &[Token], width: i32, font: &BitmapFont, interlude: bool) -> Option<Tree> {
+    let mut tree = build(tokens, font, interlude)?;
     layout_container(&mut tree.root, width, font);
     let height = tree.root.h;
     place(&mut tree.root, width, height);
@@ -973,3 +993,45 @@ const _: () = {
     let _ = KIND_TABLE;
     let _ = KIND_TR;
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::font::Glyphs;
+
+    fn font() -> BitmapFont {
+        BitmapFont::new(String::new(), Glyphs::parse(include_bytes!("../tests/fixtures/smallfont-e.gly")).unwrap())
+    }
+
+    #[test]
+    fn texts_that_follow_each_other_fit_their_interlude_column_on_one_line() {
+        let font = font();
+        let separator = "<td align=center> | </td>";
+        let button = "<td><button value=\">\" width=30 height=15></td>";
+        let doc = crate::html::parse(&format!(
+            "<html><body><table width=280 cellspacing=0><tr><td><<</td>{separator}<td><</td>{separator}\
+             <td align=center>Page: 1/23</td>{separator}{button}{separator}{button}</tr></table></body></html>"
+        ));
+        let arrows = |interlude| {
+            let tree = layout_tree_with(doc.tokens(), 280, &font, interlude).unwrap();
+            tree.leaves().iter().filter(|leaf| leaf.text == "<").map(|leaf| (leaf.x, leaf.h)).collect::<Vec<_>>()
+        };
+        assert_eq!(arrows(true), [(0, 19), (8, 19), (0, 19)]);
+        assert_eq!(arrows(false), [(0, 19), (8, 38), (0, 19)]);
+    }
+
+    #[test]
+    fn the_rows_of_buttons_of_an_interlude_table_do_not_overlap() {
+        let font = font();
+        let row = "<tr><td><button value=\"Go\" width=50 height=15></td><td><button value=\"Kick\" width=50 height=15></td></tr>";
+        let doc = crate::html::parse(&format!("<html><body><table width=260>{row}{row}{row}</table></body></html>"));
+        let rows = |interlude| {
+            let tree = layout_tree_with(doc.tokens(), 296, &font, interlude).unwrap();
+            let mut painted = Painted::default();
+            paint_container(&tree.root, (0, 0), &font, &mut painted);
+            painted.boxes.iter().step_by(2).map(|button| (button.y, button.h)).collect::<Vec<_>>()
+        };
+        assert_eq!(rows(true), [(3, 15), (22, 15), (41, 15)]);
+        assert_eq!(rows(false), [(3, 15), (16, 15), (29, 15)]);
+    }
+}

@@ -8,6 +8,7 @@ pub const KIND_IMG: u32 = 5;
 pub const KIND_A: u32 = 14;
 pub const KIND_BR: u32 = 15;
 pub const KIND_CENTER: u32 = 18;
+pub const KIND_B: u32 = 20;
 pub const KIND_TABLE: u32 = 40;
 pub const KIND_TR: u32 = 41;
 pub const KIND_TD: u32 = 42;
