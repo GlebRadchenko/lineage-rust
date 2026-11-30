@@ -500,13 +500,13 @@ impl Runtime {
 
     pub fn click(&mut self, camera: &Camera, pixel: (f32,f32), renderer: &Renderer) -> Result<(),String> {
         if self.world.me.is_none() {return Ok(());}
-        if let Some(id)=characters::label_at(&self.labels,&self.ui.large,pixel) {
+        let me=self.world.me.as_ref().map(|me|me.object_id);
+        if let Some(id)=characters::label_at(&self.labels,&self.ui.large,pixel,me) {
             self.action(ui2d::KeyAction::Select(id));
             return Ok(());
         }
         let (ctrl,shift)=(self.ui.keys.ctrl,self.ui.keys.shift);
-        let swimming=self.world.me.as_ref().is_some_and(|me|self.walk_state.is_swimming(me.object_id));
-        let Some(hit)=self.pick(camera,pixel,renderer,swimming)? else {return Ok(());};
+        let Some(hit)=self.pick(camera,pixel,renderer)? else {return Ok(());};
         if self.options.l2_mark==2 {
             let life=self.mark_life(crate::landmark::MARK_CLASS);
             self.marks.state.add(hit.hit.position,hit.hit.normal,hit.surface,life,crate::landmark::sine());
@@ -530,13 +530,12 @@ impl Runtime {
         Ok(())
     }
 
-    fn pick(&mut self,camera: &Camera,pixel: (f32,f32),renderer: &Renderer,swimming: bool) -> Result<Option<killer_assets::collision::world::Selection>,String> {
+    fn pick(&mut self,camera: &Camera,pixel: (f32,f32),renderer: &Renderer) -> Result<Option<killer_assets::collision::world::Selection>,String> {
         let size=(self.ui.desktop.size.0 as u32,self.ui.desktop.size.1 as u32);
         let Some((origin,direction))=crate::input::pixel_ray(camera,size,pixel) else {return Ok(None);};
         let view=crate::items::GeometryView {neighbours:&self.neighbours,lighting:&self.lights,bsp_tree:&self.level.bsp_tree,zones:self.zones};
         let views=crate::items::views(&view,Some(renderer),origin);
-        let me=self.world.me.as_ref().map(|me|me.object_id);
-        let targets=crate::input::move_click_targets(self.items.targets(&self.world),me,swimming);
+        let targets=self.items.targets(&self.world);
         let query=crate::input::pick_query(origin,direction,self.ui.keys.shift);
         let spawned=self.fences.colliders(&self.world);
         let selection=killer_assets::collision::world::trace_targets(&mut self.client,&mut self.shared.collision,&views,query,&targets,&spawned)?;
@@ -579,7 +578,7 @@ impl Runtime {
                 if self.world.target.is_some_and(|id|self.world.entity(id).is_some_and(|entity|matches!(entity.kind,killer_world::EntityKind::Player { .. }))) {return Ok(());}
                 let (message_id,count)=if etc.is_some_and(|etc|etc.family==ui2d::DROP_PLACE_FAMILY) {(ui2d::DROP_PLACE_SYSMSG,None)}
                     else if stackable {(ui2d::DROP_COUNT_SYSMSG,Some(count))} else {(ui2d::DROP_CONFIRM_SYSMSG,None)};
-                let Some(hit)=self.pick(camera,pixel,renderer,false)? else {return Ok(());};
+                let Some(hit)=self.pick(camera,pixel,renderer)? else {return Ok(());};
                 if self.world.inventory.find(object_id).is_none() {return Ok(());}
                 (ItemDropKind::Drop,message_id,count,hit.hit.position.to_array().map(|v|v as i32))
             }
@@ -1021,7 +1020,7 @@ impl Runtime {
         let Some(pixel)=self.cursor else {return (None,None);};
         let size=(self.ui.desktop.size.0 as f32,self.ui.desktop.size.1 as f32);
         if !(0.0..=size.0).contains(&pixel.0) || !(0.0..=size.1).contains(&pixel.1) {return (None,None);}
-        let hit=match self.pick(camera,pixel,renderer,false) {
+        let hit=match self.pick(camera,pixel,renderer) {
             Ok(hit)=>hit,
             Err(error)=>{log::warn!("ator sob o mouse: {error}");return (None,None);}
         };

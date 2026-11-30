@@ -1411,7 +1411,8 @@ impl App {
         if self.world.me.is_none() {
             return;
         }
-        if let Some(object_id) = self.game_ui.as_ref().and_then(|ui| characters::label_at(&self.labels, &ui.large, pixel)) {
+        let me = self.world.me.as_ref().map(|me| me.object_id);
+        if let Some(object_id) = self.game_ui.as_ref().and_then(|ui| characters::label_at(&self.labels, &ui.large, pixel, me)) {
             self.pending_pick = None;
             self.pick_ticket = self.pick_ticket.wrapping_add(1);
             self.select_target(object_id);
@@ -1430,12 +1431,10 @@ impl App {
         if self.pending_pick.as_ref().is_some_and(PendingPick::holds) { return; }
         self.pick_ticket = self.pick_ticket.wrapping_add(1);
         self.pending_pick = None;
-        let me = self.world.me.as_ref().map(|me| me.object_id);
-        let swimming = matches!(pending, PendingPick::Move { .. }) && me.is_some_and(|id| self.walk.is_swimming(id));
         let request = crate::loader::PickRequest {
             views:crate::items::views(view,self.stage.as_ref().map(|stage| &stage.renderer),origin),
             query:input::pick_query(origin,dir,self.game_ui.as_ref().is_some_and(|ui| ui.keys.shift)),
-            targets:input::move_click_targets(self.items.targets(&self.world), me, swimming),
+            targets:self.items.targets(&self.world),
             spawned:self.fences.colliders(&self.world),
         };
         if loader.requests.send(LoadRequest::Pick { ticket:self.pick_ticket,request }).is_ok() {

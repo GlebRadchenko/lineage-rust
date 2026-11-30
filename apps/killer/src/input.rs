@@ -84,13 +84,6 @@ pub fn target_action(world: &mut World, object_id: i32, ctrl: bool, shift: bool)
     Some(if ctrl { NetCommand::AttackRequest { object_id, origin, shift } } else { NetCommand::Action { object_id, origin, shift } })
 }
 
-pub fn move_click_targets(mut targets: Vec<killer_assets::collision::world::Target>, me: Option<i32>, swimming: bool) -> Vec<killer_assets::collision::world::Target> {
-    if swimming {
-        targets.retain(|target| Some(target.object_id) != me);
-    }
-    targets
-}
-
 pub fn ground_click_allowed(world: &World, keyboard_moving: bool, shift: bool) -> bool {
     let Some(me) = world.me.as_ref() else { return false };
     !shift && !me.dead && !world.camera_fixed && !keyboard_moving && me.wait_type() == WaitType::Stand
@@ -130,16 +123,6 @@ mod tests {
 
     fn camera() -> Camera {
         Camera { eye: Vec3::new(100.0, -900.0, 300.0), target: Vec3::new(100.0, 0.0, 0.0), fov_x_deg: 60.0, near: 10.0, far: 60000.0 }
-    }
-
-    #[test]
-    fn a_swimmer_clicks_through_itself_and_a_walker_does_not() {
-        use killer_assets::collision::world::Target;
-        let target = |object_id| Target { object_id, spawned: 0, position: glam::Vec3::ZERO, radius: 9.0, height: 23.0 };
-        let ids = |targets: Vec<Target>| targets.iter().map(|target| target.object_id).collect::<Vec<_>>();
-        assert_eq!(ids(move_click_targets(vec![target(1), target(2)], Some(1), true)), [2]);
-        assert_eq!(ids(move_click_targets(vec![target(1), target(2)], Some(1), false)), [1, 2]);
-        assert_eq!(ids(move_click_targets(vec![target(1), target(2)], None, true)), [1, 2]);
     }
 
     #[test]
@@ -195,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn clicking_the_own_pawn_seen_from_the_orbit_camera_picks_it() {
+    fn the_ray_of_a_pixel_on_the_own_pawn_crosses_its_cylinder() {
         let anchor = Vec3::new(83400.0, 148000.0, -3400.0);
         let orbit = OrbitCamera::behind(anchor, 16384, CameraSettings::default());
         let world = demo_world(orbit.target, orbit.facing(), 0);

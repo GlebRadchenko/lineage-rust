@@ -3484,11 +3484,12 @@ pub fn label_rects(label: &Label, font: &BitmapFont) -> Vec<(i32, i32, i32, i32)
     rects
 }
 
-pub fn label_at(labels: &[Label], font: &BitmapFont, pixel: (f32, f32)) -> Option<i32> {
+pub fn label_at(labels: &[Label], font: &BitmapFont, pixel: (f32, f32), me: Option<i32>) -> Option<i32> {
     let (px, py) = (pixel.0.round() as i32, pixel.1.round() as i32);
     labels
         .iter()
         .rev()
+        .filter(|label| Some(label.object_id) != me)
         .find(|label| {
             label_rects(label, font).iter().any(|&(x, y, w, h)| px >= x && px < x + w && py >= y && py < y + h)
         })
@@ -5945,12 +5946,15 @@ mod tests {
         assert_eq!(rects[0], (400 - name_w / 2, 300 - crate::ui2d::ENGINE_NAME_RISE, name_w, font.line_height as i32));
         assert_eq!(rects[1].1, 300 - 2 * font.line_height as i32);
         let labels = vec![label.clone(), Label { object_id: 9, title: String::new(), screen: [400.0, 200.0], ..label.clone() }];
-        assert_eq!(label_at(&labels, &font, (400.0, 300.0 - 10.0)), Some(7));
-        assert_eq!(label_at(&labels, &font, (400.0, 300.0 - 2.0 * font.line_height as f32 + 1.0)), Some(7));
-        assert_eq!(label_at(&labels, &font, (400.0, 200.0 - 10.0)), Some(9));
-        assert_eq!(label_at(&labels, &font, (400.0, 200.0 - 2.0 * font.line_height as f32 + 1.0)), None);
-        assert_eq!(label_at(&labels, &font, (400.0 + name_w as f32, 290.0)), None);
-        assert_eq!(label_at(&labels, &font, (400.0, 320.0)), None);
+        assert_eq!(label_at(&labels, &font, (400.0, 300.0 - 10.0), None), Some(7));
+        assert_eq!(label_at(&labels, &font, (400.0, 300.0 - 2.0 * font.line_height as f32 + 1.0), None), Some(7));
+        assert_eq!(label_at(&labels, &font, (400.0, 200.0 - 10.0), None), Some(9));
+        assert_eq!(label_at(&labels, &font, (400.0, 200.0 - 2.0 * font.line_height as f32 + 1.0), None), None);
+        assert_eq!(label_at(&labels, &font, (400.0 + name_w as f32, 290.0), None), None);
+        assert_eq!(label_at(&labels, &font, (400.0, 320.0), None), None);
+        let covered = vec![label.clone(), Label { object_id: 1, ..label }];
+        assert_eq!(label_at(&covered, &font, (400.0, 290.0), Some(1)), Some(7));
+        assert_eq!(label_at(&covered[1..], &font, (400.0, 290.0), Some(1)), None);
     }
 
     #[test]

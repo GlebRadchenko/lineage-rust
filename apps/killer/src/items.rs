@@ -108,12 +108,14 @@ pub struct Items {
 }
 
 impl Items {
+    /// What the mouse can meet. The own pawn is not there: the original traces from its controller, whose pawn the trace
+    /// skips (Interlude engine: `FindMouseTargetObject` 1058dab0, `APawn::ShouldTrace` 10617700).
     pub fn targets(&self, world: &World) -> Vec<killer_assets::collision::world::Target> {
         self.targets_with_pieces(world).into_iter().map(|(target,_)| target).collect()
     }
 
     pub fn targets_with_pieces(&self, world: &World) -> Vec<(killer_assets::collision::world::Target,Option<usize>)> {
-        let mut targets: Vec<_> = world.me.iter().chain(world.entities.values())
+        let mut targets: Vec<_> = world.entities.values()
             .filter(|entity| !matches!(entity.kind,EntityKind::Item { .. }) && entity.collision_radius > 0.0 && entity.collision_height > 0.0)
             .map(|entity| (killer_assets::collision::world::Target { object_id:entity.object_id,spawned:entity.spawned,
                 position:entity.position,radius:entity.collision_radius,height:entity.collision_height },None)).collect();
@@ -351,6 +353,15 @@ pub fn views(view: &impl Geometry, renderer: Option<&Renderer>, position: Vec3) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mouse_passes_through_the_own_pawn_and_meets_the_others() {
+        let world = crate::characters::demo_world(Vec3::ZERO, 0, 0);
+        let me = world.me.as_ref().unwrap().object_id;
+        let targets = Items::default().targets(&world);
+        assert!(!targets.is_empty());
+        assert!(targets.iter().all(|target| target.object_id != me));
+    }
 
     #[test]
     fn stackable_number_inserts_commas_like_make_stackable_num_str() {
