@@ -3,8 +3,8 @@ use l2_dat::animnames::{AnimKind, AnimSet, FishingKind, HideWeapons};
 use super::channel::{Channel, Sequences};
 use super::notify::NotifyKind;
 use super::names::{
-    PawnView, Physics, WaitType, cur_atk_anim_name, cur_turn_anim_name, cur_wait_anim_name, death_anim_name,
-    is_cast_anim, random_atk_anim_kind, script_cur_wait_anim_name, social_anim_name,
+    PawnView, Physics, WaitType, cur_atk_anim_name, cur_move_anim_name, cur_turn_anim_name, cur_wait_anim_name,
+    death_anim_name, is_cast_anim, random_atk_anim_kind, script_cur_wait_anim_name, social_anim_name,
 };
 use super::skill::{SkillTimeline, StageSeq, cast_lead, skill_anim, skill_timeline};
 
@@ -304,6 +304,14 @@ impl AnimPlayer {
         let name = |kind: AnimKind| set.name(kind, view.weapon_type);
         if moving {
             match view.physics {
+                // A rider sits, only the mount walks or runs (`GetCurMoveAnimName`, Interlude engine 10617670).
+                _ if view.ride_type.is_some() => {
+                    let ride = cur_move_anim_name(set, view);
+                    if !self.is_current(ride) {
+                        self.play_anim(ride, rate, 0.1, true, UpdateMovementAnim::None, seqs);
+                    }
+                    self.fix_rate(rate);
+                }
                 Physics::Other | Physics::Falling => {
                     let fall = name(AnimKind::Fall).or_else(|| name(AnimKind::Wait));
                     self.play_anim(fall, rate, 0.1, true, UpdateMovementAnim::None, seqs);
@@ -1356,6 +1364,27 @@ mod tests {
         let mut events = Vec::new();
         player.magic_stop(&view, &set, &Mock, &mut events);
         assert_eq!(events, [AnimEvent::MagicStop]);
+    }
+
+    #[test]
+    fn a_moving_rider_sits_in_the_saddle() {
+        struct Any;
+        impl Sequences for Any {
+            fn seq(&self, _name: &str) -> Option<SeqInfo> {
+                Some(SeqInfo::new(10, 3.0))
+            }
+        }
+        let set = fighter();
+        for (ride, pose) in [(1, "Strider_MFighter"), (2, "wyvern_MFighter")] {
+            for move_type in [MoveType::Slow, MoveType::Fast] {
+                let view = PawnView { ride_type: Some(ride), move_type, ..PawnView::standing(0) };
+                let mut player = AnimPlayer::default();
+                for moving in [false, true, true, false] {
+                    player.update_movement_animation(0.5, &view, &set, &Any, moving, 0.0);
+                    assert_eq!(player.current(), Some(pose), "{move_type:?}, moving: {moving}");
+                }
+            }
+        }
     }
 
     #[test]
