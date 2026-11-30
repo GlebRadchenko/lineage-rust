@@ -2815,9 +2815,9 @@ impl Renderer {
         self.ui.set_scale(snap);
         self.ui.set_mag_nearest(&self.device, snap > 1.0 && (snap - snap.round()).abs() < 0.001);
         let radar_batch = self.ui.radar_batch();
-        self.ui.draw_part(pass, &self.queue, (ui_size, size), true, 0..radar_batch, snap);
+        self.ui.draw_part(pass, &self.queue, (size, size), true, 0..radar_batch, snap);
         self.render_radar(pass, size, environment);
-        self.ui.draw_part(pass, &self.queue, (ui_size, size), true, radar_batch..usize::MAX, snap);
+        self.ui.draw_part(pass, &self.queue, (size, size), true, radar_batch..usize::MAX, snap);
     }
 
     /// The first half of the world pass: the solid draws, the shadows on them and the solid characters.

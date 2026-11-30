@@ -7,6 +7,8 @@ struct Screen {
 @group(1) @binding(0) var ui_texture: texture_2d<f32>;
 @group(1) @binding(1) var ui_sampler: sampler;
 
+const LOD_BIAS: f32 = -0.5;
+
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) uv: vec2<f32>,
@@ -44,6 +46,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let half = 0.5 / vec2<f32>(textureDimensions(ui_texture));
     let middle = (input.uv_rect.xy + input.uv_rect.zw) * 0.5;
     let uv = clamp(input.uv, min(input.uv_rect.xy + half, middle), max(input.uv_rect.zw - half, middle));
-    let texel = textureSample(ui_texture, ui_sampler, uv);
+    // A texture of the pack has twice the texels: without the bias an interface enlarged to less than that blends
+    // in its half-size level, and with it the softness of the original.
+    let texel = textureSampleBias(ui_texture, ui_sampler, uv, LOD_BIAS);
     return vec4<f32>(texel.rgb * input.color.rgb, max(texel.a, input.alpha_floor) * input.color.a);
 }
