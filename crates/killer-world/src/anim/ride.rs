@@ -25,8 +25,10 @@ pub fn mount_class(ride_type: i32) -> Option<&'static str> {
     }
 }
 
+/// The mount's npc id. Servers send it offset by `MOUNT_NPC_BASE`; some send the bare npc id, which must not
+/// go negative (an unknown npc is drawn as the giant rabbit).
 pub fn mount_npc_id(ride_class_id: i32) -> i32 {
-    ride_class_id - MOUNT_NPC_BASE
+    if ride_class_id >= MOUNT_NPC_BASE { ride_class_id - MOUNT_NPC_BASE } else { ride_class_id }
 }
 
 pub fn label_lift(ride_type: i32) -> f32 {
@@ -185,6 +187,12 @@ mod tests {
         assert_eq!(mount.player.current(), Some("atk02"));
         assert_eq!(mount.player.update_movement_anim, UpdateMovementAnim::Once);
         assert!((mount.player.channel.rate - 0.3 * 2.0 * 1.1).abs() < 1e-5);
+    }
+
+    #[test]
+    fn mount_npc_id_accepts_the_offset_and_the_bare_id() {
+        assert_eq!(mount_npc_id(1_012_526), 12526);
+        assert_eq!(mount_npc_id(12526), 12526);
     }
 
     #[test]
