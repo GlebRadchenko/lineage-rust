@@ -2639,8 +2639,16 @@ impl World {
                 let spawned = existing.spawned;
                 let name_blink = (existing.name_blink, existing.name_blink_elapsed);
                 let anim = std::mem::take(&mut existing.anim);
+                let known_mount = existing.mount;
                 *existing = fresh;
                 existing.anim = anim;
+                // The `CharInfo` of Interlude servers has no mount id, the `Ride` before it does.
+                if let (Some(mount), Some(known)) = (&mut existing.mount, known_mount)
+                    && mount.ride_class_id == 0
+                    && mount.ride_type == known.ride_type
+                {
+                    *mount = known;
+                }
                 existing.spawned = spawned;
                 (existing.name_blink, existing.name_blink_elapsed) = name_blink;
                 existing.hp = hp;
@@ -2973,6 +2981,23 @@ mod tests {
         assert_eq!(Entity::from_char_info(&info).mount.map(|mount| mount.ride_type), Some(2));
         info.mount_type = 3;
         assert_eq!(Entity::from_char_info(&info).mount, None);
+    }
+
+    #[test]
+    fn char_info_without_the_mounts_npc_id_keeps_the_one_ride_gave() {
+        let mut world = World::default();
+        let mut info = char_info(5);
+        world.apply_world(&WorldEvent::CharInfo(Box::new(info.clone())));
+        world.apply_world(&WorldEvent::Ride(Ride { object_id: 5, mounted: true, ride_type: 1, ride_class_id: 1_012_527 }));
+        let mut mount_after = |mount_type, mount_npc_id| {
+            (info.mount_type, info.mount_npc_id) = (mount_type, mount_npc_id);
+            world.apply_world(&WorldEvent::CharInfo(Box::new(info.clone())));
+            world.entities[&5].mount.map(|mount| (mount.ride_type, mount.ride_class_id))
+        };
+        assert_eq!(mount_after(1, 0), Some((1, 1_012_527)));
+        assert_eq!(mount_after(1, 1_012_528), Some((1, 1_012_528)));
+        assert_eq!(mount_after(2, 0), Some((2, 0)));
+        assert_eq!(mount_after(0, 0), None);
     }
 
     pub(super) fn char_info(object_id: i32) -> CharInfo {

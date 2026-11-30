@@ -11,6 +11,8 @@ pub const RIDE_STRIDER: i32 = 1;
 pub const RIDE_WYVERN: i32 = 2;
 pub const ATTACH_BONE: &str = "Bone15";
 pub const MOUNT_NPC_BASE: i32 = 1_000_000;
+pub const STRIDER_NPC_ID: i32 = 12_526;
+pub const WYVERN_NPC_ID: i32 = 12_621;
 pub const STRIDER_CLASS: &str = "LineageMonster.strider";
 pub const WYVERN_CLASS: &str = "LineageMonster.wyvern";
 pub const STRIDER_LABEL_LIFT: f32 = 8.0;
@@ -25,10 +27,16 @@ pub fn mount_class(ride_type: i32) -> Option<&'static str> {
     }
 }
 
-/// The mount's npc id. Servers send it offset by `MOUNT_NPC_BASE`; some send the bare npc id, which must not
-/// go negative (an unknown npc is drawn as the giant rabbit).
-pub fn mount_npc_id(ride_class_id: i32) -> i32 {
-    if ride_class_id >= MOUNT_NPC_BASE { ride_class_id - MOUNT_NPC_BASE } else { ride_class_id }
+/// The npc the mount looks like. Servers send its id offset by `MOUNT_NPC_BASE`, some send it bare, and the
+/// `CharInfo` of Interlude servers has none. The original takes the model from the type alone (`RiderEnter`, Interlude
+/// engine 106290e0), and all striders look the same.
+pub fn mount_npc_id(Mount { ride_type, ride_class_id }: Mount) -> i32 {
+    let npc_id = if ride_class_id >= MOUNT_NPC_BASE { ride_class_id - MOUNT_NPC_BASE } else { ride_class_id };
+    match (npc_id, ride_type) {
+        (0, RIDE_STRIDER) => STRIDER_NPC_ID,
+        (0, RIDE_WYVERN) => WYVERN_NPC_ID,
+        _ => npc_id,
+    }
 }
 
 pub fn label_lift(ride_type: i32) -> f32 {
@@ -136,7 +144,7 @@ mod tests {
         assert_eq!(mount_class(RIDE_WYVERN), Some("LineageMonster.wyvern"));
         assert_eq!(mount_class(0), None);
         assert_eq!(mount_class(3), None);
-        assert_eq!(mount_npc_id(1_012_526), 12_526);
+        assert_eq!(mount_npc_id(Mount { ride_type: RIDE_STRIDER, ride_class_id: 1_012_526 }), 12_526);
         assert_eq!(ATTACH_BONE, "Bone15");
         assert_eq!((label_lift(1), label_lift(2), label_lift(0)), (8.0, 28.0, 0.0));
     }
@@ -191,8 +199,17 @@ mod tests {
 
     #[test]
     fn mount_npc_id_accepts_the_offset_and_the_bare_id() {
-        assert_eq!(mount_npc_id(1_012_526), 12526);
-        assert_eq!(mount_npc_id(12526), 12526);
+        let npc_id = |ride_class_id| mount_npc_id(Mount { ride_type: RIDE_STRIDER, ride_class_id });
+        assert_eq!(npc_id(1_012_527), 12527);
+        assert_eq!(npc_id(12527), 12527);
+    }
+
+    #[test]
+    fn a_mount_without_an_npc_id_is_one_of_its_type() {
+        for ride_class_id in [0, MOUNT_NPC_BASE] {
+            assert_eq!(mount_npc_id(Mount { ride_type: RIDE_STRIDER, ride_class_id }), 12526);
+            assert_eq!(mount_npc_id(Mount { ride_type: RIDE_WYVERN, ride_class_id }), 12621);
+        }
     }
 
     #[test]

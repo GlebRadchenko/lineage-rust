@@ -229,7 +229,7 @@ pub fn appearance_key(kind: &EntityKind) -> Option<AppearanceKey> {
 
 pub fn mount_key(entity: &Entity) -> Option<AppearanceKey> {
     let mount = killer_world::anim::ride::valid(entity.mount)?;
-    Some(AppearanceKey::Npc { npc_id: killer_world::anim::ride::mount_npc_id(mount.ride_class_id), equipped: Equipped::default() })
+    Some(AppearanceKey::Npc { npc_id: killer_world::anim::ride::mount_npc_id(mount), equipped: Equipped::default() })
 }
 
 pub fn entity_key(entity: &Entity) -> Option<AppearanceKey> {
@@ -2524,7 +2524,7 @@ pub fn instances_drawn(
         let mut place = entity.position;
         let mut mount_pose = None;
         if let (Some(state), Some(mount_character)) = (cache.mounts.get_mut(&entity.object_id), mount_slot.as_deref_mut()) {
-            let mount_kind = EntityKind::Npc { npc_id: killer_world::anim::ride::mount_npc_id(state.mount.ride_class_id), rhand: 0, chest: 0, lhand: 0, attackable: false };
+            let mount_kind = EntityKind::Npc { npc_id: killer_world::anim::ride::mount_npc_id(state.mount), rhand: 0, chest: 0, lhand: 0, attackable: false };
             let mount_npc = npc_record(tables, &mount_kind);
             let mount_set = anim_section(&mount_kind, mount_npc.map(|n| n.class.as_str())).and_then(|s| tables.anim_names.get(&s)).unwrap_or(&no_section);
             let mount_tables = AnimTables { animation: mount_character.animation.as_deref(), tables };
