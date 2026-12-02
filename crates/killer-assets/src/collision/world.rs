@@ -1,9 +1,59 @@
-use super::{point_check::PointHit,model::{Hit,Model},resources::{ClassCollision,PhysicsProps,Placed,Primitive,Resources},static_mesh::Mesh,terrain::{Quad,QuadTrace}};
-use crate::{client::Client,pickup::{TraceHit,TraceQuery},scene::terrain::{edge_turned,quad_visible}};
+use super::{point_check::PointHit,model::{Hit,Model},resources::{ClassCollision,PhysicsProps,Placed,Primitive,Resources,Tile},static_mesh::Mesh,terrain::{Quad,QuadTrace,Vertices}};
+use crate::{client::Client,tiles::TileId,pickup::{TraceHit,TraceQuery},scene::terrain::{edge_turned,quad_visible}};
 use glam::{Mat4,Vec3};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use ue2_level::{Level,Placement};
+
+/// Collision tiles of the `+X`, `+Y` and diagonal neighbours of `name` among the loaded views.
+fn seam_tiles(client: &mut Client, resources: &mut Resources, views: &[View], name: &str) -> Result<[Option<Arc<Tile>>;3],String> {
+    let Some(id) = TileId::parse(name) else { return Ok([None,None,None]); };
+    let mut out = [None,None,None];
+    for (slot,(dx,dy)) in out.iter_mut().zip([(1,0),(0,1),(1,1)]) {
+        let wanted = id.offset(dx,dy).name();
+        if let Some(view) = views.iter().find(|view| view.name == wanted) { *slot = Some(resources.tile(client,&view.name,&view.level)?); }
+    }
+    Ok(out)
+}
+
+/// A terrain grid with the seam column and row of the seamless client: the column 0 / row 0 of the neighbour, as the
+/// rendered terrain has. Without that neighbour the seam quad stays out: there is nothing to bridge to.
+struct SeamedGrid<'a> {
+    own: &'a Vertices,
+    right: Option<&'a Vertices>,
+    top: Option<&'a Vertices>,
+    corner: Option<&'a Vertices>,
+}
+
+impl<'a> SeamedGrid<'a> {
+    fn new(own: &'a Vertices, seam: &'a [Option<Arc<Tile>>;3]) -> Self {
+        let first = |tile: &'a Option<Arc<Tile>>| tile.as_deref().and_then(|tile| tile.terrains.first());
+        Self { own,right:first(&seam[0]),top:first(&seam[1]),corner:first(&seam[2]) }
+    }
+
+    fn size(&self) -> [usize;2] {
+        [self.own.size[0]+usize::from(self.right.is_some()),self.own.size[1]+usize::from(self.top.is_some())]
+    }
+
+    fn position(&self, x: usize, y: usize) -> Option<[f32;3]> {
+        let [w,h] = self.own.size;
+        match (x < w,y < h) {
+            (true,true) => Some(self.own.position(x,y)),
+            (false,true) => self.right.filter(|r| x == w && y < r.size[1]).map(|r| r.position(0,y)),
+            (true,false) => self.top.filter(|t| y == h && x < t.size[0]).map(|t| t.position(x,0)),
+            (false,false) => self.corner.filter(|_| x == w && y == h).map(|c| c.position(0,0)),
+        }
+    }
+
+    fn quad(&self, terrain: &ue2_level::Terrain, x: usize, y: usize) -> Option<Quad> {
+        let vertices = [self.position(x,y)?,self.position(x+1,y)?,self.position(x+1,y+1)?,self.position(x,y+1)?];
+        let w = self.own.size[0];
+        // `PostLoad` in seamless mode: the last quad column and row are always visible.
+        let seam = x+1 >= w || y+1 >= self.own.size[1];
+        Some(Quad { vertices,turned:edge_turned(&terrain.edge_turn,w,x,y),inverted:terrain.inverted,
+            visible:seam || quad_visible(&terrain.visible_quads,w,x,y),deleted:false })
+    }
+}
 
 pub struct Pose {
     pub placement: Placement,
@@ -76,7 +126,7 @@ pub fn trace_targets(client: &mut Client, resources: &mut Resources, views: &[Vi
 }
 
 fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], query: TraceQuery, targets: &[Target], spawned: &[Spawned], level_extent: Vec3) -> Result<Option<Selection>,String> {
-    let Some(main) = views.first() else { return Ok(None); };
+    if views.is_empty() { return Ok(None); }
     let mut hits = Vec::new();
     let mut fraction = 1.0;
     let mut end = query.end;
@@ -92,8 +142,11 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
             hits.push(Selection { hit,target:None,surface:Some(Surface::Level),immediately_stop:false,pushable_mass:None,server_id:None });
         }
     }
-    let level = &main.level;
-    let tile = resources.tile(client,&main.name,level)?;
+    // Every loaded tile's terrain, not only the pawn's: a sweep across a tile border meets the neighbour's.
+    for view in views {
+    let level = &view.level;
+    let tile = resources.tile(client,&view.name,level)?;
+    let seam = seam_tiles(client,resources,views,&view.name)?;
     let level_info = level.actors.iter().find(|actor| actor.class.eq_ignore_ascii_case("LevelInfo")).map(|actor| actor.name.as_str());
     let zone_name = |zone: usize| level.zones.get(zone).and_then(|zone| zone.actor.as_deref()).or(level_info);
     for zone in 0..64 {
@@ -101,16 +154,13 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
         let Some(info) = level.zone_infos.get(name).filter(|info| info.terrain_zone) else { continue; };
         for name in &info.terrains {
             let index = level.terrains.iter().position(|terrain| terrain.name.eq_ignore_ascii_case(name))
-                .ok_or_else(|| format!("terrain de zona ausente: {}.{name}",main.name))?;
+                .ok_or_else(|| format!("terrain de zona ausente: {}.{name}",view.name))?;
             let terrain = &level.terrains[index];
-            let grid = &tile.terrains[index];
-            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("coordenadas de colisão ausentes: {}.{name}",main.name))?;
+            let grid = SeamedGrid::new(&tile.terrains[index],&seam);
+            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("coordenadas de colisão ausentes: {}.{name}",view.name))?;
             let mut hit = None;
-            QuadTrace { start:query.start.to_array(),end:end.to_array(),extent:query.extent.to_array(),to_heightmap:coords,alternate:None,size:grid.size }
-                .visit(|x,y| Quad { vertices:[grid.position(x,y),grid.position(x+1,y),grid.position(x+1,y+1),grid.position(x,y+1)],
-                    turned:edge_turned(&terrain.edge_turn,grid.size[0],x,y),inverted:terrain.inverted,
-                    visible:quad_visible(&terrain.visible_quads,grid.size[0],x,y),deleted:false }
-                    .trace(query.start.to_array(),end.to_array(),query.extent.to_array(),false,&mut hit));
+            QuadTrace { start:query.start.to_array(),end:end.to_array(),extent:query.extent.to_array(),to_heightmap:coords,alternate:None,size:grid.size() }
+                .visit(|x,y| grid.quad(terrain,x,y).is_some_and(|quad| quad.trace(query.start.to_array(),end.to_array(),query.extent.to_array(),false,&mut hit)));
             if let Some(hit) = hit {
                 let region = zone_name(level.bsp_tree.zone_at(hit.position) as usize);
                 if region != zone_name(zone) && region != level_info { continue; }
@@ -120,6 +170,7 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
                 hits.push(Selection { hit,target:None,surface:Some(Surface::Terrain),immediately_stop:false,pushable_mass:None,server_id:None });
             }
         }
+    }
     }
     for view in views {
         let tile = resources.tile(client,&view.name,&view.level)?;
@@ -201,38 +252,39 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
 }
 
 pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View], spawned: &[Spawned], location: Vec3, extent: Vec3) -> Result<bool,String> {
-    let Some(main) = views.first() else { return Ok(false); };
+    if views.is_empty() { return Ok(false); }
     let (at,size) = (location.to_array(),extent.to_array());
+    let (low,high,flat) = ([at[0],at[1],at[2]-size[2]],[at[0],at[1],at[2]+size[2]],[size[0],size[1],0.0]);
     let mut hit = PointHit { location:[0.0;3],normal:[0.0;3],item:0 };
     for view in views {
         let model = Model { tree:&view.level.bsp_tree,data:&view.level.bsp_render,transform:None,unscaled:true };
         if !model.point_check(at,size,0).0 { return Ok(true); }
     }
-    let level = &main.level;
-    let tile = resources.tile(client,&main.name,level)?;
+    // Every loaded tile's terrain, not only the pawn's: a sweep across a tile border meets the neighbour's.
+    for view in views {
+    let level = &view.level;
+    let tile = resources.tile(client,&view.name,level)?;
+    let seam = seam_tiles(client,resources,views,&view.name)?;
     let level_info = level.actors.iter().find(|actor| actor.class.eq_ignore_ascii_case("LevelInfo")).map(|actor| actor.name.as_str());
     let zone_name = |zone: usize| level.zones.get(zone).and_then(|zone| zone.actor.as_deref()).or(level_info);
-    let (low,high,flat) = ([at[0],at[1],at[2]-size[2]],[at[0],at[1],at[2]+size[2]],[size[0],size[1],0.0]);
     for zone in 0..64 {
         let Some(name) = zone_name(zone) else { continue; };
         let Some(info) = level.zone_infos.get(name).filter(|info| info.terrain_zone) else { continue; };
         for name in &info.terrains {
             let index = level.terrains.iter().position(|terrain| terrain.name.eq_ignore_ascii_case(name))
-                .ok_or_else(|| format!("terrain de zona ausente: {}.{name}",main.name))?;
+                .ok_or_else(|| format!("terrain de zona ausente: {}.{name}",view.name))?;
             let terrain = &level.terrains[index];
-            let grid = &tile.terrains[index];
-            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("coordenadas de colisão ausentes: {}.{name}",main.name))?;
+            let grid = SeamedGrid::new(&tile.terrains[index],&seam);
+            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("coordenadas de colisão ausentes: {}.{name}",view.name))?;
             let mut found = None;
-            QuadTrace { start:low,end:high,extent:flat,to_heightmap:coords,alternate:None,size:grid.size }
-                .visit(|x,y| Quad { vertices:[grid.position(x,y),grid.position(x+1,y),grid.position(x+1,y+1),grid.position(x,y+1)],
-                    turned:edge_turned(&terrain.edge_turn,grid.size[0],x,y),inverted:terrain.inverted,
-                    visible:quad_visible(&terrain.visible_quads,grid.size[0],x,y),deleted:false }
-                    .trace(low,high,flat,false,&mut found));
+            QuadTrace { start:low,end:high,extent:flat,to_heightmap:coords,alternate:None,size:grid.size() }
+                .visit(|x,y| grid.quad(terrain,x,y).is_some_and(|quad| quad.trace(low,high,flat,false,&mut found)));
             if let Some(found) = found {
                 let lifted = [found.position[0],found.position[1],found.position[2]+size[2]];
                 if zone_name(level.bsp_tree.zone_at(lifted) as usize) == zone_name(zone) { return Ok(true); }
             }
         }
+    }
     }
     for view in views {
         let tile = resources.tile(client,&view.name,&view.level)?;

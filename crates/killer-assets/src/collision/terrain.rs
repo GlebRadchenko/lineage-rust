@@ -55,7 +55,8 @@ impl QuadTrace {
         end += direction*radius;
         let bounds = [self.size[0] as i32-2,self.size[1] as i32-2];
         if (0..2).any(|axis| (start[axis] < 0.0 && end[axis] < 0.0)
-            || (start[axis] > bounds[axis] as f32 && end[axis] > bounds[axis] as f32)) { return false; }
+            // The last quad, `bounds`, spans up to `bounds + 1`: past `bounds` alone the last quad was never met.
+            || (start[axis] > (bounds[axis]+1) as f32 && end[axis] > (bounds[axis]+1) as f32)) { return false; }
         let cell = |value: f64,axis: usize| (value as i32).clamp(0,bounds[axis]);
         let first = [cell(start.x as f64,0),cell(start.y as f64,1)];
         let last = [cell(end.x as f64,0),cell(end.y as f64,1)];

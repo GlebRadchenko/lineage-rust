@@ -174,6 +174,12 @@ pub fn mask_uv(x: usize, y: usize, width: usize, height: usize) -> [f32; 2] {
     [mask_axis(x, width), mask_axis(y, height)]
 }
 
+/// The edge sectors store 15 quads and a zero pass mask for the 16th, the seam quad the seamless client adds:
+/// it takes the layers of the last stored quad, or it would show only the base layer as a band of another colour.
+pub fn stored_quad(index: usize, stored: u32) -> usize {
+    index.min((stored as usize).max(1) - 1)
+}
+
 pub fn quad_triangles(i00: u32, i10: u32, i01: u32, i11: u32, turned: bool) -> [u32; 6] {
     if turned { [i00, i01, i10, i01, i11, i10] } else { [i00, i01, i11, i00, i11, i10] }
 }
@@ -386,7 +392,7 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
                 for x in 0..quads[0] {
                     let gx = sector.offset[0] as usize + x;
                     let gy = sector.offset[1] as usize + y;
-                    if !quad_visible(&visible, hx, gx, gy) || !sector.in_pass(pass_index, x, y) {
+                    if !quad_visible(&visible, hx, gx, gy) || !sector.in_pass(pass_index, stored_quad(x, sector.quads[0]), stored_quad(y, sector.quads[1])) {
                         continue;
                     }
                     let i00 = (y * columns + x) as u32;
@@ -526,6 +532,14 @@ mod tests {
         assert_eq!(layer_uv([128.0, 256.0, 384.0], &xz, scale), [1.0, 3.0]);
         let yz = layer_with([1.0, 1.0], [0.0, 0.0], 0, 0, 2);
         assert_eq!(layer_uv([128.0, 256.0, 384.0], &yz, scale), [2.0, 3.0]);
+    }
+
+    #[test]
+    fn the_seam_quad_takes_the_pass_mask_of_the_last_stored_quad() {
+        assert_eq!(stored_quad(15, 15), 14);
+        assert_eq!(stored_quad(14, 15), 14);
+        assert_eq!(stored_quad(15, 16), 15);
+        assert_eq!(stored_quad(0, 0), 0);
     }
 
     #[test]
