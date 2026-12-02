@@ -348,7 +348,7 @@ pub fn load_lobby(
     }
     let tables = want_tables.then(|| client.tables().map_err(|e| e.to_string()));
     lap("tabelas .dat");
-    let ui = ui_size.map(|size| GameUi::load(&mut client, size).map_err(|e| e.to_string()));
+    let ui = ui_size.map(|size| GameUi::load_saved_layout(&mut client, size).map_err(|e| e.to_string()));
     lap("interface");
     log::info!("lobby: extras prontos em {:.1?}", started.elapsed());
     send_part(tx, Ok(LobbyPart::Extras(Box::new(LobbyExtras { tables, ui, elapsed: started.elapsed() }))));

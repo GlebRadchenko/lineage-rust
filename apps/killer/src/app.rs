@@ -714,7 +714,12 @@ impl App {
         }
         match ui {
             Some(Ok(mut ui)) => {
-                if let Some(size) = self.ui_size() {
+                // The interface arrives in the size its layout was saved at and is rescaled once to the window's final
+                // size; behind the splash the window is not there yet, so `apply_ui_scale` does it when the splash closes.
+                ui.enable_interlude_hud(self.interlude_hud);
+                if self.splash.is_none()
+                    && let Some(size) = self.ui_size()
+                {
                     ui.resized(size);
                 }
                 if let Some(tables) = &self.tables {
@@ -725,7 +730,6 @@ impl App {
                         self.ui_bank.insert_shared(&path, data);
                     }
                 }
-                ui.enable_interlude_hud(self.interlude_hud);
                 self.game_ui = Some(ui);
                 self.ui_error = None;
             }
@@ -3736,7 +3740,12 @@ impl App {
         if self.applied_ui == Some(key) && stage.gpu.size() == (size.width.max(1), size.height.max(1)) {
             return;
         }
-        self.applied_ui = Some(key);
+        // Behind the splash the window has a size it only passes through (it is maximized when the splash closes):
+        // the interface keeps its saved layout until then, so it is rescaled once, to the size it is played at.
+        let settled = self.splash.is_none();
+        if settled {
+            self.applied_ui = Some(key);
+        }
         if stage.gpu.size() != (size.width.max(1), size.height.max(1)) {
             stage.gpu.resize(size.width, size.height);
         }
@@ -3744,7 +3753,7 @@ impl App {
         let scale = self.ui_scale.max(0.01);
         let logical = (((size.width as f32 / scale).round() as u32).max(1), ((size.height as f32 / scale).round() as u32).max(1));
         stage.renderer.set_ui_size(Some(logical));
-        if let Some(ui) = self.game_ui.as_mut() {
+        if settled && let Some(ui) = self.game_ui.as_mut() {
             ui.resized((logical.0 as i32, logical.1 as i32));
         }
     }
@@ -4840,7 +4849,7 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
     let started = Instant::now();
     let mut client = Client::open(root).map_err(|e| e.to_string())?;
     let tables = want_tables.then(|| client.tables().map_err(|e| e.to_string()));
-    let ui = ui_size.map(|size| GameUi::load(&mut client, size).map_err(|e| e.to_string()));
+    let ui = ui_size.map(|size| GameUi::load_saved_layout(&mut client, size).map_err(|e| e.to_string()));
     if let Some(Ok(ui)) = &ui {
         log::info!(
             "interface: fontes {} e {}, viewport {:?}, {} posições salvas, transparência {} em {:.1?}",

@@ -703,6 +703,11 @@ impl InterludeUi {
         entry(&self.xdat, &self.nested, &self.layouts, id).map(|(_, layout)| layout.size)
     }
 
+    /// The position saved for `id`, in the size the saved layout belongs to.
+    pub fn saved_position(&self, id: WindowId) -> Option<(i32, i32)> {
+        self.positions.iter().find(|(known, _)| *known == id).map(|(_, position)| *position)
+    }
+
     pub fn position(&self, id: WindowId, viewport: (i32, i32), rect_of: &dyn Fn(WindowId) -> Option<Rect>) -> Option<(i32, i32)> {
         if let Some((_, position)) = self.positions.iter().find(|(known, _)| *known == id) {
             return Some(*position);

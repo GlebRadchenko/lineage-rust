@@ -970,6 +970,25 @@ impl GameUi {
                     }
                 }
             }
+            // saved positions belong to the size they were saved at, like the rest of the layout: when the interface
+            // has already been rescaled to another size they are rescaled the same way
+            let layout = self.options.viewport.unwrap_or(self.desktop.size);
+            if layout != self.desktop.size {
+                let saved: Vec<WindowId> = interlude.ids().into_iter().filter(|id| interlude.saved_position(*id).is_some()).collect();
+                let mut space = Desktop::new(layout);
+                for id in &saved {
+                    if let (Some(window), Some((x, y))) = (self.desktop.window(*id), interlude.saved_position(*id)) {
+                        space.windows.push(Window::new(*id, Rect { x, y, ..window.rect }, window.grip));
+                    }
+                }
+                space.rearrange(self.desktop.size);
+                for window in space.windows {
+                    if let Some(placed) = self.desktop.window_mut(window.id) {
+                        placed.rect.x = window.rect.x;
+                        placed.rect.y = window.rect.y;
+                    }
+                }
+            }
         } else {
             for (id, rect, grip, visible) in std::mem::take(&mut interlude.saved) {
                 if let Some(window) = self.desktop.window_mut(id) {
@@ -985,7 +1004,22 @@ impl GameUi {
         world.me.is_some() && self.desktop.window(WindowId::RADAR).is_some_and(|window| window.visible)
     }
 
+    /// The interface laid out for `size`: the saved layout is rescaled to it once.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the web host and tests; the desktop uses `load_saved_layout`
     pub fn load(client: &mut Client, size: (i32, i32)) -> Result<GameUi, Box<dyn std::error::Error + Send + Sync>> {
+        Self::load_with(client, size, true)
+    }
+
+    /// The interface left in the size its positions were saved at (`size` only when nothing was saved): the host
+    /// calls `resized` once its window has its final size, so the layout is rescaled once, straight from where it
+    /// was saved. Rescaling it to a size the window only passes through on the way (the window opens restored
+    /// behind the splash and is maximized after it) moves windows: each rescale rounds, keeps windows on that
+    /// smaller screen, and measures a window's share of the free space with the size it has at that moment.
+    pub fn load_saved_layout(client: &mut Client, size: (i32, i32)) -> Result<GameUi, Box<dyn std::error::Error + Send + Sync>> {
+        Self::load_with(client, size, false)
+    }
+
+    fn load_with(client: &mut Client, size: (i32, i32), place: bool) -> Result<GameUi, Box<dyn std::error::Error + Send + Sync>> {
         let localization = parse_ini(&client.read_system_text(LOCALIZATION_INI)?);
         let fonts = FontSet::from_localization(&localization)
             .ok_or_else(|| AssetError::NotFound(format!("{LOCALIZATION_INI}: fontes da língua")))?;
@@ -1002,7 +1036,8 @@ impl GameUi {
         options.viewport = windows_info.screen.or(options.viewport);
         windows_info.discard_off_screen(options.viewport.unwrap_or(size));
         let filter = ChatFilter::from_ini(&optional_ini(client, CHAT_FILTER_INI));
-        let mut ui = GameUi::new(small, large, options, windows_info, filter, size)?;
+        let laid_out = if place { size } else { options.viewport.unwrap_or(size) };
+        let mut ui = GameUi::new(small, large, options, windows_info, filter, laid_out)?;
         for atlas in gfx_atlases {
             let data = killer_assets::textures::TextureData { width: atlas.width, height: atlas.height, format: killer_assets::textures::TextureFormatKind::Rgba8, mips: vec![atlas.rgba()] };
             ui.texture_bank.insert(&atlas.name, data);
@@ -1190,7 +1225,10 @@ impl GameUi {
             window.registration = killer_ui::window_owner::original_registration(window.id);
         }
         desktop.sort_by_creation_order();
-        desktop.rearrange(size);
+        // the same size is no change of resolution: rearranging to it would only move windows too wide to measure
+        if size != viewport {
+            desktop.rearrange(size);
+        }
         keys.minimized.sync_owner(&desktop);
         let window_registry = WindowRegistry::from_windows(&desktop.windows)?;
         let alpha = frame_alpha(&options);
@@ -4576,7 +4614,9 @@ impl GameUi {
     }
 
     pub fn resized(&mut self, size: (i32, i32)) {
-        self.desktop.rearrange(size);
+        if size != self.desktop.size {
+            self.desktop.rearrange(size);
+        }
         self.desktop.keep_on_screen();
         self.keys.broadcast.set_viewport(size);
         self.keys.debug.resize(size.0);
@@ -7169,6 +7209,56 @@ pub(crate) mod tests {
         assert!(ui.desktop.window(crate::ui_keys::SYSMENU_WINDOW).unwrap().visible);
         ui.menu_button(MenuButton::Map, &world);
         assert_eq!(crate::ui_keys::silent(ui.take_commands()), vec![UiCommand::Net(killer_world::NetCommand::ShowMinimap)]);
+    }
+
+    /// What `load_saved_layout` builds: the saved screen size wins over the size the window has while loading.
+    fn saved_layout_ui(ini: &str, loading_size: (i32, i32)) -> GameUi {
+        let mut windows_info = WindowsInfo::from_ini(&parse_ini(ini));
+        let options = Options { viewport: windows_info.screen.or(Some(loading_size)), ..Options::default() };
+        windows_info.discard_off_screen(options.viewport.unwrap_or(loading_size));
+        let laid_out = options.viewport.unwrap_or(loading_size);
+        GameUi::new(font("s"), font("l"), options, windows_info, ChatFilter::from_ini(&parse_ini(CHAT_FILTER)), laid_out).unwrap()
+    }
+
+    const BUFFS_AT_THE_STATUS_BAR: &str = "[12]\nposX=0\nposY=0\nwidth=374\n[14]\nposX=374\nposY=0\n[KillerScreen]\nwidth=2560\nheight=1369\nmaximized=True\n";
+
+    #[test]
+    fn a_saved_layout_comes_back_exactly_when_the_window_is_maximized_after_loading() {
+        // loaded behind the splash while the window is still 1280x720, maximized to 2560x1369 when the splash closes
+        let mut ui = saved_layout_ui(BUFFS_AT_THE_STATUS_BAR, (1280, 720));
+        assert_eq!(ui.desktop.size, (2560, 1369));
+        // the buffs arrive: the panel takes the width of its icons
+        let buffs = ui.desktop.window_mut(WindowId::ABNORMAL_STATUS).unwrap();
+        buffs.rect.w = 96;
+        buffs.rect.h = 26;
+        ui.resized((2560, 1369));
+        let status = ui.desktop.window(WindowId::STATUS).unwrap().rect;
+        let buffs = ui.desktop.window(WindowId::ABNORMAL_STATUS).unwrap().rect;
+        assert_eq!((status.x, status.w), (0, 374));
+        assert_eq!((buffs.x, buffs.y), (374, 0), "the buff panel left the end of the status bar");
+        let before: Vec<(WindowId, i32, i32)> = ui.desktop.positions();
+        // saved on exit and loaded again, three times over: nothing moves
+        for _ in 0..3 {
+            let ini = crate::ui_option_config::edit_ini("", &crate::ui_windows_info::edits(&ui));
+            ui = saved_layout_ui(&ini, (1280, 720));
+            ui.resized((2560, 1369));
+            assert_eq!(ui.desktop.positions(), before);
+        }
+    }
+
+    #[test]
+    fn a_saved_layout_is_rescaled_once_to_another_screen() {
+        // the same layout on a screen scaled to 150%: one rescale from the saved size, as the original does for a new
+        // resolution, wherever the window passed through while loading
+        let direct = {
+            let mut ui = saved_layout_ui(BUFFS_AT_THE_STATUS_BAR, (2560, 1369));
+            ui.resized((1707, 913));
+            ui.desktop.window(WindowId::ABNORMAL_STATUS).unwrap().rect
+        };
+        let mut ui = saved_layout_ui(BUFFS_AT_THE_STATUS_BAR, (1280, 720));
+        ui.resized((1707, 913));
+        assert_eq!(ui.desktop.window(WindowId::ABNORMAL_STATUS).unwrap().rect, direct);
+        assert_eq!(direct.x, 236);
     }
 
     #[test]
