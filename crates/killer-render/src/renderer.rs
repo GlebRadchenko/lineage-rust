@@ -2,7 +2,7 @@ use crate::camera::{Camera, Frustum};
 use crate::environment::{Environment, EnvironmentUniform, SkyState};
 use crate::fog::{FogFrame, FogInput, FogState};
 use crate::headless::CLEAR_RGBA;
-use crate::pipeline::{COLOR_FORMAT, CameraUniform, DrawContext, MATERIAL_STRIDE, MAX_STAGES, MaterialGpu, PipelineKey, Pipelines, ZoneUniform};
+use crate::pipeline::{COLOR_FORMAT, CameraUniform, DrawContext, MATERIAL_STRIDE, MAX_STAGES, MaterialGpu, PipelineKey, Pipelines, SwayInstance, ZoneUniform};
 use crate::present::Present;
 use crate::skinned::{CharacterId, CharacterInstance, ObjectUniform, SkinnedVertex, aligned_stride, valid_sections};
 use crate::sky::{QUAD_INDICES, body_quad, flare_quad, flare_visible, lens_flare, pixel_projection, place_body, project, sky_camera};
@@ -102,6 +102,9 @@ struct ActorState {
     levels: Levels,
     stamp: u64,
     slots: [u32; 3],
+    sway: killer_assets::scene::sway::SwayState,
+    /// This frame's [`SwayInstance`] of a swaying actor, or [`NO_FADE`].
+    sway_slot: u32,
 }
 
 const SHARED_VERTEX_BYTES: u64 = 48 << 20;
@@ -125,7 +128,7 @@ const FADE_CAPACITY: usize = 256;
 
 impl Default for ActorState {
     fn default() -> Self {
-        Self { view: ActorView::default(), levels: [Some(None); 3], stamp: 0, slots: [NO_FADE; 3] }
+        Self { view: ActorView::default(), levels: [Some(None); 3], stamp: 0, slots: [NO_FADE; 3], sway: Default::default(), sway_slot: NO_FADE }
     }
 }
 
@@ -389,6 +392,10 @@ pub struct Renderer {
     fade_values: Vec<f32>,
     fade_buffer: wgpu::Buffer,
     fade_capacity: usize,
+    sway_values: Vec<SwayInstance>,
+    sway_buffer: wgpu::Buffer,
+    sway_capacity: usize,
+    wind: Option<killer_assets::scene::sway::Wind>,
     frame_stamp: u64,
     lightmaps: Vec<(SharedView, u32)>,
     lightmap_revision: u32,
@@ -450,6 +457,7 @@ impl Renderer {
         let world_text = UiRenderer::new_premultiplied(&device, COLOR_FORMAT);
         let lines = crate::lines::LineRenderer::new(&device, COLOR_FORMAT, 1);
         let fade_buffer = fade_buffer(&device, FADE_CAPACITY);
+        let sway_buffer = sway_buffer(&device, FADE_CAPACITY);
         let radar = radar_pass::RadarGpu::new(&device);
         let veil = crate::veil::VeilRenderer::new(&device);
         Self {
@@ -494,6 +502,10 @@ impl Renderer {
             fade_values: Vec::new(),
             fade_buffer,
             fade_capacity: FADE_CAPACITY,
+            sway_values: Vec::new(),
+            sway_buffer,
+            sway_capacity: FADE_CAPACITY,
+            wind: None,
             frame_stamp: 0,
             lightmaps: Vec::new(),
             lightmap_revision: 0,
@@ -702,6 +714,9 @@ impl Renderer {
     fn update_actor_views(&mut self, frustum: &Frustum, eye: glam::Vec3) {
         self.frame_stamp += 1;
         self.fade_values.clear();
+        self.sway_values.clear();
+        let wind = self.wind;
+        let mut random = self.corona_random;
         let pawn = self.view_target.unwrap_or(eye);
         for draw in &self.draws {
             let (Some(index), Some(actor)) = (draw.view, draw.actor) else { continue };
@@ -724,22 +739,45 @@ impl Renderer {
                     self.fade_values.push(f32::from(*alpha) / 255.0);
                 }
             }
-        }
-        if self.fade_values.is_empty() {
-            return;
-        }
-        for draw in &self.draws {
-            if Self::fade_slot(&self.tiles, draw).is_some() {
-                for pass in draw.material.passes.iter().filter(|pass| pass.fades) {
-                    self.pipelines.prepare(&self.device, pass.key.faded(), false);
-                }
+            // `FUN_10554cc0` runs once per render call of the actor: only a drawn tree moves on.
+            state.sway_slot = NO_FADE;
+            if let (Some(sway), Some(wind)) = (actor.sway, wind.as_ref()) {
+                let mut frand = || {
+                    random = random.wrapping_mul(0x343fd).wrapping_add(0x269ec3);
+                    ((random >> 16) & 0x7fff) as f32 / 32768.0
+                };
+                let turned = killer_assets::scene::sway::sway(wind, sway.rotation, &mut state.sway, sway.frequency, sway.max_angle, &mut frand);
+                state.sway_slot = self.sway_values.len() as u32;
+                self.sway_values.push(sway_instance(sway.location, sway.rotation, turned));
             }
         }
-        if self.fade_values.len() > self.fade_capacity {
-            self.fade_capacity = self.fade_values.len().next_power_of_two();
-            self.fade_buffer = fade_buffer(&self.device, self.fade_capacity);
+        self.corona_random = random;
+        for draw in &self.draws {
+            let faded = Self::fade_slot(&self.tiles, draw).is_some();
+            let swayed = Self::sway_slot(&self.tiles, draw).is_some();
+            if !faded && !swayed {
+                continue;
+            }
+            for pass in &draw.material.passes {
+                let faded = faded && pass.fades;
+                let key = if faded { pass.key.faded() } else { pass.key };
+                self.pipelines.prepare(&self.device, PipelineKey { swayed, ..key }, false);
+            }
         }
-        self.queue.write_buffer(&self.fade_buffer, 0, bytemuck::cast_slice(&self.fade_values));
+        if !self.fade_values.is_empty() {
+            if self.fade_values.len() > self.fade_capacity {
+                self.fade_capacity = self.fade_values.len().next_power_of_two();
+                self.fade_buffer = fade_buffer(&self.device, self.fade_capacity);
+            }
+            self.queue.write_buffer(&self.fade_buffer, 0, bytemuck::cast_slice(&self.fade_values));
+        }
+        if !self.sway_values.is_empty() {
+            if self.sway_values.len() > self.sway_capacity {
+                self.sway_capacity = self.sway_values.len().next_power_of_two();
+                self.sway_buffer = sway_buffer(&self.device, self.sway_capacity);
+            }
+            self.queue.write_buffer(&self.sway_buffer, 0, bytemuck::cast_slice(&self.sway_values));
+        }
     }
 
     /// `AActor::Tick` of the actors on the `AddL2AvtActors` list, after the frame drew with the alphas it left.
@@ -749,6 +787,12 @@ impl Renderer {
                 state.view.tick(dt);
             }
         }
+    }
+
+    fn sway_slot(tiles: &[GpuTile], draw: &GpuDraw) -> Option<u32> {
+        draw.actor?.sway?;
+        let state = tiles.get(draw.tile)?.views.get(draw.view?)?;
+        (state.stamp != 0).then_some(state.sway_slot).filter(|&slot| slot != NO_FADE)
     }
 
     fn fade_slot(tiles: &[GpuTile], draw: &GpuDraw) -> Option<u32> {
@@ -1121,6 +1165,7 @@ impl Renderer {
         let tile = self.tiles.len();
         self.global_fog = scene.global_fog;
         self.fog_level = scene.global_fog.level;
+        self.wind = scene.wind;
         self.tiles.push(GpuTile { projectors: scene.projectors.clone(), visible_projectors: Vec::new(), moving: Vec::new(), name: name.to_owned(), zone_base, zone_count, lightmap_base, lightmap_count: scene.lightmaps.len(), visible: true, fog_infos: scene.fog_infos.clone(), views: Vec::new(), view_ids: rustc_hash::FxHashMap::default() });
         self.update_projector_visibility();
         let mut projector_indices = vec![None; scene.draws.len()];
@@ -1966,9 +2011,11 @@ impl Renderer {
                 bound = Some((&draw.vertices, &draw.indices));
             }
             let fade = Self::fade_slot(&self.tiles, draw);
+            let sway = Self::sway_slot(&self.tiles, draw);
             for gpu_pass in &draw.material.passes {
                 let faded = fade.filter(|_| gpu_pass.fades);
                 let key = if faded.is_some() { gpu_pass.key.faded() } else { gpu_pass.key };
+                let key = PipelineKey { swayed: sway.is_some(), ..key };
                 let Some(pipeline) = self.pipelines.statics(&key) else { continue };
                 self.textures.evaluate_material(&self.queue, gpu_pass.slot, f64::from(self.time));
                 if previous_pipeline!=Some(key) {
@@ -1978,6 +2025,11 @@ impl Renderer {
                 if let Some(slot) = faded {
                     let offset = u64::from(slot) * size_of::<f32>() as u64;
                     pass.set_vertex_buffer(1, self.fade_buffer.slice(offset..offset + size_of::<f32>() as u64));
+                }
+                if let Some(slot) = sway {
+                    let size = size_of::<SwayInstance>() as u64;
+                    let offset = u64::from(slot) * size;
+                    pass.set_vertex_buffer(if faded.is_some() { 2 } else { 1 }, self.sway_buffer.slice(offset..offset + size));
                 }
                 if previous_material!=Some(gpu_pass.slot) {
                     pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
@@ -2043,6 +2095,18 @@ fn zone_buffer(device: &wgpu::Device, zones: &[ZoneLighting], highest_zone: usiz
     let count = zones.len().max(highest_zone + 1);
     let uniforms: Vec<ZoneUniform> = (0..count).map(|id| ZoneUniform::from(&zones.get(id).copied().unwrap_or_default())).collect();
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("zonas"), contents: bytemuck::cast_slice(&uniforms), usage: wgpu::BufferUsages::STORAGE })
+}
+
+fn sway_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some("balanço dos actors"), size: (capacity * size_of::<SwayInstance>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+}
+
+/// The turn from the actor's saved rotation to `turned`, about its location: the draws hold the mesh at the saved pose.
+fn sway_instance(location: [f32; 3], rotation: [i32; 3], turned: [i32; 3]) -> SwayInstance {
+    use killer_assets::scene::transform::rotator_matrix;
+    let turn = rotator_matrix(turned) * rotator_matrix(rotation).transpose();
+    let row = |axis: usize| [turn.col(0)[axis], turn.col(1)[axis], turn.col(2)[axis], 0.0];
+    SwayInstance { pivot: [location[0], location[1], location[2], 1.0], rows: [row(0), row(1), row(2)] }
 }
 
 fn fade_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {

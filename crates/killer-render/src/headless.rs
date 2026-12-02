@@ -744,7 +744,7 @@ mod tests {
         let cam = camera();
         let actor_at = |xy: [f32; 2], lod: Option<LodSelect>, time_reactor: Option<[f32; 2]>, color: [f32; 4]| {
             let mut draw = flat(quad_vertices(color, [0.0, 0.0]), 0);
-            draw.actor = Some(ActorCull { id: 1, ambient: Default::default(), xy, range: 8192.0, ignored_range: false, time_reactor, lod });
+            draw.actor = Some(ActorCull { id: 1, ambient: Default::default(), xy, range: 8192.0, ignored_range: false, time_reactor, lod, sway: None });
             draw
         };
         let scene_of = |draws: Vec<MeshDraw>| Scene { zones: vec![unlit_zone()], draws, ..Default::default() };
@@ -775,8 +775,31 @@ mod tests {
 
     fn fading_actor(id: u32, lod: Option<LodSelect>, color: [f32; 4]) -> MeshDraw {
         let mut draw = flat(quad_vertices(color, [0.0, 0.0]), 0);
-        draw.actor = Some(ActorCull { id, ambient: Default::default(), xy: [0.0, 0.0], range: 8192.0, ignored_range: false, time_reactor: None, lod });
+        draw.actor = Some(ActorCull { id, ambient: Default::default(), xy: [0.0, 0.0], range: 8192.0, ignored_range: false, time_reactor: None, lod, sway: None });
         draw
+    }
+
+    fn swaying_frames(wind: Option<killer_assets::scene::sway::Wind>) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let Ok(mut headless) = Headless::new(64, 64) else { return (Vec::new(), Vec::new()) };
+        let mut draw = fading_actor(1, None, [0.9, 0.9, 0.9, 1.0]);
+        let sway = killer_assets::scene::SwayCull { location: [0.0, 0.0, -2000.0], rotation: [0, 0, 0], frequency: 15.0, max_angle: 10.0 };
+        draw.actor = draw.actor.map(|actor| ActorCull { sway: Some(sway), ..actor });
+        let scene = Scene { zones: vec![unlit_zone()], draws: vec![draw], wind, ..Default::default() };
+        headless.upload(&scene, &mut Checker);
+        headless.renderer.set_view_target(None);
+        let first = headless.render(&camera(), &noon()).unwrap();
+        let later = (0..40).map(|_| headless.render(&camera(), &noon()).unwrap()).collect();
+        (first, later)
+    }
+
+    #[test]
+    fn a_sway_object_turns_in_the_wind_and_stands_still_without_it() {
+        let wind = killer_assets::scene::sway::Wind { strength: 48.0, direction: vec3(0.0, 1.0, 0.0) };
+        let (first, later) = swaying_frames(Some(wind));
+        if first.is_empty() { return; }
+        assert!(later.iter().any(|frame| *frame != first), "the tree moved in the wind");
+        let (calm, still) = swaying_frames(None);
+        assert!(still.iter().all(|frame| *frame == calm), "no wind, no sway");
     }
 
     fn render_with_dt(headless: &mut Headless, dt: f32) -> Vec<u8> {
@@ -1452,7 +1475,7 @@ mod tests {
         let mut headless = Headless::new(64, 64).unwrap();
         let mut scene = Scene { zones: vec![unlit_zone()], ..Default::default() };
         let mut draw = draw_of(quad_vertices([0.0, 0.0, 0.0, 1.0], [0.0; 2]), DrawKind::StaticMesh, false, "", 0);
-        draw.actor = Some(ActorCull { id: 1, ambient: Ambient { vector: [0.0; 3], glow: 71 }, xy: [0.0; 2], range: f32::INFINITY, ignored_range: true, time_reactor: None, lod: None });
+        draw.actor = Some(ActorCull { id: 1, ambient: Ambient { vector: [0.0; 3], glow: 71 }, xy: [0.0; 2], range: f32::INFINITY, ignored_range: true, time_reactor: None, lod: None, sway: None });
         scene.draws.push(draw);
         headless.upload(&scene, &mut White);
         let rgba = headless.render(&camera(), &noon()).unwrap();

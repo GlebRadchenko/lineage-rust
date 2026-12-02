@@ -75,6 +75,17 @@ pub struct ActorCull {
     pub ignored_range: bool,
     pub time_reactor: Option<[f32; 2]>,
     pub lod: Option<LodSelect>,
+    /// `bSwayObject` of the actor's mesh: the actor turns in the wind every frame it is drawn.
+    pub sway: Option<SwayCull>,
+}
+
+/// The pose a swaying actor turns from and its mesh's `Frequency` / `MaxSwayAngle`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwayCull {
+    pub location: [f32; 3],
+    pub rotation: [i32; 3],
+    pub frequency: f32,
+    pub max_angle: f32,
 }
 
 /// A terrain sector as `ATerrainInfo::Render` culls it: `Location` against the view target in XY, the box against the frustum.
@@ -222,6 +233,8 @@ pub struct Scene {
     pub flares: Vec<sky::Flare>,
     /// `env.int [FOG]` ranges for the client's `ClippingRange.Terrain`, in world units, and `FogSpeed`.
     pub global_fog: GlobalFog,
+    /// `env.int [WIND]`: the wind the swaying meshes turn in.
+    pub wind: Option<sway::Wind>,
     pub fog_infos: Vec<ue2_level::L2FogInfo>,
 }
 
@@ -250,7 +263,7 @@ impl GlobalFog {
 
 impl Default for Scene {
     fn default() -> Self {
-        Self { projectors: Vec::new(), moving: Vec::new(), emitters: Vec::new(), draws: Vec::new(), lightmaps: Vec::new(), zones: Vec::new(), lights: Vec::new(), coronas: Vec::new(), bounds_min: [f32::MAX; 3], bounds_max: [f32::MIN; 3], terrain_range: f32::INFINITY, sky_bodies: Vec::new(), flares: Vec::new(), global_fog: GlobalFog::default(), fog_infos: Vec::new() }
+        Self { projectors: Vec::new(), moving: Vec::new(), emitters: Vec::new(), draws: Vec::new(), lightmaps: Vec::new(), zones: Vec::new(), lights: Vec::new(), coronas: Vec::new(), bounds_min: [f32::MAX; 3], bounds_max: [f32::MIN; 3], terrain_range: f32::INFINITY, sky_bodies: Vec::new(), flares: Vec::new(), global_fog: GlobalFog::default(), wind: None, fog_infos: Vec::new() }
     }
 }
 
@@ -362,6 +375,7 @@ pub fn build_scene_with(client: &mut Client, level: &Level, options: &ClientOpti
         sky_bodies: Vec::new(),
         flares: Vec::new(),
         global_fog: GlobalFog::of(options),
+        wind: options.wind,
         fog_infos: level.fog_infos.clone(),
     };
     for terrain in &level.terrains {

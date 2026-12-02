@@ -79,3 +79,31 @@ fn vs_faded(input: VertexInput, instance: FadeInput) -> VertexOutput {
     out.actor_fade = instance.fade + 1.0;
     return out;
 }
+
+struct SwayInput {
+    @location(12) pivot: vec4<f32>,
+    @location(13) row_x: vec4<f32>,
+    @location(14) row_y: vec4<f32>,
+    @location(15) row_z: vec4<f32>,
+};
+
+// `bSwayObject`: the world-space vertex turns about the actor's location by this frame's sway.
+fn swayed_input(input: VertexInput, sway: SwayInput) -> VertexInput {
+    let turn = transpose(mat3x3<f32>(sway.row_x.xyz, sway.row_y.xyz, sway.row_z.xyz));
+    var out = input;
+    out.position = sway.pivot.xyz + turn * (input.position - sway.pivot.xyz);
+    out.normal = turn * input.normal;
+    return out;
+}
+
+@vertex
+fn vs_swayed(input: VertexInput, sway: SwayInput) -> VertexOutput {
+    return static_vertex(swayed_input(input, sway));
+}
+
+@vertex
+fn vs_faded_swayed(input: VertexInput, instance: FadeInput, sway: SwayInput) -> VertexOutput {
+    var out = static_vertex(swayed_input(input, sway));
+    out.actor_fade = instance.fade + 1.0;
+    return out;
+}

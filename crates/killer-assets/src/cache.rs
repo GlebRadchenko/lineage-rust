@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const MAGIC: &[u8; 8] = b"KLRSCN\0\0";
-pub const FORMAT_VERSION: u32 = 20;
+pub const FORMAT_VERSION: u32 = 21;
 mod movers;
 const APP_DIR: &str = "killer";
 const CACHE_DIR: &str = "cache";
@@ -859,6 +859,14 @@ fn write_draw<W: Write>(w: &mut Writer<W>, d: &MeshDraw) {
             w.bool(l.blend);
             w.f32s(&l.ranges);
         });
+        w.option(a.sway, |w, s| {
+            w.f32s(&s.location);
+            for axis in s.rotation {
+                w.u32(axis as u32);
+            }
+            w.f32(s.frequency);
+            w.f32(s.max_angle);
+        });
     });
 }
 
@@ -927,6 +935,9 @@ fn read_draw<I: Read>(r: &mut Reader<I>) -> R<MeshDraw> {
                 ignored_range: r.bool()?,
                 time_reactor: r.option(|r| r.f32s())?,
                 lod: r.option(|r| Ok(LodSelect { level: r.u8()?, blend: r.bool()?, ranges: r.f32s()? }))?,
+                sway: r.option(|r| {
+                    Ok(crate::scene::SwayCull { location: r.f32s()?, rotation: [r.u32()? as i32, r.u32()? as i32, r.u32()? as i32], frequency: r.f32()?, max_angle: r.f32()? })
+                })?,
             })
         })?,
     })
@@ -1170,6 +1181,10 @@ fn encode_draws<W: Write, T: std::borrow::Borrow<MeshDraw>>(out: W, stamp: &Sour
     w.f32(scene.global_fog.end);
     w.f32(scene.global_fog.speed);
     w.u32(scene.global_fog.level as u32);
+    w.option(scene.wind, |w, wind| {
+        w.f32(wind.strength);
+        w.f32s(&wind.direction.to_array());
+    });
     w.len(scene.fog_infos.len());
     for info in &scene.fog_infos {
         write_fog_info(&mut w, info);
@@ -1232,13 +1247,14 @@ pub fn decode<I: Read>(input: I, stamp: &SourceStamp) -> R<CachedScene> {
     let sky_bodies = r.vec(read_body)?;
     let flares = r.vec(|r| Ok(Flare { texture: r.str()?, offset: r.f32()?, scale: r.f32()? }))?;
     let global_fog = GlobalFog { start: r.f32()?, end: r.f32()?, speed: r.f32()?, level: r.u32()? as usize };
+    let wind = r.option(|r| Ok(crate::scene::sway::Wind { strength: r.f32()?, direction: glam::Vec3::from(r.f32s::<3>()?) }))?;
     let fog_infos = r.vec(read_fog_info)?;
     let textures = r.vec(|r| Ok((r.str()?, Arc::new(read_texture(r)?))))?;
     let alpha_maps = r.vec(|r| Ok((r.str()?, Arc::new(read_texture(r)?))))?;
     if !r.at_end()? {
         return Err(CacheError::Invalid("sobra"));
     }
-    let scene = Scene { projectors, moving, emitters: Vec::new(), draws, lightmaps, zones, lights, coronas, bounds_min, bounds_max, terrain_range, sky_bodies, flares, global_fog, fog_infos };
+    let scene = Scene { projectors, moving, emitters: Vec::new(), draws, lightmaps, zones, lights, coronas, bounds_min, bounds_max, terrain_range, sky_bodies, flares, global_fog, wind, fog_infos };
     Ok(CachedScene { scene, textures, alpha_maps })
 }
 
@@ -1322,7 +1338,7 @@ mod tests {
                 sector: Some(SectorBounds { location: [1.0; 3], min: [0.0; 3], max: [2.0; 3] }),
                 fade: Some([100.0, 200.0]),
                 tint: Some(SkyTint::Cloud(2)),
-                actor: Some(ActorCull { id: 77, ambient: crate::scene::actor_lighting::Ambient { vector: [0.1, 0.2, 0.3], glow: 255 }, xy: [1.0, 2.0], range: 3000.0, ignored_range: false, time_reactor: Some([6.0, 18.0]), lod: Some(LodSelect { level: 1, blend: true, ranges: [1024.0, 2048.0] }) }),
+                actor: Some(ActorCull { id: 77, ambient: crate::scene::actor_lighting::Ambient { vector: [0.1, 0.2, 0.3], glow: 255 }, xy: [1.0, 2.0], range: 3000.0, ignored_range: false, time_reactor: Some([6.0, 18.0]), lod: Some(LodSelect { level: 1, blend: true, ranges: [1024.0, 2048.0] }), sway: Some(crate::scene::SwayCull { location: [1.0, 2.0, 3.0], rotation: [0, -16384, 5], frequency: 15.0, max_angle: 1.0 }) }),
             },
             MeshDraw {
                 instances: Vec::new(), vertices: vec![vertex(3.0), vertex(3.0), Vertex { uv: [0.0, 0.0], ..vertex(3.0) }, Vertex { color: [0.0; 4], ..vertex(3.0) }],
@@ -1363,6 +1379,7 @@ mod tests {
             sky_bodies: vec![SkyBodyDraw { kind: BodyKind::Moon, env_type: 2, origin: [0.0, 1.0, 2.0], radius: 9000.0, half_width_per_scale: 16.0, material, zone: 4 }],
             flares: vec![Flare { texture: "L2_Skies.FlareSet.Flare02".into(), offset: -0.12, scale: 0.5 }],
             global_fog: GlobalFog { start: 8192.0, end: 20480.0, speed: 1.0, level: 3 },
+            wind: Some(crate::scene::sway::Wind { strength: 48.0, direction: glam::Vec3::Y }),
             fog_infos: vec![ue2_level::L2FogInfo {
                 location: [1.0, 2.0, 3.0],
                 affect_range: [0.0, 5000.0],

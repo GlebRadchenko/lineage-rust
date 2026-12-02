@@ -263,6 +263,8 @@ pub struct PipelineKey {
     pub bsp_projector: bool,
     pub instanced: bool,
     pub faded: bool,
+    /// A `bSwayObject` actor: the vertices turn about the actor by the rotation of the sway instance.
+    pub swayed: bool,
 }
 
 impl PipelineKey {
@@ -272,7 +274,7 @@ impl PipelineKey {
             (false, DrawKind::Bsp) => CullMode::Front,
             (false, _) => CullMode::Back,
         };
-        Self { src: pass.src, dst: pass.dst, alpha_blend: pass.alpha_blend, z_write: pass.z_write, z_test: pass.z_test, cull, bsp_projector: false, instanced: false, faded: false }
+        Self { src: pass.src, dst: pass.dst, alpha_blend: pass.alpha_blend, z_write: pass.z_write, z_test: pass.z_test, cull, bsp_projector: false, instanced: false, faded: false, swayed: false }
     }
 
     /// The pipeline of a pass under `UL2ColorModifier`'s alpha: `ONE/ZERO` is promoted to `SRCALPHA/INVSRCALPHA` and the alpha comes from the instance.
@@ -348,6 +350,20 @@ fn fade_instance_layout() -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout { array_stride: size_of::<f32>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &ATTRIBUTES }
 }
 
+/// One [`SwayInstance`] per swaying actor: the pivot and the three rows of the turn.
+fn sway_instance_layout() -> wgpu::VertexBufferLayout<'static> {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![12 => Float32x4, 13 => Float32x4, 14 => Float32x4, 15 => Float32x4];
+    wgpu::VertexBufferLayout { array_stride: size_of::<SwayInstance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &ATTRIBUTES }
+}
+
+/// The turn of a swaying actor this frame: `rows` rotate a world position about `pivot`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct SwayInstance {
+    pub pivot: [f32; 4],
+    pub rows: [[f32; 4]; 3],
+}
+
 fn skinned_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
     const ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
         0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32x4, 4 => Float32x4
@@ -369,10 +385,17 @@ impl Variant {
             let mut buffers = vec![Some(self.vertex.clone())];
             if key.instanced { buffers.push(Some(decoration_instance_layout())); }
             if key.faded { buffers.push(Some(fade_instance_layout())); }
+            if key.swayed { buffers.push(Some(sway_instance_layout())); }
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(self.label),
                 layout: Some(&self.layout),
-                vertex: wgpu::VertexState { module: &self.shader, entry_point: Some(if key.instanced { "vs_instanced" } else if key.faded { "vs_faded" } else { "vs_main" }), buffers: &buffers, compilation_options: Default::default() },
+                vertex: wgpu::VertexState { module: &self.shader, entry_point: Some(match (key.instanced, key.faded, key.swayed) {
+                    (true, _, _) => "vs_instanced",
+                    (false, true, true) => "vs_faded_swayed",
+                    (false, true, false) => "vs_faded",
+                    (false, false, true) => "vs_swayed",
+                    (false, false, false) => "vs_main",
+                }), buffers: &buffers, compilation_options: Default::default() },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
                     entry_point: Some(if key.bsp_projector { "fs_bsp_projector" } else { "fs_main" }),
@@ -611,7 +634,7 @@ mod tests {
     fn the_pipeline_key_carries_blend_depth_and_cull_from_the_pass() {
         let material = texture_material("Pack.Tex");
         let key = PipelineKey::of(&material.passes[0], DrawKind::Bsp);
-        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, instanced: false, faded: false });
+        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, instanced: false, faded: false, swayed: false });
         let mut bsp_two_sided = material.passes[0].clone();
         bsp_two_sided.two_sided = true;
         assert_eq!(PipelineKey::of(&bsp_two_sided, DrawKind::Bsp).cull, CullMode::None);

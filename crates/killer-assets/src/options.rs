@@ -62,6 +62,8 @@ pub struct ClientOptions {
     pub enchant_mesh_colors: HashMap<u8, [[u8; 3]; 2]>,
     pub enchant_effect_show: Option<i32>,
     pub enchant_effect_particles: HashMap<u8, EnchantParticles>,
+    /// `env.int [WIND]` when `DefaultWind` is on.
+    pub wind: Option<crate::scene::sway::Wind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,7 +97,12 @@ impl ClientOptions {
             }
             values
         };
+        let wind = env.bool("WIND", "DefaultWind", false).then(|| crate::scene::sway::Wind {
+            strength: env.float("WIND", "Speed", 0.0),
+            direction: struct_vector(env.get("WIND", "Direction").unwrap_or_default()),
+        });
         Self {
+            wind,
             clipping: ClippingRange {
                 actor: option.float("ClippingRange", "Actor", 1.0),
                 static_mesh: option.float("ClippingRange", "StaticMesh", 1.0),
@@ -281,9 +288,40 @@ impl Ini {
     }
 }
 
+
+/// `(X=0,Y=1)` as a vector; missing components are zero.
+fn struct_vector(text: &str) -> glam::Vec3 {
+    let mut out = [0.0f32; 3];
+    for part in text.trim_matches(|c| c == '(' || c == ')').split(',') {
+        let Some((key, value)) = part.split_once('=') else { continue };
+        let axis = match key.trim().to_ascii_uppercase().as_str() {
+            "X" => 0,
+            "Y" => 1,
+            "Z" => 2,
+            _ => continue,
+        };
+        out[axis] = value.trim().parse().unwrap_or(0.0);
+    }
+    glam::Vec3::from(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn env_wind_is_read_only_with_default_wind_on() {
+        let options = ClientOptions::parse("", "", "[WIND]
+DefaultWind=true
+Direction=(X=0,Y=1)
+Speed=48
+");
+        assert_eq!(options.wind, Some(crate::scene::sway::Wind { strength: 48.0, direction: glam::Vec3::Y }));
+        assert_eq!(ClientOptions::parse("", "", "[WIND]
+DefaultWind=false
+Speed=48
+").wind, None);
+    }
 
     #[test]
     fn app_atoi_follows_the_crt_wtol() {

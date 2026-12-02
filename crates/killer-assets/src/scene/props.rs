@@ -252,7 +252,8 @@ pub(super) fn build<'a>(&mut self, client: &mut Client, level: &Level, clipping:
         let ambient = super::actor_lighting::Ambient { vector: vector.to_array(), glow: super::actor_lighting::actor_glow(level, actor) };
         let id = *next_actor;
         *next_actor += 1;
-        let base = ActorCull { id, ambient, xy, range, ignored_range: actor.ignored_range, time_reactor: actor.time_reactor, lod: None };
+        let sway = mesh.mesh.sway.map(|sway| super::SwayCull { location: actor.placement.location, rotation: actor.placement.rotation, frequency: sway.frequency, max_angle: sway.max_angle });
+        let base = ActorCull { id, ambient, xy, range, ignored_range: actor.ignored_range, time_reactor: actor.time_reactor, lod: None, sway };
         match mesh.mesh.lod {
             None => draws.extend(mesh_draws(client, loaded, actor, path, 0, &lights, zone, base, sun_affect, (center, radius))),
             Some(lod) => {
