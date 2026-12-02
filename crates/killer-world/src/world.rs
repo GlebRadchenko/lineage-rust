@@ -673,6 +673,7 @@ impl Entity {
         self.level = fresh.level;
         self.exp = fresh.exp;
         self.name = fresh.name;
+        self.title = fresh.title;
         self.kind = fresh.kind;
         self.collision_radius = fresh.collision_radius;
         self.collision_height = fresh.collision_height;
@@ -3199,6 +3200,18 @@ mod tests {
             assert_eq!(world.entities[&77].abnormal_effect, mask);
             assert_eq!(world.entities[&88].abnormal_effect, mask);
         }
+    }
+
+    #[test]
+    fn a_second_user_info_changes_the_local_title_and_abnormal_mask() {
+        let mut world = World::default();
+        let mut info = head();
+        world.apply(&SessionEvent::UserInfo(Box::new(info.clone())));
+        info.title = "[Invisible]".into();
+        info.abnormal_effect = 0x0010_0000;
+        world.apply(&SessionEvent::UserInfo(Box::new(info)));
+        let me = world.me.as_ref().unwrap();
+        assert_eq!((me.title.as_str(), me.abnormal_effect), ("[Invisible]", 0x0010_0000));
     }
 
     #[test]
