@@ -815,6 +815,11 @@ impl KeyWindows {
         self.siege.set_tables(tables);
         self.party_match = killer_ui::party_match::MatchView::new(killer_ui::party_match::Labels::from_sysstrings(|id| tables.sysstring.get(&id).cloned()), self.line_height);
         self.party_room_making.members.text_height = self.line_height;
+        if self.party_room_making.interlude {
+            let text = |id: u32| tables.sysstring.get(&id).cloned().unwrap_or_default();
+            self.party_room_making.header = text(party_room::INTERLUDE_HEADER_SYSSTRING);
+            self.party_room_making.labels = party_room::INTERLUDE_LABEL_SYSSTRINGS.map(text);
+        }
         let categories = killer_ui::debug_wnd::load_categories(&killer_ui::ini::parse_ini(&tables.debug_ini));
         self.debug = killer_ui::debug_wnd::DebugWnd::new(self.debug.list.rect.w, categories, tables.login_ini.debug_log);
         self.force_peti_text = tables.systemmsg.get(&FORCE_PETI_SYSMSG).map(|message| message.text.clone()).unwrap_or_default();
@@ -1077,7 +1082,7 @@ impl KeyWindows {
         party_room_making.visible = false;
         desktop.windows.push(party_room_making);
         let (x, y) = windows_info.position(WindowId::PARTY_ROOM).unwrap_or(party_room::ROOM_POS);
-        let mut party_room = Window::new(WindowId::PARTY_ROOM, Rect::new(x, y, party_room::ROOM_SIZE.0, party_room::ROOM_SIZE.1), party_room::room_grip())
+        let mut party_room = Window::new(WindowId::PARTY_ROOM, Rect::new(x, y, party_room::room_geometry().size.0, party_room::room_geometry().size.1), party_room::room_grip())
             .with_initial_position(party_room::ROOM_INITIAL_POSITION);
         party_room.visible = false;
         desktop.windows.push(party_room);
