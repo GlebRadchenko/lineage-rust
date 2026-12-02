@@ -1120,7 +1120,13 @@ impl App {
                     if let Some(stage) = self.stage.as_mut() {
                         match &event {
                             WorldEvent::DoorInfo(d) => stage.renderer.door_info(d.object_id, d.door_id),
-                            WorldEvent::DoorStatusUpdate(d) => stage.renderer.door_status(d.object_id, d.closed, d.damage, d.show_hp),
+                            // Interlude servers announce a door with `StaticObject` (its id is the door's) and never send
+                            // `DoorInfo`; the status update carries the same id, so it binds the leaf by itself.
+                            WorldEvent::StaticObject(s) => stage.renderer.door_info(s.object_id, s.static_object_id),
+                            WorldEvent::DoorStatusUpdate(d) => {
+                                stage.renderer.door_info(d.object_id, d.door_id);
+                                stage.renderer.door_status(d.object_id, d.closed, d.damage, d.show_hp);
+                            }
                             WorldEvent::EventTrigger(trigger) => {
                                 let (id, on) = killer_world::world::event_trigger(trigger);
                                 stage.renderer.l2_event_trigger(id, on);
@@ -1990,9 +1996,12 @@ impl App {
         stage.renderer.set_projectors(loaded.options.projectors);
         stage.renderer.set_pawn_shadow(loaded.options.pawn_shadow, loaded.options.keep_min_frame_rate);
         for (&object_id, door) in &self.world.doors {
-            let Some(door_id) = door.info_door_id else { continue };
+            // Without a `DoorInfo` the id comes from the status update itself, which then counts as received.
+            let door_id = door.info_door_id.unwrap_or(door.door_id);
             stage.renderer.door_info(object_id, door_id);
-            if door.status_received { stage.renderer.door_status(object_id, door.closed, door.damage, door.show_hp); }
+            if door.status_received || door.info_door_id.is_none() {
+                stage.renderer.door_status(object_id, door.closed, door.damage, door.show_hp);
+            }
         }
         client.catalog().release_files();
         let draws = loaded.scene.draws.len();

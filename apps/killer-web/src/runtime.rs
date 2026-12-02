@@ -241,7 +241,11 @@ impl Runtime {
                     if let Err(error)=self.bank.insert_dds(&ui2d::ally_crest_texture(crest.crest_id),&crest.data) {log::warn!("brasão: {error}");}
                 }
                 killer_world::WorldEvent::DoorInfo(door)=>renderer.door_info(door.object_id,door.door_id),
-                killer_world::WorldEvent::DoorStatusUpdate(door)=>renderer.door_status(door.object_id,door.closed,door.damage,door.show_hp),
+                killer_world::WorldEvent::StaticObject(object)=>renderer.door_info(object.object_id,object.static_object_id),
+                killer_world::WorldEvent::DoorStatusUpdate(door)=>{
+                    renderer.door_info(door.object_id,door.door_id);
+                    renderer.door_status(door.object_id,door.closed,door.damage,door.show_hp);
+                }
                 killer_world::WorldEvent::EventTrigger(trigger)=>{let (id,on)=killer_world::world::event_trigger(trigger);renderer.l2_event_trigger(id,on);}
                 killer_world::WorldEvent::SystemMessage(message) if ui2d::is_notice(&self.tables,message)=>self.world.dialogs.push(killer_world::Dialog::Notice(message.clone())),
                 _=>{},
@@ -349,9 +353,9 @@ impl Runtime {
                 let placed=self.world.me.as_ref().map_or(position,|me|me.position);
                 self.ui.update_zone(&self.tables,(placed.x,placed.y,placed.z),Instant::now());
                 for (&object_id,door) in &self.world.doors {
-                    let Some(door_id)=door.info_door_id else {continue;};
+                    let door_id=door.info_door_id.unwrap_or(door.door_id);
                     renderer.door_info(object_id,door_id);
-                    if door.status_received {renderer.door_status(object_id,door.closed,door.damage,door.show_hp);}
+                    if door.status_received||door.info_door_id.is_none() {renderer.door_status(object_id,door.closed,door.damage,door.show_hp);}
                 }
             }
             let position=self.world.me.as_ref().map_or(position,|me|me.position);
