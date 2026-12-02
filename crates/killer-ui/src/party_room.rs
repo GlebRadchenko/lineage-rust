@@ -1,3 +1,4 @@
+use crate::text_input::TextField;
 use crate::button::TextButton;
 use crate::chat::{InputKey, TextInput};
 use crate::color::TEXT;
@@ -104,6 +105,7 @@ pub struct MakingView {
     pub cancel: TextButton,
     pub pressed: Option<MakingHit>,
     pub focus: Option<MakingHit>,
+    dragging: bool,
 }
 
 impl MakingView {
@@ -127,6 +129,7 @@ impl MakingView {
             cancel: TextButton::new(CANCEL_RECT, BUTTON_NORMAL, BUTTON_DOWN, cancel),
             pressed: None,
             focus: None,
+            dragging: false,
         }
     }
 
@@ -153,6 +156,48 @@ impl MakingView {
 
     pub fn mouse_move(&mut self, x: i32, y: i32) {
         self.members.mouse_move(x, y);
+    }
+
+    fn field_origin(&self, hit: MakingHit) -> Option<(i32, Rect)> {
+        let rect = match hit {
+            MakingHit::Title => self.fields.title,
+            MakingHit::MinLevel => self.fields.min_level,
+            MakingHit::MaxLevel => self.fields.max_level,
+            _ => return None,
+        };
+        Some((rect.x + if self.interlude { INTERLUDE_FIELD_TEXT_X } else { 0 }, rect))
+    }
+
+    fn focused_input(&mut self) -> Option<&mut TextInput> {
+        match self.focus? {
+            MakingHit::Title => Some(&mut self.title),
+            MakingHit::MinLevel => Some(&mut self.min_level),
+            MakingHit::MaxLevel => Some(&mut self.max_level),
+            _ => None,
+        }
+    }
+
+    /// After `mouse_down`: a press inside a text field puts the caret under the pointer (a double click takes the word).
+    pub fn field_press(&mut self, x: i32, font: &BitmapFont, double: bool) {
+        let Some((origin, _)) = self.focus.and_then(|hit| self.field_origin(hit)) else { return };
+        if let Some(input) = self.focused_input() {
+            input.press_at(x - origin, font, double);
+            self.dragging = !double;
+        }
+    }
+
+    pub fn field_drag(&mut self, x: i32, font: &BitmapFont) {
+        if !self.dragging {
+            return;
+        }
+        let Some((origin, _)) = self.focus.and_then(|hit| self.field_origin(hit)) else { return };
+        if let Some(input) = self.focused_input() {
+            input.drag_to(x - origin, font);
+        }
+    }
+
+    pub fn field_release(&mut self) {
+        self.dragging = false;
     }
 
     pub fn mouse_down(&mut self, x: i32, y: i32) {
@@ -248,8 +293,12 @@ impl MakingView {
             list.draw_text(x + label_x, y + label_y, TEXT, &self.labels[i], font);
         }
         let inset = if self.interlude { INTERLUDE_FIELD_TEXT_X } else { 0 };
-        for (rect, text) in [(self.fields.title, &self.title.text), (self.fields.min_level, &self.min_level.text), (self.fields.max_level, &self.max_level.text)] {
-            list.draw_text_clipped(x + rect.x + inset, y + rect.y, rect.w - inset, TEXT, text, font);
+        for (hit, rect, input) in [
+            (MakingHit::Title, self.fields.title, &self.title),
+            (MakingHit::MinLevel, self.fields.min_level, &self.min_level),
+            (MakingHit::MaxLevel, self.fields.max_level, &self.max_level),
+        ] {
+            input.paint_field(list, x + rect.x + inset, y + rect.y, rect.w - inset, self.focus == Some(hit), TEXT, font);
         }
         self.ok.paint(list, x, y, self.pressed == Some(MakingHit::Ok), font);
         self.cancel.paint(list, x, y, self.pressed == Some(MakingHit::Cancel), font);

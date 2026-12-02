@@ -1,3 +1,4 @@
+use killer_ui::text_input::TextField;
 use killer_assets::client::Client;
 use killer_assets::textures::TextureBank;
 use killer_ui::chat::ChatEntry;
@@ -237,7 +238,11 @@ pub struct InterludeUi {
     /// The edit box of a script window that has the keyboard: its whole name (`Window.Control`).
     pub edit_focus: Option<String>,
     /// The focused edit box has all its text selected (a click selects it; the next key replaces it).
-    pub edit_selected: bool,
+    pub edit_input: killer_ui::chat::TextInput,
+    /// The pointer is dragging a selection inside the focused edit box.
+    pub edit_drag: bool,
+    /// Screen x where the text of the focused edit box starts.
+    pub edit_text_x: i32,
     script: Script,
     pub generic: Vec<GenericWindow>,
     pub generic_drag: Option<(usize, i32, i32)>,
@@ -554,7 +559,9 @@ impl InterludeUi {
             extra_visible: Vec::new(),
             invite_request: None,
             edit_focus: None,
-            edit_selected: false,
+            edit_input: Default::default(),
+            edit_drag: false,
+            edit_text_x: 0,
             generic,
             generic_drag: None,
             list_drag: None,
@@ -903,7 +910,14 @@ impl InterludeUi {
         (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
     }
 
-    pub fn mouse_down_generic(&mut self, index: usize, x: i32, y: i32, double: bool) {
+    /// Drags the selection of the focused edit box to the pointer at screen `x`.
+    pub fn edit_drag_to(&mut self, x: i32, font: &BitmapFont) {
+        if self.edit_drag {
+            self.edit_input.drag_to(x - self.edit_text_x, font);
+        }
+    }
+
+    pub fn mouse_down_generic(&mut self, index: usize, x: i32, y: i32, double: bool, font: &BitmapFont) {
         let Some(entry) = self.generic.get(index) else { return };
         let name = entry.name.clone();
         let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
@@ -914,13 +928,24 @@ impl InterludeUi {
             return;
         }
         let hit = entry.layout.hit(window, &self.state, lx, ly).cloned();
-        self.edit_focus = None;
-        self.edit_selected = false;
+        let previous = self.edit_focus.take();
+        self.edit_drag = false;
         if hit.is_none()
             && let Some(edit) = entry.layout.hit_edit(window, &self.state, lx, ly).cloned()
         {
-            self.edit_focus = Some(format!("{name}.{}", edit.name));
-            self.edit_selected = true;
+            let full = format!("{name}.{}", edit.name);
+            if previous.as_deref() == Some(full.as_str()) {
+                self.edit_input.press_at(lx - edit.rect.x - xdat_view::EDIT_TEXT_INSET, font, double);
+                self.edit_drag = !double;
+            } else {
+                let text = self.runtime.host.controls.edit(&full).map(|edit| edit.text.clone()).unwrap_or_default();
+                self.edit_input = killer_ui::chat::TextInput::new(&text);
+                if !text.is_empty() {
+                    self.edit_input.anchor = Some(0);
+                }
+            }
+            self.edit_text_x = entry.rect.x + edit.rect.x + xdat_view::EDIT_TEXT_INSET;
+            self.edit_focus = Some(full);
             return;
         }
         if hit.is_none()
@@ -1043,7 +1068,7 @@ impl InterludeUi {
         let status = world.me.as_ref().map(|me| StatusView { regen: world.regen_fill.amount, ..crate::ui2d::status_view(me) });
         let mut data = WindowData {
             edit_focus: self.edit_focus.as_deref(),
-            edit_selected: self.edit_selected,
+            edit_input: &self.edit_input,
             script: self.script,
             buff_size: self.buff_size,
             song_dance_row: self.song_dance_row,
@@ -1122,7 +1147,7 @@ impl InterludeUi {
         minimap.town = zone_id.and_then(|id| self.town_maps.get(&id).cloned()).filter(|_| self.town_zoom);
         let data = WindowData {
             edit_focus: self.edit_focus.as_deref(),
-            edit_selected: self.edit_selected,
+            edit_input: &self.edit_input,
             script: self.script,
             buff_size: self.buff_size,
             song_dance_row: self.song_dance_row,
@@ -1226,7 +1251,7 @@ pub fn buff_rows(script: Script, song_dance_row: bool, abnormal: &killer_ui::abn
 
 struct WindowData<'a> {
     edit_focus: Option<&'a str>,
-    edit_selected: bool,
+    edit_input: &'a killer_ui::chat::TextInput,
     script: Script,
     buff_size: i32,
     song_dance_row: bool,
@@ -1516,8 +1541,9 @@ impl Data for WindowData<'_> {
         if CHAT_WINDOWS.get(self.chat_tab) == Some(&leaf(key)) { self.chat_scroll as i32 } else { 0 }
     }
 
-    fn edit_selected(&self, key: &str) -> bool {
-        self.edit_selected && self.edit_focus.is_some_and(|focus| !self.window.is_empty() && focus == format!("{}.{}", self.window, key))
+    fn edit_caret(&self, key: &str) -> Option<(usize, Option<(usize, usize)>)> {
+        let focused = self.edit_focus.is_some_and(|focus| !self.window.is_empty() && focus == format!("{}.{}", self.window, key));
+        focused.then(|| (self.edit_input.cursor, self.edit_input.selection()))
     }
 
     fn text(&self, key: &str) -> Option<String> {
@@ -1532,11 +1558,7 @@ impl Data for WindowData<'_> {
             }
             // the text of an edit box a script filled (`SetString`), with a caret while it has the keyboard
             if let Some(edit) = self.controls.edit(&full) {
-                let caret = if self.edit_focus == Some(full.as_str()) { "|" } else { "" };
-                return Some(format!("{}{caret}", edit.text));
-            }
-            if self.edit_focus == Some(full.as_str()) {
-                return Some("|".to_string());
+                return Some(edit.text.clone());
             }
         }
         if let Some((index, ctrl)) = party_member(key) {
@@ -1889,7 +1911,7 @@ mod tests {
         let controls = crate::interlude_script::vm_host_controls::ControlState::default();
         let data = WindowData {
             edit_focus: None,
-            edit_selected: false,
+            edit_input: &killer_ui::chat::TextInput::default(),
             song_dance_row: false,
             minimap: MinimapState::default(),
             buff_size: 24,

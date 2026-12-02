@@ -3327,7 +3327,7 @@ impl GameUi {
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
             && let Some(index) = over_script_window
         {
-            interlude.mouse_down_generic(index, x, y, double);
+            interlude.mouse_down_generic(index, x, y, double, &self.small);
             if interlude.edit_focus.is_some() {
                 self.chat.focused = false;
             }
@@ -3716,6 +3716,12 @@ impl GameUi {
             && let Some(window) = self.desktop.window(id)
             && self.keys.mouse_down(id, x - window.rect.x, y - window.rect.y, &mut self.desktop)
         {
+            if id == WindowId::PARTY_ROOM_MAKING
+                && let Some(window) = self.desktop.window(id)
+            {
+                let local = x - window.rect.x;
+                self.keys.party_room_making.field_press(local, &self.small, double);
+            }
             if self.desktop.window(id).is_some_and(|window| window.visible) {
                 self.desktop.begin_drag(x, y);
             }
@@ -3998,6 +4004,12 @@ impl GameUi {
             }
         }
         let chat_resized = self.chat_resize_move(x, y);
+        if let Some(interlude) = self.interlude.as_mut() {
+            interlude.edit_drag_to(x, &self.small);
+        }
+        if let Some(left) = self.desktop.window(WindowId::PARTY_ROOM_MAKING).map(|window| window.rect.x) {
+            self.keys.party_room_making.field_drag(x - left, &self.small);
+        }
         if let Some(left) = self.desktop.window(WindowId::CHAT).map(|window| window.rect.x)
             && self.chat.input_drag_to(x - left, &self.small)
         {
@@ -4112,6 +4124,10 @@ impl GameUi {
         self.chat.scroll_pressed = None;
         self.chat.scroll_grab = None;
         self.chat.input_drag = false;
+        self.keys.party_room_making.field_release();
+        if let Some(interlude) = self.interlude.as_mut() {
+            interlude.edit_drag = false;
+        }
         self.system_msg.scroll_pressed = None;
         self.system_msg.scroll_grab = None;
         if std::mem::take(&mut self.rotate_pressed) && self.over_rotate_button(self.cursor.0, self.cursor.1) {
@@ -4588,23 +4604,28 @@ impl GameUi {
     fn script_edit_key(&mut self, key: InputKey) -> Option<KeyAction> {
         let interlude = self.interlude.as_mut()?;
         let name = interlude.edit_focus.clone()?;
-        let selected = std::mem::take(&mut interlude.edit_selected);
-        match key {
-            InputKey::Char(c) if !c.is_control() => {
-                let host = &mut interlude.runtime.host;
-                if selected {
-                    host.control_edit_clear(&name);
-                }
-                let room = host.controls.edit(&name).is_none_or(|edit| edit.max_length <= 0 || (edit.text.chars().count() as i32) < edit.max_length);
-                if room {
-                    host.control_edit_add(&name, &c.to_string());
-                }
-            }
-            InputKey::Backspace if selected => interlude.runtime.host.control_edit_clear(&name),
-            InputKey::Backspace => interlude.runtime.host.control_edit_backspace(&name),
-            InputKey::Enter | InputKey::Escape => interlude.edit_focus = None,
-            _ => interlude.edit_selected = selected,
+        if matches!(key, InputKey::Enter | InputKey::Escape) {
+            interlude.edit_focus = None;
+            return Some(KeyAction::Consumed);
         }
+        let host = &mut interlude.runtime.host;
+        // a script may have set the text since the last key
+        let current = host.controls.edit(&name).map(|edit| edit.text.clone()).unwrap_or_default();
+        if current != interlude.edit_input.text {
+            interlude.edit_input = killer_ui::chat::TextInput::new(&current);
+        }
+        let limit = host.controls.edit(&name).map_or(0, |edit| edit.max_length);
+        if let InputKey::Char(c) = key
+            && limit > 0
+            && interlude.edit_input.selection().is_none()
+            && interlude.edit_input.text.chars().count() as i32 >= limit
+            && !c.is_control()
+        {
+            return Some(KeyAction::Consumed);
+        }
+        interlude.edit_input.key(key);
+        let text = interlude.edit_input.text.clone();
+        host.control_edit_set(&name, &text);
         Some(KeyAction::Consumed)
     }
 

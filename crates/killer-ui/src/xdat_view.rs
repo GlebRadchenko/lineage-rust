@@ -32,7 +32,7 @@ pub struct Cell {
     pub equipped: bool,
 }
 
-const EDIT_TEXT_INSET: i32 = 4;
+pub const EDIT_TEXT_INSET: i32 = 4;
 
 pub trait Data {
     fn text(&self, ctrl: &str) -> Option<String>;
@@ -41,9 +41,9 @@ pub trait Data {
     fn hidden(&self, _ctrl: &str) -> bool {
         false
     }
-    /// Whether the whole text of an edit box is selected (typing replaces it).
-    fn edit_selected(&self, _ctrl: &str) -> bool {
-        false
+    /// The caret (in characters) and the selection of the edit box that has the keyboard.
+    fn edit_caret(&self, _ctrl: &str) -> Option<(usize, Option<(usize, usize)>)> {
+        None
     }
     fn has_texture(&self, _file: &str) -> bool {
         true
@@ -1370,14 +1370,20 @@ pub fn paint(
                         clip(list, tiles, Rect::new(rect.x + x, rect.y, w, rect.h));
                     }
                 }
-                if let Some(text) = data.text(&key).filter(|text| !text.is_empty()) {
-                    let shown = if edit.kind == EditKind::Password { "*".repeat(text.chars().count()) } else { text };
-                    let text_x = rect.x + EDIT_TEXT_INSET;
-                    if data.edit_selected(&key) {
-                        let width = (font.measure(shown.trim_end_matches('|')) as i32).min(rect.w - 2 * EDIT_TEXT_INSET);
-                        list.draw_fill(text_x - 1, rect.y + 2, width + 2, (rect.h - 4).max(1), Argb(0xC02A5FC8));
-                    }
+                let text = data.text(&key).unwrap_or_default();
+                let shown = if edit.kind == EditKind::Password { "*".repeat(text.chars().count()) } else { text };
+                let text_x = rect.x + EDIT_TEXT_INSET;
+                let caret = data.edit_caret(&key);
+                let measure = |count: usize| font.measure(&shown.chars().take(count).collect::<String>()) as i32;
+                if let Some((start, end)) = caret.and_then(|(_, selection)| selection) {
+                    let (from, to) = (measure(start), measure(end));
+                    list.draw_texture(text_x + from, rect.y + 2, to - from, font.line_height as i32, 0, 0, 1, 1, crate::edit_box::SELECTION_TEXTURE, 0.5);
+                }
+                if !shown.is_empty() {
                     list.draw_text(text_x, rect.y + 2, Argb(0xFFDCDCDC), &shown, font);
+                }
+                if let Some((cursor, _)) = caret {
+                    list.draw_text(text_x + measure(cursor) - crate::chat::CARET_BACK, rect.y + 2, Argb(0xFFDCDCDC), &crate::chat::CARET.to_string(), font);
                 }
                 clip(list, start, rect);
             }

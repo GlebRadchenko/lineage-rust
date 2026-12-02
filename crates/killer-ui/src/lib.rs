@@ -23,6 +23,7 @@ pub mod count_spin;
 pub mod calc;
 pub mod class_icon;
 pub mod chat;
+pub mod text_input;
 pub mod chat_line;
 pub mod text_capture;
 pub mod text_edit;
