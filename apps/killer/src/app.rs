@@ -3241,15 +3241,13 @@ impl App {
                 }
                 self.cursor = Some(cursor);
                 c4.mouse_move(cursor.0 as i32, cursor.1 as i32, &self.lobby);
+                c4.field_drag(cursor.0 as i32, &self.lobby, &ui.small);
                 true
             }
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
                 let Some((x, y)) = self.cursor else { return true };
                 if state.is_pressed() {
                     c4.mouse_down(x as i32, y as i32, &mut self.lobby, &ui.small);
-                if let Some(ui) = self.game_ui.as_ref() {
-                    c4.field_drag(cursor.0 as i32, &self.lobby, &ui.small);
-                }
                     for name in std::mem::take(&mut c4.sounds) {
                         self.play_interface_sound(name);
                     }
