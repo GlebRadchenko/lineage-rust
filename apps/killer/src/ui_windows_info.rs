@@ -15,6 +15,15 @@ pub fn edits(ui: &GameUi) -> Vec<ConfigEdit> {
         edits.push(ConfigEdit::new(&section, "posX", window.rect.x.to_string()));
         edits.push(ConfigEdit::new(&section, "posY", window.rect.y.to_string()));
     }
+    // The Interlude interface reads its windows' positions by xdat name, so a moved window is also saved under it.
+    if ui.interlude.is_some() {
+        for (id, name) in crate::ui_interlude::WINDOWS {
+            if let Some(window) = ui.desktop.window(id) {
+                edits.push(ConfigEdit::new(name, "posX", window.rect.x.to_string()));
+                edits.push(ConfigEdit::new(name, "posY", window.rect.y.to_string()));
+            }
+        }
+    }
     for id in [WindowId::TARGET, WindowId::STATUS] {
         if let Some(window) = ui.desktop.window(id) {
             edits.push(ConfigEdit::new(&id.0.to_string(), "width", window.rect.w.to_string()));
