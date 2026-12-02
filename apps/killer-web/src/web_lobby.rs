@@ -113,6 +113,7 @@ impl WebLobby {
         let dt=self.lobby.tick(std::time::Duration::from_secs_f32(dt));
         let instances=self.lobby.instances(&mut self.cache,&self.tables,dt,size);
         renderer.set_instances(&instances);
+        self.lobby.aspect=size.0 as f32/size.1.max(1) as f32;
         let camera=self.lobby.camera();
         renderer.set_viewer(Viewer {
             zone:self.lobby.view.as_ref().map_or(0,|view|view.zone_at(camera.eye)),position:camera.eye,dt,veil:None});

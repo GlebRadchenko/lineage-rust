@@ -187,6 +187,8 @@ pub struct Lobby {
     elapsed: f32,
     social_timer: f32,
     rng: u32,
+    /// Width over height of the picture; past 16:9 the camera widens so the frame keeps the 16:9 height.
+    pub aspect: f32,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -464,6 +466,7 @@ impl Lobby {
     pub fn new(config: ServerConfig) -> Self {
         let login = LoginForm::from_env(&config);
         Self {
+            aspect: 0.0,
             screen: LobbyScreen::Login,
             login,
             servers: Vec::new(),
@@ -801,13 +804,14 @@ impl Lobby {
     }
 
     pub fn camera(&self) -> Camera {
-        match (&self.camera, &self.view) {
+        let camera = match (&self.camera, &self.view) {
             (Some(camera), _) => camera.camera(),
             (None, Some(view)) => {
                 view.book.warp_placement(scene::TAG_LOGON).map(placement_camera).unwrap_or_else(default_camera)
             }
             (None, None) => default_camera(),
-        }
+        };
+        Camera { fov_x_deg: widened_fov_x(camera.fov_x_deg, self.aspect), ..camera }
     }
 
     pub fn pick_slot(&self, size: (u32, u32), pixel: (f32, f32)) -> Option<usize> {
@@ -1105,6 +1109,16 @@ fn walk_to(entity: &mut Entity, spot: Spot) {
     entity.running = false;
 }
 
+/// The horizontal field of view that keeps the vertical one of `fov_x` at 16:9 on a wider picture: with the fixed
+/// horizontal angle a wide, short window cut the characters off at the knees.
+fn widened_fov_x(fov_x: f32, aspect: f32) -> f32 {
+    const REFERENCE: f32 = 16.0 / 9.0;
+    if aspect <= REFERENCE {
+        return fov_x;
+    }
+    2.0 * ((fov_x.to_radians() / 2.0).tan() * aspect / REFERENCE).atan().to_degrees()
+}
+
 fn default_camera() -> Camera {
     Camera {
         eye: Vec3::ZERO,
@@ -1216,6 +1230,15 @@ mod tests {
             ],
             rotation_defaults: HashMap::new(),
         }
+    }
+
+    #[test]
+    fn a_picture_wider_than_16_9_widens_the_camera_to_keep_the_16_9_height() {
+        assert_eq!(widened_fov_x(50.0, 16.0 / 9.0), 50.0);
+        assert_eq!(widened_fov_x(50.0, 4.0 / 3.0), 50.0);
+        let wide = widened_fov_x(50.0, 1916.0 / 997.0);
+        let fov_y = |fov_x: f32, aspect: f32| 2.0 * ((fov_x.to_radians() / 2.0).tan() / aspect).atan();
+        assert!((fov_y(wide, 1916.0 / 997.0) - fov_y(50.0, 16.0 / 9.0)).abs() < 1e-5);
     }
 
     fn lobby() -> Lobby {

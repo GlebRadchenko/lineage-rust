@@ -3863,6 +3863,7 @@ impl App {
         let device = &stage.gpu.device;
         let queue = &stage.gpu.queue;
         let mut encoder = device.create_command_encoder(&Default::default());
+        self.lobby.aspect = size.0 as f32 / size.1.max(1) as f32;
         let (camera, environment) = match (&self.world_view, self.screen != Screen::World, self.lobby.view.as_ref()) {
             (Some(view), _, _) => (view.current(), Environment::from_weather(&view.weather, hour)),
             (None, true, Some(lobby)) => (
