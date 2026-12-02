@@ -1206,6 +1206,9 @@ pub struct World {
     pub server_objects: crate::server_objects::ServerObjects,
 }
 
+/// `SocialAction` id the server broadcasts when a character gains a level.
+pub const SOCIAL_LEVEL_UP: i32 = 15;
+
 impl World {
     pub fn apply(&mut self, event: &SessionEvent) {
         match event {
@@ -1815,6 +1818,9 @@ impl World {
                 trim_oldest(&mut self.dice, HISTORY_LIMIT);
             }
             WorldEvent::SocialAction(s) => {
+                if s.action == SOCIAL_LEVEL_UP {
+                    self.effects.level_ups.push_back(s.object_id);
+                }
                 if s.action > 0 {
                     let action = s.action as u32;
                     self.update(s.object_id, |e| e.anim.push(Trigger::Social(action)));
@@ -3200,6 +3206,16 @@ mod tests {
             assert_eq!(world.entities[&77].abnormal_effect, mask);
             assert_eq!(world.entities[&88].abnormal_effect, mask);
         }
+    }
+
+    #[test]
+    fn social_action_15_queues_a_level_up_for_the_host() {
+        let mut world = World::default();
+        world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 9, action: 2 }));
+        assert!(world.effects.take_level_ups().is_empty());
+        world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 9, action: SOCIAL_LEVEL_UP }));
+        assert_eq!(world.effects.take_level_ups(), [9]);
+        assert!(world.effects.take_level_ups().is_empty());
     }
 
     #[test]

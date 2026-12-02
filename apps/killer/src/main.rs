@@ -3,6 +3,7 @@ mod camera;
 mod cursor;
 mod download;
 mod characters;
+mod level_up;
 mod stealth;
 mod gpu;
 mod splash;

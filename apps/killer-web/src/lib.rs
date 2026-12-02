@@ -156,6 +156,9 @@ pub mod pace;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/stealth.rs"]
 pub mod stealth;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../killer/src/level_up.rs"]
+pub mod level_up;
 
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_initialize.rs"]

@@ -78,6 +78,7 @@ pub struct Runtime {
     fishing_host: crate::fishing_host::FishingHost,
     fishing_target: Option<killer_render::viewport::ViewportTarget>,
     appendix: crate::appendix_effects::AppendixEffects,
+    level_ups: crate::level_up::LevelUpEffects,
     windows_age: f32,
     windows_saved: Option<String>,
     console_mark: crate::ui_olympiad::ConsoleMark,
@@ -166,7 +167,7 @@ impl Runtime {
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("colisão do tile: {error}");}
         Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),sound_bank:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
-            bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),fishing_target:None,appendix:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
+            bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),fishing_target:None,appendix:Default::default(),level_ups:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
     pub fn ground_diagnostic(&self) -> Option<serde_json::Value> {
@@ -334,6 +335,7 @@ impl Runtime {
                 self.cache=CharacterCache::default();
                 self.inflight.clear();
                 self.appendix.clear();
+                self.level_ups.clear();
                 self.trace=crate::trace::TraceMesh::from_scene(&killer_assets::scene::Scene::default());
                 self.ground=crate::ground::GroundGrid::build(&scene);
                 self.trace=crate::trace::TraceMesh::from_owned_scene(scene);
@@ -827,6 +829,7 @@ impl Runtime {
             instances.retain(|instance|instance.actor_id!=me);
         }
         self.appendix.sync(&mut self.cache,&mut self.world,&mut self.client);
+        self.level_ups.sync(&mut self.cache,&mut self.world,&mut self.client,Instant::now());
         self.profile[1]+=started.elapsed().as_secs_f64()*1000.0;
         let started=Instant::now();
         self.items.sync(&self.world,renderer);
