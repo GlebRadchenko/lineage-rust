@@ -333,8 +333,8 @@ pub struct Effects {
     pub firecrackers: VecDeque<i32>,
     pub sweepable_deaths: VecDeque<i32>,
     pub equip_sounds: VecDeque<i32>,
-    /// Object ids that just gained a level (`SocialAction` 15, `LEVEL_UP`).
-    pub level_ups: VecDeque<i32>,
+    /// Object ids and `SocialAction` ids the engine answers with an effect of its own (15 level up, 17 cursed weapon).
+    pub social_effects: VecDeque<(i32, i32)>,
     pub enter_effects: VecDeque<crate::enter_event::EnterEffect>,
     pub enter_sounds: VecDeque<crate::enter_event::EnterSound>,
 }
@@ -348,8 +348,8 @@ impl Effects {
         self.firecrackers.drain(..).collect()
     }
 
-    pub fn take_level_ups(&mut self) -> Vec<i32> {
-        self.level_ups.drain(..).collect()
+    pub fn take_social_effects(&mut self) -> Vec<(i32, i32)> {
+        self.social_effects.drain(..).collect()
     }
 
     pub fn take_equip_sounds(&mut self) -> Vec<i32> {

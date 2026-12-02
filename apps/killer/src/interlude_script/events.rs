@@ -78,8 +78,12 @@ pub const EVENT_MAIL: i32 = 1530;
 pub const EVENT_PARTY_ROOM_DETAIL: i32 = 1550;
 pub const EVENT_PARTY_ROOM_MEMBERS: i32 = 1580;
 pub const EVENT_PARTY_ROOM_MANAGE: i32 = 1590;
-pub const EVENT_PARTY_MATCH_LIST: i32 = 1610;
-pub const EVENT_PARTY_MATCH_ROOM: i32 = 1620;
+/// `EV_PartyMatchStart` (opens the window), `EV_PartyMatchList` (the rooms), then the waiting list pair: the ids the
+/// `PartyMatchWnd` and `PartyMatch*WaitListWnd` scripts register.
+pub const EVENT_PARTY_MATCH_START: i32 = 1540;
+pub const EVENT_PARTY_MATCH_LIST: i32 = 1570;
+pub const EVENT_PARTY_WAIT_LIST_START: i32 = 1610;
+pub const EVENT_PARTY_WAIT_LIST: i32 = 1620;
 pub const EVENT_HENNA_EQUIP_LIST: i32 = 1640;
 pub const EVENT_HENNA_ITEM_INFO: i32 = 1660;
 pub const EVENT_HENNA_UNEQUIP_LIST: i32 = 1670;
@@ -543,14 +547,33 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             out.push((EVENT_PARTY_ROOM_MANAGE, param));
         }
         WorldEvent::PartyMatchList(list) => {
+            out.push((EVENT_PARTY_MATCH_START, String::new()));
             let mut param = String::new();
-            int(&mut param, "AllCount", list.rooms.len());
-            int(&mut param, "Count", list.rooms.len());
+            int(&mut param, "PageNum", list.flag);
+            int(&mut param, "RoomCount", list.rooms.len());
+            for (i, room) in list.rooms.iter().enumerate() {
+                int(&mut param, &format!("RoomNum_{i}"), room.id);
+                param_add(&mut param, &format!("Leader_{i}"), &room.owner_name);
+                int(&mut param, &format!("ZoneID_{i}"), room.location);
+                int(&mut param, &format!("MinLevel_{i}"), room.min_level);
+                int(&mut param, &format!("MaxLevel_{i}"), room.max_level);
+                int(&mut param, &format!("CurMember_{i}"), room.members);
+                int(&mut param, &format!("MaxMember_{i}"), room.max_members);
+                param_add(&mut param, &format!("RoomName_{i}"), &room.title);
+            }
             out.push((EVENT_PARTY_MATCH_LIST, param));
-            for room in &list.rooms {
+        }
+        WorldEvent::PartyWaitingList(list) => {
+            let mut param = String::new();
+            int(&mut param, "AllCount", list.entries.len());
+            int(&mut param, "Count", list.entries.len());
+            out.push((EVENT_PARTY_WAIT_LIST_START, param));
+            for entry in &list.entries {
                 let mut param = String::new();
-                param_add(&mut param, "Name", &room.owner_name);
-                out.push((EVENT_PARTY_MATCH_ROOM, param));
+                param_add(&mut param, "Name", &entry.name);
+                int(&mut param, "ClassID", entry.class_id);
+                int(&mut param, "Level", entry.level);
+                out.push((EVENT_PARTY_WAIT_LIST, param));
             }
         }
         WorldEvent::PartyMatchDetail(detail) => {

@@ -532,6 +532,7 @@ pub fn decode_world(body: &[u8]) -> Option<wire::Result<WorldEvent>> {
     use l2_net::game::read_ex_olympiad_match_end;
     use l2_net::game::EX_MAIL_ARRIVED;
     use l2_net::game::read_ex_mail_arrived;
+    use l2_net::game::{EX_ASK_JOIN_PARTY_ROOM, EX_LIST_PARTY_MATCHING_WAITING_ROOM, read_ex_ask_join_party_room, read_ex_list_party_matching_waiting_room};
     use l2_net::game::EX_PARTY_ROOM_MEMBER;
     use l2_net::game::read_ex_party_room_member;
     use l2_net::game::EX_MANAGE_PARTY_ROOM_MEMBER;
@@ -583,6 +584,8 @@ pub fn decode_world(body: &[u8]) -> Option<wire::Result<WorldEvent>> {
             Ok(EX_OLYMPIAD_MATCH_END) => read_ex_olympiad_match_end(body).map(|()| WorldEvent::OlympiadMatchEnd),
             Ok(EX_MAIL_ARRIVED) => read_ex_mail_arrived(body).map(|()| WorldEvent::MailArrived),
             Ok(EX_PARTY_ROOM_MEMBER) => read_ex_party_room_member(body).map(WorldEvent::PartyRoomMember),
+            Ok(EX_LIST_PARTY_MATCHING_WAITING_ROOM) => read_ex_list_party_matching_waiting_room(body).map(WorldEvent::PartyWaitingList),
+            Ok(EX_ASK_JOIN_PARTY_ROOM) => read_ex_ask_join_party_room(body).map(WorldEvent::AskJoinPartyRoom),
             Ok(EX_MANAGE_PARTY_ROOM_MEMBER) => read_ex_manage_party_room_member(body).map(WorldEvent::ManagePartyRoomMember),
             Ok(EX_STORAGE_MAX_COUNT) => read_ex_storage_max_count(body).map(WorldEvent::StorageMaxCount),
             Ok(_) => return None,

@@ -48,6 +48,51 @@ pub const EX_OLYMPIAD_MATCH_END: u16 = 0x002c;
 pub const EX_MAIL_ARRIVED: u16 = 0x002d;
 pub const EX_PARTY_ROOM_MEMBER: u16 = 0x000e;
 pub const EX_MANAGE_PARTY_ROOM_MEMBER: u16 = 0x0010;
+pub const EX_ASK_JOIN_PARTY_ROOM: u16 = 0x0034;
+pub const EX_LIST_PARTY_MATCHING_WAITING_ROOM: u16 = 0x0035;
+
+/// One candidate of the party matching waiting list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartyWaitingEntry {
+    pub name: String,
+    pub class_id: i32,
+    pub level: i32,
+}
+
+/// `ExListPartyMatchingWaitingRoom`: the characters waiting for a party, one page of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartyWaitingList {
+    pub page: i32,
+    pub entries: Vec<PartyWaitingEntry>,
+}
+
+pub fn read_ex_list_party_matching_waiting_room(body: &[u8]) -> Result<PartyWaitingList> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    let page = r.read_d()?;
+    let announced = r.read_d()?;
+    let count = counted(&r, announced, 10)?;
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        let name = r.read_s()?;
+        entries.push(PartyWaitingEntry { name, class_id: r.read_d()?, level: r.read_d()? });
+    }
+    Ok(PartyWaitingList { page, entries })
+}
+
+/// `ExAskJoinPartyRoom`: a character invites this one to its party room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskJoinPartyRoom {
+    pub name: String,
+}
+
+pub fn read_ex_ask_join_party_room(body: &[u8]) -> Result<AskJoinPartyRoom> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    Ok(AskJoinPartyRoom { name: r.read_s()? })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnchantSkillList {
@@ -1099,6 +1144,42 @@ mod tests {
             ],
         }));
         assert_eq!(read_ex_send_manor_list(&body[..body.len() - 1]), Err(WireError::Short));
+    }
+
+    #[test]
+    fn ex_list_party_matching_waiting_room_reads_the_page_and_its_candidates() {
+        let mut writer = Writer::new();
+        writer.write_c(0xfe);
+        writer.write_h(EX_LIST_PARTY_MATCHING_WAITING_ROOM);
+        writer.write_d(1);
+        writer.write_d(2);
+        writer.write_s("Observer");
+        writer.write_d(97);
+        writer.write_d(78);
+        writer.write_s("Roien");
+        writer.write_d(1);
+        writer.write_d(40);
+        let body = writer.into_bytes();
+        assert_eq!(
+            read_ex_list_party_matching_waiting_room(&body),
+            Ok(PartyWaitingList {
+                page: 1,
+                entries: vec![
+                    PartyWaitingEntry { name: "Observer".into(), class_id: 97, level: 78 },
+                    PartyWaitingEntry { name: "Roien".into(), class_id: 1, level: 40 },
+                ],
+            })
+        );
+        assert_eq!(read_ex_list_party_matching_waiting_room(&body[..body.len() - 1]), Err(WireError::Short));
+    }
+
+    #[test]
+    fn ex_ask_join_party_room_reads_the_inviter() {
+        let mut writer = Writer::new();
+        writer.write_c(0xfe);
+        writer.write_h(EX_ASK_JOIN_PARTY_ROOM);
+        writer.write_s("Observer");
+        assert_eq!(read_ex_ask_join_party_room(&writer.into_bytes()), Ok(AskJoinPartyRoom { name: "Observer".into() }));
     }
 
     #[test]

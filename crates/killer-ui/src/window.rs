@@ -145,6 +145,8 @@ pub struct Window {
     pub owner: Option<crate::window_owner::WindowOwner>,
     pub registration: Option<crate::window_owner::WindowRegistration>,
     rearrange_scale: (u32, u32),
+    /// Where the last `rearrange` left the window: a window still there has not been moved by the user.
+    rearranged_at: Option<(i32, i32)>,
 }
 
 pub const STYLE_VISIBLE: u32 = 0x2;
@@ -159,7 +161,7 @@ impl Window {
     }
 
     pub fn new(id: WindowId, rect: Rect, grip: Rect) -> Window {
-        Window { instance: crate::window_instance::WindowInstance::default(), id, rect, grip, visible: true, initial_position: None, owner: None, registration: None, rearrange_scale: (0, 0) }
+        Window { instance: crate::window_instance::WindowInstance::default(), id, rect, grip, visible: true, initial_position: None, owner: None, registration: None, rearrange_scale: (0, 0), rearranged_at: None }
     }
 
     pub fn instance(&self) -> crate::window_instance::WindowInstance { self.instance.clone() }
@@ -315,11 +317,15 @@ impl Desktop {
     pub fn rearrange(&mut self, new: (i32, i32)) {
         let old = self.size;
         for window in &mut self.windows {
-            let (dx, scale_x) = rearranged(window.rect.x, window.rect.w, old.0, new.0, f32::from_bits(window.rearrange_scale.0));
-            let (dy, scale_y) = rearranged(window.rect.y, window.rect.h, old.1, new.1, f32::from_bits(window.rearrange_scale.1));
+            // a window the user has not moved since it was last rearranged keeps the share of free space it had: working
+            // it out again from the rounded position would drift it a little with every size change
+            let (keep_x, keep_y) = window.rearranged_at.map_or((false, false), |(x, y)| (x == window.rect.x, y == window.rect.y));
+            let (dx, scale_x) = rearranged(window.rect.x, window.rect.w, old.0, new.0, f32::from_bits(window.rearrange_scale.0), keep_x);
+            let (dy, scale_y) = rearranged(window.rect.y, window.rect.h, old.1, new.1, f32::from_bits(window.rearrange_scale.1), keep_y);
             window.rearrange_scale = (scale_x.to_bits(), scale_y.to_bits());
             window.rect.x = window.rect.x.wrapping_add(dx);
             window.rect.y = window.rect.y.wrapping_add(dy);
+            window.rearranged_at = Some((window.rect.x, window.rect.y));
         }
         self.size = new;
     }
@@ -360,9 +366,9 @@ pub fn clamp_to_screen(rect: Rect, screen: (i32, i32)) -> Rect {
     Rect { x: rect.x.min(screen.0 - rect.w).max(0), y: rect.y.min(screen.1 - rect.h).max(0), ..rect }
 }
 
-fn rearranged(pos: i32, extent: i32, old: i32, new: i32, mut scale: f32) -> (i32, f32) {
+fn rearranged(pos: i32, extent: i32, old: i32, new: i32, mut scale: f32, keep_scale: bool) -> (i32, f32) {
     let extent_f = extent as f32;
-    if f64::from(extent_f) + 200.0 < f64::from(old as f32) {
+    if !keep_scale && f64::from(extent_f) + 200.0 < f64::from(old as f32) {
         scale = (f64::from(pos) / (f64::from(old as f32) - f64::from(extent_f))) as f32;
     }
     let mut delta = pos.wrapping_neg() as f32;
@@ -579,6 +585,25 @@ mod tests {
         desktop.instance_mut(stored).unwrap().rect.x = 17;
         assert_eq!(desktop.window(WindowId::STATUS).unwrap().rect.x, 17);
         assert_eq!(desktop.window(WindowId::CHAT).unwrap().rect.x, 0);
+    }
+
+    #[test]
+    fn rearranging_there_and_back_does_not_drift_a_window() {
+        let mut desktop = Desktop::new((2560, 1369));
+        desktop.windows.push(Window::new(WindowId::ABNORMAL_STATUS, Rect::new(325, 0, 252, 50), Rect::new(0, 0, 12, 50)));
+        // the window opens at a smaller size and is maximized a moment later; ten times over
+        for _ in 0..10 {
+            desktop.rearrange((1752, 1440));
+            desktop.rearrange((2560, 1369));
+        }
+        let x = desktop.window(WindowId::ABNORMAL_STATUS).unwrap().rect.x;
+        assert!((x - 325).abs() <= 1, "drifted to {x}");
+        // a window the user moved in between is measured again
+        desktop.window_mut(WindowId::ABNORMAL_STATUS).unwrap().rect.x = 1000;
+        desktop.rearrange((1280, 720));
+        desktop.rearrange((2560, 1369));
+        let x = desktop.window(WindowId::ABNORMAL_STATUS).unwrap().rect.x;
+        assert!((x - 1000).abs() <= 2, "moved window drifted to {x}");
     }
 
     #[test]

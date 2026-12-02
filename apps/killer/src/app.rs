@@ -332,6 +332,8 @@ pub struct App {
     demo_crowd: usize,
     demo_cast: f32,
     demo_cast_index: usize,
+    /// Seconds since the demo started the party matching waiting list (`KILLER_DEMO_WAITLIST`), and its stage.
+    demo_waitlist: (f32, u8),
     profile: FrameProfile,
     game_ui: Option<GameUi>,
     video_options: Option<crate::ui_video::VideoOptionRuntime>,
@@ -504,6 +506,7 @@ impl App {
             demo_crowd,
             demo_cast: 0.0,
             demo_cast_index: 0,
+            demo_waitlist: (0.0, 0),
             profile: FrameProfile::new(Instant::now()),
             game_ui: None,
             video_options: None,
@@ -2365,8 +2368,35 @@ impl App {
         self.world.apply_world(&event);
     }
 
+    /// `KILLER_DEMO_WAITLIST=1`: opens the party matching window with its waiting list and fills the list with a few
+    /// characters, to look at the window without a server.
+    fn demo_waitlist(&mut self, dt: f32) {
+        if !self.demo || self.demo_waitlist.1 >= 2 || std::env::var_os("KILLER_DEMO_WAITLIST").is_none() {
+            return;
+        }
+        self.demo_waitlist.0 += dt;
+        let (age, stage) = self.demo_waitlist;
+        let Some(ui) = self.game_ui.as_mut() else { return };
+        if stage == 0 && age > 2.0 {
+            if let Some(window) = ui.desktop.window_mut(killer_ui::window::WindowId::PARTY_MATCH) {
+                window.visible = true;
+            }
+            ui.keys.script_shows.push((crate::ui_keys::WAITING_LIST_WINDOW, killer_ui::window::WindowId::PARTY_MATCH));
+            self.demo_waitlist.1 = 1;
+        } else if stage == 1 && age > 3.5 {
+            let entry = |name: &str, class_id: i32, level: i32| l2_net::game::PartyWaitingEntry { name: name.into(), class_id, level };
+            let event = WorldEvent::PartyWaitingList(l2_net::game::PartyWaitingList {
+                page: 1,
+                entries: vec![entry("Observer", 97, 78), entry("Roien", 1, 40), entry("Newbie", 0, 5)],
+            });
+            self.script_bridge(&event);
+            self.demo_waitlist.1 = 2;
+        }
+    }
+
     fn animate(&mut self, dt: f32) {
         self.demo_cast(dt);
+        self.demo_waitlist(dt);
         let hour = self.game_hour(Instant::now());
         let time = self.material_clock.elapsed().as_secs_f32();
         let arrival_life = self.landmark_life(crate::landmark::ARRIVAL_CLASS);

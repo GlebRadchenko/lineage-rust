@@ -446,6 +446,10 @@ impl ScriptHost {
                 self.enable_window(&name);
                 Value::None
             }
+            HostOp::DisableWindow => {
+                self.disable_window(&name);
+                Value::None
+            }
             HostOp::IsEnableWindow => Value::Bool(self.is_enable_window(&name)),
             HostOp::Clear => {
                 self.clear(&name);

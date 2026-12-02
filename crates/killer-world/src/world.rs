@@ -726,6 +726,8 @@ pub enum WorldEvent {
     EventMatchFirecracker(l2_net::game::EventMatchFirecracker),
     EventMatchTeamUnlocked(l2_net::game::EventMatchTeamUnlocked),
     PartyRoomMember(l2_net::game::PartyRoomMember),
+    PartyWaitingList(l2_net::game::PartyWaitingList),
+    AskJoinPartyRoom(l2_net::game::AskJoinPartyRoom),
     ManagePartyRoomMember(l2_net::game::ManagePartyRoomMember),
     StorageMaxCount(l2_net::game::StorageMaxCount),
     AutoSoulShot(AutoSoulShot),
@@ -1208,6 +1210,8 @@ pub struct World {
 
 /// `SocialAction` id the server broadcasts when a character gains a level.
 pub const SOCIAL_LEVEL_UP: i32 = 15;
+/// `SocialAction` id the server broadcasts when a character takes up a cursed weapon.
+pub const SOCIAL_CURSED_WEAPON: i32 = 17;
 
 impl World {
     pub fn apply(&mut self, event: &SessionEvent) {
@@ -1818,8 +1822,8 @@ impl World {
                 trim_oldest(&mut self.dice, HISTORY_LIMIT);
             }
             WorldEvent::SocialAction(s) => {
-                if s.action == SOCIAL_LEVEL_UP {
-                    self.effects.level_ups.push_back(s.object_id);
+                if matches!(s.action, SOCIAL_LEVEL_UP | SOCIAL_CURSED_WEAPON) {
+                    self.effects.social_effects.push_back((s.object_id, s.action));
                 }
                 if s.action > 0 {
                     let action = s.action as u32;
@@ -1926,6 +1930,7 @@ impl World {
             WorldEvent::EventMatchFirecracker(f) => self.effects.firecrackers.push_back(f.value),
             WorldEvent::EventMatchTeamUnlocked(_) => {}
             WorldEvent::PartyRoomMember(_) => {}
+            WorldEvent::PartyWaitingList(_) | WorldEvent::AskJoinPartyRoom(_) => {}
             WorldEvent::ManagePartyRoomMember(_) => {}
             WorldEvent::WarehouseDepositList(list) => {
                 self.windows.warehouse = Some(list.clone());
@@ -3212,10 +3217,11 @@ mod tests {
     fn social_action_15_queues_a_level_up_for_the_host() {
         let mut world = World::default();
         world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 9, action: 2 }));
-        assert!(world.effects.take_level_ups().is_empty());
+        assert!(world.effects.take_social_effects().is_empty());
         world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 9, action: SOCIAL_LEVEL_UP }));
-        assert_eq!(world.effects.take_level_ups(), [9]);
-        assert!(world.effects.take_level_ups().is_empty());
+        world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 4, action: SOCIAL_CURSED_WEAPON }));
+        assert_eq!(world.effects.take_social_effects(), [(9, SOCIAL_LEVEL_UP), (4, SOCIAL_CURSED_WEAPON)]);
+        assert!(world.effects.take_social_effects().is_empty());
     }
 
     #[test]

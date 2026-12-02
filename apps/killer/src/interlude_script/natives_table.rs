@@ -33,6 +33,7 @@ pub enum HostOp {
     EditGetString,
     EditSetString,
     EnableWindow,
+    DisableWindow,
     GetRect,
     GetText,
     GetTooltipText,
@@ -87,7 +88,6 @@ pub fn host_op(class: &str, function: &str) -> Option<HostOp> {
         ("ComboBoxHandle", "SYS_AddString") => Some(HostOp::ComboAddString),
         ("ComboBoxHandle", "SYS_AddStringWithReserved") => Some(HostOp::ComboAddString),
         ("NameCtrlHandle", "SetName") => Some(HostOp::SetName),
-        ("NameCtrlHandle", "SetNameWithColor") => Some(HostOp::SetName),
         ("StatusIconHandle", "AddCol") => Some(HostOp::StatusIconAddCol),
         ("StatusIconHandle", "AddRow") => Some(HostOp::StatusIconAddRow),
         ("StatusIconHandle", "Clear") => Some(HostOp::StatusIconClear),
@@ -101,25 +101,18 @@ pub fn host_op(class: &str, function: &str) -> Option<HostOp> {
         ("TabHandle", "SetDisable") => Some(HostOp::TabSetDisable),
         ("TabHandle", "SetTopOrder") => Some(HostOp::TabSetTopOrder),
         ("TextBoxHandle", "GetText") => Some(HostOp::GetText),
-        ("TextBoxHandle", "GetTextColor") => Some(HostOp::GetText),
         ("TextBoxHandle", "SetInt") => Some(HostOp::SetText),
         ("TextBoxHandle", "SetText") => Some(HostOp::SetText),
         ("TextBoxHandle", "SetTooltipString") => Some(HostOp::SetTooltipString),
         ("TextureHandle", "SetTexture") => Some(HostOp::SetTexture),
-        ("TextureHandle", "SetTextureCtrlType") => Some(HostOp::SetTexture),
-        ("TextureHandle", "SetTextureSize") => Some(HostOp::SetTexture),
         ("TextureHandle", "SetTextureWithClanCrest") => Some(HostOp::SetTexture),
-        ("TextureHandle", "SetTextureWithObject") => Some(HostOp::SetTexture),
         ("UIAPI_BARCTRL", "Clear") => Some(HostOp::BarClear),
         ("UIAPI_BARCTRL", "GetValue") => Some(HostOp::BarGetValue),
         ("UIAPI_BARCTRL", "SetValue") => Some(HostOp::BarSetValue),
         ("UIAPI_MULTISELLITEMINFO", "Clear") => Some(HostOp::Clear),
         ("UIAPI_MULTISELLNEEDEDITEM", "Clear") => Some(HostOp::Clear),
         ("UIAPI_NAMECTRL", "SetName") => Some(HostOp::SetName),
-        ("UIAPI_NAMECTRL", "SetNameWithColor") => Some(HostOp::SetName),
         ("UIAPI_STATUSBARCTRL", "SetPoint") => Some(HostOp::SetPoint),
-        ("UIAPI_STATUSBARCTRL", "SetPointExp") => Some(HostOp::SetPoint),
-        ("UIAPI_STATUSBARCTRL", "SetPointPercent") => Some(HostOp::SetPoint),
         ("UIAPI_STATUSBARCTRL", "SetRegenInfo") => Some(HostOp::SetRegenInfo),
         ("UIAPI_STATUSICONCTRL", "AddCol") => Some(HostOp::StatusIconAddCol),
         ("UIAPI_STATUSICONCTRL", "AddRow") => Some(HostOp::StatusIconAddRow),
@@ -137,10 +130,9 @@ pub fn host_op(class: &str, function: &str) -> Option<HostOp> {
         ("UIAPI_TEXTBOX", "SetText") => Some(HostOp::SetText),
         ("UIAPI_TEXTBOX", "SetTooltipString") => Some(HostOp::SetTooltipString),
         ("UIAPI_TEXTURECTRL", "SetTexture") => Some(HostOp::SetTexture),
-        ("UIAPI_TEXTURECTRL", "SetTextureCtrlType") => Some(HostOp::SetTexture),
         ("UIAPI_WINDOW", "Clear") => Some(HostOp::Clear),
         ("UIAPI_WINDOW", "ClearAnchor") => Some(HostOp::ClearAnchor),
-        ("UIAPI_WINDOW", "DisableWindow") => Some(HostOp::EnableWindow),
+        ("UIAPI_WINDOW", "DisableWindow") => Some(HostOp::DisableWindow),
         ("UIAPI_WINDOW", "EnableWindow") => Some(HostOp::EnableWindow),
         ("UIAPI_WINDOW", "GetRect") => Some(HostOp::GetRect),
         ("UIAPI_WINDOW", "GetTooltipText") => Some(HostOp::GetTooltipText),
@@ -163,11 +155,10 @@ pub fn host_op(class: &str, function: &str) -> Option<HostOp> {
         ("UIAPI_WINDOW", "SetWindowSize") => Some(HostOp::SetWindowSize),
         ("UIAPI_WINDOW", "ShowWindow") => Some(HostOp::ShowWindow),
         ("WindowHandle", "ClearAnchor") => Some(HostOp::ClearAnchor),
-        ("WindowHandle", "DisableWindow") => Some(HostOp::EnableWindow),
+        ("WindowHandle", "DisableWindow") => Some(HostOp::DisableWindow),
         ("WindowHandle", "EnableWindow") => Some(HostOp::EnableWindow),
         ("WindowHandle", "GetRect") => Some(HostOp::GetRect),
         ("WindowHandle", "GetTooltipText") => Some(HostOp::GetTooltipText),
-        ("WindowHandle", "GetWindowSize") => Some(HostOp::GetRect),
         ("WindowHandle", "HideWindow") => Some(HostOp::HideWindow),
         ("WindowHandle", "IsEnableWindow") => Some(HostOp::IsEnableWindow),
         ("WindowHandle", "IsFocused") => Some(HostOp::IsFocused),
@@ -1026,3 +1017,15 @@ pub const NATIVES: &[NativeSpec] = &[
     NativeSpec { class: "WindowHandle", name: "SetWindowTitle", address: 0x10131000, params: &[ParamSpec { name: "a_Title", kind: "Str", out: false, optional: false }], ret: "", pattern: "chama", detail: "NCWnd::CastFromHandle" },
     NativeSpec { class: "WindowHandle", name: "ShowWindow", address: 0x10131110, params: &[], ret: "", pattern: "handle/console→vtable", detail: "slot 0x130=NCWnd::ShowWindow" },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disable_window_is_not_enable_window() {
+        assert_eq!(host_op("UIAPI_WINDOW", "DisableWindow"), Some(HostOp::DisableWindow));
+        assert_eq!(host_op("WindowHandle", "DisableWindow"), Some(HostOp::DisableWindow));
+        assert_eq!(host_op("UIAPI_WINDOW", "EnableWindow"), Some(HostOp::EnableWindow));
+    }
+}

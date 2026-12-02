@@ -40,7 +40,7 @@ use l2_net::game::packets::{
     request_recipe_shop_manage_list, request_recipe_shop_manage_quit, request_recipe_shop_message_set,
     request_recipe_shop_sell_list, request_set_castle_siege_time, request_set_crop, request_set_seed, request_siege_info, request_ssq_status,
     request_start_pledge_war, request_stop_pledge_war, request_withdraw_party_room, request_write_hero_words,
-    vote_sociality,
+    vote_sociality, answer_join_party_room, request_ask_join_party_room, request_exit_party_matching_waiting_room, request_list_party_matching_waiting_room,
 };
 use l2_net::game::packets::{
     NewCharacter, action, answer_trade_request, appearing, attack_request, cannot_move_anymore,
@@ -243,6 +243,11 @@ pub enum NetCommand {
     OustFromPartyRoom { object_id: i32 },
     DismissPartyRoom { room_id: i32 },
     WithdrawPartyRoom { room_id: i32 },
+    /// One page of the party matching waiting list (`mode` 1) within a level range.
+    PartyWaitingList { page: i32, min_level: i32, max_level: i32, mode: i32 },
+    ExitPartyWaiting,
+    AskJoinPartyRoom { name: String },
+    AnswerJoinPartyRoom { accept: bool },
     ExEnchantSkillInfo { skill_id: i32, level: i32 },
     ExEnchantSkill { skill_id: i32, level: i32 },
     ManorList,
@@ -680,6 +685,10 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         NetCommand::OustFromPartyRoom { object_id } => Some(request_oust_from_party_room(*object_id)),
         NetCommand::DismissPartyRoom { room_id } => Some(request_dismiss_party_room(*room_id, 0)),
         NetCommand::WithdrawPartyRoom { room_id } => Some(request_withdraw_party_room(*room_id, 0)),
+        NetCommand::PartyWaitingList { page, min_level, max_level, mode } => Some(request_list_party_matching_waiting_room(*page, *min_level, *max_level, *mode)),
+        NetCommand::ExitPartyWaiting => Some(request_exit_party_matching_waiting_room()),
+        NetCommand::AskJoinPartyRoom { name } => Some(request_ask_join_party_room(name)),
+        NetCommand::AnswerJoinPartyRoom { accept } => Some(answer_join_party_room(*accept)),
         NetCommand::ExEnchantSkillInfo { skill_id, level } => Some(request_ex_enchant_skill_info(*skill_id, *level)),
         NetCommand::ExEnchantSkill { skill_id, level } => Some(request_ex_enchant_skill(*skill_id, *level)),
         NetCommand::ManorList => Some(request_manor_list()),
@@ -1546,6 +1555,8 @@ mod tests {
         assert_eq!(encode(&NetCommand::OustFromPartyRoom { object_id: 7 }), Some(request_oust_from_party_room(7)));
         assert_eq!(encode(&NetCommand::DismissPartyRoom { room_id: 1 }), Some(request_dismiss_party_room(1, 0)));
         assert_eq!(encode(&NetCommand::WithdrawPartyRoom { room_id: 1 }), Some(request_withdraw_party_room(1, 0)));
+        assert_eq!(encode(&NetCommand::PartyWaitingList { page: 1, min_level: 1, max_level: 80, mode: 1 }), Some(request_list_party_matching_waiting_room(1, 1, 80, 1)));
+        assert_eq!(encode(&NetCommand::ExitPartyWaiting), Some(request_exit_party_matching_waiting_room()));
         assert_eq!(
             encode(&NetCommand::ExEnchantSkillInfo { skill_id: 3, level: 101 }),
             Some(request_ex_enchant_skill_info(3, 101))

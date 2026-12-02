@@ -636,6 +636,10 @@ pub struct KeyWindows {
     pub script_clicks: Vec<(&'static str, &'static str)>,
     /// Pins the interface script put on the map (`UIAPI_MINIMAPCTRL.AddTarget`), world x/y.
     pub script_map_targets: Vec<(i32, i32)>,
+    /// Script windows the classic HUD opens beside a native one: (script window, native owner).
+    pub script_shows: Vec<(&'static str, WindowId)>,
+    /// A character to invite as soon as the room being made exists (Rm. Invite of the waiting list).
+    pub pending_room_invite: Option<String>,
     minimap_small_position: Option<(i32, i32)>,
     cursed_weapon_ids: Vec<i32>,
     cursed_find_pending: bool,
@@ -788,6 +792,8 @@ impl KeyWindows {
             minimap_recenter: false,
             script_clicks: Vec::new(),
             script_map_targets: Vec::new(),
+            script_shows: Vec::new(),
+            pending_room_invite: None,
             minimap_small_position: None,
             cursed_weapon_ids: Vec::new(),
             cursed_find_pending: false,
@@ -817,8 +823,8 @@ impl KeyWindows {
         self.party_room_making.members.text_height = self.line_height;
         if self.party_room_making.interlude {
             let text = |id: u32| tables.sysstring.get(&id).cloned().unwrap_or_default();
-            self.party_room_making.header = text(party_room::INTERLUDE_HEADER_SYSSTRING);
             self.party_room_making.labels = party_room::INTERLUDE_LABEL_SYSSTRINGS.map(text);
+            self.party_room_making.header = tables.sysstring.get(&party_room::INTERLUDE_HEADER_SYSSTRING).cloned().unwrap_or_default();
         }
         let categories = killer_ui::debug_wnd::load_categories(&killer_ui::ini::parse_ini(&tables.debug_ini));
         self.debug = killer_ui::debug_wnd::DebugWnd::new(self.debug.list.rect.w, categories, tables.login_ini.debug_log);
@@ -1584,6 +1590,27 @@ impl KeyWindows {
 
     /// The chat's party matching button: closes the room list when it is open, otherwise asks for it (the window opens
     /// when the server's `PartyMatchList` arrives, as with the `partymatching` action).
+    /// Rm. Invite: opens the new-room popup for a room around the levels of both characters; its OK makes the room and
+    /// then invites `name` (`PartyMatchOutWaitListWnd.MakeRoomFirst`).
+    pub fn begin_room_invite(&mut self, desktop: &mut Desktop, name: String, target_level: i32, my_level: Option<i32>) {
+        const MAX_LEVEL: i32 = 80;
+        let mine = my_level.unwrap_or(target_level);
+        let (low, high) = (target_level.min(mine), target_level.max(mine));
+        self.party_room_making.set_data(&killer_ui::party_room::MakingData {
+            room_id: 0,
+            loot_type: 0,
+            location: 0,
+            title: self.party_match_title.clone(),
+            max_members: 12,
+            min_level: (low - 5).max(1),
+            max_level: (high + 5).min(MAX_LEVEL),
+        });
+        self.pending_room_invite = Some(name);
+        center_party_room_making(desktop);
+        set_visible(desktop, WindowId::PARTY_ROOM_MAKING, true);
+        desktop.bring_to_front(WindowId::PARTY_ROOM_MAKING);
+    }
+
     pub fn toggle_party_match(&mut self, desktop: &mut Desktop) {
         match desktop.window_mut(WindowId::PARTY_MATCH).filter(|window| window.visible) {
             Some(window) => window.visible = false,
@@ -4611,9 +4638,15 @@ impl KeyWindows {
                     loot_type: self.party_looting,
                     title: data.title,
                 });
+                if let Some(name) = self.pending_room_invite.take() {
+                    self.send(NetCommand::AskJoinPartyRoom { name });
+                }
                 set_visible(desktop, WindowId::PARTY_ROOM_MAKING, false);
             }
-            MakingHit::Cancel => set_visible(desktop, WindowId::PARTY_ROOM_MAKING, false),
+            MakingHit::Cancel => {
+                self.pending_room_invite = None;
+                set_visible(desktop, WindowId::PARTY_ROOM_MAKING, false);
+            }
             _ => {}
         }
     }
@@ -4652,6 +4685,10 @@ impl KeyWindows {
                 }
                 RoomAction::Oust { object_id } => self.send(NetCommand::OustFromPartyRoom { object_id }),
                 RoomAction::Invite { name, loot_type } => self.send(NetCommand::JoinParty { name, item_distribution: loot_type }),
+                RoomAction::WaitingList => {
+                    self.script_shows.push((ROOM_WAITING_LIST_WINDOW, WindowId::PARTY_ROOM));
+                    self.send(NetCommand::PartyWaitingList { page: 1, min_level: 1, max_level: 80, mode: 0 });
+                }
                 RoomAction::Dismiss { room_id } => self.send(NetCommand::DismissPartyRoom { room_id }),
                 RoomAction::Withdraw { room_id } => self.send(NetCommand::WithdrawPartyRoom { room_id }),
                 RoomAction::Say { text } => self.send(NetCommand::Say { text, kind: party_room::SAY_PARTY_ROOM, target: String::new() }),
@@ -4741,6 +4778,10 @@ impl KeyWindows {
             Action::RequestList { page, location, mode } => self.send(NetCommand::PartyMatchList { level: page, location, mode }),
             Action::Join { room_id, location } => self.send(NetCommand::JoinPartyRoomAt { room_id, location }),
             Action::Close => set_visible(desktop, WindowId::PARTY_MATCH, false),
+            Action::WaitingList => {
+                self.script_shows.push((WAITING_LIST_WINDOW, WindowId::PARTY_MATCH));
+                self.send(NetCommand::PartyWaitingList { page: 1, min_level: 1, max_level: 80, mode: 1 });
+            }
             Action::Minimize => self.minimized.minimize_match(desktop, self.sysstrings.get(&389).map(String::as_str).unwrap_or_default()),
             Action::CreateRoom => {
                 let (min_level, max_level) = killer_ui::party_match::create_levels(world.me.as_ref().map(|me| me.level));
@@ -6002,6 +6043,11 @@ fn quest_node(tables: Option<&DatTables>, quest_id: i32, cond: i32) -> Option<Qu
 
 /// The new-room popup opens in the middle of the screen (`MAKING_INITIAL_POSITION`: centred both ways), whatever size
 /// the desktop had when the window was made.
+/// The Interlude script window that lists the characters waiting for a party.
+pub const WAITING_LIST_WINDOW: &str = "PartyMatchOutWaitListWnd";
+/// The same list opened from the party room window.
+pub const ROOM_WAITING_LIST_WINDOW: &str = "PartyMatchWaitListWnd";
+
 fn center_party_room_making(desktop: &mut Desktop) {
     let (x, y) = party_room::making_default_position(desktop.size);
     if let Some(window) = desktop.window_mut(WindowId::PARTY_ROOM_MAKING) {

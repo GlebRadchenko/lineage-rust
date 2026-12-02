@@ -551,8 +551,9 @@ impl UiApi for ScriptHost {
     fn get_system_string(&self, id: i32) -> String {
         self.sysstrings.get(&u32::try_from(id).unwrap_or(0)).cloned().unwrap_or_default()
     }
-    fn get_system_message(&self, _id: i32) -> String {
-        String::new()
+    fn get_system_message(&self, id: i32) -> String {
+        let id = u32::try_from(id).unwrap_or(0);
+        self.tables.as_ref().and_then(|tables| tables.systemmsg.get(&id)).map(|message| message.text.clone()).unwrap_or_default()
     }
     fn make_full_system_msg(&self, _message: &str, _arg1: &str, _arg2: &str) -> String {
         String::new()
@@ -700,11 +701,12 @@ impl UiApi for ScriptHost {
     fn get_class_type(&self, _class_id: i32) -> String {
         String::new()
     }
-    fn get_class_str(&self, _class_id: i32) -> String {
-        String::new()
+    fn get_class_str(&self, class_id: i32) -> String {
+        let id = u32::try_from(class_id).unwrap_or(u32::MAX);
+        self.sysstrings.get(&killer_ui::detail_status::class_name_sysstring(id)).cloned().unwrap_or_default()
     }
-    fn get_class_icon_name(&self, _class_id: i32) -> String {
-        String::new()
+    fn get_class_icon_name(&self, class_id: i32) -> String {
+        killer_ui::class_icon::texture(class_id).unwrap_or_default().to_string()
     }
     fn get_user_rank_string(&self, _rank: i32) -> String {
         String::new()

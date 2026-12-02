@@ -229,6 +229,15 @@ pub struct Drawer {
 
 pub struct InterludeUi {
     pub drawer: Option<Drawer>,
+    /// Script windows that a native window opens beside itself in the classic HUD (the party matching waiting list).
+    pub extra_visible: Vec<String>,
+    /// The candidate the Rm. Invite button of the waiting list asked to invite: name and level (the native popup that
+    /// makes the room takes it from here).
+    pub invite_request: Option<(String, i32)>,
+    /// The edit box of a script window that has the keyboard: its whole name (`Window.Control`).
+    pub edit_focus: Option<String>,
+    /// The focused edit box has all its text selected (a click selects it; the next key replaces it).
+    pub edit_selected: bool,
     script: Script,
     pub generic: Vec<GenericWindow>,
     pub generic_drag: Option<(usize, i32, i32)>,
@@ -542,6 +551,10 @@ impl InterludeUi {
         Ok(InterludeUi {
             script,
             drawer: None,
+            extra_visible: Vec::new(),
+            invite_request: None,
+            edit_focus: None,
+            edit_selected: false,
             generic,
             generic_drag: None,
             list_drag: None,
@@ -850,13 +863,39 @@ impl InterludeUi {
     pub fn generic_shown(&self, index: usize) -> bool {
         self.generic.get(index).is_some_and(|entry| {
             entry.placed
-                && (self.enabled || self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name))
+                && (self.enabled || self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name) || self.extra_visible.contains(&entry.name))
                 && self.runtime.host.overlay.shown.get(&entry.name).copied().unwrap_or(false)
         })
     }
 
     pub fn scripts_on_screen(&self) -> bool {
-        self.enabled || self.drawer.is_some()
+        self.enabled || self.drawer.is_some() || !self.extra_visible.is_empty()
+    }
+
+    /// Shows a script window beside `owner` (its right edge, same top) in the classic HUD, and lets its script know.
+    pub fn show_beside(&mut self, name: &str, owner: Rect) {
+        self.runtime.load();
+        if !self.extra_visible.iter().any(|known| known == name) {
+            self.extra_visible.push(name.to_string());
+        }
+        self.place_beside(name, owner);
+        self.runtime.host.overlay.shown.insert(name.to_string(), true);
+        self.runtime.show(name);
+    }
+
+    /// Puts a script window against the right edge of `owner`, level with its top.
+    pub fn place_beside(&mut self, name: &str, owner: Rect) {
+        if let Some(entry) = self.generic.iter_mut().find(|entry| entry.name == name) {
+            entry.rect.x = owner.x + owner.w;
+            entry.rect.y = owner.y;
+            entry.placed = true;
+        }
+    }
+
+    pub fn hide_extra(&mut self, name: &str) {
+        self.extra_visible.retain(|known| known != name);
+        self.runtime.host.overlay.shown.insert(name.to_string(), false);
+        self.runtime.hide(name);
     }
 
     pub fn generic_at(&self, x: i32, y: i32) -> Option<usize> {
@@ -864,7 +903,7 @@ impl InterludeUi {
         (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
     }
 
-    pub fn mouse_down_generic(&mut self, index: usize, x: i32, y: i32) {
+    pub fn mouse_down_generic(&mut self, index: usize, x: i32, y: i32, double: bool) {
         let Some(entry) = self.generic.get(index) else { return };
         let name = entry.name.clone();
         let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
@@ -875,6 +914,15 @@ impl InterludeUi {
             return;
         }
         let hit = entry.layout.hit(window, &self.state, lx, ly).cloned();
+        self.edit_focus = None;
+        self.edit_selected = false;
+        if hit.is_none()
+            && let Some(edit) = entry.layout.hit_edit(window, &self.state, lx, ly).cloned()
+        {
+            self.edit_focus = Some(format!("{name}.{}", edit.name));
+            self.edit_selected = true;
+            return;
+        }
         if hit.is_none()
             && let Some(list) = entry.layout.hit_list(window, &self.state, lx, ly).cloned()
             && let Some(node) = xdat_view::node_at(window, &list.path)
@@ -888,6 +936,9 @@ impl InterludeUi {
             }
             if list_press(&mut self.runtime.host.controls, &names, &spec, list.rect, lx, ly).is_some() {
                 self.runtime.click_list(&name, leaf(&list.name));
+                if double {
+                    self.runtime.double_click_list(&name, leaf(&list.name));
+                }
             }
             return;
         }
@@ -896,8 +947,22 @@ impl InterludeUi {
         {
             match &node.kind {
                 Kind::Button(_) | Kind::EffectButton(_) | Kind::CheckBox(_) => {
+                    if name == crate::ui_keys::WAITING_LIST_WINDOW && hit.name == INVITE_BUTTON {
+                        // the script would open its own room window: the classic HUD makes the room with the native popup
+                        self.invite_request = selected_candidate(&self.runtime.host.controls, &name);
+                        return;
+                    }
+                    // a script disables a button by its whole name (the waiting list's Next on its last page)
+                    if self.runtime.host.overlay.disabled.get(&format!("{name}.{}", hit.name)).copied().unwrap_or(false) {
+                        return;
+                    }
                     self.state.pressed = Some(hit.name.clone());
                     self.runtime.click(&name, &hit.name);
+                    // the Close button of a window the classic HUD opened beside a native one hides it
+                    if hit.name == DRAWER_CLOSE_BUTTON && self.extra_visible.contains(&name) {
+                        self.hide_extra(&name);
+                        return;
+                    }
                     // the Close button of a drawer puts it away whatever its script does
                     let drawer = self.drawer.as_ref().is_some_and(|drawer| drawer.name == name && drawer.closing.is_none());
                     if drawer && hit.name == DRAWER_CLOSE_BUTTON && self.runtime.host.overlay.shown.get(&name).copied().unwrap_or(false) {
@@ -977,6 +1042,8 @@ impl InterludeUi {
     ) {
         let status = world.me.as_ref().map(|me| StatusView { regen: world.regen_fill.amount, ..crate::ui2d::status_view(me) });
         let mut data = WindowData {
+            edit_focus: self.edit_focus.as_deref(),
+            edit_selected: self.edit_selected,
             script: self.script,
             buff_size: self.buff_size,
             song_dance_row: self.song_dance_row,
@@ -1054,6 +1121,8 @@ impl InterludeUi {
         let detail = (id == WindowId::MAIN).then(|| crate::ui_keys::detail_status_view(world));
         minimap.town = zone_id.and_then(|id| self.town_maps.get(&id).cloned()).filter(|_| self.town_zoom);
         let data = WindowData {
+            edit_focus: self.edit_focus.as_deref(),
+            edit_selected: self.edit_selected,
             script: self.script,
             buff_size: self.buff_size,
             song_dance_row: self.song_dance_row,
@@ -1156,6 +1225,8 @@ pub fn buff_rows(script: Script, song_dance_row: bool, abnormal: &killer_ui::abn
 }
 
 struct WindowData<'a> {
+    edit_focus: Option<&'a str>,
+    edit_selected: bool,
     script: Script,
     buff_size: i32,
     song_dance_row: bool,
@@ -1311,6 +1382,17 @@ fn thumb_drag(
     list.top = ((wanted * (total - visible) + travel / 2) / travel) as usize;
 }
 
+/// The button of the waiting list that invites the selected candidate.
+const INVITE_BUTTON: &str = "PartyInviteButton";
+
+/// The selected row of the waiting list: the character's name and level.
+fn selected_candidate(controls: &crate::interlude_script::vm_host_controls::ControlState, window: &str) -> Option<(String, i32)> {
+    let list = controls.list_ctrl(&format!("{window}.WaitListCtrl"))?;
+    let record = list.get_selected()?;
+    let name = record.cells.first()?.text.clone();
+    (!name.is_empty()).then(|| (name, record.reserved_ints[0]))
+}
+
 /// The names a script may know a list by, as `WindowData::script_names` lists them for the painter.
 fn script_list_names(window: &str, key: &str) -> Vec<String> {
     let mut names = vec![key.to_string()];
@@ -1434,9 +1516,28 @@ impl Data for WindowData<'_> {
         if CHAT_WINDOWS.get(self.chat_tab) == Some(&leaf(key)) { self.chat_scroll as i32 } else { 0 }
     }
 
+    fn edit_selected(&self, key: &str) -> bool {
+        self.edit_selected && self.edit_focus.is_some_and(|focus| !self.window.is_empty() && focus == format!("{}.{}", self.window, key))
+    }
+
     fn text(&self, key: &str) -> Option<String> {
         if let Some(text) = self.overlay.text(key) {
             return Some(text.to_string());
+        }
+        // a script names a control of its own window by the whole path, the painter by the control
+        if !self.window.is_empty() {
+            let full = format!("{}.{}", self.window, key);
+            if let Some(text) = self.overlay.text(&full) {
+                return Some(text.to_string());
+            }
+            // the text of an edit box a script filled (`SetString`), with a caret while it has the keyboard
+            if let Some(edit) = self.controls.edit(&full) {
+                let caret = if self.edit_focus == Some(full.as_str()) { "|" } else { "" };
+                return Some(format!("{}{caret}", edit.text));
+            }
+            if self.edit_focus == Some(full.as_str()) {
+                return Some("|".to_string());
+            }
         }
         if let Some((index, ctrl)) = party_member(key) {
             return match ctrl {
@@ -1651,6 +1752,17 @@ mod tests {
     }
 
     #[test]
+    fn rm_invite_takes_the_selected_candidate_of_the_waiting_list() {
+        use crate::interlude_script::vm_host_controls::{ListData, ListRecord};
+        let mut controls = crate::interlude_script::vm_host_controls::ControlState::default();
+        let list = controls.list_ctrls.entry("PartyMatchOutWaitListWnd.WaitListCtrl".to_string()).or_default();
+        list.records = vec![ListRecord { cells: vec![ListData { text: "Roien".into(), ..Default::default() }], reserved_ints: [40, 0, 0], ..Default::default() }];
+        assert_eq!(selected_candidate(&controls, "PartyMatchOutWaitListWnd"), None);
+        controls.list_ctrls.get_mut("PartyMatchOutWaitListWnd.WaitListCtrl").unwrap().selected = Some(0);
+        assert_eq!(selected_candidate(&controls, "PartyMatchOutWaitListWnd"), Some(("Roien".to_string(), 40)));
+    }
+
+    #[test]
     fn pressing_a_list_row_selects_it_and_the_scroll_column_moves_the_top_row() {
         let (mut controls, spec) = (list_controls(30), quest_spec());
         let names = script_list_names("GuideWnd", "QuestTab.QuestListCtrl");
@@ -1776,6 +1888,8 @@ mod tests {
         let abnormal = killer_ui::abnormal::AbnormalView::default();
         let controls = crate::interlude_script::vm_host_controls::ControlState::default();
         let data = WindowData {
+            edit_focus: None,
+            edit_selected: false,
             song_dance_row: false,
             minimap: MinimapState::default(),
             buff_size: 24,

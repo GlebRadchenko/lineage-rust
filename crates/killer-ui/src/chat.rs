@@ -168,8 +168,10 @@ pub const MESSENGER_TOOLTIP_SYSSTRING: u32 = 0x380;
 pub const PARTY_MATCH_RECT: Rect = Rect::new(5, -20, 15, 15);
 pub const INTERLUDE_OPTION_RECT: Rect = Rect::new(5, -58, 15, 15);
 pub const INTERLUDE_SCROLL_SHORTEN: i32 = 19;
-pub const PARTY_MATCH_ICON: &str = "L2UI_CH3.ChatWnd.partymatchicon";
-pub const PARTY_MATCH_ICON_SIZE: i32 = 32;
+pub const PARTY_MATCH_ICON: &str = "L2UI_CH3.ChatWnd.PartyMatchButton";
+pub const PARTY_MATCH_ICON_DOWN: &str = "L2UI_CH3.ChatWnd.PartyMatchButton_Down";
+/// "Looking for Party"; the original draws no tooltip text of its own for the button.
+pub const PARTY_MATCH_TOOLTIP_SYSSTRING: u32 = 541;
 pub const MESSENGER_NORMAL: &str = "L2UI_CH3.Msn.chatting_msn5";
 pub const MESSENGER_DOWN: &str = "L2UI_CH3.Msn.chatting_msn5_down";
 pub const FILTER_PANEL_POS: (i32, i32) = (0, -191);
@@ -570,6 +572,7 @@ pub struct ChatView {
     pub filter_cancel: String,
     pub option_tooltip: String,
     pub messenger_tooltip: String,
+    pub party_match_tooltip: String,
     pub pressed: Option<FilterHit>,
     pub resize_accumulator: i32,
     pub size_frame: ResizeFrame,
@@ -612,6 +615,7 @@ impl ChatView {
             filter_cancel: "Cancel".to_string(),
             option_tooltip: String::new(),
             messenger_tooltip: String::new(),
+            party_match_tooltip: String::new(),
             pressed: None,
             resize_accumulator: 0,
             size_frame: ResizeFrame::new(
@@ -1155,7 +1159,7 @@ impl ChatView {
         let messenger = self.messenger_rect();
         list.draw_texture(x + messenger.x, y + messenger.y, messenger.w, messenger.h, 0, 0, messenger.w, messenger.h, MESSENGER_NORMAL, 1.0);
         if let Some(party) = self.party_match_rect() {
-            list.draw_texture(x + party.x, y + party.y, party.w, party.h, 0, 0, PARTY_MATCH_ICON_SIZE, PARTY_MATCH_ICON_SIZE, PARTY_MATCH_ICON, 1.0);
+            list.draw_texture(x + party.x, y + party.y, party.w, party.h, 0, 0, party.w, party.h, PARTY_MATCH_ICON, 1.0);
         }
 
         let empty = self.detached[self.active_tab.min(4)];

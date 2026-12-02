@@ -2269,6 +2269,16 @@ impl GameUi {
             Vec::new()
         };
         let map_rect = self.desktop.window(WindowId::MAP_COVER).filter(|window| window.visible).map(|window| window.rect);
+        let mut classic_requests = Vec::new();
+        let mut chat_strings = Vec::new();
+        if let Some((name, level)) = self.interlude.as_mut().and_then(|interlude| interlude.invite_request.take()) {
+            self.keys.begin_room_invite(&mut self.desktop, name, level, world.me.as_ref().map(|me| me.level));
+        }
+        for (name, owner) in std::mem::take(&mut self.keys.script_shows) {
+            if let (Some(interlude), Some(rect)) = (self.interlude.as_mut(), self.desktop.window(owner).map(|window| window.rect)) {
+                interlude.show_beside(name, rect);
+            }
+        }
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled) {
             interlude.sync(world);
             for (window, button) in script_clicks {
@@ -2295,7 +2305,7 @@ impl GameUi {
                 self.script_natives_reported = interlude.runtime.host.unhandled_natives.len();
             }
             self.apply_script_events(pending);
-        } else if let Some(interlude) = self.interlude.as_mut().filter(|interlude| !script_clicks.is_empty() || interlude.drawer.is_some()) {
+        } else if let Some(interlude) = self.interlude.as_mut().filter(|interlude| !script_clicks.is_empty() || interlude.drawer.is_some() || !interlude.extra_visible.is_empty()) {
             // classic HUD: the script runs only for its drawer; only its sounds and the raid record are kept
             interlude.runtime.load();
             interlude.sync(world);
@@ -2322,6 +2332,12 @@ impl GameUi {
                     crate::interlude_script::host_impl::HostEvent::Request(crate::interlude_script::host_impl::ScriptRequest::RaidRecord) => {
                         raid_record = true;
                     }
+                    crate::interlude_script::host_impl::HostEvent::Request(request) => classic_requests.push(request),
+                    crate::interlude_script::host_impl::HostEvent::ExecuteEvent(crate::interlude_script::vm_host_script::EVENT_SET_CHAT_STRING, param) => {
+                        if let Some(text) = crate::interlude_script::parse_string(&param, "String") {
+                            chat_strings.push(text);
+                        }
+                    }
                     other => minimap_events.push(other),
                 }
             }
@@ -2332,6 +2348,15 @@ impl GameUi {
                 interlude.script_event(crate::ui_interlude::EVENT_RAID_RECORD, crate::ui_interlude::EMPTY_RAID_RECORD);
             }
         }
+        for request in classic_requests {
+            self.apply_script_request(request);
+        }
+        for text in chat_strings {
+            // a script puts text in the chat line (the Whisper button of the waiting list: `\"Name `)
+            self.chat.input = killer_ui::chat::TextInput::new(&text);
+            self.chat.focused = true;
+        }
+        self.glue_waiting_list();
         self.sync_fishing(world, tables);
         if let Some(runtime) = &self.option_game_runtime {
             self.keys.party_looting = runtime.console_looting;
@@ -2350,9 +2375,24 @@ impl GameUi {
     }
 
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
-        let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled) else { return };
+        use crate::interlude_script::events::{EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START};
+        // the classic HUD runs scripts only for what it opens beside its own windows: the waiting list takes just its events
+        let waiting_list = matches!(event_id, EVENT_PARTY_WAIT_LIST_START | EVENT_PARTY_WAIT_LIST);
+        let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled || (waiting_list && !interlude.extra_visible.is_empty())) else { return };
         let pending = interlude.script_event(event_id, param);
         self.apply_script_events(pending);
+    }
+
+    /// The waiting list window stays against the party matching window and goes away with it.
+    fn glue_waiting_list(&mut self) {
+        for (name, owner) in [(crate::ui_keys::WAITING_LIST_WINDOW, WindowId::PARTY_MATCH), (crate::ui_keys::ROOM_WAITING_LIST_WINDOW, WindowId::PARTY_ROOM)] {
+            let owner = self.desktop.window(owner).filter(|window| window.visible).map(|window| window.rect);
+            let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.extra_visible.iter().any(|known| known == name)) else { continue };
+            match owner {
+                Some(rect) => interlude.place_beside(name, rect),
+                None => interlude.hide_extra(name),
+            }
+        }
     }
 
     fn apply_script_events(&mut self, pending: Vec<crate::interlude_script::host_impl::HostEvent>) {
@@ -2469,7 +2509,14 @@ impl GameUi {
             ScriptRequest::OlympiadMatchList => NetCommand::OlympiadMatchList,
             ScriptRequest::OlympiadObserverEnd => NetCommand::OlympiadObserverEnd,
             ScriptRequest::WriteHeroWords { words } => NetCommand::WriteHeroWords { words },
-            ScriptRequest::PartyMatchWaitList { page: _, min_level, max_level: _, room_type } => NetCommand::PartyMatchList { level: min_level, location: 0, mode: room_type },
+            ScriptRequest::PartyMatchWaitList { page, min_level, max_level, room_type } => NetCommand::PartyWaitingList { page, min_level, max_level, mode: room_type },
+            ScriptRequest::AddTradeItem { server_id, num } => NetCommand::AddTradeItem { trade_id: killer_ui::trade::TRADE_ID, object_id: server_id, count: num },
+            ScriptRequest::CursedWeaponList => NetCommand::CursedWeaponList,
+            ScriptRequest::CursedWeaponLocation => NetCommand::CursedWeaponLocation,
+            ScriptRequest::OpenPartyMatch => NetCommand::PartyMatchList { level: 1, location: -1, mode: 1 },
+            ScriptRequest::PartyRoomList { page, location_filter, level_filter } => NetCommand::PartyMatchList { level: page, location: location_filter, mode: level_filter },
+            ScriptRequest::AskJoinPartyRoom { name } => NetCommand::AskJoinPartyRoom { name },
+            ScriptRequest::ExitPartyMatchingWaitingRoom => NetCommand::ExitPartyWaiting,
             ScriptRequest::JoinPartyRoom { room_number } => NetCommand::JoinPartyRoom { room_id: room_number },
             ScriptRequest::ManagePartyRoom { room_number, max_members, min_level, max_level, title } => NetCommand::ManagePartyRoom { room_id: room_number, max_members, min_level, max_level, loot_type: self.keys.party_looting, title },
             ScriptRequest::DismissPartyRoom { room_number } => NetCommand::DismissPartyRoom { room_id: room_number },
@@ -3231,6 +3278,7 @@ impl GameUi {
             (&mut self.chat.filter_cancel, killer_ui::chat::FILTER_CANCEL_SYSSTRING),
             (&mut self.chat.option_tooltip, killer_ui::chat::OPTION_TOOLTIP_SYSSTRING),
             (&mut self.chat.messenger_tooltip, killer_ui::chat::MESSENGER_TOOLTIP_SYSSTRING),
+            (&mut self.chat.party_match_tooltip, killer_ui::chat::PARTY_MATCH_TOOLTIP_SYSSTRING),
         ] {
             if let Some(text) = tables.sysstring.get(&id) {
                 *slot = text.clone();
@@ -3269,10 +3317,20 @@ impl GameUi {
     }
 
     fn press(&mut self, x: i32, y: i32, now: Instant, world: &World) -> bool {
-        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
-            && let Some(index) = interlude.generic_at(x, y)
+        let over_script_window = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()).and_then(|interlude| interlude.generic_at(x, y));
+        if over_script_window.is_none()
+            && let Some(interlude) = self.interlude.as_mut()
         {
-            interlude.mouse_down_generic(index, x, y);
+            interlude.edit_focus = None;
+        }
+        let double = over_script_window.is_some() && self.take_double_click(x, y, now);
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
+            && let Some(index) = over_script_window
+        {
+            interlude.mouse_down_generic(index, x, y, double);
+            if interlude.edit_focus.is_some() {
+                self.chat.focused = false;
+            }
             if interlude.enabled {
                 let pending = interlude.runtime.drain();
                 self.apply_script_events(pending);
@@ -3965,6 +4023,13 @@ impl GameUi {
         {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name: self.chat.messenger_tooltip.clone(), ..Default::default() });
         }
+        if let Some((WindowId::CHAT, lx, ly)) = over
+            && self.shortcut.modern.is_none()
+            && self.chat.party_match_rect().is_some_and(|rect| rect.contains(lx, ly))
+            && !self.chat.party_match_tooltip.is_empty()
+        {
+            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name: self.chat.party_match_tooltip.clone(), ..Default::default() });
+        }
         if let Some((WindowId::PARTY_STATUS, lx, ly)) = over
             && let Some(window) = self.desktop.window(WindowId::PARTY_STATUS)
             && self.party_cache.leader_icon_at(lx, ly, window.rect.w, &self.small)
@@ -4518,7 +4583,35 @@ impl GameUi {
         self.chat.focused = false;
     }
 
+    /// The keyboard of an edit box of a script window (the level range of the waiting list): characters are added to its
+    /// text, Backspace takes one off, Enter and Escape let go.
+    fn script_edit_key(&mut self, key: InputKey) -> Option<KeyAction> {
+        let interlude = self.interlude.as_mut()?;
+        let name = interlude.edit_focus.clone()?;
+        let selected = std::mem::take(&mut interlude.edit_selected);
+        match key {
+            InputKey::Char(c) if !c.is_control() => {
+                let host = &mut interlude.runtime.host;
+                if selected {
+                    host.control_edit_clear(&name);
+                }
+                let room = host.controls.edit(&name).is_none_or(|edit| edit.max_length <= 0 || (edit.text.chars().count() as i32) < edit.max_length);
+                if room {
+                    host.control_edit_add(&name, &c.to_string());
+                }
+            }
+            InputKey::Backspace if selected => interlude.runtime.host.control_edit_clear(&name),
+            InputKey::Backspace => interlude.runtime.host.control_edit_backspace(&name),
+            InputKey::Enter | InputKey::Escape => interlude.edit_focus = None,
+            _ => interlude.edit_selected = selected,
+        }
+        Some(KeyAction::Consumed)
+    }
+
     pub fn field_key(&mut self, key: InputKey) -> Option<KeyAction> {
+        if let Some(action) = self.script_edit_key(key) {
+            return Some(action);
+        }
         if let Some(dialog) = self.dialog.as_mut() {
             if key == InputKey::Enter {
                 let accept = dialog.view.enter_button() == DialogButton::First;
@@ -6437,6 +6530,20 @@ pub(crate) mod tests {
         world.death = None;
         ui.show_pet_window(&world_views(&world, Some(&tables), Instant::now()));
         assert!(!ui.desktop.window(WindowId::RESTART_MENU).unwrap().visible);
+    }
+
+    #[test]
+    fn rm_invite_opens_the_new_room_popup_around_both_levels_and_remembers_the_invited() {
+        let mut ui = game_ui((1280, 720));
+        ui.keys.begin_room_invite(&mut ui.desktop, "Roien".into(), 40, Some(60));
+        let data = ui.keys.party_room_making.data();
+        assert_eq!((data.min_level, data.max_level, data.max_members), (35, 65, 12));
+        assert_eq!(ui.keys.pending_room_invite.as_deref(), Some("Roien"));
+        assert!(ui.desktop.window(WindowId::PARTY_ROOM_MAKING).unwrap().visible);
+        // a low and a high character stay inside 1..=80
+        ui.keys.begin_room_invite(&mut ui.desktop, "Ab".into(), 2, Some(79));
+        let data = ui.keys.party_room_making.data();
+        assert_eq!((data.min_level, data.max_level), (1, killer_ui::party_room::max_room_level()));
     }
 
     #[test]

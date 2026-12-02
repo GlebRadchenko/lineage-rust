@@ -32,11 +32,17 @@ pub struct Cell {
     pub equipped: bool,
 }
 
+const EDIT_TEXT_INSET: i32 = 4;
+
 pub trait Data {
     fn text(&self, ctrl: &str) -> Option<String>;
     fn sysstring(&self, id: i32) -> Option<String>;
     fn items(&self, ctrl: &str) -> Vec<Cell>;
     fn hidden(&self, _ctrl: &str) -> bool {
+        false
+    }
+    /// Whether the whole text of an edit box is selected (typing replaces it).
+    fn edit_selected(&self, _ctrl: &str) -> bool {
         false
     }
     fn has_texture(&self, _file: &str) -> bool {
@@ -343,6 +349,9 @@ pub fn paint_bar(list: &mut DrawList, has_texture: &dyn Fn(&str) -> bool, rect: 
     }
 }
 
+/// Text boxes narrower than this do not clip their text.
+const MIN_CLIPPING_TEXT_BOX: i32 = 20;
+
 fn clip(list: &mut DrawList, start: usize, rect: Rect) {
     if rect.w > 0 && rect.h > 0 {
         list.clip_from(start, rect);
@@ -495,6 +504,36 @@ pub fn layout_sized(window: &Window, size: (i32, i32)) -> Layout {
     Layout { window: window.base.name.clone(), size, placed, unsupported }
 }
 
+/// The rectangle a node's anchor is measured against: the parent, the window itself, or another control named by
+/// `ctrl` (`Window.Control` or just the control). The control may come later among the siblings, so it is laid out on
+/// the spot (a chain of references is followed a few steps).
+#[allow(clippy::too_many_arguments)]
+fn anchor_reference(node: &Node, siblings: &[Node], parent: Rect, client: (i32, i32), root: Rect, window: &str, placed: &[Placed], depth: u8) -> Rect {
+    let Some(ctrl) = node.base.anchor.as_ref().map(|anchor| anchor.ctrl.as_str()) else { return parent };
+    if ctrl.is_empty() {
+        return parent;
+    }
+    if ctrl == window {
+        return root;
+    }
+    let leaf = ctrl.rsplit('.').next().unwrap_or(ctrl);
+    if let Some(found) = placed.iter().rev().find(|p| p.name == ctrl || p.name == leaf) {
+        return found.rect;
+    }
+    if depth >= 4 {
+        return parent;
+    }
+    match siblings.iter().find(|sibling| sibling.base.name == leaf && !std::ptr::eq(*sibling, node)) {
+        Some(target) => {
+            let size = target.base.size.as_ref().map_or((0, 0), |size| window_size(size, client));
+            let reference = anchor_reference(target, siblings, parent, client, root, window, placed, depth + 1);
+            let (x, y) = place(target.base.anchor.as_ref(), reference, size);
+            Rect::new(x, y, size.0, size.1)
+        }
+        None => parent,
+    }
+}
+
 fn walk(
     nodes: &[Node],
     parent: Rect,
@@ -506,11 +545,7 @@ fn walk(
 ) {
     for (index, node) in nodes.iter().enumerate() {
         let size = node.base.size.as_ref().map_or((0, 0), |size| window_size(size, client));
-        let reference = match node.base.anchor.as_ref().map(|anchor| anchor.ctrl.as_str()) {
-            Some("") | None => parent,
-            Some(ctrl) if ctrl == window => root,
-            Some(ctrl) => placed.iter().rev().find(|p| p.name == ctrl).map_or(parent, |p| p.rect),
-        };
+        let reference = anchor_reference(node, nodes, parent, client, root, window, placed, 0);
         let (x, y) = place(node.base.anchor.as_ref(), reference, size);
         let rect = Rect::new(x, y, size.0, size.1);
         path.push(index);
@@ -561,6 +596,12 @@ impl Layout {
 }
 
 impl Layout {
+    /// The edit box under a point (`hit` leaves them out too): pressing it puts the keyboard in it.
+    pub fn hit_edit(&self, window: &Window, state: &State, x: i32, y: i32) -> Option<&Placed> {
+        let hidden = self.hidden_paths(window, state);
+        self.placed.iter().rev().filter(|p| !hidden.iter().any(|h| p.path.starts_with(h))).find(|p| p.class == "EditBox" && p.rect.contains(x, y))
+    }
+
     /// The list control under a point: `hit` leaves lists out, a list is pressed only when no button covers the point.
     pub fn hit_list(&self, window: &Window, state: &State, x: i32, y: i32) -> Option<&Placed> {
         let hidden = self.hidden_paths(window, state);
@@ -1018,7 +1059,11 @@ pub fn paint(
                         }
                     }
                 }
-                clip(list, start, rect);
+                // a text box a few pixels wide (the page counter of the waiting list is 10) only anchors its text, which
+                // runs past the box; a real box clips
+                if rect.w >= MIN_CLIPPING_TEXT_BOX {
+                    clip(list, start, rect);
+                }
             }
             Kind::ItemWindow(item) => {
                 let cells: Vec<Option<crate::xdat_paint_items::ItemCell>> = data
@@ -1327,7 +1372,12 @@ pub fn paint(
                 }
                 if let Some(text) = data.text(&key).filter(|text| !text.is_empty()) {
                     let shown = if edit.kind == EditKind::Password { "*".repeat(text.chars().count()) } else { text };
-                    list.draw_text(rect.x + 2, rect.y + 2, Argb(0xFFDCDCDC), &shown, font);
+                    let text_x = rect.x + EDIT_TEXT_INSET;
+                    if data.edit_selected(&key) {
+                        let width = (font.measure(shown.trim_end_matches('|')) as i32).min(rect.w - 2 * EDIT_TEXT_INSET);
+                        list.draw_fill(text_x - 1, rect.y + 2, width + 2, (rect.h - 4).max(1), Argb(0xC02A5FC8));
+                    }
+                    list.draw_text(text_x, rect.y + 2, Argb(0xFFDCDCDC), &shown, font);
                 }
                 clip(list, start, rect);
             }

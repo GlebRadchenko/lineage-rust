@@ -5,6 +5,8 @@ use crate::window::{Rect, WindowId};
 
 pub const SIZE: i32 = 32;
 pub const PARTY_MATCH_TEXTURE: &str = "L2UI_CH3.PartyMatchWnd.PartyMatchIcon";
+/// The plate of a tooltip in a client that lacks the `NWindow.ChatBack` texture.
+pub const TOOLTIP_FILL: crate::color::Argb = crate::color::Argb(0xE000_0000);
 pub const TOOLTIP_BACKGROUND: &str = crate::party_match::ICON.texture_str(0x218);
 pub const BLINK_TIMER_ID: u32 = 0xfff001;
 pub const BLINK_TIMER_MS: u32 = 500;
@@ -169,7 +171,13 @@ impl IconView {
             return;
         };
         let mut body = DrawList { capture_text: list.capture_text, transparent: list.transparent, ..Default::default() };
-        body.draw_texture(rect.x, rect.y, rect.w, rect.h, 0, 0, 32, 32, TOOLTIP_BACKGROUND, 1.0);
+        if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) {
+            // the Interlude client has no `NWindow.ChatBack` (it drew magenta): its tooltip is a near-black plate, which
+            // hardly shows on a dark scene and is plain on a light one
+            body.draw_fill(rect.x, rect.y, rect.w, rect.h, TOOLTIP_FILL);
+        } else {
+            body.draw_texture(rect.x, rect.y, rect.w, rect.h, 0, 0, 32, 32, TOOLTIP_BACKGROUND, 1.0);
+        }
         body.draw_text(rect.x, rect.y, TEXT, &self.title, font);
         list.append_clipped(body, rect);
     }

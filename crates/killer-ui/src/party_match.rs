@@ -171,6 +171,7 @@ pub enum Hit {
     WaitingList,
 }
 
+#[cfg(test)]
 const BUTTON_HITS: [Hit; 5] = [Hit::Previous, Hit::Next, Hit::Search, Hit::Create, Hit::Join];
 
 fn button_label(labels: &Labels, hit: Hit) -> &str {
@@ -194,16 +195,17 @@ pub enum Action {
     RequestList { page: i32, location: i32, mode: i32 },
     Join { room_id: i32, location: i32 },
     CreateRoom,
+    WaitingList,
     Close,
     Minimize,
 }
 
 pub fn create_levels(level: Option<i32>) -> (i32, i32) {
     match level {
-        None => (1, 78),
+        None => (1, crate::party_room::max_room_level()),
         Some(level) if level <= 5 => (1, level.wrapping_add(5)),
-        Some(level) if level <= 73 => (level - 5, level + 5),
-        Some(level) => (level - 5, 78),
+        Some(level) if level <= crate::party_room::max_room_level() - 5 => (level - 5, level + 5),
+        Some(level) => (level - 5, crate::party_room::max_room_level()),
     }
 }
 
@@ -324,6 +326,7 @@ impl MatchView {
             Hit::Close => Action::Close,
             Hit::Minimize => Action::Minimize,
             Hit::Create => Action::CreateRoom,
+            Hit::WaitingList => Action::WaitingList,
             Hit::Previous | Hit::Next | Hit::Search => Action::RequestList {
                 page: match hit {
                     Hit::Previous if self.page > 1 => self.page - 1,

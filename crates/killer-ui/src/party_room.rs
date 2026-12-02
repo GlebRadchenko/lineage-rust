@@ -56,6 +56,11 @@ pub const C4_FIELDS: FieldRects = FieldRects { title: TITLE_RECT, members: MEMBE
 pub const INTERLUDE_FIELDS: FieldRects =
     FieldRects { title: INTERLUDE_TITLE_RECT, members: INTERLUDE_MEMBERS_RECT, min_level: INTERLUDE_MIN_LEVEL_RECT, max_level: INTERLUDE_MAX_LEVEL_RECT };
 
+/// The highest level a party room can ask for: 78 in C4, 80 in Interlude.
+pub fn max_room_level() -> i32 {
+    if interlude_popup() { 80 } else { 78 }
+}
+
 fn interlude_popup() -> bool {
     l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude)
 }
@@ -113,7 +118,7 @@ impl MakingView {
             title: TextInput::default(),
             members: crate::combo::ComboBox::new(fields.members, (2..=12).map(|count| count.to_string()).collect(), 13),
             min_level: TextInput::new("1"),
-            max_level: TextInput::new("78"),
+            max_level: TextInput::new(&max_room_level().to_string()),
             labels,
             header: String::new(),
             fields,
@@ -198,8 +203,9 @@ impl MakingView {
     }
 
     pub fn data(&self) -> MakingData {
-        let min_level = self.number(&self.min_level).clamp(1, 78);
-        let max_level = if self.max_level.text.is_empty() { 78 } else { self.number(&self.max_level).clamp(min_level, 78) };
+        let top = max_room_level();
+        let min_level = self.number(&self.min_level).clamp(1, top);
+        let max_level = if self.max_level.text.is_empty() { top } else { self.number(&self.max_level).clamp(min_level, top) };
         MakingData {
             room_id: self.room_id,
             loot_type: self.loot_type,
@@ -567,6 +573,7 @@ pub enum RoomHit {
     Ban,
     Invite,
     Leave,
+    WaitingList,
 }
 
 const BUTTON_HITS: [RoomHit; 4] = [RoomHit::Manage, RoomHit::Ban, RoomHit::Invite, RoomHit::Leave];
@@ -582,6 +589,8 @@ pub enum RoomAction {
     Bypass(String),
     Hide,
     Minimize,
+    /// The Waiting List button (Interlude): show the characters waiting for a party.
+    WaitingList,
 }
 
 #[derive(Debug, Clone)]
@@ -774,6 +783,9 @@ impl PartyRoomView {
                 return Some(BUTTON_HITS[index]);
             }
         }
+        if self.waiting_button.as_ref().is_some_and(|button| button.enabled && button.contains(x, y)) {
+            return Some(RoomHit::WaitingList);
+        }
         if self.edit.rect.contains(x, y) {
             return Some(RoomHit::Edit);
         }
@@ -839,6 +851,7 @@ impl PartyRoomView {
         }
         match pressed {
             RoomHit::Minimize => vec![RoomAction::Minimize],
+            RoomHit::WaitingList => vec![RoomAction::WaitingList],
             RoomHit::Close | RoomHit::Leave => self.close_actions(),
             RoomHit::Manage => vec![RoomAction::Manage {
                 room_id: self.info.room_id,
@@ -941,7 +954,7 @@ impl PartyRoomView {
             button.paint(list, x, y, self.pressed == Some(BUTTON_HITS[index]), font);
         }
         if let Some(button) = &self.waiting_button {
-            button.paint(list, x, y, false, font);
+            button.paint(list, x, y, self.pressed == Some(RoomHit::WaitingList), font);
         }
     }
 

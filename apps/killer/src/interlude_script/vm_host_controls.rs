@@ -280,7 +280,8 @@ impl ListCtrlState {
                             .collect(),
                         texture: (!data.texture.is_empty())
                             .then(|| (data.texture.clone(), data.texture_width, data.texture_height)),
-                        show_text: true,
+                        // a cell with its own texture (the class icon of a waiting list) shows it instead of its text
+                        show_text: data.texture.is_empty(),
                     })
                     .collect()
             })

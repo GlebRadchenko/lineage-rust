@@ -847,6 +847,40 @@ pub fn request_dismiss_party_room(room_id: i32, unknown: i32) -> Vec<u8> {
     w.into_bytes()
 }
 
+pub const EX_ASK_JOIN_PARTY_ROOM_REQUEST: u16 = 0x14;
+pub const EX_ANSWER_JOIN_PARTY_ROOM: u16 = 0x15;
+pub const EX_LIST_PARTY_MATCHING_WAITING_ROOM_REQUEST: u16 = 0x16;
+pub const EX_EXIT_PARTY_MATCHING_WAITING_ROOM: u16 = 0x17;
+
+/// `RequestListPartyMatchingWaitingRoom`: one page of the characters waiting for a party (`mode` 1) within a level range.
+pub fn request_list_party_matching_waiting_room(page: i32, min_level: i32, max_level: i32, mode: i32) -> Vec<u8> {
+    let mut w = extended(EX_LIST_PARTY_MATCHING_WAITING_ROOM_REQUEST);
+    w.write_d(page);
+    w.write_d(min_level);
+    w.write_d(max_level);
+    w.write_d(mode);
+    w.into_bytes()
+}
+
+/// `RequestAskJoinPartyRoom`: invite the named character to the party room.
+pub fn request_ask_join_party_room(name: &str) -> Vec<u8> {
+    let mut w = extended(EX_ASK_JOIN_PARTY_ROOM_REQUEST);
+    w.write_s(name);
+    w.into_bytes()
+}
+
+/// `AnswerJoinPartyRoom`: the answer to an invitation to a party room.
+pub fn answer_join_party_room(accept: bool) -> Vec<u8> {
+    let mut w = extended(EX_ANSWER_JOIN_PARTY_ROOM);
+    w.write_d(i32::from(accept));
+    w.into_bytes()
+}
+
+/// `RequestExitPartyMatchingWaitingRoom`: leave the waiting list.
+pub fn request_exit_party_matching_waiting_room() -> Vec<u8> {
+    extended(EX_EXIT_PARTY_MATCHING_WAITING_ROOM).into_bytes()
+}
+
 pub fn request_withdraw_party_room(room_id: i32, unknown: i32) -> Vec<u8> {
     let mut w = extended(EX_WITHDRAW_PARTY_ROOM);
     w.write_d(room_id);
@@ -964,6 +998,16 @@ pub fn request_ex_set_pledge_crest_large(data: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn party_waiting_list_requests_match_the_server_readers() {
+        assert_eq!(request_list_party_matching_waiting_room(1, 1, 80, 1), [0xd0, 0x16, 0, 1, 0, 0, 0, 1, 0, 0, 0, 80, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(request_exit_party_matching_waiting_room(), [0xd0, 0x17, 0]);
+        assert_eq!(answer_join_party_room(true), [0xd0, 0x15, 0, 1, 0, 0, 0]);
+        let invite = request_ask_join_party_room("Ab");
+        assert_eq!(&invite[..3], [0xd0, 0x14, 0]);
+        assert_eq!(&invite[3..], [b'A', 0, b'b', 0, 0, 0]);
+    }
+
     use super::*;
 
     fn ds(op: u8, values: &[i32]) -> Vec<u8> {

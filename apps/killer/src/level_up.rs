@@ -9,6 +9,8 @@ use killer_world::World;
 use std::time::Duration;
 
 pub const EFFECT_CLASS: &str = "LineageEffect.e_u544_levelup_ca";
+/// `SocialAction` 17, sent when a character takes up a cursed weapon: the `e_u540` family (Akamanah, Zariche) is its.
+pub const CURSED_WEAPON_CLASS: &str = "LineageEffect.e_u540_levelup";
 pub const SOUND: &str = "SkillSound.levelup";
 const SOUND_VOLUME: f32 = 250.0;
 const SOUND_RADIUS: f32 = 40.0;
@@ -34,9 +36,15 @@ impl LevelUpEffects {
             }
             keep
         });
-        for id in world.effects.take_level_ups() {
+        for (id, action) in world.effects.take_social_effects() {
+            let (class, sound) = match action {
+                killer_world::world::SOCIAL_CURSED_WEAPON => (CURSED_WEAPON_CLASS, None),
+                _ => (EFFECT_CLASS, Some(SOUND)),
+            };
             let Some(entity) = world.me.as_ref().filter(|me| me.object_id == id).or_else(|| world.entities.get(&id)) else { continue };
-            cache.push_sound_plan(SoundPlan { actor: id, name: SOUND.to_owned(), position: entity.position, volume: SOUND_VOLUME * VOLUME_SCALE, radius: SOUND_RADIUS, skip_if_playing: false });
+            if let Some(sound) = sound {
+                cache.push_sound_plan(SoundPlan { actor: id, name: sound.to_owned(), position: entity.position, volume: SOUND_VOLUME * VOLUME_SCALE, radius: SOUND_RADIUS, skip_if_playing: false });
+            }
             if self.missing {
                 continue;
             }
@@ -44,12 +52,12 @@ impl LevelUpEffects {
             if cache.get(key).is_none() {
                 continue;
             }
-            if client.emitter_class(EFFECT_CLASS).is_none() {
-                log::warn!("efeito de level up {EFFECT_CLASS}: classe ausente no cliente");
+            if client.emitter_class(class).is_none() {
+                log::warn!("efeito de social action {class}: classe ausente no cliente");
                 self.missing = true;
                 continue;
             }
-            self.active.push((cache.spawn_owner_effect(id, key, EFFECT_CLASS), now));
+            self.active.push((cache.spawn_owner_effect(id, key, class), now));
         }
     }
 }

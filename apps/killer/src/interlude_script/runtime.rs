@@ -5,6 +5,9 @@ use l2_uscript::vm::{ObjId, Value, Vm};
 use super::host_impl::{HostEvent, ScriptHost};
 use super::{UiApi, WindowScript};
 
+/// A script call that takes the main thread longer than this is reported in the log.
+const SLOW_SCRIPT_CALL: std::time::Duration = std::time::Duration::from_millis(50);
+
 pub const SCRIPT_PACKAGES: [&str; 4] = ["Core", "Engine", "NWindow", "interface"];
 
 enum Backend {
@@ -139,7 +142,13 @@ impl Runtime {
     }
 
     fn call_script(&mut self, window: &str, function: &str, args: Vec<Value>, hand: impl FnOnce(&mut Box<dyn WindowScript + Send>, &mut dyn UiApi)) -> bool {
-        if self.vm.is_some() { self.run(window, function, args) } else { self.with(window, hand) }
+        let started = killer_platform::time::Instant::now();
+        let ran = if self.vm.is_some() { self.run(window, function, args) } else { self.with(window, hand) };
+        let took = started.elapsed();
+        if took > SLOW_SCRIPT_CALL {
+            log::warn!("interface.u: {window}.{function} levou {took:.0?}");
+        }
+        ran
     }
 
     pub fn load(&mut self) {
@@ -172,6 +181,11 @@ impl Runtime {
     /// `UIScript::OnClickListCtrlRecord(strID)`: a row of a list control was pressed.
     pub fn click_list(&mut self, window: &str, control: &str) -> bool {
         self.call_script(window, "OnClickListCtrlRecord", vec![Value::Str(control.to_string())], |_, _| {})
+    }
+
+    /// `UIScript::OnDBClickListCtrlRecord(strID)`: a row of a list control was double clicked.
+    pub fn double_click_list(&mut self, window: &str, control: &str) -> bool {
+        self.call_script(window, "OnDBClickListCtrlRecord", vec![Value::Str(control.to_string())], |_, _| {})
     }
 
     pub fn timer(&mut self, window: &str, timer_id: i32) -> bool {
@@ -219,6 +233,10 @@ impl Runtime {
                     }
                     HostEvent::ExecuteEvent(id, ref param) => {
                         self.event(id, param);
+                        // the chat line is the host's too (the classic HUD has no ChatWnd script to put it there)
+                        if id == super::vm_host_script::EVENT_SET_CHAT_STRING {
+                            external.push(item);
+                        }
                     }
                     HostEvent::TabTop(..) => external.push(item),
                     other => external.push(other),
@@ -239,6 +257,25 @@ mod tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("/private/tmp/claude-501/-Users-wender-projetos-lineage2-killer-web/e7251fea-f786-4501-b8bd-6aa35ac88ddc/scratchpad/u"));
         dir.join("interface.u").is_file().then_some(dir)
+    }
+
+    #[test]
+    #[ignore = "reads the client's scripts (C:/Games/Lineage II Interlude)"]
+    fn the_waiting_list_script_disables_both_page_buttons_when_there_is_one_page() {
+        let Ok(vm) = Runtime::load_packages(std::path::Path::new("C:/Games/Lineage II Interlude/system")) else { return };
+        let name = "PartyMatchOutWaitListWnd".to_string();
+        let mut runtime = Runtime::from_vm(vm, &[(name.clone(), name.clone())]);
+        runtime.load();
+        runtime.show(&name);
+        let mut param = String::new();
+        crate::interlude_script::events::param_add_int(&mut param, "AllCount", "3");
+        crate::interlude_script::events::param_add_int(&mut param, "Count", "3");
+        assert_eq!(runtime.event(crate::interlude_script::events::EVENT_PARTY_WAIT_LIST_START, &param), 1);
+        runtime.drain();
+        assert!(runtime.errors.is_empty(), "{:?}", runtime.errors);
+        let disabled = |button: &str| runtime.host.overlay.disabled.get(&format!("{name}.{button}")).copied();
+        assert_eq!((disabled("prev_btn"), disabled("next_btn")), (Some(true), Some(true)));
+        assert_eq!(runtime.host.overlay.texts.get(&format!("{name}.MemberCount")).map(String::as_str), Some("1/1"));
     }
 
     #[test]
