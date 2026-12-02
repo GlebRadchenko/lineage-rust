@@ -169,6 +169,11 @@ impl Runtime {
         self.call_script(window, "OnClickButton", vec![Value::Str(button.to_string())], |script, api| script.on_click_button(api, button))
     }
 
+    /// `UIScript::OnClickListCtrlRecord(strID)`: a row of a list control was pressed.
+    pub fn click_list(&mut self, window: &str, control: &str) -> bool {
+        self.call_script(window, "OnClickListCtrlRecord", vec![Value::Str(control.to_string())], |_, _| {})
+    }
+
     pub fn timer(&mut self, window: &str, timer_id: i32) -> bool {
         self.call_script(window, "OnTimer", vec![Value::Int(timer_id)], |script, api| script.on_timer(api, timer_id))
     }

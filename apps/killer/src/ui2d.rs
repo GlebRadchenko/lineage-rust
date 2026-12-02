@@ -4356,6 +4356,12 @@ impl GameUi {
 
     pub fn wheel_over(&mut self, x: i32, y: i32, ticks: f32, chat: &[ChatEntry]) -> bool {
         if self.keys.minimized.hit(&self.desktop, x, y) { return true; }
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
+            && let Some(index) = interlude.generic_at(x, y)
+            && interlude.wheel_generic(index, x, y, ticks)
+        {
+            return true;
+        }
         if let Some((id, lx, ly)) = self.window_under(x, y)
             && self.keys.handles(id)
         {

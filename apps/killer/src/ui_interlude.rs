@@ -895,6 +895,14 @@ impl InterludeUi {
                     }
                     return;
                 }
+                Kind::ListCtrl(ctrl) => {
+                    let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
+                    let names = script_list_names(&name, &hit.name);
+                    if list_press(&mut self.runtime.host.controls, &names, &spec, hit.rect, lx, ly).is_some() {
+                        self.runtime.click_list(&name, leaf(&hit.name));
+                    }
+                    return;
+                }
                 _ => {}
             }
         }
@@ -902,6 +910,20 @@ impl InterludeUi {
         if entry.grip.contains(lx, ly) && !glued {
             self.generic_drag = Some((index, lx, ly));
         }
+    }
+
+    /// The wheel over a list control of a script window moves its first visible row.
+    pub fn wheel_generic(&mut self, index: usize, x: i32, y: i32, ticks: f32) -> bool {
+        let Some(entry) = self.generic.get(index) else { return false };
+        let name = entry.name.clone();
+        let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
+        let Some(window) = self.xdat.window(&name) else { return false };
+        let Some(hit) = entry.layout.hit(window, &self.state, lx, ly).cloned() else { return false };
+        let Some(node) = xdat_view::node_at(window, &hit.path) else { return false };
+        let Kind::ListCtrl(ctrl) = &node.kind else { return false };
+        let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
+        let names = script_list_names(&name, &hit.name);
+        list_wheel(&mut self.runtime.host.controls, &names, &spec, ticks.round() as i32)
     }
 
     pub fn drag_generic(&mut self, x: i32, y: i32) {
@@ -1219,6 +1241,79 @@ impl WindowData<'_> {
     }
 }
 
+/// The names a script may know a list by, as `WindowData::script_names` lists them for the painter.
+fn script_list_names(window: &str, key: &str) -> Vec<String> {
+    let mut names = vec![key.to_string()];
+    if !window.is_empty() {
+        names.push(format!("{window}.{}", leaf(key)));
+        names.push(format!("{window}.{key}"));
+        names.push(leaf(key).to_string());
+    }
+    names.dedup();
+    names
+}
+
+fn filled_list<'a>(controls: &'a mut crate::interlude_script::vm_host_controls::ControlState, names: &[String]) -> Option<&'a mut crate::interlude_script::vm_host_controls::ListCtrlState> {
+    let name = names.iter().find(|name| controls.list_ctrl(name).is_some_and(|list| !list.records.is_empty()))?;
+    controls.list_ctrls.get_mut(name)
+}
+
+/// A press at (`lx`, `ly`) of the window on a list control: the scroll column moves the top row, a row is selected.
+/// Returns the selected row.
+fn list_press(
+    controls: &mut crate::interlude_script::vm_host_controls::ControlState,
+    names: &[String],
+    spec: &killer_ui::xdat_paint_lists::ListCtrlSpec,
+    rect: Rect,
+    lx: i32,
+    ly: i32,
+) -> Option<usize> {
+    use killer_ui::xdat_paint_lists::{LIST_ROW_HEIGHT, list_scroll_bar};
+    let list = filled_list(controls, names)?;
+    let (x, y) = (lx - rect.x, ly - rect.y);
+    let visible = spec.show_row.max(0) as usize;
+    let total = list.records.len();
+    let last_top = total.saturating_sub(visible);
+    if spec.use_scroll && x >= rect.w - killer_ui::xdat_paint_tabs::SCROLL_BAR_WIDTH {
+        let bar = list_scroll_bar((rect.w, rect.h), spec.header_height, total as i32, spec.show_row, list.top as i32);
+        if bar.up.contains(x, y) {
+            list.top = list.top.saturating_sub(1);
+        } else if bar.down.contains(x, y) {
+            list.top = (list.top + 1).min(last_top);
+        } else if bar.track.contains(x, y) {
+            match bar.thumb {
+                Some(thumb) if y < thumb.y => list.top = list.top.saturating_sub(visible),
+                Some(thumb) if y >= thumb.y + thumb.h => list.top = (list.top + visible).min(last_top),
+                _ => {}
+            }
+        }
+        return None;
+    }
+    if y < spec.header_height - 1 {
+        return None;
+    }
+    let index = ((y - spec.header_height + 1) / LIST_ROW_HEIGHT) as usize;
+    let row = list.top + index;
+    if index >= visible || row >= total {
+        return None;
+    }
+    list.selected = Some(row);
+    Some(row)
+}
+
+/// The wheel moves the list by `ticks` rows, positive ticks upward. True when a list took it.
+fn list_wheel(
+    controls: &mut crate::interlude_script::vm_host_controls::ControlState,
+    names: &[String],
+    spec: &killer_ui::xdat_paint_lists::ListCtrlSpec,
+    ticks: i32,
+) -> bool {
+    let Some(list) = filled_list(controls, names) else { return false };
+    let last_top = list.records.len().saturating_sub(spec.show_row.max(0) as usize);
+    list.top = (list.top as i64 - i64::from(ticks)).clamp(0, last_top as i64) as usize;
+    true
+}
+
 fn merge_combos(found: &[(Vec<String>, Option<usize>)]) -> Option<(Vec<String>, Option<usize>)> {
     let items = found.iter().map(|(items, _)| items).find(|items| !items.is_empty()).or(found.first().map(|(items, _)| items))?.clone();
     let selected = found.iter().filter_map(|(_, selected)| *selected).find(|index| *index < items.len());
@@ -1452,6 +1547,40 @@ impl Data for WindowData<'_> {
 
 #[cfg(test)]
 mod tests {
+    fn list_controls(rows: usize) -> crate::interlude_script::vm_host_controls::ControlState {
+        let mut controls = crate::interlude_script::vm_host_controls::ControlState::default();
+        let list = controls.list_ctrls.entry("QuestTab.QuestListCtrl".to_string()).or_default();
+        list.records = vec![Default::default(); rows];
+        controls
+    }
+
+    fn quest_spec() -> killer_ui::xdat_paint_lists::ListCtrlSpec {
+        killer_ui::xdat_paint_lists::ListCtrlSpec { max_row: 100, show_row: 12, use_scroll: true, contents_height: 17, header_height: 19 }
+    }
+
+    #[test]
+    fn pressing_a_list_row_selects_it_and_the_scroll_column_moves_the_top_row() {
+        let (mut controls, spec) = (list_controls(30), quest_spec());
+        let names = script_list_names("GuideWnd", "QuestTab.QuestListCtrl");
+        let rect = Rect::new(10, 40, 440, 19 + 17 * 12);
+        // the second row: below the header and one row of 17
+        assert_eq!(list_press(&mut controls, &names, &spec, rect, 60, 40 + 19 + 17 + 3), Some(1));
+        assert_eq!(controls.list_ctrl("QuestTab.QuestListCtrl").unwrap().selected, Some(1));
+        // the header selects nothing
+        assert_eq!(list_press(&mut controls, &names, &spec, rect, 60, 45), None);
+        // the down arrow of the scroll column
+        let bar = killer_ui::xdat_paint_lists::list_scroll_bar((rect.w, rect.h), 19, 30, 12, 0);
+        let down = bar.down;
+        assert_eq!(list_press(&mut controls, &names, &spec, rect, rect.x + down.x + 2, rect.y + down.y + 2), None);
+        assert_eq!(controls.list_ctrl("QuestTab.QuestListCtrl").unwrap().top, 1);
+        // the wheel stops at both ends
+        assert!(list_wheel(&mut controls, &names, &spec, -50));
+        assert_eq!(controls.list_ctrl("QuestTab.QuestListCtrl").unwrap().top, 18);
+        assert!(list_wheel(&mut controls, &names, &spec, 50));
+        assert_eq!(controls.list_ctrl("QuestTab.QuestListCtrl").unwrap().top, 0);
+        assert!(!list_wheel(&mut list_controls(0), &names, &spec, 1));
+    }
+
     use super::*;
     use killer_ui::inventory::{InventoryItemView, InventoryTab, PaperdollIds};
 
