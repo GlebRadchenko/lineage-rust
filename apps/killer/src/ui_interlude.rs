@@ -872,6 +872,18 @@ impl InterludeUi {
             return;
         }
         let hit = entry.layout.hit(window, &self.state, lx, ly).cloned();
+        if hit.is_none()
+            && let Some(list) = entry.layout.hit_list(window, &self.state, lx, ly).cloned()
+            && let Some(node) = xdat_view::node_at(window, &list.path)
+            && let Kind::ListCtrl(ctrl) = &node.kind
+        {
+            let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
+            let names = script_list_names(&name, &list.name);
+            if list_press(&mut self.runtime.host.controls, &names, &spec, list.rect, lx, ly).is_some() {
+                self.runtime.click_list(&name, leaf(&list.name));
+            }
+            return;
+        }
         if let Some(hit) = hit
             && let Some(node) = xdat_view::node_at(window, &hit.path)
         {
@@ -895,14 +907,6 @@ impl InterludeUi {
                     }
                     return;
                 }
-                Kind::ListCtrl(ctrl) => {
-                    let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
-                    let names = script_list_names(&name, &hit.name);
-                    if list_press(&mut self.runtime.host.controls, &names, &spec, hit.rect, lx, ly).is_some() {
-                        self.runtime.click_list(&name, leaf(&hit.name));
-                    }
-                    return;
-                }
                 _ => {}
             }
         }
@@ -918,7 +922,7 @@ impl InterludeUi {
         let name = entry.name.clone();
         let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
         let Some(window) = self.xdat.window(&name) else { return false };
-        let Some(hit) = entry.layout.hit(window, &self.state, lx, ly).cloned() else { return false };
+        let Some(hit) = entry.layout.hit_list(window, &self.state, lx, ly).cloned() else { return false };
         let Some(node) = xdat_view::node_at(window, &hit.path) else { return false };
         let Kind::ListCtrl(ctrl) = &node.kind else { return false };
         let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);

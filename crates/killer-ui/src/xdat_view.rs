@@ -551,6 +551,14 @@ impl Layout {
     }
 }
 
+impl Layout {
+    /// The list control under a point: `hit` leaves lists out, a list is pressed only when no button covers the point.
+    pub fn hit_list(&self, window: &Window, state: &State, x: i32, y: i32) -> Option<&Placed> {
+        let hidden = self.hidden_paths(window, state);
+        self.placed.iter().rev().filter(|p| !hidden.iter().any(|h| p.path.starts_with(h))).find(|p| p.class == "ListCtrl" && p.rect.contains(x, y))
+    }
+}
+
 pub fn tab_at(tab: &Tab, rect: Rect, x: i32, y: i32) -> Option<usize> {
     let mut left = rect.x;
     for (index, element) in tab.tabs.iter().enumerate() {

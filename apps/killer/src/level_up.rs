@@ -1,5 +1,5 @@
 //! The level-up of a character: the server broadcasts `SocialAction` 15 and the engine shows the particle class
-//! `LineageEffect.e_u540_levelup` on it and plays `SkillSound.levelup`.
+//! `LineageEffect.e_u544_levelup_ca` on it (`e_u540_levelup` is a flame, the Zariche one) and plays `SkillSound.levelup`.
 
 use crate::characters::{self, CharacterCache};
 use crate::world_sound::{SoundPlan, VOLUME_SCALE};
@@ -8,7 +8,7 @@ use killer_platform::time::Instant;
 use killer_world::World;
 use std::time::Duration;
 
-pub const EFFECT_CLASS: &str = "LineageEffect.e_u540_levelup";
+pub const EFFECT_CLASS: &str = "LineageEffect.e_u544_levelup_ca";
 pub const SOUND: &str = "SkillSound.levelup";
 const SOUND_VOLUME: f32 = 250.0;
 const SOUND_RADIUS: f32 = 40.0;
