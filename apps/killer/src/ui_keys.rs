@@ -634,6 +634,8 @@ pub struct KeyWindows {
     grid_double_clicked: bool,
     minimap_recenter: bool,
     pub script_clicks: Vec<(&'static str, &'static str)>,
+    /// Pins the interface script put on the map (`UIAPI_MINIMAPCTRL.AddTarget`), world x/y.
+    pub script_map_targets: Vec<(i32, i32)>,
     minimap_small_position: Option<(i32, i32)>,
     cursed_weapon_ids: Vec<i32>,
     cursed_find_pending: bool,
@@ -785,6 +787,7 @@ impl KeyWindows {
             grid_double_clicked: false,
             minimap_recenter: false,
             script_clicks: Vec::new(),
+            script_map_targets: Vec::new(),
             minimap_small_position: None,
             cursed_weapon_ids: Vec::new(),
             cursed_find_pending: false,
@@ -2448,7 +2451,7 @@ impl KeyWindows {
         }
         self.minimap.player_name = me.map(|me| me.name.clone()).unwrap_or_default();
         self.minimap.player = me.map(|me| self.minimap.player_pos(me.position.x as i32, me.position.y as i32, me.position.z as i32));
-        self.minimap.targets = world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect();
+        self.minimap.targets = world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).chain(self.script_map_targets.iter().copied()).collect();
         self.minimap.quest_target = self.quest.refresh_target_painted(self.quest_painted.take()).map(|target| minimap::QuestMark {
             world: (target.loc[0] as i32, target.loc[1] as i32, target.loc[2] as i32),
             name: target.name,

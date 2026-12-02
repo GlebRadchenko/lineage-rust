@@ -155,6 +155,12 @@ pub enum HostEvent {
     Sound(String),
     ConsoleSound(InterfaceSound),
     ScriptCall(String, String),
+    /// `UIAPI_MINIMAPCTRL.AdjustMapView`: centre the map on this world x/y.
+    MinimapView((i32, i32)),
+    /// `AddTarget`, `DeleteTarget`, `DeleteAllTarget`: the pins the script keeps on the map.
+    MinimapTarget((i32, i32)),
+    MinimapRemoveTarget((i32, i32)),
+    MinimapClearTargets,
 }
 
 #[derive(Default)]
@@ -476,20 +482,20 @@ impl UiApi for ScriptHost {
     fn radar_set_color(&mut self, _name: &str, _color: Argb, _seconds: f32) {
         self.skip("radar_set_color");
     }
-    fn minimap_adjust_map_view(&mut self, _name: &str, _loc: Vector, _zoom_to_town: bool, _use_grid_location: bool) {
-        self.skip("minimap_adjust_map_view");
+    fn minimap_adjust_map_view(&mut self, _name: &str, loc: Vector, _zoom_to_town: bool, _use_grid_location: bool) {
+        self.queue.push(HostEvent::MinimapView((loc.x as i32, loc.y as i32)));
     }
     fn minimap_init_position(&mut self, _name: &str) {
         self.skip("minimap_init_position");
     }
-    fn minimap_add_target(&mut self, _name: &str, _loc: Vector) {
-        self.skip("minimap_add_target");
+    fn minimap_add_target(&mut self, _name: &str, loc: Vector) {
+        self.queue.push(HostEvent::MinimapTarget((loc.x as i32, loc.y as i32)));
     }
-    fn minimap_delete_target(&mut self, _name: &str, _loc: Vector) {
-        self.skip("minimap_delete_target");
+    fn minimap_delete_target(&mut self, _name: &str, loc: Vector) {
+        self.queue.push(HostEvent::MinimapRemoveTarget((loc.x as i32, loc.y as i32)));
     }
     fn minimap_delete_all_target(&mut self, _name: &str) {
-        self.skip("minimap_delete_all_target");
+        self.queue.push(HostEvent::MinimapClearTargets);
     }
     fn minimap_set_show_quest(&mut self, _name: &str, _show: bool) {
         self.skip("minimap_set_show_quest");

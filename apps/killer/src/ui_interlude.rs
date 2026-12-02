@@ -232,6 +232,8 @@ pub struct InterludeUi {
     script: Script,
     pub generic: Vec<GenericWindow>,
     pub generic_drag: Option<(usize, i32, i32)>,
+    /// A list control's scroll thumb being dragged.
+    pub list_drag: Option<ListDrag>,
     buff_size: i32,
     sysstrings: HashMap<u32, String>,
     town_maps: HashMap<u32, TownMap>,
@@ -542,6 +544,7 @@ impl InterludeUi {
             drawer: None,
             generic,
             generic_drag: None,
+            list_drag: None,
             buff_size,
             sysstrings,
             town_maps,
@@ -879,6 +882,10 @@ impl InterludeUi {
         {
             let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
             let names = script_list_names(&name, &list.name);
+            if let Some(grab) = thumb_grab(&mut self.runtime.host.controls, &names, &spec, list.rect, lx, ly) {
+                self.list_drag = Some(ListDrag { window: index, names, spec, rect: list.rect, grab });
+                return;
+            }
             if list_press(&mut self.runtime.host.controls, &names, &spec, list.rect, lx, ly).is_some() {
                 self.runtime.click_list(&name, leaf(&list.name));
             }
@@ -931,6 +938,12 @@ impl InterludeUi {
     }
 
     pub fn drag_generic(&mut self, x: i32, y: i32) {
+        if let Some(drag) = &self.list_drag
+            && let Some(entry) = self.generic.get(drag.window)
+        {
+            thumb_drag(&mut self.runtime.host.controls, &drag.names, &drag.spec, drag.rect, drag.grab, y - entry.rect.y);
+            return;
+        }
         if let Some((index, dx, dy)) = self.generic_drag
             && let Some(entry) = self.generic.get_mut(index)
         {
@@ -940,6 +953,7 @@ impl InterludeUi {
     }
 
     pub fn end_drag_generic(&mut self) {
+        self.list_drag = None;
         self.generic_drag = None;
     }
 
@@ -1243,6 +1257,58 @@ impl WindowData<'_> {
         names.dedup();
         names
     }
+}
+
+/// A list control's scroll thumb held by the pointer: the window it is in, the list's names, and where on the thumb
+/// the pointer took hold.
+#[derive(Debug, Clone)]
+pub struct ListDrag {
+    window: usize,
+    names: Vec<String>,
+    spec: killer_ui::xdat_paint_lists::ListCtrlSpec,
+    rect: Rect,
+    grab: i32,
+}
+
+/// Where on the thumb (from its top) a press at (`lx`, `ly`) of the window took hold, when it is on the thumb.
+fn thumb_grab(
+    controls: &mut crate::interlude_script::vm_host_controls::ControlState,
+    names: &[String],
+    spec: &killer_ui::xdat_paint_lists::ListCtrlSpec,
+    rect: Rect,
+    lx: i32,
+    ly: i32,
+) -> Option<i32> {
+    let list = filled_list(controls, names)?;
+    if !spec.use_scroll {
+        return None;
+    }
+    let bar = killer_ui::xdat_paint_lists::list_scroll_bar((rect.w, rect.h), spec.header_height, list.records.len() as i32, spec.show_row, list.top as i32);
+    let thumb = bar.thumb?;
+    let (x, y) = (lx - rect.x, ly - rect.y);
+    thumb.contains(x, y).then_some(y - thumb.y)
+}
+
+/// The thumb follows the pointer (`ly`, window coordinates): the first visible row is where that puts the thumb.
+fn thumb_drag(
+    controls: &mut crate::interlude_script::vm_host_controls::ControlState,
+    names: &[String],
+    spec: &killer_ui::xdat_paint_lists::ListCtrlSpec,
+    rect: Rect,
+    grab: i32,
+    ly: i32,
+) {
+    let Some(list) = filled_list(controls, names) else { return };
+    let total = list.records.len() as i32;
+    let visible = spec.show_row.max(0);
+    let bar = killer_ui::xdat_paint_lists::list_scroll_bar((rect.w, rect.h), spec.header_height, total, spec.show_row, list.top as i32);
+    let Some(thumb) = bar.thumb else { return };
+    let travel = bar.track.h - thumb.h;
+    if travel <= 0 || total <= visible {
+        return;
+    }
+    let wanted = (ly - rect.y - grab - bar.track.y).clamp(0, travel);
+    list.top = ((wanted * (total - visible) + travel / 2) / travel) as usize;
 }
 
 /// The names a script may know a list by, as `WindowData::script_names` lists them for the painter.
@@ -1564,6 +1630,24 @@ mod tests {
 
     fn quest_spec() -> killer_ui::xdat_paint_lists::ListCtrlSpec {
         killer_ui::xdat_paint_lists::ListCtrlSpec { max_row: 100, show_row: 12, use_scroll: true, contents_height: 17, header_height: 19 }
+    }
+
+    #[test]
+    fn dragging_the_scroll_thumb_moves_the_top_row_between_its_ends() {
+        let (mut controls, spec) = (list_controls(30), quest_spec());
+        let names = script_list_names("GuideWnd", "QuestTab.QuestListCtrl");
+        let rect = Rect::new(10, 40, 440, 19 + 17 * 12);
+        let bar = killer_ui::xdat_paint_lists::list_scroll_bar((rect.w, rect.h), 19, 30, 12, 0);
+        let thumb = bar.thumb.unwrap();
+        // a press on the thumb takes hold; one on the track above/below it does not
+        let (x, y) = (rect.x + thumb.x + 3, rect.y + thumb.y + 4);
+        assert_eq!(thumb_grab(&mut controls, &names, &spec, rect, x, y), Some(4));
+        assert_eq!(thumb_grab(&mut controls, &names, &spec, rect, x, rect.y + bar.track.y + bar.track.h - 1), None);
+        // all the way down puts the last row at the bottom, all the way up the first at the top
+        thumb_drag(&mut controls, &names, &spec, rect, 4, rect.y + 10_000);
+        assert_eq!(controls.list_ctrl("QuestTab.QuestListCtrl").unwrap().top, 18);
+        thumb_drag(&mut controls, &names, &spec, rect, 4, rect.y - 10_000);
+        assert_eq!(controls.list_ctrl("QuestTab.QuestListCtrl").unwrap().top, 0);
     }
 
     #[test]

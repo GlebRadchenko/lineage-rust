@@ -2313,6 +2313,7 @@ impl GameUi {
                 log::warn!("interface.u: {error}");
             }
             let mut raid_record = false;
+            let mut minimap_events = Vec::new();
             for item in pending {
                 match item {
                     crate::interlude_script::host_impl::HostEvent::Sound(name) => {
@@ -2321,8 +2322,11 @@ impl GameUi {
                     crate::interlude_script::host_impl::HostEvent::Request(crate::interlude_script::host_impl::ScriptRequest::RaidRecord) => {
                         raid_record = true;
                     }
-                    _ => {}
+                    other => minimap_events.push(other),
                 }
+            }
+            for event in &minimap_events {
+                Self::apply_minimap_to(&mut self.keys, event);
             }
             if raid_record {
                 interlude.script_event(crate::ui_interlude::EVENT_RAID_RECORD, crate::ui_interlude::EMPTY_RAID_RECORD);
@@ -2371,8 +2375,23 @@ impl GameUi {
                 }
                 HostEvent::Sound(name) => self.keys.push_command(crate::ui_keys::UiCommand::InterfaceSoundNamed(name)),
                 HostEvent::Request(request) => self.apply_script_request(request),
-                _ => {}
+                other => Self::apply_minimap_to(&mut self.keys, &other),
             }
+        }
+    }
+
+    /// What the interface script does to the map: centre it, put pins on it, take them off.
+    fn apply_minimap_to(keys: &mut crate::ui_keys::KeyWindows, event: &crate::interlude_script::host_impl::HostEvent) {
+        use crate::interlude_script::host_impl::HostEvent;
+        match event {
+            HostEvent::MinimapView((x, y)) => {
+                let at = keys.minimap.marker_pos(*x, *y);
+                keys.minimap.scroll = killer_ui::minimap::scroll_for(keys.minimap.map, at);
+            }
+            HostEvent::MinimapTarget(point) => keys.script_map_targets.push(*point),
+            HostEvent::MinimapRemoveTarget(point) => keys.script_map_targets.retain(|target| target != point),
+            HostEvent::MinimapClearTargets => keys.script_map_targets.clear(),
+            _ => {}
         }
     }
 
@@ -3822,7 +3841,7 @@ impl GameUi {
 
     pub fn mouse_move(&mut self, x: i32, y: i32) -> bool {
         self.cursor = (x, y);
-        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled && interlude.generic_drag.is_some()) {
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen() && (interlude.generic_drag.is_some() || interlude.list_drag.is_some())) {
             interlude.drag_generic(x, y);
             return true;
         }
@@ -6418,6 +6437,22 @@ pub(crate) mod tests {
         world.death = None;
         ui.show_pet_window(&world_views(&world, Some(&tables), Instant::now()));
         assert!(!ui.desktop.window(WindowId::RESTART_MENU).unwrap().visible);
+    }
+
+    #[test]
+    fn the_script_centres_the_map_and_keeps_its_pins_apart_from_the_radar_ones() {
+        use crate::interlude_script::host_impl::HostEvent;
+        let mut ui = game_ui((1280, 720));
+        let before = ui.keys.minimap.scroll;
+        // Talking Island, far from where the map starts
+        GameUi::apply_minimap_to(&mut ui.keys, &HostEvent::MinimapView((-84_000, 244_000)));
+        assert_ne!(ui.keys.minimap.scroll, before);
+        GameUi::apply_minimap_to(&mut ui.keys, &HostEvent::MinimapTarget((-84_000, 244_000)));
+        GameUi::apply_minimap_to(&mut ui.keys, &HostEvent::MinimapTarget((1, 2)));
+        GameUi::apply_minimap_to(&mut ui.keys, &HostEvent::MinimapRemoveTarget((1, 2)));
+        assert_eq!(ui.keys.script_map_targets, [(-84_000, 244_000)]);
+        GameUi::apply_minimap_to(&mut ui.keys, &HostEvent::MinimapClearTargets);
+        assert!(ui.keys.script_map_targets.is_empty());
     }
 
     #[test]
