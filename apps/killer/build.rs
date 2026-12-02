@@ -21,8 +21,8 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
         println!("cargo:rustc-link-arg-bins={}", if msvc { "/STACK:8388608" } else { "-Wl,--stack,8388608" });
-        // `KILLER_WINDOWS_GUI=1` builds a windowed executable that opens no console (for a player's install; a portable
-        // install then logs to `config/killer.log`). Development builds keep the console and its log.
+        // The executable is windowed and opens no console (a portable install logs to `killer.log` beside it).
+        // `KILLER_WINDOWS_GUI=0` builds a console executable instead, for development with stderr logs.
         println!("cargo:rerun-if-env-changed=KILLER_WINDOWS_GUI");
         // The executable's icon (resource id 1), also used for the window by `app.rs`.
         println!("cargo:rerun-if-changed=assets/arena.rc");
@@ -31,7 +31,7 @@ fn main() {
         if let Err(error) = embed_resource::compile("assets/arena.rc", embed_resource::NONE).manifest_optional() {
             println!("cargo:warning=icon not embedded: {error}");
         }
-        if std::env::var_os("KILLER_WINDOWS_GUI").is_some_and(|value| value == "1") {
+        if std::env::var_os("KILLER_WINDOWS_GUI").is_none_or(|value| value != "0") {
             if msvc {
                 println!("cargo:rustc-link-arg-bins=/SUBSYSTEM:WINDOWS");
                 println!("cargo:rustc-link-arg-bins=/ENTRY:mainCRTStartup");
