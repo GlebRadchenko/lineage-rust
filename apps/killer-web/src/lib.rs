@@ -153,6 +153,9 @@ mod web_lobby;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/pace.rs"]
 pub mod pace;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../killer/src/stealth.rs"]
+pub mod stealth;
 
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_initialize.rs"]

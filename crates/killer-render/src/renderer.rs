@@ -411,6 +411,7 @@ pub struct Renderer {
     time: f32,
     terrain_range: f32,
     view_target: Option<glam::Vec3>,
+    character_visibility: rustc_hash::FxHashMap<i32, f32>,
     present: Option<Present>,
     postprocess: Option<crate::postprocess::PostProcess>,
     pub(crate) ui: UiRenderer,
@@ -515,6 +516,7 @@ impl Renderer {
             time: 0.0,
             terrain_range: f32::INFINITY,
             view_target: None,
+            character_visibility: Default::default(),
             present,
             postprocess: None,
             ui, world_text, lines,
@@ -664,6 +666,12 @@ impl Renderer {
 
     pub fn time(&self) -> f32 {
         self.time
+    }
+
+    /// The share of the pixels each listed character draws (1.0 is opaque); characters not listed are opaque.
+    pub fn set_character_visibility(&mut self, visibility: impl Iterator<Item = (i32, f32)>) {
+        self.character_visibility.clear();
+        self.character_visibility.extend(visibility);
     }
 
     pub fn set_view_target(&mut self, target: Option<glam::Vec3>) {
@@ -1390,6 +1398,7 @@ impl Renderer {
             uniform.sun_visible = u32::from(sun_visible);
             uniform.ambient = [f32::from(instance.ambient[0]) / 255.0, f32::from(instance.ambient[1]) / 255.0, f32::from(instance.ambient[2]) / 255.0, 0.0];
             uniform.overlay = instance.overlay;
+            uniform.set_visibility(self.character_visibility.get(&instance.actor_id).copied().unwrap_or(1.0));
             uniform.set_light_sphere(instance.light_sphere, &lights);
             let offset = objects.len();
             objects.extend_from_slice(bytemuck::bytes_of(&uniform));

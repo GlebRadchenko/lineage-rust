@@ -297,6 +297,16 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
             current.a = select(modifier, current.a * modifier, (material.padding.y & 4u) != 0u);
         }
     }
+    let visibility = object_visibility();
+    if (visibility < 1.0) {
+        // screen-door transparency of a stealthed character: an ordered 4x4 pattern keeps that share of the pixels
+        let p = vec2<u32>(input.clip.xy) & vec2<u32>(3u);
+        let x = p.x ^ p.y;
+        let rank = ((p.y & 1u) << 3u) | ((x & 1u) << 2u) | (((p.y >> 1u) & 1u) << 1u) | ((x >> 1u) & 1u);
+        if ((f32(rank) + 0.5) / 16.0 >= visibility) {
+            discard;
+        }
+    }
     // `D3DCMP_GREATER` (D3DDrv 10042c22): a texel at the reference is cut too.
     if (material.alpha_test == 1u && current.a <= material.alpha_ref) {
         discard;

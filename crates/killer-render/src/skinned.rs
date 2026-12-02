@@ -81,7 +81,7 @@ impl ObjectUniform {
             sun_affect: u32::from(sun_affect),
             light_count: lights.len().min(MAX_HARDWARE_LIGHTS) as u32,
             sun_visible: 1,
-            _pad: [0; 2],
+            _pad: [1.0f32.to_bits(), 0],
             light_position,
             light_color,
             light_direction,
@@ -89,6 +89,11 @@ impl ObjectUniform {
             ambient: [0.0; 4],
             overlay: [0.0; 4],
         }
+    }
+
+    /// The share of the pixels drawn: below 1.0 the character shows through (a stealthed one).
+    pub fn set_visibility(&mut self, visibility: f32) {
+        self._pad[0] = visibility.clamp(0.0, 1.0).to_bits();
     }
 
     pub fn set_light_sphere(&mut self, sphere: [f32; 4], lights: &[PointLight]) {

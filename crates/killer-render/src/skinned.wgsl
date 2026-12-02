@@ -99,6 +99,11 @@ fn object_overlay() -> vec4<f32> {
     return object.overlay;
 }
 
+/// The share of the character's pixels that are drawn (1.0 opaque), carried in the first padding word.
+fn object_visibility() -> f32 {
+    return bitcast<f32>(object.pad1);
+}
+
 fn object_sun_visible() -> f32 {
     return f32(object.sun_visible);
 }

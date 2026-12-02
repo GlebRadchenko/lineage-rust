@@ -971,6 +971,7 @@ impl Runtime {
         let steps=if self.ui.radar_visible(&self.world) {killer_render::radar::radar_steps(&views.radar,|mesh|renderer.radar_mesh_ready(mesh),&mut self.radar_toggle)} else {Vec::new()};
         renderer.set_radar(steps);
         renderer.set_view_target(self.world.me.as_ref().map(|me|me.position));
+        renderer.set_character_visibility(crate::stealth::visibilities(&self.world));
         renderer.set_viewer(killer_render::renderer::Viewer {zone:self.neighbours.zone_at(camera.eye).unwrap_or_else(||{let zone=self.level.bsp_tree.zone_at(camera.eye.to_array());if usize::from(zone)<self.zones {zone}else{0}}),position:camera.eye,dt,veil:None});
         self.profile[3]+=started.elapsed().as_secs_f64()*1000.0;
         self.profile_frames+=1;

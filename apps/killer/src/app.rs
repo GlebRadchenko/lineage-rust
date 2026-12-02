@@ -4097,6 +4097,7 @@ impl App {
         }
         stage.renderer.set_time(self.material_clock.elapsed().as_secs_f32());
         stage.renderer.set_view_target(self.world.me.as_ref().map(|me| me.position));
+        stage.renderer.set_character_visibility(crate::stealth::visibilities(&self.world));
         if let Some(view) = &self.world_view {
             let position = viewer_position(&self.world, &view.camera);
             let eye = view.current().eye;

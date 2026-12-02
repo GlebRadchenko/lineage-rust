@@ -34,6 +34,10 @@ fn object_overlay() -> vec4<f32> {
     return vec4<f32>(0.0);
 }
 
+fn object_visibility() -> f32 {
+    return 1.0;
+}
+
 fn object_sun_affect() -> u32 {
     return material.sun_affect;
 }
