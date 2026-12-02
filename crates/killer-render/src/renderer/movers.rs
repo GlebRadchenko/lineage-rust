@@ -144,6 +144,26 @@ impl Renderer {
                 }
             }
         }
+        self.refresh_moving_draws();
+    }
+
+    /// `bUseBillBoard` meshes (the flames of braziers and torches): the actor's yaw follows the viewer every frame.
+    pub(super) fn face_billboards(&mut self, eye: Vec3) {
+        let mut turned = false;
+        for state in self.tiles.iter_mut().flat_map(|t| &mut t.moving).filter(|s| s.asset.billboard) {
+            let origin = state.asset.origin;
+            let offset = eye - Vec3::from(origin.location);
+            let yaw = (offset.y.atan2(offset.x) * (32768.0 / std::f32::consts::PI)).round() as i32 + BILLBOARD_YAW;
+            let pose = Placement { location: origin.location, rotation: [origin.rotation[0], yaw, origin.rotation[2]] };
+            turned |= pose != state.pose;
+            state.pose = pose;
+        }
+        if turned {
+            self.refresh_moving_draws();
+        }
+    }
+
+    fn refresh_moving_draws(&mut self) {
         for draw in &mut self.draws {
             let Some(moving) = &mut draw.moving else {
                 continue;
@@ -195,6 +215,10 @@ impl Renderer {
     }
 }
 
+/// Rotator units added to the yaw toward the viewer: a billboard mesh is modelled as a plane whose normal is local -Y
+/// (the flame planes of `FX_E_S.Flameset`), so a quarter turn puts that face toward the viewer.
+const BILLBOARD_YAW: i32 = 16384;
+
 fn delta_matrix(origin: Placement, pose: Placement) -> Mat4 {
     placement_matrix(pose.location, pose.rotation, [1.0; 3])
         * placement_matrix(origin.location, origin.rotation, [1.0; 3]).inverse()
@@ -238,6 +262,7 @@ mod tests {
             lighting: None,
         };
         let asset = MovingAsset {
+            billboard: false,
             name: "parent".into(),
             mesh: None,
             origin,

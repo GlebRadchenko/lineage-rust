@@ -15,6 +15,8 @@ pub struct MovingAsset {
     pub draws: Vec<MeshDraw>,
     pub grades: [Vec<MeshDraw>; 7],
     pub attached: Vec<AttachedActor>,
+    /// `UStaticMesh::bUseBillBoard`: the engine yaws the actor toward the viewer every frame.
+    pub billboard: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,12 +53,18 @@ pub fn attached_actors(level: &Level, actor: &ue2_level::Actor) -> Vec<AttachedA
 }
 
 pub fn build(client: &mut Client, level: &Level, clipping: &ClippingRange) -> Vec<MovingAsset> {
-    let mut builder = props::Builder::new(level);
-    level
+    let mut builder = props::Builder::after_level_actors(level);
+    let actors: Vec<_> = level
         .actors
         .iter()
-        .filter(|a| a.l2_movement.is_some() || a.mover.is_some())
-        .map(|actor| {
+        .filter_map(|a| {
+            let billboard = a.l2_movement.is_none() && a.mover.is_none() && builder.billboard(client, a);
+            (a.l2_movement.is_some() || a.mover.is_some() || billboard).then_some((a, billboard))
+        })
+        .collect();
+    actors
+        .into_iter()
+        .map(|(actor, billboard)| {
             let draws = builder.build(client, level, clipping, std::iter::once(actor));
             let grades = std::array::from_fn(|i| {
                 let Some(path) = actor.mover.as_ref().and_then(|m| m.meshes[i].as_ref()) else {
@@ -76,6 +84,7 @@ pub fn build(client: &mut Client, level: &Level, clipping: &ClippingRange) -> Ve
                 draws,
                 grades,
                 attached: attached_actors(level, actor),
+                billboard,
             }
         })
         .collect()

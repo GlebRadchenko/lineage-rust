@@ -144,7 +144,9 @@ const LOD_UNLIT: u8 = 2;
 const HOURS_PER_DAY: f32 = 24.0;
 
 pub fn build(client: &mut Client, level: &Level, clipping: &ClippingRange) -> Vec<MeshDraw> {
-    Builder::new(level).build(client, level, clipping, level.actors.iter().filter(|a| a.l2_movement.is_none() && a.mover.is_none()))
+    let mut builder = Builder::new(level);
+    let actors: Vec<_> = level.actors.iter().filter(|a| a.l2_movement.is_none() && a.mover.is_none() && !builder.billboard(client, a)).collect();
+    builder.build(client, level, clipping, actors.into_iter())
 }
 
 pub struct SpawnedMesh {
@@ -207,11 +209,22 @@ pub(super) struct Builder {
 }
 
 impl Builder {
+    /// A builder whose actor ids start after the level's own actors, for actors drawn apart from the static ones: the
+    /// ids key the renderer's range/LOD view state, so two actors must not share one.
+    pub(super) fn after_level_actors(level: &Level) -> Self {
+        Self { next_actor: level.actors.len() as u32, ..Self::new(level) }
+    }
+
     pub(super) fn new(level: &Level) -> Self {
         let lights = point_lights(&level.lights);
         let light_map = super::actor_lighting::LightMap::new(level, &lights);
         Self { next_actor: 0, lights, light_map, loaded: LoadedMeshes { meshes: HashMap::new(), materials: HashMap::new() } }
     }
+
+/// Whether the actor's mesh asks to be turned toward the viewer (`bUseBillBoard`); such an actor is drawn as a moving one.
+pub(super) fn billboard(&mut self, client: &mut Client, actor: &ue2_level::Actor) -> bool {
+    actor.static_mesh.as_deref().and_then(|path| self.loaded.mesh(client, path)).is_some_and(|mesh| mesh.mesh.billboard)
+}
 
 pub(super) fn build<'a>(&mut self, client: &mut Client, level: &Level, clipping: &ClippingRange, actors: impl Iterator<Item = &'a ue2_level::Actor>) -> Vec<MeshDraw> {
     let lights = &self.lights;

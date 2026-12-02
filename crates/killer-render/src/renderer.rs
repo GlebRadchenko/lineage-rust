@@ -1734,6 +1734,7 @@ impl Renderer {
             self.moving_time = self.time;
             if self.movers_auto_tick { self.tick_movers(dt); }
         }
+        if overlay { self.face_billboards(camera.eye); }
         self.prepare_particles(camera, size.0 as f32 / size.1 as f32);
         let frame = self.present.as_mut().map(|present| present.frame_view(&self.device, size));
         let resolved_color = frame.as_ref().unwrap_or(output);

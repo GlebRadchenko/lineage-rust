@@ -33,6 +33,7 @@ pub(super) fn write<W: Write>(w: &mut Writer<W>, a: &MovingAsset) {
             w.u32(index as u32);
         }
     }
+    w.bool(a.billboard);
     w.bool(a.movement.is_some());
     if let Some(m) = &a.movement {
         placement(w, m.origin);
@@ -92,6 +93,7 @@ pub(super) fn read<I: Read>(r: &mut Reader<I>) -> R<MovingAsset> {
             emitter: if r.bool()? { Some(r.u32()? as usize) } else { None },
         })
     })?;
+    let billboard = r.bool()?;
     let movement = if r.bool()? {
         Some(L2Movement {
             origin: read_placement(r)?,
@@ -131,5 +133,5 @@ pub(super) fn read<I: Read>(r: &mut Reader<I>) -> R<MovingAsset> {
     for grade in &mut grades {
         *grade = r.vec(read_draw)?;
     }
-    Ok(MovingAsset { name, mesh, origin, movement, mover, draws, grades, attached })
+    Ok(MovingAsset { name, mesh, origin, movement, mover, draws, grades, attached, billboard })
 }
