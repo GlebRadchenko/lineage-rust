@@ -1736,9 +1736,15 @@ impl GameUi {
         if self.status_resize.window().is_some() {
             return Some(killer_ui::resize_frame::CURSOR_HORIZONTAL as u8);
         }
+        if self.chat.size_frame.dragging {
+            return self.chat.size_cursor(0, 0).map(|index| index as u8);
+        }
         let (x, y) = self.cursor;
         let (id, _, _) = self.window_under(x, y)?;
         let window = self.desktop.window(id)?;
+        if id == WindowId::CHAT && self.shortcut.modern.is_none() {
+            return window.visible.then(|| self.chat.size_cursor(x - window.rect.x, y - window.rect.y)).flatten().map(|index| index as u8);
+        }
         crate::ui_status_resize::hover_cursor(window, x, y).map(|index| index as u8)
     }
 

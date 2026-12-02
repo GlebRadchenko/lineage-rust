@@ -102,6 +102,8 @@ pub const CHAT_HEADER: i32 = 18;
 pub const CHAT_BELOW: i32 = 18;
 pub const CHAT_FOOTER: i32 = 46;
 pub const LIST_BOTTOM_INSET: i32 = 10;
+/// What stays free between the last row and the footer.
+const LIST_BOTTOM_GAP: i32 = 3;
 pub const LINE_WRAP_INSET: i32 = 22;
 pub const LINE_INDENT: i32 = 12;
 pub const LINE_TEXT_X: i32 = 23;
@@ -119,6 +121,8 @@ pub const CHATTING_IME_EN: &str = "L2UI_CH3.ChatWnd.Chatting_IMEen";
 
 pub const SIZE_CONTROL_POS: (i32, i32) = (0, -3);
 pub const SIZE_CONTROL_SIZE: (i32, i32) = (24, 10);
+/// The Interlude skin has no grip image, so the top edge is a band to grab; ten pixels (seven inside the window) were too thin to hit.
+pub const INTERLUDE_SIZE_GRAB_HEIGHT: i32 = 18;
 pub const SIZE_CONTROL_ID: i32 = 0xf007;
 pub const TAB_X: [i32; 5] = [23, 87, 151, 215, 279];
 pub const TAB_SIZE: (i32, i32) = (64, 23);
@@ -597,7 +601,7 @@ impl ChatView {
                     SIZE_CONTROL_POS.0,
                     SIZE_CONTROL_POS.1,
                     if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { CHAT_WIDTH } else { SIZE_CONTROL_SIZE.0 },
-                    SIZE_CONTROL_SIZE.1,
+                    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { INTERLUDE_SIZE_GRAB_HEIGHT } else { SIZE_CONTROL_SIZE.1 },
                 ),
                 crate::resize_frame::MODE_VERTICAL,
             ),
@@ -642,6 +646,18 @@ impl ChatView {
         let notify = effects.notify.filter(|notify| notify.id == SIZE_CONTROL_ID)?;
         // the control sits on the top edge and the window grows upwards, so dragging up makes the chat taller
         self.resize_by(notify.param.wrapping_neg())
+    }
+
+    /// The cursor the top edge asks for while the pointer (window coordinates) is over it or the edge is being dragged.
+    pub fn size_cursor(&self, x: i32, y: i32) -> Option<i32> {
+        if self.size_frame.dragging {
+            return Some(crate::resize_frame::CURSOR_VERTICAL);
+        }
+        let mut frame = self.size_frame.clone();
+        frame.on_mouse_move(x, y, 0).cursor.into_iter().find_map(|action| match action {
+            crate::resize_frame::CursorAction::Set(index) => Some(index),
+            _ => None,
+        })
     }
 
     pub fn size_release(&mut self) {
@@ -1120,8 +1136,11 @@ impl ChatView {
         let offset = (self.scroll + self.scroll_extra.get()).min(rows.len().saturating_sub(visible));
         let end = rows.len().saturating_sub(offset);
         let start = end.saturating_sub(visible);
+        // Once the list is full its rows end just above the footer; a height that is not a whole number of lines
+        // leaves its slack at the top. A list that is still filling keeps its lines at the original's top offset.
+        let slack = if rows.len() < visible { 0 } else { (self.list_height() - LINE_TEXT_Y - CHAT_LINE * visible as i32 - LIST_BOTTOM_GAP).clamp(0, CHAT_LINE - 1) };
         for (i, (indent, text, color)) in rows[start..end].iter().enumerate() {
-            let row_y = y + CHAT_LINE * i as i32 + LINE_TEXT_Y;
+            let row_y = y + CHAT_LINE * i as i32 + LINE_TEXT_Y + slack;
             list.draw_text_clipped(x + LINE_TEXT_X + indent, row_y, CHAT_WIDTH - LINE_TEXT_X - indent, *color, text, font);
         }
         crate::list_scroll::paint(list, x, y, self.list_height(), crate::list_scroll::ListScrollState { total: rows.len(), visible, offset, pressed: self.scroll_pressed });

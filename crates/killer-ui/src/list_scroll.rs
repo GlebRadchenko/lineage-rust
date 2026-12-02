@@ -5,7 +5,8 @@ use crate::window::Rect;
 pub const COLUMN_X: i32 = 5;
 pub const BUTTON: i32 = 15;
 pub const TRACK_Y: i32 = 20;
-pub const TRACK_INSET: i32 = 40;
+/// The track runs from the bottom of the up button to the top of the down button, so the thumb can reach both.
+pub const TRACK_INSET: i32 = TRACK_Y + BUTTON;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListScrollHit {
