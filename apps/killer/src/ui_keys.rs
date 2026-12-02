@@ -1079,7 +1079,7 @@ impl KeyWindows {
         party_room.visible = false;
         desktop.windows.push(party_room);
         let (x, y) = windows_info.position(WindowId::PARTY_MATCH).unwrap_or((0, 76));
-        let mut party_match = Window::new(WindowId::PARTY_MATCH, Rect::new(x, y, killer_ui::party_match::SIZE.0, killer_ui::party_match::SIZE.1), killer_ui::party_match::grip())
+        let mut party_match = Window::new(WindowId::PARTY_MATCH, Rect::new(x, y, killer_ui::party_match::geometry().size.0, killer_ui::party_match::geometry().size.1), killer_ui::party_match::grip())
             .with_initial_position(killer_ui::party_match::INITIAL_POSITION);
         party_match.visible = false;
         desktop.windows.push(party_match);

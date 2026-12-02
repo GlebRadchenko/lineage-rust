@@ -90,6 +90,10 @@ pub trait Data {
     fn list_selected(&self, _ctrl: &str) -> Option<usize> {
         None
     }
+    /// Whether the script left the list control's scroll bar on (`ShowScrollBar`).
+    fn list_scroll_bar_shown(&self, _ctrl: &str) -> bool {
+        true
+    }
     fn list_top(&self, _ctrl: &str) -> usize {
         0
     }
@@ -320,6 +324,11 @@ pub fn paint_scroll_bar(
     alpha: f32,
 ) {
     let bar = crate::xdat_paint_tabs::scroll_bar((rect.w, rect.h), total, visible, position);
+    paint_bar(list, has_texture, rect, &bar, alpha);
+}
+
+/// The buttons and the thumb of `bar`, which is laid out relative to `rect`.
+pub fn paint_bar(list: &mut DrawList, has_texture: &dyn Fn(&str) -> bool, rect: Rect, bar: &crate::xdat_paint_tabs::ScrollBar, alpha: f32) {
     for (piece, texture) in [(bar.up, crate::xdat_paint_tabs::SCROLL_UP_BTN), (bar.down, crate::xdat_paint_tabs::SCROLL_DOWN_BTN)] {
         if has_texture(texture) {
             list.draw_button_texture(rect.x + piece.x, rect.y + piece.y, piece.w, piece.h, 0, 0, piece.w, piece.h, texture, alpha, true);
@@ -1167,7 +1176,7 @@ pub fn paint(
                 let columns = crate::xdat_paint_lists::list_columns(ctrl, &|id| data.sysstring(id));
                 let states = vec![crate::xdat_paint_lists::HeaderState::Normal; columns.len()];
                 let records = data.list_records(&key);
-                crate::xdat_paint_lists::paint_list_ctrl(
+                let layout = crate::xdat_paint_lists::paint_list_ctrl(
                     list,
                     rect,
                     &spec,
@@ -1181,6 +1190,9 @@ pub fn paint(
                     font,
                     alpha,
                 );
+                if let Some(bar) = layout.scroll.filter(|_| data.list_scroll_bar_shown(&key)) {
+                    paint_bar(list, &|name| data.has_texture(name), rect, &bar, alpha);
+                }
             }
             Kind::TextListBox(spec) => {
                 let items: Vec<crate::xdat_paint_lists::ListBoxItem> = data

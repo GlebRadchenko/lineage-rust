@@ -49,6 +49,81 @@ pub const BUTTON_RECTS: [Rect; 5] = [
     layout::RECT_108,
 ];
 pub const BUTTON_SYSSTRINGS: [u32; 5] = [1037, 1038, 1039, 1040, 1041];
+pub const WAITING_LIST_SYSSTRING: u32 = 1378;
+
+/// Where the window's parts sit. The C4 window is 600x431 with five buttons; the Interlude `PartyMatchWnd` is 550x486
+/// with a sixth, Waiting List (the numbers are those of `interface.xdat`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Geometry {
+    pub size: (i32, i32),
+    pub list: Rect,
+    pub location: Rect,
+    pub level: Rect,
+    pub buttons: &'static [(Hit, Rect)],
+    pub visible_rows: usize,
+    pub columns: [i32; 6],
+    pub close: Rect,
+    pub minimize: Rect,
+    pub filter_label_y: i32,
+    /// Interlude draws its own frame and back; C4 uses the generated contracts.
+    pub interlude: bool,
+}
+
+pub const C4_GEOMETRY: Geometry = Geometry {
+    size: layout::SIZE,
+    list: layout::RECT_F4,
+    location: layout::RECT_EC,
+    level: layout::RECT_F0,
+    buttons: &[
+        (Hit::Previous, layout::RECT_F8),
+        (Hit::Next, layout::RECT_FC),
+        (Hit::Search, layout::RECT_100),
+        (Hit::Create, layout::RECT_104),
+        (Hit::Join, layout::RECT_108),
+    ],
+    visible_rows: VISIBLE_ROWS,
+    columns: COLUMN_WIDTHS,
+    close: CLOSE_RECT,
+    minimize: MINIMIZE_RECT,
+    filter_label_y: 54,
+    interlude: false,
+};
+
+pub const INTERLUDE_SIZE: (i32, i32) = (550, 486);
+pub const INTERLUDE_GEOMETRY: Geometry = Geometry {
+    size: INTERLUDE_SIZE,
+    list: Rect::new(7, 69, 535, 304),
+    location: Rect::new(84, 42, 90, 17),
+    level: Rect::new(264, 42, 90, 17),
+    buttons: &[
+        (Hit::Previous, Rect::new(208, 400, 64, 21)),
+        (Hit::Next, Rect::new(278, 400, 64, 21)),
+        (Hit::Search, Rect::new(369, 40, 76, 23)),
+        (Hit::WaitingList, Rect::new(300, 455, 76, 23)),
+        (Hit::Create, Rect::new(380, 455, 76, 23)),
+        (Hit::Join, Rect::new(460, 455, 76, 23)),
+    ],
+    visible_rows: 16,
+    columns: [35, 208, 110, 88, 53, 41],
+    close: Rect::new(527, 3, 15, 15),
+    minimize: Rect::new(510, 3, 15, 15),
+    filter_label_y: 44,
+    interlude: true,
+};
+pub const INTERLUDE_FRAME: crate::frame_contract::FrameContract = crate::frame_contract::FrameContract {
+    rect: Rect::new(0, 0, 550, 20),
+    id: 0xf7,
+    mode: crate::frame::FrameMode::Title,
+    title: crate::frame_contract::FrameTitle::Sysstring(389),
+    close_button: true,
+    minimize_button: true,
+};
+pub const INTERLUDE_BACK: &str = "L2UI_CH3.PartyMatchWnd.PartyMatch1_Back";
+
+/// The layout of the chronicle being played.
+pub fn geometry() -> &'static Geometry {
+    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { &INTERLUDE_GEOMETRY } else { &C4_GEOMETRY }
+}
 pub const STRIPE: &str = "L2UI_CH3.Etc.textbackline";
 pub const TAB: [&str; 3] = ["L2UI_CH3.ListCtrl.tab1", "L2UI_CH3.ListCtrl.tab2", "L2UI_CH3.ListCtrl.tab3"];
 pub const TAB_DOWN: [&str; 3] =
@@ -62,6 +137,7 @@ pub struct Labels {
     pub levels: [String; 2],
     pub columns: [String; 6],
     pub buttons: [String; 5],
+    pub waiting_list: String,
 }
 
 impl Labels {
@@ -74,6 +150,7 @@ impl Labels {
             levels: [text(1045), text(1046)],
             columns: COLUMN_SYSSTRINGS.map(text),
             buttons: BUTTON_SYSSTRINGS.map(text),
+            waiting_list: text(WAITING_LIST_SYSSTRING),
         }
     }
 }
@@ -91,9 +168,26 @@ pub enum Hit {
     Search,
     Create,
     Join,
+    WaitingList,
 }
 
 const BUTTON_HITS: [Hit; 5] = [Hit::Previous, Hit::Next, Hit::Search, Hit::Create, Hit::Join];
+
+fn button_label(labels: &Labels, hit: Hit) -> &str {
+    match hit {
+        Hit::Previous => &labels.buttons[0],
+        Hit::Next => &labels.buttons[1],
+        Hit::Search => &labels.buttons[2],
+        Hit::Create => &labels.buttons[3],
+        Hit::Join => &labels.buttons[4],
+        _ => &labels.waiting_list,
+    }
+}
+
+/// The buttons that ask the server for something and wait until it answers.
+fn waits_for_the_server(hit: Hit) -> bool {
+    matches!(hit, Hit::Previous | Hit::Next | Hit::Search | Hit::Join)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -114,7 +208,7 @@ pub fn create_levels(level: Option<i32>) -> (i32, i32) {
 }
 
 pub fn grip() -> Rect {
-    Rect::new(0, 0, SIZE.0, 20)
+    Rect::new(0, 0, geometry().size.0, 20)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,7 +222,8 @@ pub struct MatchView {
     pub first_row: usize,
     pub location: ComboBox,
     pub level: ComboBox,
-    pub buttons: [TextButton; 5],
+    pub buttons: Vec<TextButton>,
+    pub geometry: &'static Geometry,
     pub pressed: Option<Hit>,
     pub sort_ascending: [bool; 6],
     timer_elapsed_bits: u32,
@@ -136,18 +231,26 @@ pub struct MatchView {
 
 impl MatchView {
     pub fn new(labels: Labels, text_height: i32) -> Self {
-        let mut location = ComboBox::from_contract(&controls::CHILD_EC, labels.locations.to_vec(), text_height);
-        let mut level = ComboBox::from_contract(&controls::CHILD_F0, labels.levels.to_vec(), text_height);
+        let geometry = geometry();
+        let (mut location_contract, mut level_contract) = (controls::CHILD_EC, controls::CHILD_F0);
+        location_contract.rect = geometry.location;
+        level_contract.rect = geometry.level;
+        let mut location = ComboBox::from_contract(&location_contract, labels.locations.to_vec(), text_height);
+        let mut level = ComboBox::from_contract(&level_contract, labels.levels.to_vec(), text_height);
         location.selected = 1;
         level.selected = 1;
-        let buttons = std::array::from_fn(|index| {
-            let (normal, down) = if index < 2 {
-                ("L2UI_CH3.Button.SmallButton2", "L2UI_CH3.Button.SmallButton2_down")
-            } else {
-                ("L2UI_CH3.Button.Btn1_normal", "L2UI_CH3.Button.Btn1_normalOn")
-            };
-            TextButton::new(BUTTON_RECTS[index], normal, down, &labels.buttons[index])
-        });
+        let buttons = geometry
+            .buttons
+            .iter()
+            .map(|(hit, rect)| {
+                let (normal, down) = if matches!(hit, Hit::Previous | Hit::Next) {
+                    ("L2UI_CH3.Button.SmallButton2", "L2UI_CH3.Button.SmallButton2_down")
+                } else {
+                    ("L2UI_CH3.Button.Btn1_normal", "L2UI_CH3.Button.Btn1_normalOn")
+                };
+                TextButton::new(*rect, normal, down, button_label(&labels, *hit))
+            })
+            .collect();
         Self {
             id: WINDOW_ID,
             page: 0,
@@ -159,6 +262,7 @@ impl MatchView {
             location,
             level,
             buttons,
+            geometry,
             pressed: None,
             sort_ascending: [true; 6],
             timer_elapsed_bits: 0,
@@ -185,8 +289,14 @@ impl MatchView {
 
     pub fn on_timer(&mut self, id: u32) {
         if id == TIMER_ID {
-            for index in [0, 1, 2, 4] {
-                self.buttons[index].enabled = true;
+            self.set_request_buttons(true);
+        }
+    }
+
+    fn set_request_buttons(&mut self, enabled: bool) {
+        for ((hit, _), button) in self.geometry.buttons.iter().zip(self.buttons.iter_mut()) {
+            if waits_for_the_server(*hit) {
+                button.enabled = enabled;
             }
         }
     }
@@ -206,7 +316,7 @@ impl MatchView {
     }
 
     pub fn activate(&mut self, hit: Hit) -> Option<Action> {
-        let index = BUTTON_HITS.iter().position(|button| *button == hit);
+        let index = self.geometry.buttons.iter().position(|(button, _)| *button == hit);
         if index.is_some_and(|index| !self.buttons[index].enabled) {
             return None;
         }
@@ -228,9 +338,7 @@ impl MatchView {
             _ => return None,
         };
         if matches!(action, Action::RequestList { .. } | Action::Join { .. }) {
-            for index in [0, 1, 2, 4] {
-                self.buttons[index].enabled = false;
-            }
+            self.set_request_buttons(false);
         }
         Some(action)
     }
@@ -241,27 +349,28 @@ impl MatchView {
                 return Some(hit);
             }
         }
-        if CLOSE_RECT.contains(x, y) {
+        if self.geometry.close.contains(x, y) {
             return Some(Hit::Close);
         }
-        if MINIMIZE_RECT.contains(x, y) {
+        if self.geometry.minimize.contains(x, y) {
             return Some(Hit::Minimize);
         }
-        if LOCATION_RECT.contains(x, y) {
+        if self.geometry.location.contains(x, y) {
             return Some(Hit::Location);
         }
-        if LEVEL_RECT.contains(x, y) {
+        if self.geometry.level.contains(x, y) {
             return Some(Hit::Level);
         }
         for (index, button) in self.buttons.iter().enumerate() {
             if button.enabled && button.contains(x, y) {
-                return Some(BUTTON_HITS[index]);
+                return Some(self.geometry.buttons[index].0);
             }
         }
-        if LIST_RECT.contains(x, y) {
-            if y < LIST_RECT.y + HEADER_HEIGHT {
-                let mut right = LIST_RECT.x;
-                return COLUMN_WIDTHS
+        let list_rect = self.geometry.list;
+        if list_rect.contains(x, y) {
+            if y < list_rect.y + HEADER_HEIGHT {
+                let mut right = list_rect.x;
+                return self.geometry.columns
                     .iter()
                     .position(|width| {
                         right += width;
@@ -269,8 +378,8 @@ impl MatchView {
                     })
                     .map(Hit::Header);
             }
-            let index = self.first_row + ((y - LIST_RECT.y - HEADER_HEIGHT) / ROW_HEIGHT) as usize;
-            if index < self.rooms.len() && index < self.first_row + VISIBLE_ROWS {
+            let index = self.first_row + ((y - list_rect.y - HEADER_HEIGHT) / ROW_HEIGHT) as usize;
+            if index < self.rooms.len() && index < self.first_row + self.geometry.visible_rows {
                 return Some(Hit::Row(index));
             }
         }
@@ -299,7 +408,7 @@ impl MatchView {
                 self.selected = Some(index);
                 self.hovered = Some(index);
             }
-            _ if LIST_RECT.contains(x, y) && y >= LIST_RECT.y + HEADER_HEIGHT => {
+            _ if self.geometry.list.contains(x, y) && y >= self.geometry.list.y + HEADER_HEIGHT => {
                 self.selected = None;
                 self.hovered = None;
             }
@@ -343,11 +452,11 @@ impl MatchView {
     pub fn wheel(&mut self, delta: i32) {
         let steps = i32::from(delta as i16) / 120;
         self.first_row =
-            (self.first_row as i32 - steps).clamp(0, self.rooms.len().saturating_sub(VISIBLE_ROWS) as i32) as usize;
+            (self.first_row as i32 - steps).clamp(0, self.rooms.len().saturating_sub(self.geometry.visible_rows) as i32) as usize;
     }
 
     pub fn sort(&mut self, column: usize) {
-        if column >= COLUMN_WIDTHS.len() {
+        if column >= self.geometry.columns.len() {
             return;
         }
         let mut rows: Vec<_> = std::mem::take(&mut self.rooms).into_iter().enumerate().collect();
@@ -383,16 +492,22 @@ impl MatchView {
     }
 
     pub fn paint(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont, alpha: f32) {
-        if background::MATCH_BACK.paint(list, (x, y), alpha).is_err() {
-            return;
-        }
-        let contract = frame_controls::FRAME_114;
+        let contract = if self.geometry.interlude {
+            let (width, height) = self.geometry.size;
+            list.draw_texture(x, y + 20, width, height - 20, 0, 0, width, height - 20, INTERLUDE_BACK, alpha);
+            INTERLUDE_FRAME
+        } else {
+            if background::MATCH_BACK.paint(list, (x, y), alpha).is_err() {
+                return;
+            }
+            frame_controls::FRAME_114
+        };
         let frame = contract.build(|_| self.labels.title.clone());
         contract.paint(&frame, list, (x, y), font, alpha);
         for (index, right) in [80, 260].into_iter().enumerate() {
             list.draw_text(
                 x + right - font.measure(&self.labels.filters[index]) as i32,
-                y + 54,
+                y + self.geometry.filter_label_y,
                 TEXT,
                 &self.labels.filters[index],
                 font,
@@ -400,7 +515,7 @@ impl MatchView {
         }
         self.paint_list(list, x, y, font);
         for (index, button) in self.buttons.iter().enumerate() {
-            button.paint(list, x, y, self.pressed == Some(BUTTON_HITS[index]), font);
+            button.paint(list, x, y, self.pressed == Some(self.geometry.buttons[index].0), font);
         }
         self.location.paint(list, (x, y), font, self.location.open, self.pressed == Some(Hit::Location));
         self.level.paint(list, (x, y), font, self.level.open, self.pressed == Some(Hit::Level));
@@ -408,12 +523,13 @@ impl MatchView {
 
     fn paint_list(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont) {
         let mut body = DrawList { capture_text: list.capture_text, transparent: list.transparent, ..Default::default() };
-        let (x, y) = (x + LIST_RECT.x, y + LIST_RECT.y);
-        for row in (1..=VISIBLE_ROWS).step_by(2) {
+        let list_rect = self.geometry.list;
+        let (x, y) = (x + list_rect.x, y + list_rect.y);
+        for row in (1..=self.geometry.visible_rows).step_by(2) {
             body.draw_texture(
                 x,
                 y + HEADER_HEIGHT + row as i32 * ROW_HEIGHT - 1,
-                LIST_RECT.w,
+                list_rect.w,
                 ROW_HEIGHT,
                 0,
                 0,
@@ -423,13 +539,13 @@ impl MatchView {
                 1.0,
             );
         }
-        for (row, room) in self.rooms.iter().enumerate().skip(self.first_row).take(VISIBLE_ROWS) {
+        for (row, room) in self.rooms.iter().enumerate().skip(self.first_row).take(self.geometry.visible_rows) {
             let row_y = y + HEADER_HEIGHT + (row - self.first_row) as i32 * ROW_HEIGHT;
             if self.selected == Some(row) {
                 body.draw_texture(
                     x + 1,
                     row_y - 1,
-                    LIST_RECT.w - 32,
+                    list_rect.w - 32,
                     ROW_HEIGHT,
                     0,
                     0,
@@ -439,7 +555,7 @@ impl MatchView {
                     1.0,
                 );
                 body.draw_texture(
-                    x + LIST_RECT.w - 31,
+                    x + list_rect.w - 31,
                     row_y - 1,
                     32,
                     ROW_HEIGHT,
@@ -452,7 +568,7 @@ impl MatchView {
                 );
             }
             let mut column_x = x;
-            for (column, width) in COLUMN_WIDTHS.into_iter().enumerate() {
+            for (column, width) in self.geometry.columns.into_iter().enumerate() {
                 let mut cell = DrawList { capture_text: list.capture_text, transparent: list.transparent, ..Default::default() };
                 cell.draw_text(column_x + 10, row_y + 3, TEXT, &self.cell(room, column), font);
                 body.append_clipped(cell, Rect::new(column_x, row_y + 2, width, 15));
@@ -460,7 +576,7 @@ impl MatchView {
             }
         }
         let mut column_x = x;
-        for (column, width) in COLUMN_WIDTHS.into_iter().enumerate() {
+        for (column, width) in self.geometry.columns.into_iter().enumerate() {
             let mut header = DrawList { capture_text: list.capture_text, transparent: list.transparent, ..Default::default() };
             let textures = if self.pressed == Some(Hit::Header(column)) { TAB_DOWN } else { TAB };
             header.slices3_h(
@@ -484,7 +600,7 @@ impl MatchView {
             body.append_clipped(header, Rect::new(column_x, y, width, HEADER_HEIGHT));
             column_x += width;
         }
-        list.append_clipped(body, Rect::new(x, y, LIST_RECT.w, LIST_RECT.h));
+        list.append_clipped(body, Rect::new(x, y, list_rect.w, list_rect.h));
     }
 }
 
@@ -506,6 +622,26 @@ mod tests {
             assert_eq!((combo.indent, combo.row_height), (5, 17));
             assert_eq!(combo.hovered, -1);
         }
+    }
+
+    #[test]
+    fn both_layouts_keep_every_control_inside_the_window_and_interlude_has_waiting_list() {
+        for geometry in [&C4_GEOMETRY, &INTERLUDE_GEOMETRY] {
+            let window = Rect::new(0, 0, geometry.size.0, geometry.size.1);
+            let inside = |rect: Rect| rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= window.w && rect.y + rect.h <= window.h;
+            for rect in [geometry.list, geometry.location, geometry.level, geometry.close, geometry.minimize] {
+                assert!(inside(rect), "{rect:?} outside {:?}", geometry.size);
+            }
+            for (hit, rect) in geometry.buttons {
+                assert!(inside(*rect), "{hit:?} {rect:?} outside {:?}", geometry.size);
+            }
+            assert_eq!(geometry.columns.iter().sum::<i32>(), geometry.list.w);
+            // (the C4 original's last row overhangs its list by one pixel, which the clip hides)
+            let rows_height = HEADER_HEIGHT + geometry.visible_rows as i32 * ROW_HEIGHT;
+            assert!(rows_height <= geometry.list.h + 1);
+        }
+        assert!(INTERLUDE_GEOMETRY.buttons.iter().any(|(hit, _)| *hit == Hit::WaitingList));
+        assert!(C4_GEOMETRY.buttons.iter().all(|(hit, _)| *hit != Hit::WaitingList));
     }
 
     fn view() -> MatchView {

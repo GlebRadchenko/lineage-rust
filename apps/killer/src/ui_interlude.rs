@@ -1503,6 +1503,10 @@ impl Data for WindowData<'_> {
         self.script_list(key).and_then(|list| list.selected)
     }
 
+    fn list_scroll_bar_shown(&self, key: &str) -> bool {
+        self.script_list(key).and_then(|list| list.scroll_bar).unwrap_or(true)
+    }
+
     fn list_top(&self, key: &str) -> usize {
         self.script_list(key).map_or(0, |list| list.top)
     }
