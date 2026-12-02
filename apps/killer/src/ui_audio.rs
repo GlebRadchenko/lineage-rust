@@ -105,6 +105,8 @@ pub struct AudioDevice {
     next_sound_id: u64,
     realtime: bool,
     replay_music: Vec<(String, i32)>,
+    /// `AudioMuteOn`: every channel plays at zero, the volumes of `config` stay as the player set them.
+    muted: bool,
 }
 
 impl AudioDevice {
@@ -136,7 +138,29 @@ impl AudioDevice {
             next_sound_id: 1,
             realtime: false,
             replay_music: Vec::new(),
+            muted: false,
         })
+    }
+
+    /// The volumes sounds are played at: all zero while muted.
+    fn live_volumes(&self) -> AudioVolumes {
+        if self.muted { AudioVolumes { sound: 0.0, music: 0.0, wav_voice: 0.0, ogg_voice: 0.0 } } else { self.config.volumes }
+    }
+
+    /// The "Mute All Sounds" option. What already plays goes silent at once and comes back with the unmute.
+    pub fn set_muted(&mut self, muted: bool) {
+        if self.muted == muted {
+            return;
+        }
+        self.muted = muted;
+        let volumes = self.live_volumes();
+        for source in self.sources.iter_mut().flatten() {
+            if muted {
+                source.sink.set_volume(0.0);
+            } else {
+                source.set_channel_volume(volumes);
+            }
+        }
     }
 
     pub fn configure_spatial(&mut self, config: spatial::Config) -> Result<(),AudioError> {
@@ -189,7 +213,7 @@ impl AudioDevice {
     #[allow(clippy::too_many_arguments)]
     fn play_spatial(&mut self, actor: u64, key: u64, name: &str, encoded: &[u8], position: Vec3, volume: f32, radius: f32, pitch: f32, frame: Option<AudioFrame>) -> Result<i32,AudioError> {
         let Some(frame) = frame else { return Ok(0); };
-        let gain = native_clamp(volume*self.config.volumes.sound,0.0,1.0);
+        let gain = native_clamp(volume*self.live_volumes().sound,0.0,1.0);
         if gain == 0.0 { return Ok(0); }
         let priority = state::sound_priority(frame,position.to_array(),radius,gain,0);
         let Some(index) = self.source_slot(priority) else { return Ok(0); };
@@ -271,8 +295,8 @@ impl AudioDevice {
 
     pub fn play_interface_sound_10476e70(&mut self, encoded: Vec<u8>, frame: Option<AudioFrame>) -> Result<i32, AudioError> {
         let Some(frame) = frame else { return Ok(0) };
-        if self.config.volumes.sound <= 0.0 { return Ok(0); }
-        let gain = native_clamp(self.config.volumes.sound * self.config.volumes.sound, 0.0, 1.0);
+        if self.live_volumes().sound <= 0.0 { return Ok(0); }
+        let gain = native_clamp(self.live_volumes().sound * self.live_volumes().sound, 0.0, 1.0);
         if gain == 0.0 { return Ok(0); }
         let source = Decoder::new(Cursor::new(encoded))?;
         let identity = SourceIdentity { flags: 0x10, actor: None, sound: Some(self.next_sound_id) };
@@ -336,7 +360,7 @@ impl AudioDevice {
         gate: ReplayAudioGate,
         frame: Option<AudioFrame>,
     ) -> Result<i32, AudioError> {
-        if !gate.permits_music(request.force != 0) || self.config.volumes.music <= 0.0 {
+        if !gate.permits_music(request.force != 0) || self.live_volumes().music <= 0.0 {
             return Ok(0);
         }
         self.pending_music.clear();
@@ -351,7 +375,7 @@ impl AudioDevice {
         let flags = 0x1c | if request.looping != 0 { 0x80 } else { 0 } | if request.voice != 0 { 0x100 } else { 0 };
         let identity = SourceIdentity { flags, actor: None, sound: Some(self.next_sound_id) };
         self.next_sound_id = self.next_sound_id.wrapping_add(1);
-        let gain = SourceGain::new(native_clamp(self.config.volumes.music, 0.0, 1.0), request.fade);
+        let gain = SourceGain::new(native_clamp(self.live_volumes().music, 0.0, 1.0), request.fade);
         let Some(frame) = frame else {
             return Ok(0);
         };
@@ -372,7 +396,7 @@ impl AudioDevice {
         file_name: &str,
         frame: Option<AudioFrame>,
     ) -> Result<i32, AudioError> {
-        if self.config.volumes.ogg_voice <= 0.0 || file_name.is_empty() {
+        if self.live_volumes().ogg_voice <= 0.0 || file_name.is_empty() {
             return Ok(0);
         }
         let path = client_root.join("Voice").join(format!("{file_name}.ogg"));
@@ -381,7 +405,7 @@ impl AudioDevice {
         let flags = OGG_VOICE_FLAGS;
         let identity = SourceIdentity { flags, actor: None, sound: Some(self.next_sound_id) };
         self.next_sound_id = self.next_sound_id.wrapping_add(1);
-        let gain = SourceGain::new(native_clamp(self.config.volumes.ogg_voice, 0.0, 1.0), 0.0);
+        let gain = SourceGain::new(native_clamp(self.live_volumes().ogg_voice, 0.0, 1.0), 0.0);
         let Some(frame) = frame else {
             return Ok(0);
         };
@@ -390,8 +414,8 @@ impl AudioDevice {
     }
 
     pub fn play_wav_voice(&mut self, encoded: Vec<u8>, frame: Option<AudioFrame>) -> Result<i32, AudioError> {
-        let gain = native_clamp(self.config.volumes.wav_voice, 0.0, 1.0);
-        if self.config.volumes.wav_voice <= 0.0 || gain == 0.0 {
+        let gain = native_clamp(self.live_volumes().wav_voice, 0.0, 1.0);
+        if self.live_volumes().wav_voice <= 0.0 || gain == 0.0 {
             return Ok(0);
         }
         let Some(frame) = frame else { return Ok(0) };
@@ -416,7 +440,7 @@ impl AudioDevice {
         gate: ReplayAudioGate,
         frame: Option<AudioFrame>,
     ) -> Result<(), AudioError> {
-        let result = if !self.pending_music.is_empty() && self.config.volumes.music > 0.0 {
+        let result = if !self.pending_music.is_empty() && self.live_volumes().music > 0.0 {
             let name = self.pending_music.clone();
             self.play_music(
                 client_root,
@@ -428,8 +452,9 @@ impl AudioDevice {
         } else {
             Ok(())
         };
+        let volumes = self.live_volumes();
         for source in self.sources.iter_mut().flatten() {
-            source.set_channel_volume(self.config.volumes);
+            source.set_channel_volume(volumes);
         }
         result
     }
@@ -464,12 +489,18 @@ impl AudioDevice {
             }
         }
         self.previous_time = frame.time;
+        let (volumes, muted) = (self.live_volumes(), self.muted);
         for slot in &mut self.sources {
             if let Some(source) = slot {
-                if !source.update_gain(delta, self.config.volumes) {
+                if !source.update_gain(delta, volumes) {
                     *slot = None;
-                } else if let Some(radius) = source.priority_radius {
-                    source.priority = state::sound_priority(frame,source.spatial_position.unwrap_or(Vec3::ZERO).to_array(),radius,source.gain.base,source.identity.flags);
+                } else {
+                    if muted {
+                        source.sink.set_volume(0.0);
+                    }
+                    if let Some(radius) = source.priority_radius {
+                        source.priority = state::sound_priority(frame,source.spatial_position.unwrap_or(Vec3::ZERO).to_array(),radius,source.gain.base,source.identity.flags);
+                    }
                 }
             }
         }
@@ -480,10 +511,13 @@ impl AudioDevice {
             AudioChannel::Sound => {
                 let previous = self.config.volumes.sound;
                 self.config.volumes.sound = value;
+                let muted = self.muted;
                 for source in self.sources.iter_mut().flatten() {
                     if source.identity.is_sound() {
                         source.gain.base = rescaled_sound_gain(previous, value, source.gain.base);
-                        source.sink.set_volume(source.gain.base);
+                        if !muted {
+                            source.sink.set_volume(source.gain.base);
+                        }
                     }
                 }
             }
@@ -494,7 +528,7 @@ impl AudioDevice {
     }
 
     pub fn set_music_volume(&mut self, handle: i32, volume: f32, fade: f32) {
-        let music = self.config.volumes.music;
+        let music = self.live_volumes().music;
         if let Some(source) = self.source_mut(handle) {
             source.gain.set_music_volume(music, volume, fade);
         }

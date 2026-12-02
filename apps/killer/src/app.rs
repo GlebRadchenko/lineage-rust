@@ -1789,6 +1789,9 @@ impl App {
             if ui.keys.option.audio_page.sliders {
                 let mute = ui.keys.option.audio_page.mute.checked;
                 ui.audio_mute = mute;
+                if let Some(device) = self.audio.as_mut().and_then(|host| host.device.as_mut()) {
+                    device.set_muted(mute);
+                }
                 edits.push(crate::ui_option_config::ConfigEdit::new("Audio", "AudioMuteOn", if mute { "True" } else { "False" }));
             }
             match &mut ui.option_game_runtime {
@@ -3605,6 +3608,9 @@ impl App {
         log::info!("áudio: Channels={} volumes do option.ini {:?}", channels(&system), crate::ui_audio::InitConfig::read(&AudioIni { option: &option, alaudio: &alaudio }).volumes);
         if let Err(error) = crate::ui_audio::AudioDevice::init(&mut device, &AudioIni { option: &option, alaudio: &alaudio }, channels(&system)) {
             log::warn!("áudio: subsistema não iniciado: {error}");
+        }
+        if let Some(device) = &mut device {
+            device.set_muted(option.bool("Audio", "AudioMuteOn").unwrap_or(false));
         }
         if let Some(device) = &mut device
             && let Err(error) = crate::ui_audio::spatial::Config::read(&system).and_then(|config| device.configure_spatial(config)) {
