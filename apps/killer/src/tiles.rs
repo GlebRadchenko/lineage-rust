@@ -1,4 +1,4 @@
-use crate::ground::GroundGrid;
+use crate::ground::{GroundGrid, TerrainFloor};
 use crate::trace::{Hit, TraceMesh};
 use glam::Vec3;
 use killer_assets::client::Client;
@@ -38,6 +38,7 @@ pub struct Reseamed {
     pub name: String,
     pub draws: Vec<MeshDraw>,
     pub bank: TextureBank,
+    pub ground: TerrainFloor,
 }
 
 pub enum NeighbourResult {
@@ -265,7 +266,8 @@ pub fn reseam(root: &Path, name: &str, level: Arc<Level>, seam: [Option<Arc<Leve
     let draws = terrain_draws(&mut client, &level, &zones, neighbours_of(&seam));
     let mut bank = TextureBank::new();
     decode_textures(&mut client, &mut bank, &draws);
-    Ok(Reseamed { name: name.to_owned(), draws, bank })
+    let ground = TerrainFloor::build(&draws);
+    Ok(Reseamed { name: name.to_owned(), draws, bank, ground })
 }
 
 #[cfg(test)]

@@ -1003,6 +1003,12 @@ impl Runtime {
                         && let Some(level)=self.neighbours.level_of(id) {
                         match crate::tiles::reseam(root,&name,level,self.neighbours.seam_levels(id)) {
                             Ok(mut seamed)=>{
+                                let terrain=std::mem::take(&mut seamed.ground);
+                                match self.neighbours.tiles.get_mut(&name) {
+                                    Some(tile)=>tile.ground.set_terrain(terrain),
+                                    None if name==self.tile=>self.ground.set_terrain(terrain),
+                                    None=>{}
+                                }
                                 let tile=if name==self.tile {""} else {&name};
                                 renderer.replace_draws(tile,killer_assets::scene::DrawKind::Terrain,&seamed.draws,&mut BankSource {bank:&mut seamed.bank,catalog:self.client.catalog()});
                                 self.client.catalog().release_files();

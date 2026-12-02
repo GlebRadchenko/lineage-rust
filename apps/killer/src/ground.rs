@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec2, Vec3};
-use killer_assets::scene::{MeshDraw, Pass, Scene};
+use killer_assets::scene::{DrawKind, MeshDraw, Pass, Scene};
 use killer_world::Entity;
 
 pub const WALKABLE_FLOOR_Z: f32 = 0.7;
@@ -16,8 +16,26 @@ const EDGE_TOLERANCE: f32 = -1e-5;
 /// planes of the maps (±327680 x ±262144) stretched it to 21M cells and ~290 MB.
 const LARGE_TRIANGLE_CELLS: usize = 256;
 
+/// Floor of a tile: its statics (BSP, meshes) and its terrain apart, so a re-seam replaces only the terrain.
 #[derive(Debug, Default, Clone)]
 pub struct GroundGrid {
+    statics: FloorCells,
+    terrain: FloorCells,
+}
+
+/// The terrain floor of a tile built again with its seam, made off the frame by the re-seam job.
+#[derive(Debug, Default)]
+pub struct TerrainFloor(FloorCells);
+
+impl TerrainFloor {
+    pub fn build(draws: &[MeshDraw]) -> Self {
+        let terrain: Vec<&MeshDraw> = draws.iter().filter(|d| d.kind == DrawKind::Terrain && d.pass == Pass::Opaque).collect();
+        Self(FloorCells::build(&terrain))
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+struct FloorCells {
     origin: Vec2,
     columns: usize,
     rows: usize,
@@ -37,8 +55,32 @@ fn cells_spanned(lo: Vec2, hi: Vec2) -> f32 {
 
 impl GroundGrid {
     pub fn build(scene: &Scene) -> Self {
-        let draws: Vec<&MeshDraw> = scene.draws.iter().filter(|d| !matches!(d.pass, Pass::Translucent | Pass::Projector) && !scene.zone(d.zone).is_sky).collect();
-        let triangles = walkable_triangles(&draws);
+        let solid = |d: &&MeshDraw| !matches!(d.pass, Pass::Translucent | Pass::Projector) && !scene.zone(d.zone).is_sky;
+        let (terrain, statics): (Vec<&MeshDraw>, Vec<&MeshDraw>) = scene.draws.iter().filter(solid).partition(|d| d.kind == DrawKind::Terrain);
+        // The layer passes of the terrain repeat the triangles of its opaque pass.
+        let terrain: Vec<&MeshDraw> = terrain.into_iter().filter(|d| d.pass == Pass::Opaque).collect();
+        Self { statics: FloorCells::build(&statics), terrain: FloorCells::build(&terrain) }
+    }
+
+    /// Swaps in the terrain built again with its seam: the first build has no floor under the seam strip.
+    pub fn set_terrain(&mut self, terrain: TerrainFloor) {
+        self.terrain = terrain.0;
+    }
+
+    pub fn triangle_count(&self) -> usize {
+        self.statics.triangles.len() + self.terrain.triangles.len()
+    }
+
+    pub fn ground_at(&self, x: f32, y: f32, z_from: f32, z_to: f32) -> Option<f32> {
+        let statics = self.statics.ground_at(x, y, z_from, z_to);
+        let terrain = self.terrain.ground_at(x, y, z_from, z_to);
+        statics.into_iter().chain(terrain).max_by(f32::total_cmp)
+    }
+}
+
+impl FloorCells {
+    fn build(draws: &[&MeshDraw]) -> Self {
+        let triangles = walkable_triangles(draws);
         let (all_min, all_max) = bounds(triangles.iter().flatten());
         if triangles.is_empty() || !all_min.is_finite() || !all_max.is_finite() {
             return Self::default();
@@ -88,11 +130,7 @@ impl GroundGrid {
         Self { origin: min, columns, rows, cell_start, cell_triangles, large_triangles: large, triangles }
     }
 
-    pub fn triangle_count(&self) -> usize {
-        self.triangles.len()
-    }
-
-    pub fn ground_at(&self, x: f32, y: f32, z_from: f32, z_to: f32) -> Option<f32> {
+    fn ground_at(&self, x: f32, y: f32, z_from: f32, z_to: f32) -> Option<f32> {
         if self.triangles.is_empty() || z_to > z_from {
             return None;
         }
@@ -116,6 +154,9 @@ impl GroundGrid {
         best
     }
 
+}
+
+impl GroundGrid {
     pub fn placement_floor(&self, x: f32, y: f32, feet: f32, collision_height: f32) -> Option<f32> {
         (0..ENGINE_PLACE_RETRIES).find_map(|retry| {
             let widen = ENGINE_PLACE_STEP * retry as f32;
@@ -326,13 +367,13 @@ mod tests {
         }
         let actual = GroundGrid::build(&compact);
         let expected = GroundGrid::build(&expanded);
-        assert_eq!(actual.origin, expected.origin);
-        assert_eq!((actual.columns, actual.rows), (expected.columns, expected.rows));
-        assert_eq!(actual.triangles, expected.triangles);
-        assert_eq!(actual.cell_start, expected.cell_start);
-        assert_eq!(actual.cell_triangles, expected.cell_triangles);
-        assert_eq!(actual.large_triangles, expected.large_triangles);
-        assert!(!actual.triangles.is_empty());
+        assert_eq!(actual.statics.origin, expected.statics.origin);
+        assert_eq!((actual.statics.columns, actual.statics.rows), (expected.statics.columns, expected.statics.rows));
+        assert_eq!(actual.statics.triangles, expected.statics.triangles);
+        assert_eq!(actual.statics.cell_start, expected.statics.cell_start);
+        assert_eq!(actual.statics.cell_triangles, expected.statics.cell_triangles);
+        assert_eq!(actual.statics.large_triangles, expected.statics.large_triangles);
+        assert!(!actual.statics.triangles.is_empty());
     }
 
     #[test]
@@ -340,12 +381,28 @@ mod tests {
         let mut world = scene();
         world.draws.push(plane(-500.0, 327_680.0, Pass::Opaque, 0));
         let grid = GroundGrid::build(&world);
-        assert_eq!(grid.large_triangles.len(), 4, "the 1000-unit plane and the world plane");
-        assert!(grid.columns * grid.rows <= 25, "{} x {}", grid.columns, grid.rows);
+        assert_eq!(grid.statics.large_triangles.len(), 4, "the 1000-unit plane and the world plane");
+        assert!(grid.statics.columns * grid.statics.rows <= 25, "{} x {}", grid.statics.columns, grid.statics.rows);
         assert_eq!(grid.ground_at(10.0, 10.0, 110.0, -600.0), Some(100.0));
         assert_eq!(grid.ground_at(10.0, 10.0, -100.0, -600.0), Some(-500.0));
         assert_eq!(grid.ground_at(200_000.0, -150_000.0, 0.0, -600.0), Some(-500.0));
         assert_eq!(grid.ground_at(400_000.0, 0.0, 0.0, -600.0), None);
+    }
+
+    #[test]
+    fn a_reseam_replaces_the_terrain_floor_and_keeps_the_statics() {
+        let terrain = |z: f32, shift: f32| {
+            let mut draw = plane(z, 100.0, Pass::Opaque, 0);
+            draw.kind = DrawKind::Terrain;
+            draw.vertices.iter_mut().for_each(|v| v.position[0] += shift);
+            draw
+        };
+        let mut grid = GroundGrid::build(&Scene { draws: vec![plane(0.0, 100.0, Pass::Opaque, 0), terrain(10.0, 0.0)], zones: vec![ZoneLighting::default()], ..Default::default() });
+        assert_eq!(grid.ground_at(-50.0, 0.0, 50.0, -50.0), Some(10.0));
+        assert_eq!(grid.ground_at(150.0, 0.0, 50.0, -50.0), None);
+        grid.set_terrain(TerrainFloor::build(&[terrain(4.0, 100.0)]));
+        assert_eq!(grid.ground_at(-50.0, 0.0, 50.0, -50.0), Some(0.0));
+        assert_eq!(grid.ground_at(150.0, 0.0, 50.0, -50.0), Some(4.0));
     }
 
     #[test]

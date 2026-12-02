@@ -2172,6 +2172,12 @@ impl App {
                 }
             }
             Ok(NeighbourResult::Reseamed(mut seamed)) => {
+                let terrain = std::mem::take(&mut seamed.ground);
+                match view.neighbours.tiles.get_mut(&seamed.name) {
+                    Some(tile) => tile.ground.set_terrain(terrain),
+                    None if seamed.name == view.neighbours.window.main.name() => view.ground.set_terrain(terrain),
+                    None => {}
+                }
                 if let (Some(stage), Ok(client)) = (self.stage.as_mut(), open_uploader(&mut self.uploader, &self.client_root)) {
                     let mut source = BankSource { bank: &mut seamed.bank, catalog: client.catalog() };
                     let tile = if seamed.name == view.neighbours.window.main.name() { String::new() } else { seamed.name.clone() };
