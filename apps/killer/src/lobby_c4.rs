@@ -607,6 +607,15 @@ impl LobbyC4 {
         }
     }
 
+    /// A drag across the text box that has the keyboard (login, character name).
+    pub fn field_drag(&mut self, x: i32, lobby: &Lobby, font: &BitmapFont) {
+        match lobby.screen {
+            LobbyScreen::Login if self.overlay.is_none() => self.login.field_drag(x, font),
+            LobbyScreen::Create => self.create.name_drag(x, font),
+            _ => {}
+        }
+    }
+
     pub fn mouse_move(&mut self, x: i32, y: i32, lobby: &Lobby) {
         self.cursor = (x, y);
         if lobby.screen == LobbyScreen::Characters {
@@ -626,6 +635,7 @@ impl LobbyC4 {
         if let Some(enabled) = self.buttons.borrow().iter().rev().find(|button| button.contains(x, y)).map(|button| button.enabled) {
             self.sounds.push(killer_ui::interface_sound::button_click(enabled));
         }
+        let press_double = self.last_click.is_some_and(|(at, lx, ly)| killer_platform::time::Instant::now().duration_since(at).as_millis() <= DOUBLE_CLICK_MS && (lx - x).abs() <= 3 && (ly - y).abs() <= 3);
         match lobby.screen {
             LobbyScreen::Login if self.credits.visible => {
                 self.credits.click();
@@ -642,7 +652,10 @@ impl LobbyC4 {
                     self.notice_mut(overlay).prepare(font);
                     self.notice_mut(overlay).mouse_down(x, y);
                 }
-                None => self.login.mouse_down(x, y),
+                None => {
+                    self.login.mouse_down(x, y);
+                    self.login.field_press(x, font, press_double);
+                }
             },
             LobbyScreen::Servers => {
                 if !self.servers.help_bar_down(x, y) {
@@ -663,6 +676,7 @@ impl LobbyC4 {
             }
             LobbyScreen::Create => {
                 let actions = self.create.mouse_down(x, y);
+                self.create.name_press(x, font, press_double);
                 self.create_actions(actions, lobby);
             }
         }

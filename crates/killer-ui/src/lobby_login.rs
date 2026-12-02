@@ -1,5 +1,6 @@
 use crate::button::TextButton;
-use crate::chat::{CARET, CARET_BACK, InputKey, TextInput};
+use crate::chat::{InputKey, TextInput};
+use crate::text_input::TextField;
 use crate::color::{Argb, TEXT};
 use crate::draw::DrawList;
 use crate::font::BitmapFont;
@@ -195,6 +196,7 @@ pub struct LoginScreen {
     pub logo: String,
     pub mini_logo: String,
     pub host_function: Option<Vec<(usize, Rect)>>,
+    drag: bool,
 }
 
 impl LoginScreen {
@@ -205,6 +207,7 @@ impl LoginScreen {
             id: TextInput::default(),
             password: TextInput::default(),
             focus: Field::Id,
+            drag: false,
             locked: false,
             timer_ms: 0,
             message: String::new(),
@@ -301,7 +304,54 @@ impl LoginScreen {
         }
     }
 
+    fn field_rect(&self, field: Field) -> Option<Rect> {
+        match field {
+            Field::Id => Some(AUTH_ID_RECT),
+            Field::Password => Some(AUTH_PASSWORD_RECT),
+            Field::Login => None,
+        }
+    }
+
+    /// The password as the box shows it, one star per character, with the caret and selection kept.
+    fn masked_password(&self) -> TextInput {
+        TextInput { text: "*".repeat(self.password.text.chars().count()), cursor: self.password.cursor, anchor: self.password.anchor }
+    }
+
+    /// After `mouse_down` on a box: the caret goes under the pointer, a double click takes the word (never in the password)
+    /// and a drag selects.
+    pub fn field_press(&mut self, x: i32, font: &BitmapFont, double: bool) {
+        let Some(Hit::Field(field)) = self.pressed else { return };
+        let Some(rect) = self.field_rect(field) else { return };
+        let local = x - self.auth_origin().0 - rect.x - EDIT_TEXT_INSET;
+        match field {
+            Field::Id => self.id.press_at(local, font, double),
+            _ => {
+                let at = self.masked_password().index_at(local, font);
+                self.password.click(at, false);
+                self.password.anchor = Some(self.password.cursor);
+            }
+        }
+        self.drag = !(double && field == Field::Id);
+    }
+
+    pub fn field_drag(&mut self, x: i32, font: &BitmapFont) {
+        if !self.drag {
+            return;
+        }
+        let Some(rect) = self.field_rect(self.focus) else { return };
+        let local = x - self.auth_origin().0 - rect.x - EDIT_TEXT_INSET;
+        match self.focus {
+            Field::Id => self.id.drag_to(local, font),
+            Field::Password => {
+                let at = self.masked_password().index_at(local, font);
+                self.password.cursor = at;
+            }
+            Field::Login => {}
+        }
+    }
+
     pub fn mouse_up(&mut self, x: i32, y: i32) -> Option<LoginAction> {
+        self.drag = false;
         let pressed = self.pressed.take()?;
         if self.hit(x, y) != Some(pressed) {
             return None;
@@ -420,15 +470,9 @@ impl LoginScreen {
             }
             paint_edit_back(list, Rect::new(ox + rect.x, oy + rect.y, rect.w, rect.h));
             let (tx, ty) = (ox + rect.x + EDIT_TEXT_INSET, oy + rect.y + EDIT_TEXT_INSET);
-            list.draw_text_clipped(tx, ty, rect.w - EDIT_TEXT_INSET, TEXT, text, font);
-            if self.focus == field {
-                let before = match field {
-                    Field::Id => self.id.before_cursor().to_string(),
-                    Field::Password => "*".repeat(self.password.before_cursor().chars().count()),
-                    Field::Login => String::new(),
-                };
-                list.draw_text(tx + font.measure(&before) as i32 - CARET_BACK, ty, TEXT, &CARET.to_string(), font);
-            }
+            let shown = if field == Field::Id { self.id.clone() } else { self.masked_password() };
+            debug_assert_eq!(shown.text, text);
+            shown.paint_field(list, tx, ty, rect.w - EDIT_TEXT_INSET, self.focus == field, TEXT, font);
         }
         let pressed = |hit: Hit| self.pressed == Some(hit);
         TextButton::new(AUTH_LOGIN_RECT, BIG_BUTTON, BIG_BUTTON_DOWN, &self.labels.login).paint(list, ox, oy, pressed(Hit::Login), font);

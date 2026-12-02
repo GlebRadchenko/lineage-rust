@@ -1,5 +1,5 @@
 use crate::button::TextButton;
-use crate::chat::{CARET, CARET_BACK, InputKey, TextInput, wrap_line};
+use crate::chat::{InputKey, TextInput, wrap_line};
 use crate::color::{Argb, TEXT};
 use crate::draw::DrawList;
 use crate::font::BitmapFont;
@@ -191,6 +191,7 @@ pub struct CreateScreen {
     pub texts: CreateTexts,
     pub name: TextInput,
     pub name_focus: bool,
+    name_drag: bool,
     pub controls: [SelectCtrl; 6],
     pub description: String,
     pub rotate_visible: bool,
@@ -227,7 +228,7 @@ impl CreateScreen {
             SelectCtrl::new(CONTROL_RECTS[5], &FACE_ITEMS, false),
         ];
         let description = texts.class_info.first().cloned().unwrap_or_default();
-        CreateScreen { screen, texts, name: TextInput::default(), name_focus: true, controls, description, rotate_visible: false, zoomed: false, pressed: None, language_type: 1, camera_step: 0 }
+        CreateScreen { screen, texts, name: TextInput::default(), name_focus: true, name_drag: false, controls, description, rotate_visible: false, zoomed: false, pressed: None, language_type: 1, camera_step: 0 }
     }
 
     pub fn round_height(&self) -> i32 {
@@ -494,6 +495,21 @@ impl CreateScreen {
         None
     }
 
+    /// After `mouse_down` on the name box: the caret goes under the pointer, a double click takes the word, a drag selects.
+    pub fn name_press(&mut self, x: i32, font: &BitmapFont, double: bool) {
+        if self.pressed != Some(Hit::Name) {
+            return;
+        }
+        crate::text_input::TextField::press_at(&mut self.name, x - SETUP_RECT.x - NAME_EDIT_RECT.x - 2, font, double);
+        self.name_drag = !double;
+    }
+
+    pub fn name_drag(&mut self, x: i32, font: &BitmapFont) {
+        if self.name_drag {
+            crate::text_input::TextField::drag_to(&mut self.name, x - SETUP_RECT.x - NAME_EDIT_RECT.x - 2, font);
+        }
+    }
+
     pub fn mouse_down(&mut self, x: i32, y: i32) -> Vec<CreateAction> {
         self.pressed = self.hit(x, y);
         match self.pressed {
@@ -505,6 +521,7 @@ impl CreateScreen {
     }
 
     pub fn mouse_up(&mut self, x: i32, y: i32, name_blocked: impl Fn(&str) -> bool) -> Vec<CreateAction> {
+        self.name_drag = false;
         let Some(pressed) = self.pressed.take() else { return Vec::new() };
         if let Hit::Turn(_) = pressed {
             return vec![CreateAction::Stop];
@@ -579,11 +596,7 @@ impl CreateScreen {
         }
         crate::lobby_login::paint_edit_back(list, Rect::new(ox + NAME_EDIT_RECT.x, oy + NAME_EDIT_RECT.y, NAME_EDIT_RECT.w, NAME_EDIT_RECT.h));
         let (nx, ny) = (ox + NAME_EDIT_RECT.x + 2, oy + NAME_EDIT_RECT.y + 2);
-        list.draw_text_clipped(nx, ny, NAME_EDIT_RECT.w - 2, TEXT, &self.name.text, font);
-        if self.name_focus {
-            let caret = nx + font.measure(self.name.before_cursor()) as i32 - CARET_BACK;
-            list.draw_text(caret, ny, TEXT, &CARET.to_string(), font);
-        }
+        crate::text_input::TextField::paint_field(&self.name, list, nx, ny, NAME_EDIT_RECT.w - 2, self.name_focus, TEXT, font);
         for (index, control) in self.controls.iter().enumerate() {
             self.paint_control(list, font, control, (ox, oy), index);
         }

@@ -203,7 +203,7 @@ impl WebLobby {
         let Some(c4)=self.c4.as_mut() else {return};
         let (x,y)=(x as i32,y as i32);
         match (kind,button) {
-            ("move",_)=>c4.mouse_move(x,y,&self.lobby),
+            ("move",_)=>{ c4.mouse_move(x,y,&self.lobby); c4.field_drag(x,&self.lobby,&self.font); }
             ("down",0)=>{
                 c4.mouse_down(x,y,&mut self.lobby,&self.font);
                 for name in std::mem::take(&mut c4.sounds) {self.interface_sound(name);}
