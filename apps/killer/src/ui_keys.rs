@@ -1574,6 +1574,15 @@ impl KeyWindows {
         self.pending.push(UiCommand::LoadHelp(path));
     }
 
+    /// The chat's party matching button: closes the room list when it is open, otherwise asks for it (the window opens
+    /// when the server's `PartyMatchList` arrives, as with the `partymatching` action).
+    pub fn toggle_party_match(&mut self, desktop: &mut Desktop) {
+        match desktop.window_mut(WindowId::PARTY_MATCH).filter(|window| window.visible) {
+            Some(window) => window.visible = false,
+            None => self.send(NetCommand::PartyMatchList { level: 1, location: -1, mode: 1 }),
+        }
+    }
+
     pub fn send(&mut self, command: NetCommand) {
         self.pending.push(UiCommand::Net(command));
     }

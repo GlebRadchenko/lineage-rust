@@ -96,6 +96,19 @@ pub fn chat_message(typed: &str, tab: usize) -> Option<ChatMessage> {
     }
 }
 
+fn interlude_chat() -> bool {
+    l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude)
+}
+
+/// The filter button and the party matching button (Interlude only) of a chat window `height` high.
+pub fn button_rects(interlude: bool, height: i32) -> (Rect, Option<Rect>) {
+    if interlude {
+        (INTERLUDE_OPTION_RECT.offset(0, height), Some(PARTY_MATCH_RECT.offset(0, height)))
+    } else {
+        (OPTION_RECT.offset(0, height), None)
+    }
+}
+
 pub const CHAT_WIDTH: i32 = 348;
 pub const CHAT_LINE: i32 = 15;
 pub const CHAT_HEADER: i32 = 18;
@@ -150,6 +163,13 @@ pub const OPTION_RECT: Rect = Rect::new(5, -20, 15, 15);
 pub const OPTION_TOOLTIP_SYSSTRING: u32 = 0x381;
 pub const MESSENGER_RECT: Rect = Rect::new(5, -39, 15, 15);
 pub const MESSENGER_TOOLTIP_SYSSTRING: u32 = 0x380;
+/// The Interlude `ChatWnd` has a party matching button (`PartyMatchingBtn`, 15x15 at the bottom left); the filter button
+/// moves up a slot to make room, and the scroll column ends above it.
+pub const PARTY_MATCH_RECT: Rect = Rect::new(5, -20, 15, 15);
+pub const INTERLUDE_OPTION_RECT: Rect = Rect::new(5, -58, 15, 15);
+pub const INTERLUDE_SCROLL_SHORTEN: i32 = 19;
+pub const PARTY_MATCH_ICON: &str = "L2UI_CH3.ChatWnd.partymatchicon";
+pub const PARTY_MATCH_ICON_SIZE: i32 = 32;
 pub const MESSENGER_NORMAL: &str = "L2UI_CH3.Msn.chatting_msn5";
 pub const MESSENGER_DOWN: &str = "L2UI_CH3.Msn.chatting_msn5_down";
 pub const FILTER_PANEL_POS: (i32, i32) = (0, -191);
@@ -690,13 +710,13 @@ impl ChatView {
 
     pub fn scroll_press(&mut self, x: i32, y: i32) -> bool {
         self.settle();
-        let Some(hit) = crate::list_scroll::hit(self.list_height(), x, y) else { return false };
+        let Some(hit) = crate::list_scroll::hit(self.scroll_height(), x, y) else { return false };
         self.scroll_pressed = Some(hit);
         match hit {
             crate::list_scroll::ListScrollHit::Up => self.scroll_by(1),
             crate::list_scroll::ListScrollHit::Down => self.scroll_by(-1),
             crate::list_scroll::ListScrollHit::Track => {
-                self.scroll_grab = crate::list_scroll::press_thumb(self.list_height(), self.last_rows.get(), self.visible_lines(), self.scroll, y - crate::list_scroll::TRACK_Y);
+                self.scroll_grab = crate::list_scroll::press_thumb(self.scroll_height(), self.last_rows.get(), self.visible_lines(), self.scroll, y - crate::list_scroll::TRACK_Y);
             }
         }
         true
@@ -705,7 +725,7 @@ impl ChatView {
     pub fn scroll_drag_to(&mut self, y: i32) -> bool {
         let Some(grab) = self.scroll_grab else { return false };
         self.settle();
-        if let Some(offset) = crate::list_scroll::drag(self.list_height(), self.last_rows.get(), self.visible_lines(), self.scroll, grab, y - crate::list_scroll::TRACK_Y) {
+        if let Some(offset) = crate::list_scroll::drag(self.scroll_height(), self.last_rows.get(), self.visible_lines(), self.scroll, grab, y - crate::list_scroll::TRACK_Y) {
             self.scroll = offset;
         }
         true
@@ -835,7 +855,17 @@ impl ChatView {
     /// Retângulo do botão do martelo, relativo ao canto de cima da janela: `x = 5` e
     /// `y = altura - 20` (`0x1005b3a3`).
     pub fn option_rect(&self) -> Rect {
-        OPTION_RECT.offset(0, self.height)
+        button_rects(interlude_chat(), self.height).0
+    }
+
+    /// The party matching button, only in the Interlude chat.
+    pub fn party_match_rect(&self) -> Option<Rect> {
+        button_rects(interlude_chat(), self.height).1
+    }
+
+    /// The height the scroll column runs over: the Interlude chat has one more button under it.
+    fn scroll_height(&self) -> i32 {
+        self.list_height() - if interlude_chat() { INTERLUDE_SCROLL_SHORTEN } else { 0 }
     }
 
     pub fn split_height(&self) -> i32 {
@@ -1124,6 +1154,9 @@ impl ChatView {
         list.draw_texture(x + option.x, y + option.y, option.w, option.h, 0, 0, option.w, option.h, option_texture, 1.0);
         let messenger = self.messenger_rect();
         list.draw_texture(x + messenger.x, y + messenger.y, messenger.w, messenger.h, 0, 0, messenger.w, messenger.h, MESSENGER_NORMAL, 1.0);
+        if let Some(party) = self.party_match_rect() {
+            list.draw_texture(x + party.x, y + party.y, party.w, party.h, 0, 0, PARTY_MATCH_ICON_SIZE, PARTY_MATCH_ICON_SIZE, PARTY_MATCH_ICON, 1.0);
+        }
 
         let empty = self.detached[self.active_tab.min(4)];
         let rows = if empty { std::sync::Arc::new(Vec::new()) } else { self.cached_rows(lines, font) };
@@ -1143,7 +1176,7 @@ impl ChatView {
             let row_y = y + CHAT_LINE * i as i32 + LINE_TEXT_Y + slack;
             list.draw_text_clipped(x + LINE_TEXT_X + indent, row_y, CHAT_WIDTH - LINE_TEXT_X - indent, *color, text, font);
         }
-        crate::list_scroll::paint(list, x, y, self.list_height(), crate::list_scroll::ListScrollState { total: rows.len(), visible, offset, pressed: self.scroll_pressed });
+        crate::list_scroll::paint(list, x, y, self.scroll_height(), crate::list_scroll::ListScrollState { total: rows.len(), visible, offset, pressed: self.scroll_pressed });
 
         let input_x = x + INPUT_X + INPUT_TEXT_INSET;
         let input_y = y + self.height - INPUT_BOTTOM_INSET + INPUT_TEXT_INSET;
@@ -1163,6 +1196,18 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_interlude_chat_has_a_party_matching_button_and_the_filter_moves_up_a_slot() {
+        assert_eq!(button_rects(false, 187), (Rect::new(5, 167, 15, 15), None));
+        let (option, party) = button_rects(true, 187);
+        assert_eq!((option, party), (Rect::new(5, 129, 15, 15), Some(Rect::new(5, 167, 15, 15))));
+        // the messenger button sits between them, and the scroll column ends above the filter button
+        let messenger = MESSENGER_RECT.offset(0, 187);
+        assert!(option.y + option.h <= messenger.y && messenger.y + messenger.h <= party.unwrap().y);
+        let down = crate::list_scroll::down_rect(187 - CHAT_FOOTER - INTERLUDE_SCROLL_SHORTEN);
+        assert!(down.y + down.h <= option.y);
+    }
+
     use super::*;
     use crate::draw::Quad;
     use crate::font::{Glyphs, gly};

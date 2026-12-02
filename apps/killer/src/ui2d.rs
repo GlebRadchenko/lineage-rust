@@ -3771,6 +3771,8 @@ impl GameUi {
                 {
                 } else if self.shortcut.modern.is_none() && self.chat.messenger_rect().contains(lx, ly) {
                     self.keys.messenger.toggle_messenger(&mut self.desktop);
+                } else if self.shortcut.modern.is_none() && self.chat.party_match_rect().is_some_and(|rect| rect.contains(lx, ly)) {
+                    self.keys.toggle_party_match(&mut self.desktop);
                 } else if (if self.shortcut.modern.is_some() {crate::ui_modern::chat_option_rect(self.chat.height)}else{self.chat.option_rect()}).contains(lx, ly) {
                     self.chat.toggle_filter();
                 } else if let Some(tab) = if self.shortcut.modern.is_some() { crate::ui_modern::chat_tab_at(lx,ly) }else{self.chat.tab_at(lx, ly)} {
