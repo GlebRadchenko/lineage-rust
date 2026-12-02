@@ -4638,6 +4638,7 @@ impl KeyWindows {
                         min_level,
                         max_level,
                     });
+                    center_party_room_making(desktop);
                     set_visible(desktop, WindowId::PARTY_ROOM_MAKING, true);
                     desktop.bring_to_front(WindowId::PARTY_ROOM_MAKING);
                 }
@@ -4740,6 +4741,7 @@ impl KeyWindows {
                     title: self.party_match_title.clone(),
                     max_members: 12, min_level, max_level,
                 });
+                center_party_room_making(desktop);
                 set_visible(desktop, WindowId::PARTY_ROOM_MAKING, true);
                 desktop.bring_to_front(WindowId::PARTY_ROOM_MAKING);
             }
@@ -5988,6 +5990,16 @@ fn quest_node(tables: Option<&DatTables>, quest_id: i32, cond: i32) -> Option<Qu
         expanded: false,
         selected: false,
     })
+}
+
+/// The new-room popup opens in the middle of the screen (`MAKING_INITIAL_POSITION`: centred both ways), whatever size
+/// the desktop had when the window was made.
+fn center_party_room_making(desktop: &mut Desktop) {
+    let (x, y) = party_room::making_default_position(desktop.size);
+    if let Some(window) = desktop.window_mut(WindowId::PARTY_ROOM_MAKING) {
+        window.rect.x = x;
+        window.rect.y = y;
+    }
 }
 
 fn set_visible(desktop: &mut Desktop, id: WindowId, visible: bool) {
