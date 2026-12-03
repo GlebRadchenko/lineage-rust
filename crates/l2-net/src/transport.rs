@@ -227,10 +227,19 @@ impl GameConnection {
         self.stream.set_read_timeout(None)?;
         match peeked {
             Ok(_) => Ok(Some(self.receive()?)),
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::TimedOut => Ok(None),
+            Err(e) if no_data_yet(&e) => Ok(None),
             Err(e) => Err(e),
         }
     }
+}
+
+/// A peek that found nothing within the timeout. Besides the usual kinds, a Windows network driver (a VPN adapter, a
+/// filter) can answer the timed-out receive with `ERROR_IO_PENDING` (997, "overlapped I/O operation is in progress"):
+/// the same "nothing yet", not a broken connection.
+fn no_data_yet(error: &io::Error) -> bool {
+    const ERROR_IO_PENDING: i32 = 997;
+    matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
+        || error.raw_os_error() == Some(ERROR_IO_PENDING)
 }
 
 #[cfg(test)]
@@ -239,6 +248,13 @@ mod tests {
     use std::io::Cursor;
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn a_pending_overlapped_io_error_counts_as_no_data_yet() {
+        assert!(no_data_yet(&io::Error::from_raw_os_error(997)));
+        assert!(no_data_yet(&io::ErrorKind::TimedOut.into()));
+        assert!(!no_data_yet(&io::ErrorKind::ConnectionReset.into()));
+    }
 
     #[test]
     fn frame_roundtrip() {
