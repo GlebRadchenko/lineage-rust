@@ -33,9 +33,9 @@ impl WebLobby {
     pub fn load(mut lobby: Lobby, renderer: &mut Renderer, prepared: Option<web_sys::Blob>, table_cache: &mut crate::table_cache::SessionTables, report: &dyn Fn(&str, f64)) -> Result<Self,String> {
         let started=killer_platform::time::Instant::now();
         let mut client=Client::open(std::path::Path::new("/client")).map_err(|e|e.to_string())?;
-        let option=killer_ui::ini::parse_ini(&client.read_system_text("option.ini").map_err(|e|e.to_string())?);
+        let option=killer_ui::ini::parse_ini(&client.read_system_text("option.ini").unwrap_or_default());
         let alaudio=killer_ui::ini::parse_ini(&client.read_system_text("alaudio.int").map_err(|e|e.to_string())?);
-        let system=killer_ui::ini::parse_ini(&client.read_system_text("l2.ini").map_err(|e|e.to_string())?);
+        let system=killer_ui::ini::parse_ini(&client.read_system_text("l2.ini").unwrap_or_default());
         let mut audio=crate::audio::Audio::new(crate::audio::InitConfig::read(&crate::audio::config::AudioIni {option:&option,alaudio:&alaudio}),system.int("ALAudio.ALAudioSubsystem","Channels").unwrap_or(0));
         audio.configure_lobby(&alaudio);
         audio.set_muted(option.bool("Audio","AudioMuteOn").unwrap_or(false));

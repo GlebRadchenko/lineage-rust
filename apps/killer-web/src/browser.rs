@@ -102,6 +102,15 @@ fn gpu_failure() -> Option<String> {
     }
 }
 
+/// The loading screen's texture, named by `localization.ini`. A client without that file (its settings live in a
+/// `config.toml`) takes the English one.
+fn loading_texture_name(client: &mut killer_assets::client::Client) -> Option<String> {
+    match client.read_system_text("localization.ini") {
+        Ok(text) => killer_ui::loading::loading_texture(&killer_ui::ini::parse_ini(&text)),
+        Err(_) => Some("L2Font-e.loading02-e".to_owned()),
+    }
+}
+
 fn error(value: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&value.to_string())
 }
@@ -447,8 +456,7 @@ impl WebClient {
     fn show_loading_art(&mut self) {
         if self.modern_lobby() {return;}
         let Ok(mut client)=killer_assets::client::Client::open(std::path::Path::new("/client")) else {return};
-        let Ok(text)=client.read_system_text("localization.ini") else {return};
-        let Some(texture)=killer_ui::loading::loading_texture(&killer_ui::ini::parse_ini(&text)) else {return};
+        let Some(texture)=loading_texture_name(&mut client) else {return};
         let mut list=killer_ui::draw::DrawList::default();
         killer_ui::loading::paint_loading(&mut list,0,0,self.config.width as i32,self.config.height as i32,&texture);
         let mut bank=killer_assets::textures::TextureBank::new();
@@ -591,8 +599,7 @@ impl WebClient {
 
     pub fn loading_image(&self) -> Result<Vec<u8>, JsValue> {
         let mut client = killer_assets::client::Client::open(std::path::Path::new("/client")).map_err(error)?;
-        let localization = killer_ui::ini::parse_ini(&client.read_system_text("localization.ini").map_err(error)?);
-        let texture = killer_ui::loading::loading_texture(&localization).ok_or_else(|| error("loading texture not set in localization.ini"))?;
+        let texture = loading_texture_name(&mut client).ok_or_else(|| error("loading texture not set in localization.ini"))?;
         let raw = client.catalog().texture_raw(&texture).ok_or_else(|| error(format!("loading texture missing: {texture}")))?;
         killer_assets::loading_image::from_texture(&raw).map(|image| image.encode()).ok_or_else(|| error("invalid loading texture"))
     }

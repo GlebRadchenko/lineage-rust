@@ -115,9 +115,9 @@ impl Runtime {
     pub fn new(mut client: Client, level: ue2_level::Level, scene: killer_assets::scene::Scene, renderer: &Renderer, format: wgpu::TextureFormat, size: (u32,u32), scale: f32, spawn: Option<(Vec3,i32)>, trace_file: Option<web_sys::Blob>, table_cache: &mut crate::table_cache::SessionTables, crowd: (usize,bool)) -> Result<Self, String> {
         let started = Instant::now();
         let tables = table_cache.load(&mut client).map_err(|e| e.to_string())?;
-        let user = killer_ui::ini::parse_ini(&client.read_system_text("user.ini").map_err(|e| e.to_string())?);
-        let option = killer_ui::ini::parse_ini(&client.read_system_text("option.ini").map_err(|e| e.to_string())?);
-        let system = killer_ui::ini::parse_ini(&client.read_system_text("l2.ini").map_err(|e| e.to_string())?);
+        let user = killer_ui::ini::parse_ini(&client.read_system_text("user.ini").unwrap_or_default());
+        let option = killer_ui::ini::parse_ini(&client.read_system_text("option.ini").unwrap_or_default());
+        let system = killer_ui::ini::parse_ini(&client.read_system_text("l2.ini").unwrap_or_default());
         let alaudio=killer_ui::ini::parse_ini(&client.read_system_text("alaudio.int").map_err(|e|e.to_string())?);
         let sound_config=crate::world_sound::SoundConfig::read(&alaudio);
         let mut audio=crate::audio::Audio::new(crate::audio::InitConfig::read(&crate::audio::config::AudioIni {option:&option,alaudio:&alaudio}),system.int("ALAudio.ALAudioSubsystem","Channels").unwrap_or(0));

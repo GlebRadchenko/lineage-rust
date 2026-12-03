@@ -30,8 +30,8 @@ pub struct Video {
 
 impl Video {
     pub fn load(client: &mut killer_assets::client::Client, options: &killer_assets::options::ClientOptions, renderer: &Renderer, adapter: &wgpu::Adapter, size: (u32,u32)) -> Result<Self,String> {
-        let option=parse_ini(&client.read_system_text("option.ini").map_err(|e|e.to_string())?);
-        let l2=parse_ini(&client.read_system_text("l2.ini").map_err(|e|e.to_string())?);
+        let option=parse_ini(&client.read_system_text("option.ini").unwrap_or_default());
+        let l2=parse_ini(&client.read_system_text("l2.ini").unwrap_or_default());
         let env=parse_ini(&client.read_system_text("env.int").map_err(|e|e.to_string())?);
         let display=CanvasDisplay {params:ResolutionParams {width:size.0 as i32,height:size.1 as i32,bytes_per_pixel:4,refresh_rate:0,fullscreen:0}};
         let mut runtime=VideoOptionRuntime::from_ini(&option,&l2,options,display,RendererVideoCapabilities::query(renderer))?;
@@ -248,7 +248,7 @@ impl Runtime {
     }
 
     fn save_options(&mut self,edits: Vec<ConfigEdit>) -> Result<(),String> {
-        let text=self.client.read_system_text("option.ini").map_err(|e|e.to_string())?;
+        let text=self.client.read_system_text("option.ini").unwrap_or_default();
         let saved=edit_ini(&text,&edits);
         self.client.write_system_text("option.ini",&saved).map_err(|e|e.to_string())?;
         crate::ui_options::synchronize_game_options(&mut self.ui,parse_ini(&saved));
@@ -405,7 +405,7 @@ impl LobbyOptions {
         }
         let (section,key,value)=crate::ui_option_apply::FIRST_RUN;
         edits.push(ConfigEdit::new(section,key,value));
-        let text=client.read_system_text("option.ini").map_err(|e|e.to_string())?;
+        let text=client.read_system_text("option.ini").unwrap_or_default();
         let saved=edit_ini(&text,&edits);
         client.write_system_text("option.ini",&saved).map_err(|e|e.to_string())?;
         crate::ui_options::synchronize_game_options(&mut self.ui,parse_ini(&saved));
