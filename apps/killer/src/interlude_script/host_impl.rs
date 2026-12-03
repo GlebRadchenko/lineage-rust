@@ -698,8 +698,13 @@ impl UiApi for ScriptHost {
     fn is_pk_mode(&self) -> bool {
         false
     }
-    fn get_class_type(&self, _class_id: i32) -> String {
-        String::new()
+    fn get_class_type(&self, class_id: i32) -> String {
+        usize::try_from(killer_ui::party::class_group(class_id))
+            .ok()
+            .and_then(|group| killer_ui::party::CLASS_GROUP_SYSSTRINGS.get(group))
+            .and_then(|id| self.sysstrings.get(id))
+            .cloned()
+            .unwrap_or_default()
     }
     fn get_class_str(&self, class_id: i32) -> String {
         let id = u32::try_from(class_id).unwrap_or(u32::MAX);
@@ -711,8 +716,12 @@ impl UiApi for ScriptHost {
     fn get_user_rank_string(&self, _rank: i32) -> String {
         String::new()
     }
-    fn get_routing_string(&self, _routing_type: i32) -> String {
-        String::new()
+    fn get_routing_string(&self, routing_type: i32) -> String {
+        let text = |id: u32| self.sysstrings.get(&id).cloned().unwrap_or_default();
+        match usize::try_from(routing_type).ok().and_then(|rule| killer_ui::party::LOOT_RULE_SYSSTRINGS.get(rule)) {
+            Some(rule) => format!("{} : {}", text(killer_ui::party::LOOT_RULE_LABEL_SYSSTRING), text(*rule)),
+            None => String::new(),
+        }
     }
     fn is_debuff(&self, _skill_id: i32, _level: i32) -> bool {
         false

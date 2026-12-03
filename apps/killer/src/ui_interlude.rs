@@ -1225,6 +1225,39 @@ impl InterludeUi {
     pub fn mouse_up(&mut self) {
         self.state.pressed = None;
     }
+
+    /// The text of the custom tooltip a script set (`SetTooltipCustomType`) on the control under a point of a window.
+    pub fn tooltip_at(&self, id: WindowId, x: i32, y: i32) -> Option<String> {
+        let (window, layout) = entry(&self.xdat, &self.nested, &self.layouts, id)?;
+        let host = &self.runtime.host;
+        layout.placed.iter().rev().filter(|placed| placed.rect.contains(x, y)).find_map(|placed| {
+            let mut relative = String::new();
+            for end in 1..=placed.path.len() {
+                let name = &xdat_view::node_at(window, &placed.path[..end])?.base.name;
+                if !relative.is_empty() {
+                    relative.push('.');
+                }
+                relative.push_str(name);
+                if host.overlay.hidden(&relative) == Some(true) {
+                    return None;
+                }
+            }
+            if host.overlay.texture(&relative).is_some_and(str::is_empty) {
+                return None;
+            }
+            let tooltip = host.controls.custom_tooltips.get(&format!("{}.{relative}", layout.window))?;
+            let lines: Vec<String> = tooltip
+                .draw_list
+                .iter()
+                .filter_map(|item| {
+                    let text = if item.text.is_empty() { self.sysstrings.get(&u32::try_from(item.text_id).ok()?).cloned()? } else { item.text.clone() };
+                    (!text.is_empty()).then_some(text)
+                })
+                .collect();
+            (!lines.is_empty()).then(|| lines.join("
+"))
+        })
+    }
 }
 
 const STATUS_NAME_ORANGE: Argb = Argb(0xFFE6994D);
@@ -1908,6 +1941,7 @@ mod tests {
                 hp: (3, 4),
                 mp: (5, 6),
                 leader: true,
+                class_id: 10,
                 buffs: Vec::new(),
             }],
             ..Default::default()

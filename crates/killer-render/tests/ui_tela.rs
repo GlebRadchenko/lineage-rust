@@ -359,6 +359,7 @@ fn captures_the_party_window_with_the_client_textures() {
         hp: (hp, 600),
         mp: (45, 90),
         leader,
+        class_id: 10,
         buffs: vec![
             BuffIcon { skill_id: 1204, level: 2, icon: Some(skill_icon(client, 1204, 2)), remaining: Some(100), debuff: false, ..Default::default() },
             BuffIcon { skill_id: 1069, level: 1, icon: Some(skill_icon(client, 1069, 1)), remaining: Some(10), debuff: true, ..Default::default() },

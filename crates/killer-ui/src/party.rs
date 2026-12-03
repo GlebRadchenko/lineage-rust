@@ -27,6 +27,7 @@ pub const BUFF_BUTTON_TOOLTIP_SYSSTRING: u32 = 881;
 pub const LEADER_ICON: &str = "L2UI_CH3.PartyWnd.party_leadericon";
 pub const STYLE_ICON: &str = "L2UI_CH3.PartyWnd.party_styleicon1";
 pub const LEADER_ICON_RECT: Rect = Rect::new(4, 8, 11, 11);
+pub const CLASS_ICON_RECT: Rect = Rect::new(4, 8, 11, 11);
 pub const LEADER_ICON_NAME_GAP: f32 = 11.0;
 
 pub fn leader_icon_x(cell_width: i32, name_width: i32) -> i32 {
@@ -63,6 +64,7 @@ pub struct PartyMemberView {
     pub hp: (i32, i32),
     pub mp: (i32, i32),
     pub leader: bool,
+    pub class_id: i32,
     pub buffs: Vec<BuffIcon>,
 }
 
@@ -131,6 +133,20 @@ pub const CLASS_GROUPS: [(i32, i32); 89] = [
 ];
 
 impl PartyView {
+    /// Index of the member whose class icon is under (x, y), for the "class - type" tooltip.
+    pub fn class_icon_at(&self, x: i32, y: i32, width: i32) -> Option<usize> {
+        let w = self.size(width).0;
+        (0..self.members.len().min(MAX_MEMBERS)).find(|&i| {
+            let member = &self.members[i];
+            !member.name.is_empty()
+                && crate::class_icon::texture(member.class_id).is_some()
+                && self.cell(i, w).is_some_and(|c| {
+                    let r = CLASS_ICON_RECT;
+                    Rect::new(c.x + r.x, c.y + r.y, r.w, r.h).contains(x, y)
+                })
+        })
+    }
+
     pub fn leader_icon_at(&self, x: i32, y: i32, width: i32, font: &BitmapFont) -> bool {
         let w = self.size(width).0;
         let Some(index) = self.members.iter().position(|member| member.leader && !member.name.is_empty()) else { return false };
@@ -206,6 +222,10 @@ fn paint_member(
     if member.name.is_empty() {
         return;
     }
+    if let Some(texture) = crate::class_icon::texture(member.class_id) {
+        let Rect { x: cx, y: cy, w: cw, h: ch } = CLASS_ICON_RECT;
+        list.draw_texture(x + cx, y + cy, cw, ch, 0, 0, cw, ch, texture, 1.0);
+    }
     let name = ellipsize(&member.name, w, font);
     list.draw_text(x + w / 2 - font.measure(&name) as i32 / 2, y + NAME_Y, TEXT, &name, font);
     let bar_w = w - BAR_RIGHT_INSET;
@@ -280,6 +300,7 @@ mod tests {
             hp: (300, 600),
             mp: (45, 90),
             leader,
+            class_id: 10,
             buffs: vec![
                 BuffIcon { icon: Some("Icon.skill1204".into()), remaining: Some(100), debuff: false, ..Default::default() },
                 BuffIcon { icon: Some("Icon.skill1069".into()), remaining: Some(10), debuff: true, ..Default::default() },
@@ -394,6 +415,17 @@ mod tests {
         assert_eq!(view.hit(162, 60, 172), None);
         assert_eq!(view.hit(100, 100, 172), None);
         assert_eq!(PartyView::default().hit(5, 10, 172), None);
+    }
+
+    #[test]
+    fn each_member_draws_a_class_icon_at_4_8_and_it_answers_the_tooltip_hit_test() {
+        let view = party(2);
+        let quads = painted(&view);
+        let icons = with_texture(&quads, crate::class_icon::texture(10).unwrap());
+        assert_eq!(icons.len(), 2);
+        assert_eq!((icons[1].x, icons[1].y, icons[1].w, icons[1].h), (16.0, 46.0 + 8.0, 11.0, 11.0));
+        assert_eq!(view.class_icon_at(17, 56, 172), Some(1));
+        assert_eq!(view.class_icon_at(40, 56, 172), None);
     }
 
     #[test]

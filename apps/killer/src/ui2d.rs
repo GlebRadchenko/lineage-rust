@@ -550,6 +550,7 @@ pub fn party_view(world: &World, tables: Option<&DatTables>) -> PartyView {
             hp: (m.hp, m.max_hp),
             mp: (m.mp, m.max_mp),
             leader: m.object_id == world.party.leader_id,
+            class_id: m.class_id,
             buffs: world
                 .party
                 .spelled
@@ -4080,7 +4081,15 @@ impl GameUi {
         {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name: self.chat.party_match_tooltip.clone(), ..Default::default() });
         }
+        let interlude_hud = self.interlude.as_ref().is_some_and(|interlude| interlude.enabled);
+        if let Some((id, lx, ly)) = over
+            && interlude_hud
+            && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.tooltip_at(id, lx, ly))
+        {
+            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
+        }
         if let Some((WindowId::PARTY_STATUS, lx, ly)) = over
+            && !interlude_hud
             && let Some(window) = self.desktop.window(WindowId::PARTY_STATUS)
             && self.party_cache.leader_icon_at(lx, ly, window.rect.w, &self.small)
         {
@@ -4090,6 +4099,28 @@ impl GameUi {
                 let name = format!("{} : {}", text(party::LOOT_RULE_LABEL_SYSSTRING), text(*rule));
                 self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
             }
+        }
+        if let Some((WindowId::PARTY_STATUS, lx, ly)) = over
+            && !interlude_hud
+            && let Some(window) = self.desktop.window(WindowId::PARTY_STATUS)
+            && let Some(member) = self.party_cache.class_icon_at(lx, ly, window.rect.w).and_then(|i| self.party_cache.members.get(i))
+        {
+            let text = |id: u32| self.keys.sysstrings.get(&id).cloned().unwrap_or_default();
+            let class = text(killer_ui::detail_status::class_name_sysstring(u32::try_from(member.class_id).unwrap_or(u32::MAX)));
+            let group = usize::try_from(party::class_group(member.class_id)).ok().and_then(|g| party::CLASS_GROUP_SYSSTRINGS.get(g));
+            let name = match group {
+                Some(group) => format!("{class} - {}", text(*group)),
+                None => class,
+            };
+            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
+        }
+        if let Some((WindowId::PARTY_STATUS, lx, ly)) = over
+            && !interlude_hud
+            && party::BUFF_BUTTON_RECT.contains(lx, ly)
+            && !self.party_cache.members.is_empty()
+        {
+            let name = self.keys.sysstrings.get(&party::BUFF_BUTTON_TOOLTIP_SYSSTRING).cloned().unwrap_or_default();
+            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
         }
         if let Some((pet_id @ (WindowId::PET_STATUS | WindowId::SUMMONED_STATUS), lx, ly)) = over
             && let Some(window) = self.desktop.window(pet_id)
@@ -4363,6 +4394,7 @@ impl GameUi {
                     hp: (0, 0),
                     mp: (0, 0),
                     leader: false,
+                    class_id: 0,
                     buffs: Vec::new(),
                 })
                 .collect(),
