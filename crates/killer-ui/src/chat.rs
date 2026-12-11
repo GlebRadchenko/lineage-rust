@@ -592,7 +592,13 @@ impl ChatView {
             resize_accumulator: 0,
             size_frame: ResizeFrame::new(
                 SIZE_CONTROL_ID,
-                Rect::new(SIZE_CONTROL_POS.0, SIZE_CONTROL_POS.1, SIZE_CONTROL_SIZE.0, SIZE_CONTROL_SIZE.1),
+                // the Interlude skin has no corner grip: the whole top edge is dragged
+                Rect::new(
+                    SIZE_CONTROL_POS.0,
+                    SIZE_CONTROL_POS.1,
+                    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { CHAT_WIDTH } else { SIZE_CONTROL_SIZE.0 },
+                    SIZE_CONTROL_SIZE.1,
+                ),
                 crate::resize_frame::MODE_VERTICAL,
             ),
             rows_cache: RowsCache::default(),

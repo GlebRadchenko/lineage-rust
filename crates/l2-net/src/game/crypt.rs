@@ -40,6 +40,16 @@ impl GameCrypt {
         Ok(Self { keys: Keys::Wide { tx: key, rx: key } })
     }
 
+    pub fn from_key_packet_interlude(body: &[u8]) -> Result<Self, KeyError> {
+        if body.len() < 10 || body[0] != 0 || body[1] != 1 {
+            return Err(KeyError);
+        }
+        let mut key = [0u8; 16];
+        key[..8].copy_from_slice(&body[2..10]);
+        key[8..].copy_from_slice(&HIGH_FIVE_KEY_TAIL);
+        Ok(Self { keys: Keys::Wide { tx: key, rx: key } })
+    }
+
     pub fn encrypt(&mut self, data: &mut [u8]) {
         match &mut self.keys {
             Keys::Narrow { tx, .. } => {

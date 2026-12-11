@@ -195,6 +195,11 @@ pub trait MinimizeBackend {
 
 pub const GM_EVENT_TEXTURE: &str = "L2UI_CH3.MenuIcon.Menuicon4";
 pub const GM_EVENT_TIP_SYSSTRING: u32 = 1104;
+/// `icon_name` / `tooltip_idx` of the Interlude map and inventory windows in interface.xdat.
+pub const MAP_TEXTURE: &str = "L2UI_CH3.MenuIcon.menuicon3";
+pub const MAP_TIP_SYSSTRING: u32 = 925;
+pub const INVENTORY_TEXTURE: &str = "L2UI_CH3.MenuIcon.Menuicon2";
+pub const INVENTORY_TIP_SYSSTRING: u32 = 195;
 
 pub fn minimize_party_match(backend: &mut impl MinimizeBackend) {
     minimize_with_icon(backend, PARTY_MATCH_TEXTURE, 389, true);

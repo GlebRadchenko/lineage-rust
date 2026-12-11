@@ -27,6 +27,15 @@ pub fn initial_position(viewport: (i32, i32)) -> crate::initial_position::Initia
 }
 
 pub const GRIP: i32 = 12;
+/// ShortcutWndHorizontal_1/_2 and ShortcutWndVertical_1/_2 of interface.xdat.
+pub const MAX_EXTRA_ROWS: usize = 2;
+pub const EXPAND_BUTTON_H: (i32, i32) = (1, 8);
+pub const EXPAND_BUTTON_V: (i32, i32) = (8, 1);
+pub const EXPAND_BUTTON_SIZE: i32 = 14;
+pub const SHORTCUT_EXPAND: &str = "L2UI_CH3.ShortcutWnd.shortcut_expand";
+pub const SHORTCUT_REDUCE: &str = "L2UI_CH3.ShortcutWnd.shortcut_minimize";
+pub const SHORTCUT_EXPANDV: &str = "L2UI_CH3.ShortcutWnd.shortcut_expandv";
+pub const SHORTCUT_REDUCEV: &str = "L2UI_CH3.ShortcutWnd.shortcut_minimizev";
 pub const BACK_LENGTH: i32 = 492;
 pub const SLOTS: usize = 12;
 pub const PAGES: i32 = 10;
@@ -203,6 +212,9 @@ pub enum PageButton {
     Modern(crate::modern_shortcut::ModernBarButton),
     Next,
     Prev,
+    Expand,
+    RowNext(usize),
+    RowPrev(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -315,6 +327,9 @@ pub struct ShortcutView {
     pub enter_chatting: bool,
     pub dialog_visible: bool,
     pub events: Vec<BarEvent>,
+    pub can_expand: bool,
+    pub extra_rows: usize,
+    pub row_pages: [i32; MAX_EXTRA_ROWS],
 }
 
 impl ShortcutView {
@@ -338,7 +353,45 @@ impl ShortcutView {
             enter_chatting: false,
             dialog_visible: false,
             events: Vec::new(),
+            can_expand: false,
+            extra_rows: 0,
+            row_pages: [1, 2],
         }
+    }
+
+    pub fn rows(&self) -> usize {
+        if self.can_expand && self.modern.is_none() && !self.pad_mode { self.extra_rows.min(MAX_EXTRA_ROWS) } else { 0 }
+    }
+
+    /// The bar grows upwards when horizontal and leftwards when vertical, so the main row (0) stays put.
+    pub fn row_offset(&self, row: usize) -> (i32, i32) {
+        let shift = SHORTCUT_SHORT * (self.rows() - row.min(self.rows())) as i32;
+        if self.vertical { (shift, 0) } else { (0, shift) }
+    }
+
+    pub fn row_page(&self, row: usize) -> i32 {
+        match row {
+            0 => self.page,
+            row => self.row_pages.get(row - 1).copied().unwrap_or(self.page),
+        }
+    }
+
+    pub fn expand_button(&self) -> Option<Rect> {
+        if !self.can_expand || self.modern.is_some() || self.pad_mode {
+            return None;
+        }
+        let (x, y) = if self.vertical { EXPAND_BUTTON_V } else { EXPAND_BUTTON_H };
+        let (ox, oy) = self.row_offset(0);
+        Some(Rect::new(ox + x, oy + y, EXPAND_BUTTON_SIZE, EXPAND_BUTTON_SIZE))
+    }
+
+    fn row_buttons(&self, row: usize) -> (Rect, Rect) {
+        let (ox, oy) = self.row_offset(row);
+        let (next, prev) = if self.vertical { (NEXT_BUTTON_V, PREV_BUTTON_V) } else { (NEXT_BUTTON_H, PREV_BUTTON_H) };
+        (
+            Rect::new(ox + next.0, oy + next.1, PAGE_BUTTON_SIZE, PAGE_BUTTON_SIZE),
+            Rect::new(ox + prev.0, oy + prev.1, PAGE_BUTTON_SIZE, PAGE_BUTTON_SIZE),
+        )
     }
 
     pub fn clear(&mut self) {
@@ -431,27 +484,37 @@ impl ShortcutView {
         if self.pad_mode {
             return Rect::new(PAD_NEXT_BUTTON.0, PAD_NEXT_BUTTON.1, SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE);
         }
-        let (x, y) = if self.vertical { NEXT_BUTTON_V } else { NEXT_BUTTON_H };
-        Rect::new(x, y, PAGE_BUTTON_SIZE, PAGE_BUTTON_SIZE)
+        self.row_buttons(0).0
     }
 
     pub fn prev_button(&self) -> Rect {
         if self.pad_mode {
             return Rect::new(PAD_PREV_BUTTON.0, PAD_PREV_BUTTON.1, SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE);
         }
-        let (x, y) = if self.vertical { PREV_BUTTON_V } else { PREV_BUTTON_H };
-        Rect::new(x, y, PAGE_BUTTON_SIZE, PAGE_BUTTON_SIZE)
+        self.row_buttons(0).1
     }
 
     pub fn page_button_at(&self, x: i32, y: i32) -> Option<PageButton> {
         if let Some(modern) = self.modern { return modern.button_at(x, y).map(PageButton::Modern); }
-        if self.next_button().contains(x, y) {
-            Some(PageButton::Next)
-        } else if self.prev_button().contains(x, y) {
-            Some(PageButton::Prev)
-        } else {
-            None
+        if self.expand_button().is_some_and(|rect| rect.contains(x, y)) {
+            return Some(PageButton::Expand);
         }
+        if self.next_button().contains(x, y) {
+            return Some(PageButton::Next);
+        }
+        if self.prev_button().contains(x, y) {
+            return Some(PageButton::Prev);
+        }
+        (1..=self.rows()).find_map(|row| {
+            let (next, prev) = self.row_buttons(row);
+            if next.contains(x, y) {
+                Some(PageButton::RowNext(row))
+            } else if prev.contains(x, y) {
+                Some(PageButton::RowPrev(row))
+            } else {
+                None
+            }
+        })
     }
 
     pub fn press_page_button(&mut self, button: PageButton) {
@@ -474,6 +537,14 @@ impl ShortcutView {
             }
             PageButton::Next => self.next_page(),
             PageButton::Prev => self.prev_page(),
+            PageButton::Expand => {
+                self.extra_rows = if self.extra_rows < MAX_EXTRA_ROWS { self.extra_rows + 1 } else { 0 };
+            }
+            PageButton::RowNext(row) | PageButton::RowPrev(row) => {
+                if let Some(page) = row.checked_sub(1).and_then(|row| self.row_pages.get_mut(row)) {
+                    *page = (*page + if matches!(button, PageButton::RowNext(_)) { 1 } else { PAGES - 1 }) % PAGES;
+                }
+            }
         }
     }
 
@@ -497,38 +568,47 @@ impl ShortcutView {
     pub fn slot_rect(&self, index_in_page: usize) -> Rect {
         if let Some(modern) = self.modern { return modern.slot_rect(0, index_in_page); }
         let offset = slot_offsets()[index_in_page];
+        let (ox, oy) = self.row_offset(0);
         if self.vertical {
-            Rect::new(SLOT_CROSS, offset, ICON_SIZE, ICON_SIZE)
+            Rect::new(ox + SLOT_CROSS, oy + offset, ICON_SIZE, ICON_SIZE)
         } else {
-            Rect::new(offset, SLOT_CROSS, ICON_SIZE, ICON_SIZE)
+            Rect::new(ox + offset, oy + SLOT_CROSS, ICON_SIZE, ICON_SIZE)
         }
     }
 
     pub fn slot_at(&self, x: i32, y: i32) -> Option<usize> {
-        if let Some(modern) = self.modern { return modern.slot_at(x, y, self.page); }
-        if self.pad_mode {
-            return self.pad_slot_at(x, y);
-        }
-        let (across, along) = if self.vertical { (x, y) } else { (y, x) };
-        if !(across > 5 && across <= ICON_SIZE + 6) {
-            return None;
-        }
-        let mut found = None;
-        for (i, offset) in slot_offsets().into_iter().enumerate() {
-            if along >= offset && along <= ICON_SIZE + offset {
-                found = Some(self.page as usize * SLOTS + i);
-            }
-        }
-        found
+        self.slot_row_at(x, y).map(|(_, index)| index)
     }
 
-    pub fn tooltip_anchor(&self, index: usize) -> (i32, i32) {
-        let rel = index.saturating_sub(self.page as usize * SLOTS).min(SLOTS - 1);
+    pub fn slot_row_at(&self, x: i32, y: i32) -> Option<(usize, usize)> {
+        if let Some(modern) = self.modern { return modern.slot_at(x, y, self.page).map(|index| (0, index)); }
+        if self.pad_mode {
+            return self.pad_slot_at(x, y).map(|index| (0, index));
+        }
+        (0..=self.rows()).find_map(|row| {
+            let (ox, oy) = self.row_offset(row);
+            let (across, along) = if self.vertical { (x - ox, y - oy) } else { (y - oy, x - ox) };
+            if !(across > 5 && across <= ICON_SIZE + 6) {
+                return None;
+            }
+            let mut found = None;
+            for (i, offset) in slot_offsets().into_iter().enumerate() {
+                if along >= offset && along <= ICON_SIZE + offset {
+                    found = Some((row, self.row_page(row) as usize * SLOTS + i));
+                }
+            }
+            found
+        })
+    }
+
+    pub fn tooltip_anchor(&self, row: usize, index: usize) -> (i32, i32) {
+        let rel = index.saturating_sub(self.row_page(row) as usize * SLOTS).min(SLOTS - 1);
         if self.pad_mode {
             return PAD_TOOLTIP_ANCHORS[rel % 4];
         }
         let offset = slot_offsets()[rel];
-        if self.vertical { (SLOT_CROSS, offset) } else { (offset, SLOT_CROSS) }
+        let (ox, oy) = self.row_offset(row);
+        if self.vertical { (ox + SLOT_CROSS, oy + offset) } else { (ox + offset, oy + SLOT_CROSS) }
     }
 
     pub fn pad_slot_at(&self, x: i32, y: i32) -> Option<usize> {
@@ -736,7 +816,8 @@ impl ShortcutView {
     pub fn size(&self) -> (i32, i32) {
         if let Some(modern) = self.modern { return (crate::modern_shortcut::WIDTH, modern.height()); }
         if self.pad_mode { return PAD_SIZE; }
-        if self.vertical { (SHORTCUT_SHORT, SHORTCUT_LONG) } else { (SHORTCUT_LONG, SHORTCUT_SHORT) }
+        let short = SHORTCUT_SHORT * (1 + self.rows() as i32);
+        if self.vertical { (short, SHORTCUT_LONG) } else { (SHORTCUT_LONG, short) }
     }
 
     pub fn frame(&self) -> FrameCtrl {
@@ -752,7 +833,8 @@ impl ShortcutView {
     pub fn rotate_button(&self) -> Rect {
         if self.modern.is_some() { return Rect::new(0,0,0,0); }
         let (x, y) = if self.vertical { ROTATE_BUTTON_V } else { ROTATE_BUTTON_H };
-        Rect::new(x, y, SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE)
+        let (ox, oy) = self.row_offset(0);
+        Rect::new(ox + x, oy + y, SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE)
     }
 
     pub fn joypad_button(&self) -> Rect {
@@ -763,7 +845,8 @@ impl ShortcutView {
         } else {
             JOYPAD_BUTTON_H
         };
-        Rect::new(x, y, SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE)
+        let (ox, oy) = self.row_offset(0);
+        Rect::new(ox + x, oy + y, SMALL_BUTTON_SIZE, SMALL_BUTTON_SIZE)
     }
 
     pub fn rotate(&mut self, rect: Rect) -> Rect {
@@ -784,7 +867,24 @@ impl ShortcutView {
         self.frame().paint(list, x, y, w, h, font, alpha);
         if self.pad_mode {
             self.paint_pad(list, x, y, font, alpha);
-        } else if self.vertical {
+            return;
+        }
+        for row in 1..=self.rows() {
+            self.paint_extra_row(list, x, y, row, font, alpha);
+        }
+        if let Some(expand) = self.expand_button() {
+            let texture = match (self.vertical, self.rows() < MAX_EXTRA_ROWS) {
+                (false, true) => SHORTCUT_EXPAND,
+                (false, false) => SHORTCUT_REDUCE,
+                (true, true) => SHORTCUT_EXPANDV,
+                (true, false) => SHORTCUT_REDUCEV,
+            };
+            button(list, x + expand.x, y + expand.y, EXPAND_BUTTON_SIZE, texture);
+        }
+        let (row_x, row_y) = self.row_offset(0);
+        let (frame_x, frame_y) = (x, y);
+        let (x, y) = (x + row_x, y + row_y);
+        if self.vertical {
             list.draw_texture(
                 x,
                 y + GRIP,
@@ -800,13 +900,13 @@ impl ShortcutView {
             let (next, prev) = (self.next_button(), self.prev_button());
             let (next_texture, prev_texture) =
                 if self.layout_updated { (SHORTCUT_NEXT, SHORTCUT_PREV) } else { (SHORTCUT_NEXTV, SHORTCUT_PREVV) };
-            button(list, x + next.x, y + next.y, PAGE_BUTTON_SIZE, next_texture);
-            button(list, x + prev.x, y + prev.y, PAGE_BUTTON_SIZE, prev_texture);
-            small_button(list, x, y, self.rotate_button(), SHORTCUT_ROTATE);
-            if self.joypad_visible { small_button(list, x, y, self.joypad_button(), SHORTCUT_JOYPAD); }
-            self.paint_page(list, x, y, 22, 16, 17, 21, font);
+            button(list, frame_x + next.x, frame_y + next.y, PAGE_BUTTON_SIZE, next_texture);
+            button(list, frame_x + prev.x, frame_y + prev.y, PAGE_BUTTON_SIZE, prev_texture);
+            small_button(list, frame_x, frame_y, self.rotate_button(), SHORTCUT_ROTATE);
+            if self.joypad_visible { small_button(list, frame_x, frame_y, self.joypad_button(), SHORTCUT_JOYPAD); }
+            self.paint_page(list, x, y, self.page, 22, 16, 17, 21, font);
             for (i, slot) in slot_offsets().into_iter().enumerate() {
-                self.paint_slot(list, x + SLOT_CROSS, y + slot, i, font, true);
+                self.paint_slot(list, x + SLOT_CROSS, y + slot, self.page as usize * SLOTS + i, font, true);
                 list.draw_texture(
                     x + 4,
                     y + slot - 1,
@@ -834,13 +934,13 @@ impl ShortcutView {
                 alpha,
             );
             let (next, prev) = (self.next_button(), self.prev_button());
-            button(list, x + next.x, y + next.y, PAGE_BUTTON_SIZE, SHORTCUT_NEXTV);
-            button(list, x + prev.x, y + prev.y, PAGE_BUTTON_SIZE, SHORTCUT_PREVV);
-            small_button(list, x, y, self.rotate_button(), SHORTCUT_ROTATE);
-            if self.joypad_visible { small_button(list, x, y, self.joypad_button(), SHORTCUT_JOYPAD); }
-            self.paint_page(list, x, y, 19, 18, 14, 18, font);
+            button(list, frame_x + next.x, frame_y + next.y, PAGE_BUTTON_SIZE, SHORTCUT_NEXTV);
+            button(list, frame_x + prev.x, frame_y + prev.y, PAGE_BUTTON_SIZE, SHORTCUT_PREVV);
+            small_button(list, frame_x, frame_y, self.rotate_button(), SHORTCUT_ROTATE);
+            if self.joypad_visible { small_button(list, frame_x, frame_y, self.joypad_button(), SHORTCUT_JOYPAD); }
+            self.paint_page(list, x, y, self.page, 19, 18, 14, 18, font);
             for (i, slot) in slot_offsets().into_iter().enumerate() {
-                self.paint_slot(list, x + slot, y + SLOT_CROSS, i, font, true);
+                self.paint_slot(list, x + slot, y + SLOT_CROSS, self.page as usize * SLOTS + i, font, true);
                 list.draw_texture(
                     x + slot - 1,
                     y + 4,
@@ -854,6 +954,35 @@ impl ShortcutView {
                     1.0,
                 );
             }
+        }
+    }
+
+    fn paint_extra_row(&self, list: &mut DrawList, x: i32, y: i32, row: usize, font: &BitmapFont, alpha: f32) {
+        let (ox, oy) = self.row_offset(row);
+        let (rx, ry) = (x + ox, y + oy);
+        let page = self.row_page(row);
+        let (next, prev) = self.row_buttons(row);
+        if self.vertical {
+            list.draw_texture(rx, ry + GRIP, SHORTCUT_SHORT, BACK_LENGTH, 0, 0, SHORTCUT_SHORT, BACK_LENGTH, SHORTCUT_BACKV, alpha);
+            let (next_texture, prev_texture) =
+                if self.layout_updated { (SHORTCUT_NEXT, SHORTCUT_PREV) } else { (SHORTCUT_NEXTV, SHORTCUT_PREVV) };
+            button(list, x + next.x, y + next.y, PAGE_BUTTON_SIZE, next_texture);
+            button(list, x + prev.x, y + prev.y, PAGE_BUTTON_SIZE, prev_texture);
+            self.paint_page(list, rx, ry, page, 22, 16, 17, 21, font);
+        } else {
+            list.draw_texture(rx + GRIP, ry, BACK_LENGTH, SHORTCUT_SHORT, 0, 0, BACK_LENGTH, SHORTCUT_SHORT, SHORTCUT_BACK, alpha);
+            button(list, x + next.x, y + next.y, PAGE_BUTTON_SIZE, SHORTCUT_NEXTV);
+            button(list, x + prev.x, y + prev.y, PAGE_BUTTON_SIZE, SHORTCUT_PREVV);
+            self.paint_page(list, rx, ry, page, 19, 18, 14, 18, font);
+        }
+        for (i, offset) in slot_offsets().into_iter().enumerate() {
+            let (sx, sy, lx, ly) = if self.vertical {
+                (rx + SLOT_CROSS, ry + offset, rx + 4, ry + offset - 1)
+            } else {
+                (rx + offset, ry + SLOT_CROSS, rx + offset - 1, ry + 4)
+            };
+            self.paint_slot(list, sx, sy, page as usize * SLOTS + i, font, true);
+            list.draw_texture(lx, ly, LABEL_SIZE, LABEL_SIZE, 0, 0, LABEL_SIZE, LABEL_SIZE, SHORTCUT_F[i], 1.0);
         }
     }
 
@@ -872,20 +1001,19 @@ impl ShortcutView {
         let (mw, mh) = PAD_MARK_SIZE;
         list.draw_texture(x + PAD_L_POS.0, y + PAD_L_POS.1, mw, mh, 0, 0, mw, mh, left, 1.0);
         list.draw_texture(x + PAD_R_POS.0, y + PAD_R_POS.1, mw, mh, 0, 0, mw, mh, right, 1.0);
-        self.paint_page(list, x, y, 19, 37, 13, 17, font);
+        self.paint_page(list, x, y, self.page, 19, 37, 13, 17, font);
         for k in (self.pad_hold as usize * 4)..(self.pad_hold as usize * 4 + 4) {
             if k >= SLOTS {
                 return;
             }
             let (sx, sy) = PAD_SLOTS[k % 4];
-            self.paint_slot(list, x + sx, y + sy, k, font, false);
+            self.paint_slot(list, x + sx, y + sy, self.page as usize * SLOTS + k, font, false);
             list.draw_texture(x + sx - 1, y + sy - 1, OUTLINE_SIZE, OUTLINE_SIZE, 0, 0, OUTLINE_SIZE, OUTLINE_SIZE, SLOT_OUTLINE, 1.0);
             list.draw_texture(x + sx - 1, y + sy - 1, LABEL_SIZE, LABEL_SIZE, 0, 0, LABEL_SIZE, LABEL_SIZE, SHORTCUT_F[k], 1.0);
         }
     }
 
-    fn paint_slot(&self, list: &mut DrawList, x: i32, y: i32, index_in_page: usize, font: &BitmapFont, frame: bool) {
-        let index = self.page as usize * SLOTS + index_in_page;
+    fn paint_slot(&self, list: &mut DrawList, x: i32, y: i32, index: usize, font: &BitmapFont, frame: bool) {
         let Some(slot) = self.slot(index) else { return };
         list.draw_texture(x, y, ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE, slot.icon(), 1.0);
         if frame {
@@ -945,13 +1073,14 @@ impl ShortcutView {
         list: &mut DrawList,
         x: i32,
         y: i32,
+        page: i32,
         center_x: i32,
         digit_y: i32,
         tens_x: i32,
         ones_x: i32,
         font: &BitmapFont,
     ) {
-        let number = self.page + 1;
+        let number = page + 1;
         if number < 10 {
             let text = number.to_string();
             list.draw_digits(x + center_x - font.measure(&text) as i32 / 2, y + digit_y, &text, TEXT);
@@ -1181,6 +1310,60 @@ mod tests {
         let quads = painted(&tenth, 1.0);
         let page = with_texture(&quads, DIGIT_TEXTURE);
         assert_eq!((page[0].x, page[0].u, page[1].x, page[1].u), (14.0, 8.0, 18.0, 0.0));
+    }
+
+    #[test]
+    fn the_tooltip_anchor_follows_the_hovered_row_when_two_rows_show_the_same_page() {
+        let mut view = ShortcutView::new(false);
+        view.can_expand = true;
+        view.extra_rows = 1;
+        view.page = 1;
+        view.row_pages[0] = 1;
+        let first = slot_offsets()[0];
+        for row in 0..=1 {
+            let (ox, oy) = view.row_offset(row);
+            let (hit_row, index) = view.slot_row_at(ox + first + 1, oy + SLOT_CROSS + 1).unwrap();
+            assert_eq!((hit_row, index), (row, SLOTS));
+            assert_eq!(view.tooltip_anchor(hit_row, index), (ox + first, oy + SLOT_CROSS));
+        }
+    }
+
+    #[test]
+    fn interlude_rows_grow_away_from_the_screen_edge_with_their_own_pages() {
+        let mut view = ShortcutView::new(false);
+        assert_eq!(view.page_button_at(EXPAND_BUTTON_H.0 + 1, EXPAND_BUTTON_H.1 + 1), None);
+        view.can_expand = true;
+        assert_eq!(view.page_button_at(EXPAND_BUTTON_H.0 + 1, EXPAND_BUTTON_H.1 + 1), Some(PageButton::Expand));
+        view.press_page_button(PageButton::Expand);
+        assert_eq!(view.size(), (504, 92));
+        assert_eq!(view.rotate_button(), Rect::new(489, 62, 15, 15));
+        assert_eq!(view.page_button_at(EXPAND_BUTTON_H.0 + 1, 46 + EXPAND_BUTTON_H.1 + 1), Some(PageButton::Expand));
+        assert_eq!(view.page_button_at(NEXT_BUTTON_H.0 + 1, NEXT_BUTTON_H.1 + 1), Some(PageButton::RowNext(1)));
+        let first = slot_offsets()[0];
+        assert_eq!(view.slot_at(first + 1, SLOT_CROSS + 1), Some(SLOTS));
+        assert_eq!(view.slot_at(first + 1, 46 + SLOT_CROSS + 1), Some(0));
+        view.press_page_button(PageButton::RowPrev(1));
+        assert_eq!(view.row_pages[0], 0);
+        view.press_page_button(PageButton::RowPrev(1));
+        assert_eq!(view.row_pages[0], PAGES - 1);
+        assert_eq!(view.slot_at(first + 1, SLOT_CROSS + 1), Some((PAGES as usize - 1) * SLOTS));
+        let quads = painted(&view, 1.0);
+        assert_eq!(with_texture(&quads, SHORTCUT_BACK).len(), 2);
+        assert_eq!(with_texture(&quads, SHORTCUT_EXPAND).len(), 1);
+        view.press_page_button(PageButton::Expand);
+        assert_eq!(view.size(), (504, 138));
+        assert_eq!(with_texture(&painted(&view, 1.0), SHORTCUT_REDUCE).len(), 1);
+        view.press_page_button(PageButton::Expand);
+        assert_eq!((view.extra_rows, view.size()), (0, (504, 46)));
+        let mut vertical = ShortcutView::new(true);
+        vertical.can_expand = true;
+        vertical.extra_rows = 2;
+        assert_eq!(vertical.size(), (138, 504));
+        assert_eq!(vertical.rotate_button(), Rect::new(92 + ROTATE_BUTTON_V.0, ROTATE_BUTTON_V.1, 15, 15));
+        assert_eq!(vertical.slot_at(SLOT_CROSS + 1, first + 1), Some(2 * SLOTS));
+        assert_eq!(vertical.slot_at(46 + SLOT_CROSS + 1, first + 1), Some(SLOTS));
+        vertical.pad_mode = true;
+        assert_eq!(vertical.rows(), 0);
     }
 
     #[test]

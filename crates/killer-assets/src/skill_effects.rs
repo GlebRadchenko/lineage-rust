@@ -116,7 +116,7 @@ pub fn skills(phase: Phase) -> impl Iterator<Item = i32> {
     TABLE.iter().filter(move |(p, _, _, _)| *p == phase).map(|(_, id, _, _)| *id)
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Actor {
     pub position: Vec3,
     pub rotation: [i32; 3],

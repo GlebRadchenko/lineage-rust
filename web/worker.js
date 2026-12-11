@@ -188,10 +188,11 @@ async function response(path) {
 async function start(data) {
     status('Carregando o motor WebAssembly…');
     const version=new URL(import.meta.url).searchParams.get('v') || 'lobby-1';
-    const {default:init,WebClient}=await import(`./pkg/killer_web.js?v=${encodeURIComponent(version)}`);
+    const {default:init,WebClient,set_chronicle}=await import(`./pkg/killer_web.js?v=${encodeURIComponent(version)}`);
     const wasmUrl=new URL('./pkg/killer_web_bg.wasm',import.meta.url);
     wasmUrl.searchParams.set('v',version);
     await init({module_or_path:fetch(wasmUrl)});
+    if (data.chronicle && !set_chronicle(data.chronicle)) throw new Error(`Crônica desconhecida: ${data.chronicle}`);
     status('Inicializando WebGPU…');
     canvas = data.canvas;
     client = guarded(await WebClient.create(canvas, data.scale));

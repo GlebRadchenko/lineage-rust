@@ -72,6 +72,7 @@ pub fn next_screen(current: Screen, event: &NetEvent) -> Screen {
         NetEvent::Connecting | NetEvent::LoginOk(_) | NetEvent::Notice(_) | NetEvent::CardCheck { .. } => current,
         NetEvent::ServerList(_) => Screen::Servers,
         NetEvent::Session(SessionEvent::Characters(_)) => Screen::Characters,
+        NetEvent::Session(SessionEvent::RestartResponse(response)) if response.result == 0 => current,
         NetEvent::Session(SessionEvent::RestartResponse(_)) => Screen::Characters,
         NetEvent::Session(SessionEvent::UserInfo(_) | SessionEvent::UserInfoHighFive { .. }) => Screen::World,
         NetEvent::Session(
@@ -557,11 +558,20 @@ impl App {
         self.pending = Some(rx);
     }
 
+    pub fn adopt_detected_chronicle(&self) {
+        let detected = killer_assets::client::detect_chronicle(&self.client_root);
+        if let Some(chronicle) = chronicle_to_adopt(l2_dat::Chronicle::forced(), detected) {
+            l2_dat::Chronicle::set_override(chronicle);
+        }
+    }
+
+    fn chronicle(&self) -> l2_dat::Chronicle {
+        l2_dat::Chronicle::forced().unwrap_or_else(|| killer_assets::client::detect_chronicle(&self.client_root))
+    }
+
     fn connect(&mut self, config: ServerConfig, account: String, password: String) {
         self.last_login = Some((config.clone(), account.clone(), password.clone()));
-        let chronicle =
-            l2_dat::Chronicle::forced().unwrap_or_else(|| killer_assets::client::detect_chronicle(&self.client_root));
-        self.net = Some(spawn_choosing_for(chronicle, config.host, config.port, account, password, true));
+        self.net = Some(spawn_choosing_for(self.chronicle(), config.host, config.port, account, password, true));
     }
 
     fn begin_server_transfer(&mut self, id: i32) {
@@ -900,7 +910,7 @@ impl App {
             }
             return;
         };
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| killer_world::spawn_replay(&bytes).map_err(|e| e.to_string())) {
+        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| killer_world::spawn_replay(&bytes, self.chronicle()).map_err(|e| e.to_string())) {
             Ok(handle) => {
                 self.world = World::default();
                 self.net = Some(handle);
@@ -1039,6 +1049,9 @@ impl App {
                     if let Some(transfer) = self.server_transfer.take() {
                         self.send(NetCommand::SelectTransfer { slot: transfer.slot, position: transfer.position });
                     }
+                }
+                NetEvent::Session(SessionEvent::RestartResponse(response)) if response.result == 0 => {
+                    log::info!("reinício recusado pelo servidor");
                 }
                 NetEvent::Session(SessionEvent::RestartResponse(_)) => {
                     self.drop_world();
@@ -1754,6 +1767,11 @@ impl App {
                 }
                 None => ui.keys.option.audio_page.apply(&mut AbsentAudio),
             }
+            if ui.keys.option.audio_page.sliders {
+                let mute = ui.keys.option.audio_page.mute.checked;
+                ui.audio_mute = mute;
+                edits.push(crate::ui_option_config::ConfigEdit::new("Audio", "AudioMuteOn", if mute { "True" } else { "False" }));
+            }
             match &mut ui.option_game_runtime {
                 Some(runtime) => {
                     let mut state = runtime.state.clone();
@@ -1836,6 +1854,12 @@ impl App {
         match crate::ui_windows_info::save(&path, ui) {
             Ok(()) => log::info!("posições e larguras gravadas em {}", path.display()),
             Err(e) => log::warn!("WindowsInfo.ini: falha ao gravar {}: {e}", path.display()),
+        }
+        if ui.shortcut.can_expand {
+            let path = option_ini_path(&self.client_root);
+            if let Err(e) = crate::ui_option_config::save_or_create(&path, &crate::ui2d::shortcut_rows_edits(ui.shortcut.extra_rows)) {
+                log::warn!("Option.ini: falha ao gravar as fileiras de atalhos em {}: {e}", path.display());
+            }
         }
     }
 
@@ -1983,6 +2007,10 @@ impl App {
                 let windows = std::env::var("KILLER_DEMO_WINDOWS").unwrap_or_default();
                 if !self.interlude_hud || windows.split(',').map(str::trim).any(|name| name == "inventory") {
                     ui.keys.open_demo_windows(&mut ui.desktop, &windows);
+                }
+                if windows.split(',').map(str::trim).any(|name| name == "rows") && ui.shortcut.can_expand {
+                    ui.shortcut.extra_rows = killer_ui::shortcut::MAX_EXTRA_ROWS;
+                    ui.fit_shortcut_window();
                 }
                 for window in windows.split(',').map(str::trim) {
                     if matches!(window, "shop" | "sell") {
@@ -2348,17 +2376,29 @@ impl App {
         for character in self.cache.evict_drawn(&self.world, &drawn) {
             stage.renderer.remove_character(character);
         }
-        let mut instances = characters::instances_drawn(
-            &mut self.world,
-            &mut self.cache,
-            tables,
-            &frame,
-            |p| view.zone_at(p),
-            |query| view.actor_lighting(query),
-            |center, radius| frustum.contains_sphere(center, radius),
-            |_| None,
-            &drawn,
-        );
+        let mut instances = {
+            // the uploader cannot stay borrowed here, the sounds below open it again
+            let flies_client = std::cell::RefCell::new(open_uploader(&mut self.uploader, &self.client_root).ok());
+            let flies = |class: &str| {
+                flies_client
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|client| client.class_is_a(class, crate::pawn_effects::PROJECTILE_BASE).ok())
+                    .unwrap_or(false)
+            };
+            characters::instances_drawn(
+                &mut self.world,
+                &mut self.cache,
+                tables,
+                &frame,
+                |p| view.zone_at(p),
+                |query| view.actor_lighting(query),
+                |center, radius| frustum.contains_sphere(center, radius),
+                |_| None,
+                &drawn,
+                &flies,
+            )
+        };
         if !view.use_free
             && (view.camera.default_move.hide_player || self.world.observer.hides_player())
             && let Some(me) = self.world.me.as_ref().map(|me| me.object_id)
@@ -4491,11 +4531,20 @@ fn sync_landmark(renderer: &mut Renderer, requests: Vec<crate::landmark::Request
     });
 }
 
+fn chronicle_to_adopt(forced: Option<l2_dat::Chronicle>, detected: l2_dat::Chronicle) -> Option<l2_dat::Chronicle> {
+    (forced.is_none() && detected == l2_dat::Chronicle::Interlude).then_some(detected)
+}
+
 fn open_uploader<'a>(uploader: &'a mut Option<Client>, root: &Path) -> std::io::Result<&'a mut Client> {
     match uploader {
         Some(client) => Ok(client),
         None => Ok(uploader.insert(Client::open(root)?)),
     }
+}
+
+fn option_ini_path(root: &Path) -> PathBuf {
+    let system = root.join("system");
+    killer_assets::client::find_file_by_name(&system, OPTION_INI).unwrap_or_else(|| system.join(OPTION_INI))
 }
 
 fn tile_center(tile: &str) -> Option<(f32, f32)> {
@@ -4840,6 +4889,16 @@ fn capture_stamp() -> Option<killer_ui::text_capture::Stamp> {
 #[cfg(test)]
 mod tests {
 
+    #[test]
+    fn a_detected_interlude_client_is_adopted_only_when_no_chronicle_was_chosen() {
+        use l2_dat::Chronicle::{C4, HighFive, Interlude};
+        assert_eq!(chronicle_to_adopt(None, Interlude), Some(Interlude));
+        assert_eq!(chronicle_to_adopt(None, C4), None);
+        assert_eq!(chronicle_to_adopt(None, HighFive), None);
+        assert_eq!(chronicle_to_adopt(Some(C4), Interlude), None);
+        assert_eq!(chronicle_to_adopt(Some(HighFive), Interlude), None);
+    }
+
     /// A janela abre com a resolução que o cliente tem no `option.ini` (`GamePlayViewportX/Y`), em
     /// medida física, e não com um valor nosso — senão a proporção da interface na tela não bate
     /// com a do original.
@@ -4900,6 +4959,16 @@ mod tests {
 
     const SCREEN: (f32, f32) = (1280.0, 720.0);
     const USER_INI_FIXTURE: &str = include_str!("../../../crates/killer-ui/tests/fixtures/user.ini");
+
+    #[test]
+    fn the_option_ini_written_is_the_one_the_client_reads_whatever_its_case() {
+        let root = std::env::temp_dir().join(format!("killer-option-ini-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("system")).unwrap();
+        assert_eq!(option_ini_path(&root).file_name().unwrap(), "option.ini");
+        std::fs::write(root.join("system/Option.INI"), b"[Video]\n").unwrap();
+        assert_eq!(option_ini_path(&root).file_name().unwrap(), "Option.INI");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn alt_p_100c6c30_emits_the_message_for_the_new_min_frame_state() {
@@ -6317,7 +6386,8 @@ mod tests {
                 for character in cache.evict_drawn(&world, &drawn) {
                     headless.renderer_mut().remove_character(character);
                 }
-                let instances = characters::instances_drawn(&mut world, &mut cache, &tables, &current, |p| view.zone_at(p), |query| view.actor_lighting(query), |c, r| frustum.contains_sphere(c, r), |_| None, &drawn);
+                let no_flies = |_: &str| false;
+                let instances = characters::instances_drawn(&mut world, &mut cache, &tables, &current, |p| view.zone_at(p), |query| view.actor_lighting(query), |c, r| frustum.contains_sphere(c, r), |_| None, &drawn, &no_flies);
                 for key in cache.take_wanted(4) {
                     let look = characters::look(key, &tables).unwrap();
                     match crate::loader::load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) {

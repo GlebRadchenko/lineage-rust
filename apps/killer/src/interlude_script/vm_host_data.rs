@@ -11,6 +11,8 @@ use super::{HennaInfo, ItemInfo, SkillInfo, UserInfo, Vector};
 
 pub const SYSTEMMSG_FILE: &str = "systemmsg-e.dat";
 pub const QUESTNAME_FILE: &str = "questname-e.dat";
+pub const HUNTINGZONE_FILE: &str = "huntingzone-e.dat";
+pub const RAIDDATA_FILE: &str = "raiddata-e.dat";
 pub const ITEM_DATA_WEAPON: i32 = 0;
 pub const ITEM_DATA_ARMOR: i32 = 1;
 pub const ITEM_DATA_ETC: i32 = 2;
@@ -266,6 +268,18 @@ impl ScriptHost {
             for (quest, extra) in rows {
                 self.quest_zones.insert((quest.id, quest.level), extra.extra[0]);
                 self.own_quests.insert((quest.id, quest.level), quest);
+            }
+        }
+        if let Some(body) = read_dat(client, HUNTINGZONE_FILE) {
+            match l2_dat::huntingzone::read(&body) {
+                Ok(rows) => self.hunting_zones = rows.into_iter().map(|zone| (zone.id, zone)).collect(),
+                Err(error) => log::warn!("{HUNTINGZONE_FILE}: {error}"),
+            }
+        }
+        if let Some(body) = read_dat(client, RAIDDATA_FILE) {
+            match l2_dat::raiddata::read(&body) {
+                Ok(rows) => self.raids = rows.into_iter().map(|raid| (raid.id, raid)).collect(),
+                Err(error) => log::warn!("{RAIDDATA_FILE}: {error}"),
             }
         }
     }
@@ -689,7 +703,20 @@ impl ScriptHost {
                 }
                 None => Value::Bool(false),
             },
-            ("UIDATA_RAID" | "UIDATA_HUNTINGZONE", "IsValidData") => Value::Bool(false),
+            ("UIDATA_HUNTINGZONE", "IsValidData") => Value::Bool(self.hunting_zones.contains_key(&int(0))),
+            ("UIDATA_HUNTINGZONE", "GetHuntingZoneName") => Value::Str(self.hunting_zones.get(&int(0)).map(|zone| zone.name.clone()).unwrap_or_default()),
+            ("UIDATA_HUNTINGZONE", "GetHuntingZoneType") => Value::Int(self.hunting_zones.get(&int(0)).map_or(0, |zone| zone.kind)),
+            ("UIDATA_HUNTINGZONE", "GetMinLevel") => Value::Int(self.hunting_zones.get(&int(0)).map_or(0, |zone| zone.min_level)),
+            ("UIDATA_HUNTINGZONE", "GetMaxLevel") => Value::Int(self.hunting_zones.get(&int(0)).map_or(0, |zone| zone.max_level)),
+            ("UIDATA_HUNTINGZONE", "GetHuntingZone") => Value::Int(self.hunting_zones.get(&int(0)).map_or(0, |zone| zone.territory)),
+            ("UIDATA_HUNTINGZONE", "GetHuntingZoneLoc") => self.hunting_zones.get(&int(0)).map_or(Value::vector(0.0, 0.0, 0.0), |zone| vector_of(zone.loc)),
+            ("UIDATA_HUNTINGZONE", "GetHuntingDescription") => Value::Str(self.hunting_zones.get(&int(0)).map(|zone| zone.description.clone()).unwrap_or_default()),
+            ("UIDATA_RAID", "IsValidData") => Value::Bool(self.raids.contains_key(&int(0))),
+            ("UIDATA_RAID", "GetRaidMonsterID") => Value::Int(self.raids.get(&int(0)).map_or(0, |raid| raid.npc_id)),
+            ("UIDATA_RAID", "GetRaidMonsterLevel") => Value::Int(self.raids.get(&int(0)).map_or(0, |raid| raid.level)),
+            ("UIDATA_RAID", "GetRaidMonsterZone") => Value::Int(self.raids.get(&int(0)).map_or(0, |raid| raid.zone)),
+            ("UIDATA_RAID", "GetRaidLoc") => self.raids.get(&int(0)).map_or(Value::vector(0.0, 0.0, 0.0), |raid| vector_of(raid.loc)),
+            ("UIDATA_RAID", "GetRaidDescription") => Value::Str(self.raids.get(&int(0)).map(|raid| raid.description.clone()).unwrap_or_default()),
             ("UIDATA_RAID" | "UIDATA_HUNTINGZONE", _) => return None,
             ("UIDATA_REFINERYOPTION", _) => return None,
             ("UIScript", "GetPlayerInfo") => match self.player.clone() {
@@ -851,8 +878,21 @@ mod tests {
         let mut args = vec![Value::None];
         assert_eq!(call(&mut host, "UIScript", "GetQuestLocation", &mut args), Value::Bool(true));
         assert_eq!(args[0].xyz(), (9.0, 8.0, 7.0));
-        assert!(host.data_native("UIDATA_RAID", "GetRaidLoc", &mut [Value::Int(1)]).is_none());
         assert_eq!(call(&mut host, "UIDATA_RAID", "IsValidData", &mut [Value::Int(1)]), Value::Bool(false));
+        host.raids.insert(1, l2_dat::raiddata::RaidData { id: 1, npc_id: 29001, level: 40, zone: 30, loc: [1.0, 2.0, 3.0], description: "Queen".into() });
+        host.hunting_zones.insert(
+            30,
+            l2_dat::huntingzone::HuntingZone { id: 30, kind: 2, min_level: 20, max_level: 0, loc: [4.0, 5.0, 6.0], description: String::new(), territory: 3, name: "Ant Nest".into() },
+        );
+        assert_eq!(call(&mut host, "UIDATA_RAID", "IsValidData", &mut [Value::Int(1)]), Value::Bool(true));
+        assert_eq!(call(&mut host, "UIDATA_RAID", "GetRaidMonsterID", &mut [Value::Int(1)]), Value::Int(29001));
+        assert_eq!(call(&mut host, "UIDATA_RAID", "GetRaidMonsterZone", &mut [Value::Int(1)]), Value::Int(30));
+        assert_eq!(call(&mut host, "UIDATA_RAID", "GetRaidLoc", &mut [Value::Int(1)]).xyz(), (1.0, 2.0, 3.0));
+        assert_eq!(call(&mut host, "UIDATA_RAID", "GetRaidDescription", &mut [Value::Int(1)]), Value::Str("Queen".into()));
+        assert_eq!(call(&mut host, "UIDATA_HUNTINGZONE", "GetHuntingZoneName", &mut [Value::Int(30)]), Value::Str("Ant Nest".into()));
+        assert_eq!(call(&mut host, "UIDATA_HUNTINGZONE", "GetHuntingZoneType", &mut [Value::Int(30)]), Value::Int(2));
+        assert_eq!(call(&mut host, "UIDATA_HUNTINGZONE", "GetHuntingZone", &mut [Value::Int(30)]), Value::Int(3));
+        assert_eq!(call(&mut host, "UIDATA_HUNTINGZONE", "IsValidData", &mut [Value::Int(31)]), Value::Bool(false));
     }
 
     #[test]

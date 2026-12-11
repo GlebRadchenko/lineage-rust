@@ -2,6 +2,7 @@ mod assets_cmd;
 mod census_cmd;
 mod login_cmd;
 mod render_cmd;
+mod watch_cmd;
 mod web_cmd;
 
 use clap::{Parser, Subcommand};
@@ -16,6 +17,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Login(login_cmd::Args),
+    Watch(watch_cmd::Args),
     Package(assets_cmd::PackageArgs),
     Texture(assets_cmd::TextureArgs),
     Level(assets_cmd::LevelArgs),
@@ -30,6 +32,7 @@ fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Login(args) => login_cmd::run(args),
+        Command::Watch(args) => watch_cmd::run(args),
         Command::Package(args) => assets_cmd::package(args),
         Command::Texture(args) => assets_cmd::texture(args),
         Command::Level(args) => assets_cmd::level(args),

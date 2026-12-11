@@ -183,6 +183,7 @@ pub const PARTY_MEMBER: &str = "PartyStatusWnd";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Close,
+    Minimize,
     Tab(String, usize),
     Cell(String, usize),
     Button(String),
@@ -212,7 +213,22 @@ pub struct GenericWindow {
     pub placed: bool,
 }
 
+pub const EVENT_RAID_RECORD: i32 = 120;
+/// Sent until ExGetBossRecord is read; it still lets the guide window list every raid boss.
+pub const EMPTY_RAID_RECORD: &str = "RaidRank=0 SeasonPoint=0 Count=0";
+
+pub const DRAWER_SLIDE_SECONDS: f32 = 0.2;
+pub const DRAWER_CLOSE_BUTTON: &str = "CloseButton";
+
+pub struct Drawer {
+    pub name: String,
+    pub opened: killer_platform::time::Instant,
+    pub closing: Option<killer_platform::time::Instant>,
+    pub edge: i32,
+}
+
 pub struct InterludeUi {
+    pub drawer: Option<Drawer>,
     script: Script,
     pub generic: Vec<GenericWindow>,
     pub generic_drag: Option<(usize, i32, i32)>,
@@ -394,7 +410,7 @@ impl InterludeUi {
                 }
             }
         }
-        let world_map_package = font_package(client, bank, &format!("{}1", xdat_view::WORLD_MAP_PREFIX));
+        let world_map_package = font_package(client, bank, &format!("{}1", xdat_view::world_map_prefix()));
         let town_probe = own_town_maps(client, FONT_PACKAGE).values().next().map(|town| town.texture.trim_start_matches("L2Font.").to_string());
         let town_package = town_probe.map_or(FONT_PACKAGE, |probe| font_package(client, bank, &probe));
         let town_maps = own_town_maps(client, town_package);
@@ -523,6 +539,7 @@ impl InterludeUi {
         let nested: Vec<(WindowId, Window)> = nested.into_iter().map(|(id, window)| (id, window.clone())).collect();
         Ok(InterludeUi {
             script,
+            drawer: None,
             generic,
             generic_drag: None,
             buff_size,
@@ -790,12 +807,58 @@ impl InterludeUi {
         }
     }
 
+    pub fn glue_drawer(&mut self, name: &str, owner: Option<Rect>, now: killer_platform::time::Instant) {
+        let shown = self.runtime.host.overlay.shown.get(name).copied().unwrap_or(false);
+        let mut drawer = self.drawer.take().filter(|drawer| drawer.name == name);
+        let Some(owner) = owner else {
+            if shown {
+                self.runtime.host.overlay.shown.insert(name.to_string(), false);
+                if drawer.as_ref().is_none_or(|drawer| drawer.closing.is_none()) {
+                    self.runtime.hide(name);
+                }
+            }
+            return;
+        };
+        if !shown {
+            // hidden by its script: stays on screen while it slides back in
+            let Some(open) = drawer.as_mut().filter(|drawer| drawer.closing.is_none()) else { return };
+            open.closing = Some(now);
+            self.runtime.host.overlay.shown.insert(name.to_string(), true);
+        }
+        let mut drawer = drawer.unwrap_or(Drawer { name: name.to_string(), opened: now, closing: None, edge: 0 });
+        let since = |from: killer_platform::time::Instant| (now.saturating_duration_since(from).as_secs_f32() / DRAWER_SLIDE_SECONDS).min(1.0);
+        let out = since(drawer.opened);
+        let progress = match drawer.closing {
+            Some(closing) => out.min(1.0 - since(closing)),
+            None => out,
+        };
+        if drawer.closing.is_some() && progress <= 0.0 {
+            self.runtime.host.overlay.shown.insert(name.to_string(), false);
+            return;
+        }
+        let Some(entry) = self.generic.iter_mut().find(|entry| entry.name == name) else { return };
+        drawer.edge = owner.x + owner.w;
+        entry.rect.x = drawer.edge - entry.rect.w + (entry.rect.w as f32 * progress) as i32;
+        entry.rect.y = owner.y;
+        entry.placed = true;
+        self.drawer = Some(drawer);
+    }
+
     pub fn generic_shown(&self, index: usize) -> bool {
-        self.generic.get(index).is_some_and(|entry| entry.placed && self.runtime.host.overlay.shown.get(&entry.name).copied().unwrap_or(false))
+        self.generic.get(index).is_some_and(|entry| {
+            entry.placed
+                && (self.enabled || self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name))
+                && self.runtime.host.overlay.shown.get(&entry.name).copied().unwrap_or(false)
+        })
+    }
+
+    pub fn scripts_on_screen(&self) -> bool {
+        self.enabled || self.drawer.is_some()
     }
 
     pub fn generic_at(&self, x: i32, y: i32) -> Option<usize> {
-        (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && self.generic[*index].rect.contains(x, y))
+        let hidden_part = |entry: &GenericWindow| self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name && x < drawer.edge);
+        (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
     }
 
     pub fn mouse_down_generic(&mut self, index: usize, x: i32, y: i32) {
@@ -816,18 +879,27 @@ impl InterludeUi {
                 Kind::Button(_) | Kind::EffectButton(_) | Kind::CheckBox(_) => {
                     self.state.pressed = Some(hit.name.clone());
                     self.runtime.click(&name, &hit.name);
+                    // the Close button of a drawer puts it away whatever its script does
+                    let drawer = self.drawer.as_ref().is_some_and(|drawer| drawer.name == name && drawer.closing.is_none());
+                    if drawer && hit.name == DRAWER_CLOSE_BUTTON && self.runtime.host.overlay.shown.get(&name).copied().unwrap_or(false) {
+                        self.runtime.host.overlay.shown.insert(name.clone(), false);
+                        self.runtime.hide(&name);
+                    }
                     return;
                 }
                 Kind::Tab(tab) => {
                     if let Some(tab_index) = xdat_view::tab_at(tab, hit.rect, lx, ly) {
                         self.state.select_tab(&hit.name, tab_index);
+                        // the script hears a tab press as a button named after the tab and its index
+                        self.runtime.click(&name, &format!("{}{tab_index}", hit.name));
                     }
                     return;
                 }
                 _ => {}
             }
         }
-        if entry.grip.contains(lx, ly) {
+        let glued = self.drawer.as_ref().is_some_and(|drawer| drawer.name == name);
+        if entry.grip.contains(lx, ly) && !glued {
             self.generic_drag = Some((index, lx, ly));
         }
     }
@@ -864,7 +936,7 @@ impl InterludeUi {
         alpha: f32,
     ) {
         let status = world.me.as_ref().map(|me| StatusView { regen: world.regen_fill.amount, ..crate::ui2d::status_view(me) });
-        let data = WindowData {
+        let mut data = WindowData {
             script: self.script,
             buff_size: self.buff_size,
             song_dance_row: self.song_dance_row,
@@ -888,6 +960,7 @@ impl InterludeUi {
             chat_scroll: 0,
             chat_input,
             detail: None,
+            window: "",
         };
         for index in 0..self.generic.len() {
             if !self.generic_shown(index) {
@@ -899,7 +972,13 @@ impl InterludeUi {
                 log::info!("janela genérica {} visível em {:?}", entry.name, entry.rect);
             }
             let state = State { cursor: Some((cursor.0 - entry.rect.x, cursor.1 - entry.rect.y)), ..self.state.clone() };
+            let start = list.quads.len();
+            data.window = &entry.name;
             xdat_view::paint(list, window, &entry.layout, entry.rect.x, entry.rect.y, &state, &data, font, alpha);
+            if let Some(drawer) = self.drawer.as_ref().filter(|drawer| drawer.name == entry.name) {
+                let visible = (entry.rect.x + entry.rect.w - drawer.edge).max(0);
+                list.clip_from(start, Rect::new(drawer.edge, entry.rect.y, visible, entry.rect.h));
+            }
         }
     }
 
@@ -958,6 +1037,7 @@ impl InterludeUi {
             chat_scroll,
             chat_input,
             detail,
+            window: &window.base.name,
         };
         xdat_view::paint(list, window, layout, x, y, &state, &data, font, alpha);
         if id == WindowId::MAIN
@@ -979,6 +1059,9 @@ impl InterludeUi {
         let (window, layout) = entry(&self.xdat, &self.nested, &self.layouts, id)?;
         if xdat_view::frame_close_button(window, layout.size).is_some_and(|button| button.contains(x, y)) {
             return Some(Action::Close);
+        }
+        if id == WindowId::INVENTORY && xdat_view::frame_mini_button(window, layout.size).is_some_and(|button| button.contains(x, y)) {
+            return Some(Action::Minimize);
         }
         let hit = layout.hit(window, &self.state, x, y)?.clone();
         let node = xdat_view::node_at(window, &hit.path)?;
@@ -1046,6 +1129,8 @@ struct WindowData<'a> {
     party: &'a PartyView,
     shortcut: &'a ShortcutView,
     detail: Option<DetailStatusView>,
+    /// Its script names the controls "Window.Control".
+    window: &'a str,
     chat_lists: &'a [Vec<ChatEntry>; 5],
     system: &'a [ChatEntry],
     chat_tab: usize,
@@ -1111,6 +1196,33 @@ fn shortcut_index(ctrl: &str) -> Option<usize> {
 
 fn pair_text(value: Option<(i32, i32)>) -> Option<String> {
     value.map(|(current, max)| format!("{current} / {max}"))
+}
+
+impl WindowData<'_> {
+    /// The painter keys a control by its innermost child window ("QuestTab.QuestListCtrl"); scripts name it from the
+    /// top window ("GuideWnd.QuestListCtrl"), by the whole path, or bare when they hold a handle taken inside it.
+    fn script_list(&self, key: &str) -> Option<&crate::interlude_script::vm_host_controls::ListCtrlState> {
+        let names = self.script_names(key);
+        let lists: Vec<_> = names.iter().filter_map(|name| self.controls.list_ctrl(name)).collect();
+        lists.iter().find(|list| !list.records.is_empty()).or(lists.first()).copied()
+    }
+
+    fn script_names(&self, key: &str) -> Vec<String> {
+        let mut names = vec![key.to_string()];
+        if !self.window.is_empty() {
+            names.push(format!("{}.{}", self.window, leaf(key)));
+            names.push(format!("{}.{key}", self.window));
+            names.push(leaf(key).to_string());
+        }
+        names.dedup();
+        names
+    }
+}
+
+fn merge_combos(found: &[(Vec<String>, Option<usize>)]) -> Option<(Vec<String>, Option<usize>)> {
+    let items = found.iter().map(|(items, _)| items).find(|items| !items.is_empty()).or(found.first().map(|(items, _)| items))?.clone();
+    let selected = found.iter().filter_map(|(_, selected)| *selected).find(|index| *index < items.len());
+    Some((items, selected))
 }
 
 impl Data for WindowData<'_> {
@@ -1285,19 +1397,22 @@ impl Data for WindowData<'_> {
     }
 
     fn list_records(&self, key: &str) -> Vec<Vec<killer_ui::xdat_paint_lists::ListCell>> {
-        self.controls.list_ctrl(key).map(|list| list.painter_records()).unwrap_or_default()
+        self.script_list(key).map(|list| list.painter_records()).unwrap_or_default()
     }
 
     fn list_selected(&self, key: &str) -> Option<usize> {
-        self.controls.list_ctrl(key).and_then(|list| list.selected)
+        self.script_list(key).and_then(|list| list.selected)
     }
 
     fn list_top(&self, key: &str) -> usize {
-        self.controls.list_ctrl(key).map_or(0, |list| list.top)
+        self.script_list(key).map_or(0, |list| list.top)
     }
 
+    /// A script may fill a combo by its full name and pick a line through a handle, which lands under another name.
     fn combo_items(&self, key: &str) -> Option<(Vec<String>, Option<usize>)> {
-        self.controls.combo_items(key, &|id| self.sysstring(id))
+        let found: Vec<(Vec<String>, Option<usize>)> =
+            self.script_names(key).iter().filter_map(|name| self.controls.combo_items(name, &|id| self.sysstring(id))).collect();
+        merge_combos(&found)
     }
 
     fn items(&self, key: &str) -> Vec<Cell> {
@@ -1368,6 +1483,17 @@ mod tests {
             .map(|c| (c, GlyphRect { x: 0, width: if c == ' ' { 3 } else { 6 }, y: 0, height: 10 }))
             .collect();
         BitmapFont::new(String::new(), Glyphs { tex_width: 64, tex_height: 16, glyphs })
+    }
+
+    #[test]
+    fn a_combo_selection_out_of_range_does_not_hide_a_valid_one_under_another_name() {
+        let items = vec!["a".to_string(), "b".to_string()];
+        let found = [(items.clone(), Some(5)), (items.clone(), Some(1))];
+        assert_eq!(merge_combos(&found), Some((items.clone(), Some(1))));
+        let found = [(items.clone(), Some(0)), (items.clone(), Some(1))];
+        assert_eq!(merge_combos(&found), Some((items.clone(), Some(0))));
+        assert_eq!(merge_combos(&[(items.clone(), Some(5))]), Some((items, None)));
+        assert_eq!(merge_combos(&[]), None);
     }
 
     #[test]
@@ -1452,6 +1578,7 @@ mod tests {
             chat_input: "ol",
             party: &party,
             detail: None,
+            window: "",
         };
         assert_eq!(data.items("EquipItem_Head"), vec![Cell { icon: "icon.1".into(), selected: false, count: None, equipped: true }]);
         assert_eq!(data.items("EquipItem_REar"), vec![Cell { icon: "icon.4".into(), selected: false, count: None, equipped: true }]);

@@ -345,7 +345,7 @@ impl BotSession {
             Dialog::JoinAlliance(_) => NetCommand::AnswerJoinAlly { accept },
             Dialog::TradeRequest { .. } => NetCommand::AnswerTrade { accept },
             Dialog::FriendRequest { .. } => NetCommand::AnswerFriendInvite { accept },
-            Dialog::Confirm(message) => NetCommand::DlgAnswer { message_id: message.id, answer: i32::from(accept) },
+            Dialog::Confirm(message, requester) => NetCommand::DlgAnswer { message_id: message.id, answer: i32::from(accept), requester: *requester },
             _ => return None,
         };
         self.world.dialogs.pending.remove(index);

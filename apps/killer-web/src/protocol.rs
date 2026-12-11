@@ -34,6 +34,10 @@ pub enum LoginUpdate {
     Authorized(Authorization),
 }
 
+pub fn chronicle() -> l2_dat::Chronicle {
+    l2_dat::Chronicle::forced().unwrap_or(l2_dat::Chronicle::C4)
+}
+
 pub struct Login {
     flow: LoginFlow,
     cipher: LoginCipher,
@@ -46,13 +50,22 @@ pub struct Login {
 
 impl Login {
     pub fn new(account: &str, password: &str) -> Result<Self,String> {
-        Ok(Self {flow:LoginFlow::choosing(account,password).map_err(|e|e.to_string())?,cipher:LoginCipher::c4(),frames:Frames::default(),first:true,servers:Vec::new(),refusal:None,blocked:None})
+        Self::new_for(chronicle(),account,password)
+    }
+
+    /// Interlude and later open with an Init packet under a fixed key, then switch to the session key it carries.
+    pub fn new_for(chronicle: l2_dat::Chronicle, account: &str, password: &str) -> Result<Self,String> {
+        let flow=LoginFlow::for_chronicle(chronicle,account,password,true).map_err(|e|e.to_string())?;
+        let cipher=if flow.is_modern() {LoginCipher::init()} else {LoginCipher::c4()};
+        Ok(Self {flow,cipher,frames:Frames::default(),first:true,servers:Vec::new(),refusal:None,blocked:None})
     }
 
     pub fn receive(&mut self, bytes: &[u8]) -> Result<Vec<LoginUpdate>,String> {
         let mut updates = Vec::new();
         for raw in self.frames.feed(bytes)? {
-            let body = if self.first && init_is_plaintext(&raw) {raw} else {self.cipher.open(&raw).map_err(|e|e.to_string())?};
+            let body = if self.first && self.flow.is_modern() {self.cipher.open_init(&raw).map_err(|e|e.to_string())?}
+                else if self.first && init_is_plaintext(&raw) {raw}
+                else {self.cipher.open(&raw).map_err(|e|e.to_string())?};
             self.first = false;
             let step=self.flow.step(&body).map_err(|e|{
                 match &e {
@@ -63,6 +76,7 @@ impl Login {
                 }
                 e.to_string()
             })?;
+            if let Some(key)=self.flow.take_session_key() {self.cipher=LoginCipher::session(&key);}
             match step {
                 LoginStep::Send(mut body) => {
                     updates.push(LoginUpdate::Send(l2_net::transport::frame::encode(&self.cipher.seal(&body))));
@@ -95,6 +109,7 @@ impl Login {
 
 pub struct Game {
     session: Session,
+    chronicle: l2_dat::Chronicle,
     crypt: Option<GameCrypt>,
     frames: Frames,
 }
@@ -106,7 +121,11 @@ pub struct GameUpdate {
 
 impl Game {
     pub fn new(account: String, auth: Authorization) -> Self {
-        Self {session:Session::new(account,auth),crypt:None,frames:Frames::default()}
+        Self::new_for(chronicle(),account,auth)
+    }
+
+    pub fn new_for(chronicle: l2_dat::Chronicle, account: String, auth: Authorization) -> Self {
+        Self {session:Session::new_for(chronicle,account,auth),chronicle,crypt:None,frames:Frames::default()}
     }
 
     fn send(&mut self, mut body: Vec<u8>) -> Result<Vec<u8>,String> {
@@ -115,13 +134,16 @@ impl Game {
         Ok(l2_net::transport::frame::encode(&body))
     }
 
-    pub fn start(&mut self) -> Result<Vec<u8>,String> {self.send(l2_net::game::packets::protocol_version())}
+    pub fn start(&mut self) -> Result<Vec<u8>,String> {let opening=self.session.opening();self.send(opening)}
 
     pub fn command(&mut self, command: NetCommand) -> Result<Option<Vec<u8>>,String> {
         let body = match command {
             NetCommand::Select(slot)=>Some(self.session.select(slot)),
-            NetCommand::Logout | NetCommand::Shutdown=>Some(l2_net::game::packets::logout()),
-            other=>killer_world::net::encode(&other),
+            NetCommand::Logout | NetCommand::Shutdown=>Some(self.session.logout_packet()),
+            NetCommand::DlgAnswer {message_id,answer,requester} if self.chronicle==l2_dat::Chronicle::Interlude=>{
+                Some(l2_net::game::interlude::dlg_answer(message_id,answer,requester))
+            }
+            other=>killer_world::net::encode_for(self.chronicle,&other),
         };
         body.map(|body|self.send(body)).transpose()
     }
@@ -165,6 +187,20 @@ mod tests {
         let LoginUpdate::Send(bytes)=&update[0] else {panic!("auth")};
         let body=LoginCipher::c4().open(&bytes[2..]).unwrap();
         assert_eq!(&body[..32],l2_net::login::packets::request_auth_login(b"test",b"secret"));
+    }
+
+    #[test]
+    fn interlude_opens_with_its_own_protocol_and_encodes_its_own_packets() {
+        let auth=Authorization {login_key:[1,2],play_key:[3,4],server:GameServer {id:1,ip:[127,0,0,1],port:7777,players:0,max_players:0,online:true,extra:Default::default()}};
+        let mut game=Game::new_for(l2_dat::Chronicle::Interlude,"test".into(),auth);
+        assert_eq!(&game.start().unwrap()[2..],l2_net::game::interlude::protocol_version());
+        let command=NetCommand::MoveTo {target:[100,200,-30],origin:[10,20,-3]};
+        assert_eq!(&game.command(command).unwrap().unwrap()[2..],l2_net::game::interlude::move_backward_to_location([100,200,-30],[10,20,-3]));
+        assert_eq!(&game.command(NetCommand::CursedWeaponList).unwrap().unwrap()[2..],[0xd0,0x22,0x00]);
+        assert_eq!(&game.command(NetCommand::DlgAnswer {message_id:1842,answer:1,requester:7}).unwrap().unwrap()[2..],l2_net::game::interlude::dlg_answer(1842,1,7));
+        let login=Login::new_for(l2_dat::Chronicle::Interlude,"test","secret").unwrap();
+        assert!(login.flow.is_modern());
+        assert!(!Login::new_for(l2_dat::Chronicle::C4,"test","secret").unwrap().flow.is_modern());
     }
 
     #[test]

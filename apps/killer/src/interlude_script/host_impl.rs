@@ -188,6 +188,8 @@ pub struct ScriptHost {
     pub own_systemmsg: HashMap<u32, String>,
     pub own_quests: HashMap<(i32, i32), l2_dat::questname::QuestName>,
     pub quest_zones: HashMap<(i32, i32), i32>,
+    pub hunting_zones: HashMap<i32, l2_dat::huntingzone::HuntingZone>,
+    pub raids: HashMap<i32, l2_dat::raiddata::RaidData>,
     pub users: HashMap<i32, UserInfo>,
     pub party_members: Vec<i32>,
     pub party_locations: Vec<Vector>,

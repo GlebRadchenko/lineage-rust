@@ -137,7 +137,7 @@ pub enum Dialog {
     JoinPledge(AskJoinPledge),
     JoinParty(AskJoinParty),
     JoinAlliance(AskJoinAlliance),
-    Confirm(SystemMessage),
+    Confirm(SystemMessage, i32),
     Notice(SystemMessage),
     TradeRequest { requestor_id: i32 },
     FriendRequest { requestor_name: String },

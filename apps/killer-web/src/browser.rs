@@ -11,6 +11,18 @@ use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use crate::camera::{FreeCamera, Movement};
 
+/// Must be called before the client is created. Returns false for an unknown name ("c4", "interlude", "h5").
+#[wasm_bindgen]
+pub fn set_chronicle(name: &str) -> bool {
+    match l2_dat::Chronicle::parse(name) {
+        Some(chronicle) => {
+            l2_dat::Chronicle::set_override(chronicle);
+            true
+        }
+        None => false,
+    }
+}
+
 struct PackedTextures {
     textures: HashMap<String, Arc<TextureData>>,
     alpha_maps: HashMap<String, Arc<TextureData>>,

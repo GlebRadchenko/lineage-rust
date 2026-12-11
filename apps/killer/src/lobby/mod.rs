@@ -857,6 +857,7 @@ impl Lobby {
         let frame = Frame { display: DisplaySettings::default(), viewer: camera.eye, dt };
         let waits = &self.lobby_waits;
         let socials = std::mem::take(&mut self.socials);
+        let no_flies = |_: &str| false;
         characters::instances_with(
             &mut self.world,
             cache,
@@ -866,6 +867,7 @@ impl Lobby {
             |query| view.lighting.sample(query, 0, self.elapsed),
             |center, radius| frustum.contains_sphere(center, radius),
             |object_id| waits.get(&object_id).map(|wait| (*wait, socials.get(&object_id).copied())),
+            &no_flies,
         )
     }
 

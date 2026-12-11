@@ -76,7 +76,9 @@ pub struct DatTables {
     pub recipes: HashMap<i32, l2_dat::recipe::Recipe>,
     pub recipe_order: Vec<i32>,
     pub skillgrp: SkillTable,
+    pub skill_visual: crate::skill_visual::SkillVisualTable,
     pub zonename: Vec<ZoneName>,
+    pub zone_maps: Vec<(u32, l2_dat::zonename::ZoneMapInfo)>,
     pub castlename: HashMap<u32, l2_dat::castlename::Castle>,
     pub staticobject: HashMap<u32, String>,
     pub anim_names: HashMap<String, AnimSet>,
@@ -140,6 +142,11 @@ impl DatTables {
         }
     }
 
+    pub fn skill_visual_effect(&self, skill_id: u32, level: u32) -> Option<&crate::skill_visual::SkillVisualEffect> {
+        let named = self.skillgrp.lookup(skill_id, level).map_or("", |record| record.visual_effect.as_str());
+        (!named.is_empty()).then(|| self.skill_visual.get(named)).flatten()
+    }
+
     pub fn walk_anim_frames(&self) -> HashMap<usize, i32> {
         self.chargrp.iter().enumerate().map(|(row, template)| (row, template.walk_anim_frame as i32)).collect()
     }
@@ -177,6 +184,8 @@ impl DatTables {
 
 const ANIM_NAME_FILES: [&str; 4] =
     ["lineagewarrior.int", "lineagemonster.int", "lineagemonster2.int", "lineagenpc.int"];
+/// Classes of `LineageMonster3` and `LineageNPC2`, such as `Ol_Mahum_Raid`; a Chronicle 4 client lacks the files.
+const LATER_ANIM_NAME_FILES: [&str; 2] = ["lineagemonster3.int", "lineagenpc2.int"];
 const LOCALIZATION_INI: &str = "localization.ini";
 pub const LANGUAGE_KOREA: i32 = 0;
 
@@ -592,6 +601,17 @@ impl Client {
         self.tables_for_language(&language)
     }
 
+    fn skill_visual_table(&mut self) -> crate::skill_visual::SkillVisualTable {
+        // `KILLER_SKILL_EFFECTS=c4` keeps every skill on the hard-coded path
+        if std::env::var("KILLER_SKILL_EFFECTS").is_ok_and(|value| value.eq_ignore_ascii_case("c4")) {
+            return crate::skill_visual::SkillVisualTable::default();
+        }
+        crate::skill_visual::SkillVisualTable::load(&self.root).unwrap_or_else(|error| {
+            log::debug!("skill.usk: {error}");
+            crate::skill_visual::SkillVisualTable::default()
+        })
+    }
+
     pub fn client_language(&mut self) -> crate::language::ClientLanguage {
         let localization = self.base.as_ref().and_then(|base| find_file_by_name(&base.0.join("system"), LOCALIZATION_INI)).and_then(|path| {
             let raw = fs::read(&path).ok()?;
@@ -618,6 +638,7 @@ impl Client {
     }
 
     pub fn tables_for_language(&mut self, language: &crate::language::ClientLanguage) -> Result<DatTables, AssetError> {
+        let zones = self.table_as(&language.table_name("zonename"), zonename::read_with_maps)?;
         let recipes = self.table_as("Recipe-c.dat", l2_dat::recipe::read_as)?;
         let (weapons, weapon_icons) = self.table_with_icons_as("weapongrp.dat", weapongrp::read_as, ItemKind::Weapon)?;
         let (armors, armor_icons) = self.table_with_icons_as("armorgrp.dat", armorgrp::read_as, ItemKind::Armor)?;
@@ -684,7 +705,9 @@ impl Client {
             recipe_order: recipes.iter().map(|r| r.id).collect(),
             recipes: recipes.into_iter().map(|r| (r.id, r)).collect(),
             skillgrp: skillgrp::by_id_level(self.table_as("skillgrp.dat", skillgrp::read_as)?),
-            zonename: self.table_as(&language.table_name("zonename"), zonename::read_as)?,
+            skill_visual: self.skill_visual_table(),
+            zonename: zones.iter().map(|(zone, _)| zone.clone()).collect(),
+            zone_maps: zones.iter().filter(|(_, info)| !info.is_empty()).map(|(zone, info)| (zone.id, info.clone())).collect(),
             castlename: by_id(self.table_as(&language.table_name("castlename"), l2_dat::castlename::read_as)?, |castle| castle.id),
             staticobject: self.table(&language.table_name("staticobject"), l2_dat::staticobject::read)?.into_iter().map(|object| (object.id, object.name)).collect(),
             anim_names: self.anim_names()?,
@@ -718,6 +741,12 @@ impl Client {
         for name in ANIM_NAME_FILES {
             sets.extend(animnames::parse(&decode_text(&self.read_system_file(name)?)));
         }
+        for name in LATER_ANIM_NAME_FILES {
+            match self.read_system_file(name) {
+                Ok(body) => sets.extend(animnames::parse(&decode_text(&body))),
+                Err(error) => log::debug!("{name}: {error}"),
+            }
+        }
         Ok(sets)
     }
 
@@ -739,7 +768,7 @@ fn find_file(dir: &Path, stem: &str, extension: &str) -> Option<PathBuf> {
     })
 }
 
-fn find_file_by_name(dir: &Path, name: &str) -> Option<PathBuf> {
+pub fn find_file_by_name(dir: &Path, name: &str) -> Option<PathBuf> {
     fs::read_dir(dir)
         .ok()?
         .flatten()

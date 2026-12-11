@@ -2519,6 +2519,11 @@ pub struct GmViewCharacterInfo {
     pub kills: [i32; 2],
     pub short_values: [u16; 2],
     pub final_values: [i32; 3],
+    /// The experience at full width: C4 sends it in `values[4]`, Interlude as a 64-bit value.
+    pub exp: i64,
+    /// Interlude only: the noblesse and hero flags.
+    pub noble: bool,
+    pub hero: bool,
 }
 
 pub fn read_gm_view_character_info(body: &[u8]) -> Result<GmViewCharacterInfo> {
@@ -2541,6 +2546,7 @@ pub fn read_gm_view_character_info(body: &[u8]) -> Result<GmViewCharacterInfo> {
     Ok(GmViewCharacterInfo {
         header,
         name,
+        exp: i64::from(values[4]),
         values,
         floats,
         post_values,
@@ -2550,6 +2556,8 @@ pub fn read_gm_view_character_info(body: &[u8]) -> Result<GmViewCharacterInfo> {
         kills,
         short_values,
         final_values,
+        noble: false,
+        hero: false,
     })
 }
 

@@ -148,7 +148,7 @@ pub fn combat(env: &Env<'_>, options: &BotOptions, timers: &mut Timers) -> Optio
 }
 
 pub fn pending_revive(_env: &Env<'_>, dialog: &Dialog) -> bool {
-    matches!(dialog, Dialog::Confirm(message) if message.id == 1510)
+    matches!(dialog, Dialog::Confirm(message, _) if message.id == 1510)
 }
 
 #[cfg(test)]
@@ -286,7 +286,7 @@ mod tests {
         let message = l2_net::game::SystemMessage { id: 1510, args: Vec::new() };
         let world = make(900, 900);
         let none = HashSet::new();
-        assert!(pending_revive(&env(&world, &none, 0), &Dialog::Confirm(message)));
+        assert!(pending_revive(&env(&world, &none, 0), &Dialog::Confirm(message, 0)));
         assert!(!pending_revive(&env(&world, &none, 0), &Dialog::PetName));
     }
 }

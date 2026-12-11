@@ -36,6 +36,8 @@ pub struct Projectile {
     pub directional: bool,
     pub hermite: Option<Hermite>,
     pub physics: u8,
+    /// `FlyingTime` of the `skill.usk` effect: straight to the target, lasting exactly that long.
+    pub flying_time: Option<f32>,
 }
 
 pub fn safe_normal(v: Vec3) -> Vec3 {
@@ -62,6 +64,7 @@ impl Projectile {
             directional,
             hermite: None,
             physics: PHYS_NONE,
+            flying_time: None,
         }
     }
 
@@ -101,17 +104,12 @@ impl Projectile {
             return None;
         }
         self.target = target;
+        if self.flying_time.is_some() && self.hermite.is_none() {
+            return self.tick_timed(dt, target);
+        }
         let direction = safe_normal(target - self.location);
         if self.hermite.is_none() {
-            if self.directional {
-                let aim = vector_rotation(direction);
-                for ((current, new), last) in self.rotation.iter_mut().zip(aim).zip(self.last_target_rotation) {
-                    *current = current.wrapping_add(new.wrapping_sub(last));
-                }
-                self.last_target_rotation = aim;
-            } else {
-                self.rotation = vector_rotation(target - self.location);
-            }
+            self.face(target);
         }
         self.speed = self.velocity.length();
         self.velocity = direction * self.speed;
@@ -153,6 +151,43 @@ impl Projectile {
             self.velocity = (self.location - old) / dt;
         }
         hit
+    }
+
+    fn face(&mut self, target: Vec3) {
+        if self.directional {
+            let aim = vector_rotation(safe_normal(target - self.location));
+            for ((current, new), last) in self.rotation.iter_mut().zip(aim).zip(self.last_target_rotation) {
+                *current = current.wrapping_add(new.wrapping_sub(last));
+            }
+            self.last_target_rotation = aim;
+        } else {
+            self.rotation = vector_rotation(target - self.location);
+        }
+    }
+
+    fn tick_timed(&mut self, dt: f32, target: Vec3) -> Option<Hit> {
+        let remaining = self.flying_time.unwrap_or(0.0);
+        let last = self.location;
+        if remaining <= 0.0 || dt >= remaining {
+            let normal = -safe_normal(target - last);
+            self.face(target);
+            self.location = target;
+            if dt > 0.0 {
+                self.velocity = (target - last) / dt;
+                self.speed = self.velocity.length();
+            }
+            self.physics = PHYS_NONE;
+            self.flying_time = None;
+            return Some(Hit { normal });
+        }
+        self.location += (target - self.location) * (dt / remaining);
+        self.flying_time = Some(remaining - dt);
+        self.face(target);
+        if dt > 0.0 {
+            self.velocity = (self.location - last) / dt;
+            self.speed = self.velocity.length();
+        }
+        None
     }
 }
 
@@ -289,5 +324,91 @@ mod tests {
         assert!(arrived);
         assert!(peak > 10.0, "{peak}");
         assert_eq!(projectile.location, target);
+    }
+
+    #[test]
+    fn a_flight_with_a_flying_time_arrives_exactly_when_the_time_runs_out() {
+        let mut projectile = Projectile::new(Vec3::ZERO, [0; 3], 3000.0, false);
+        projectile.flying_time = Some(0.4);
+        let target = Vec3::new(1000.0, 2000.0, 0.0);
+        projectile.launch(target);
+        for _ in 0..10 {
+            assert_eq!(projectile.tick(FRAME, target), None);
+        }
+        assert!((projectile.location - target * (10.0 / 60.0 / 0.4)).length() < 1.0, "{}", projectile.location);
+        let mut hit = None;
+        for _ in 0..40 {
+            if let Some(arrived) = projectile.tick(FRAME, target) {
+                hit = Some(arrived);
+                break;
+            }
+        }
+        let hit = hit.expect("chegou");
+        assert_eq!(projectile.location, target);
+        assert_eq!(projectile.physics, PHYS_NONE);
+        assert!(projectile.flying_time.is_none());
+        assert!((hit.normal + safe_normal(target)).length() < 0.02, "{:?}", hit.normal);
+        assert_eq!(projectile.tick(FRAME, target), None);
+    }
+
+    #[test]
+    fn the_flying_time_flight_homes_on_a_moved_target_and_lands_at_the_end() {
+        let mut projectile = Projectile::new(Vec3::ZERO, [0; 3], 3000.0, false);
+        projectile.flying_time = Some(0.4);
+        let mut target = Vec3::new(1000.0, 0.0, 0.0);
+        projectile.launch(target);
+        for _ in 0..10 {
+            projectile.tick(FRAME, target);
+        }
+        target = Vec3::new(500.0, 800.0, 0.0);
+        assert_eq!(projectile.tick(FRAME, target), None);
+        let (before, hit) = {
+            let mut hit = None;
+            let mut before = Vec3::ZERO;
+            for _ in 0..30 {
+                before = projectile.location;
+                if let Some(arrived) = projectile.tick(FRAME, target) {
+                    hit = Some(arrived);
+                    break;
+                }
+            }
+            (before, hit.expect("chegou"))
+        };
+        assert_eq!(projectile.location, target);
+        assert!(projectile.flying_time.is_none());
+        assert_eq!(hit.normal, -safe_normal(target - before));
+    }
+
+    #[test]
+    fn a_directional_flying_time_flight_adds_the_change_of_direction_on_each_step() {
+        let mut projectile = Projectile::new(Vec3::ZERO, [7, 11, 13], 3000.0, true);
+        projectile.flying_time = Some(0.4);
+        let target = Vec3::new(0.0, 500.0, 0.0);
+        projectile.launch(target);
+        projectile.rotation = [7, 11, 13];
+        let before = projectile.rotation;
+        let turned = Vec3::new(500.0, 0.0, 0.0);
+        assert_eq!(projectile.tick(FRAME, turned), None);
+        let aim = vector_rotation(safe_normal(turned - projectile.location));
+        assert_eq!(projectile.last_target_rotation, aim);
+        for axis in 0..3 {
+            assert_eq!(projectile.rotation[axis], before[axis] + aim[axis] - vector_rotation(target)[axis]);
+        }
+    }
+
+    #[test]
+    fn a_directional_flying_time_flight_turns_on_its_last_step_too() {
+        let mut projectile = Projectile::new(Vec3::ZERO, [7, 11, 13], 3000.0, true);
+        projectile.flying_time = Some(0.01);
+        let target = Vec3::new(0.0, 500.0, 0.0);
+        projectile.launch(target);
+        projectile.rotation = [7, 11, 13];
+        let before = projectile.rotation;
+        let turned = Vec3::new(500.0, 0.0, 0.0);
+        assert!(projectile.tick(FRAME, turned).is_some());
+        let aim = vector_rotation(safe_normal(turned));
+        for axis in 0..3 {
+            assert_eq!(projectile.rotation[axis], before[axis] + aim[axis] - vector_rotation(target)[axis]);
+        }
     }
 }

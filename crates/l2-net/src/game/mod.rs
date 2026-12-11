@@ -1,6 +1,7 @@
 mod crypt;
 pub mod high_five;
 pub mod high_five_world;
+pub mod interlude;
 pub mod names;
 pub mod packets;
 

@@ -29,11 +29,20 @@ pub fn read(body: &[u8]) -> Result<Vec<ZoneName>, Error> {
 
 const FOOTER: &str = "SafePackage";
 
+/// Map info of a `zonename` record: the zoom-in button on the world map (2 ints), the top-left corner of the map in
+/// the world (2), the texture size (2), the scale of world coordinates to map pixels and the texture. The Chronicle 4
+/// file has none of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ZoneMapInfo {
     pub values: [i32; 6],
     pub scale: f32,
     pub texture: String,
+}
+
+impl Default for ZoneMapInfo {
+    fn default() -> Self {
+        ZoneMapInfo { values: [-1; 6], scale: 0.0, texture: String::new() }
+    }
 }
 
 impl ZoneMapInfo {
@@ -43,10 +52,13 @@ impl ZoneMapInfo {
 }
 
 pub fn read_as(body: &[u8], chronicle: crate::Chronicle) -> Result<Vec<ZoneName>, Error> {
+    Ok(read_with_maps(body, chronicle)?.into_iter().map(|(zone, _)| zone).collect())
+}
+
+pub fn read_with_maps(body: &[u8], chronicle: crate::Chronicle) -> Result<Vec<(ZoneName, ZoneMapInfo)>, Error> {
     match chronicle {
-        crate::Chronicle::C4 => read(body),
-        crate::Chronicle::Interlude => Ok(read_interlude(body)?.into_iter().map(|(zone, _)| zone).collect()),
-        crate::Chronicle::HighFive => Ok(read_high_five(body)?.into_iter().map(|(zone, _)| zone).collect()),
+        crate::Chronicle::C4 => Ok(read(body)?.into_iter().map(|zone| (zone, ZoneMapInfo::default())).collect()),
+        _ => read_map_zones(body, chronicle == crate::Chronicle::HighFive),
     }
 }
 
@@ -163,6 +175,32 @@ mod tests {
         let mut longer = body.clone();
         longer.push(0);
         assert!(read_interlude(&longer).is_err());
+    }
+
+    #[test]
+    fn read_with_maps_keeps_the_map_info_for_interlude_and_yields_none_for_chronicle_4() {
+        let body = interlude_body();
+        let rows = read_with_maps(&body, crate::Chronicle::Interlude).unwrap();
+        assert_eq!(rows[1].1.texture, "map_town");
+        assert!(!rows[1].1.is_empty());
+        assert!(rows[0].1.is_empty());
+        let c4_body = {
+            let mut body = 2u32.to_le_bytes().to_vec();
+            for (id, name) in [(0u32, "Neutral"), (20, "Town")] {
+                for word in [id, 255, 19, 21] {
+                    body.extend(word.to_le_bytes());
+                }
+                body.extend(30000.0f32.to_le_bytes());
+                body.extend((-30000.0f32).to_le_bytes());
+                body.extend(ascii(name));
+            }
+            body.extend(ascii(FOOTER));
+            body
+        };
+        let rows = read_with_maps(&c4_body, crate::Chronicle::C4).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].0.name.as_str(), rows[1].0.name.as_str()), ("Neutral", "Town"));
+        assert!(rows.iter().all(|(_, info)| info.is_empty()));
     }
 
     #[test]

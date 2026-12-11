@@ -122,7 +122,7 @@ pub enum NetCommand {
     GiveItemToPet { object_id: i32, count: i32 },
     GetItemFromPet { object_id: i32, count: i32 },
     Block { kind: i32, name: String },
-    DlgAnswer { message_id: i32, answer: i32 },
+    DlgAnswer { message_id: i32, answer: i32, requester: i32 },
     Reload,
     ChangePartyLeader { name: String },
     PartyLootModification { loot_type: i32 },
@@ -193,6 +193,8 @@ pub enum NetCommand {
     PreviewItem { header: i32, list_id: i32, items: Vec<i32> },
     SendFriendMsg { message: String, receiver: String },
     ShowMinimap,
+    CursedWeaponList,
+    CursedWeaponLocation,
     FriendInvite { name: String },
     AnswerFriendInvite { accept: bool },
     FriendList,
@@ -262,6 +264,18 @@ pub enum NetCommand {
 }
 
 pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<Vec<u8>> {
+    if chronicle == l2_dat::Chronicle::Interlude
+        && let NetCommand::MoveTo { target, origin } = command
+    {
+        return Some(l2_net::game::interlude::move_backward_to_location(*target, *origin));
+    }
+    if chronicle == l2_dat::Chronicle::Interlude {
+        match command {
+            NetCommand::CursedWeaponList => return Some(l2_net::game::interlude::request_cursed_weapon_list()),
+            NetCommand::CursedWeaponLocation => return Some(l2_net::game::interlude::request_cursed_weapon_location()),
+            _ => {}
+        }
+    }
     if chronicle != l2_dat::Chronicle::HighFive {
         return encode(command);
     }
@@ -361,7 +375,7 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
         NetCommand::GmSnoopEnd { snoop_id } => Some(hw::request_gm_snoop_end(*snoop_id)),
         NetCommand::BypassBuildCmd { command } => Some(hw::send_bypass_build_cmd(command)),
         NetCommand::RestartPoint { point } => Some(hw::request_restart_point(*point)),
-        NetCommand::DlgAnswer { message_id, answer } => Some(hw::dlg_answer(*message_id, *answer, 0)),
+        NetCommand::DlgAnswer { message_id, answer, .. } => Some(hw::dlg_answer(*message_id, *answer, 0)),
         NetCommand::SocialAction { action } => Some(hw::request_social_action(*action)),
         NetCommand::ShowMinimap => Some(hw::request_show_minimap()),
         NetCommand::StartRotating { degree, side } => Some(hw::start_rotating(*degree, *side)),
@@ -527,7 +541,7 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         NetCommand::GiveItemToPet { object_id, count } => Some(request_give_item_to_pet(*object_id, *count)),
         NetCommand::GetItemFromPet { object_id, count } => Some(request_get_item_from_pet(*object_id, *count, 0)),
         NetCommand::Block { kind, name } => Some(request_block(*kind, name)),
-        NetCommand::DlgAnswer { message_id, answer } => Some(dlg_answer(*message_id, *answer)),
+        NetCommand::DlgAnswer { message_id, answer, .. } => Some(dlg_answer(*message_id, *answer)),
         NetCommand::Reload => Some(request_reload()),
         NetCommand::ChangePartyLeader { name } => Some(request_change_party_leader(name)),
         NetCommand::AutoSoulShot { item_id, enable } => Some(request_auto_soul_shot(*item_id, *enable)),
@@ -602,6 +616,8 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         NetCommand::PreviewItem { header, list_id, items } => Some(request_preview_item(*header, *list_id, items)),
         NetCommand::SendFriendMsg { message, receiver } => Some(request_send_friend_msg(message, receiver)),
         NetCommand::ShowMinimap => Some(request_show_minimap()),
+        // Cursed weapons came with Interlude; C4 has no such request.
+        NetCommand::CursedWeaponList | NetCommand::CursedWeaponLocation => None,
         NetCommand::FriendInvite { name } => Some(request_friend_invite(name)),
         NetCommand::AnswerFriendInvite { accept } => Some(request_answer_friend_invite(*accept)),
         NetCommand::FriendList => Some(request_friend_list()),
@@ -864,6 +880,9 @@ fn spawn_inner(
                         return;
                     }
                     NetCommand::ChooseServer(_) | NetCommand::NoticeAnswer(_) | NetCommand::CardAnswer(_) => continue,
+                    NetCommand::DlgAnswer { message_id, answer, requester } if chronicle == l2_dat::Chronicle::Interlude => {
+                        l2_net::game::interlude::dlg_answer(message_id, answer, requester)
+                    }
                     other => match encode_for(chronicle, &other) {
                         Some(body) => body,
                         None => continue,
@@ -915,7 +934,7 @@ fn spawn_inner(
 
 const REPLAY_POLL: Duration = Duration::from_millis(16);
 
-pub fn spawn_replay(bytes: &[u8]) -> Result<NetHandle, ReplayError> {
+pub fn spawn_replay(bytes: &[u8], chronicle: l2_dat::Chronicle) -> Result<NetHandle, ReplayError> {
     let mut player = ReplayPlayer::open(bytes)?;
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let (ev_tx, ev_rx) = mpsc::channel();
@@ -924,7 +943,7 @@ pub fn spawn_replay(bytes: &[u8]) -> Result<NetHandle, ReplayError> {
     let join = thread::Builder::new()
         .name("killer-replay".into())
         .spawn(move || {
-            let mut session = Session::replaying();
+            let mut session = Session::replaying(chronicle);
             let mut ready = false;
             let mut last = Instant::now();
             loop {
@@ -1256,7 +1275,7 @@ mod tests {
             Some(request_get_item_from_pet(1, 2, 0))
         );
         assert_eq!(encode(&NetCommand::Block { kind: 0, name: "L".into() }), Some(request_block(0, "L")));
-        assert_eq!(encode(&NetCommand::DlgAnswer { message_id: 1510, answer: 1 }), Some(dlg_answer(1510, 1)));
+        assert_eq!(encode(&NetCommand::DlgAnswer { message_id: 1510, answer: 1, requester: 7 }), Some(dlg_answer(1510, 1)));
         assert_eq!(encode(&NetCommand::Reload), Some(request_reload()));
         assert_eq!(encode(&NetCommand::ChangePartyLeader { name: "L".into() }), Some(request_change_party_leader("L")));
         assert_eq!(
@@ -1574,7 +1593,7 @@ mod tests {
             cameras: Vec::new(),
             user_ids: Vec::new(),
         };
-        let handle = spawn_replay(&file.to_bytes()).unwrap();
+        let handle = spawn_replay(&file.to_bytes(), l2_dat::Chronicle::C4).unwrap();
         let link = handle.replay.as_ref().unwrap();
         link.control.send(ReplayCommand::Ready(true)).unwrap();
         let mut sizes = Vec::new();

@@ -86,6 +86,8 @@ pub enum OptionHit {
     Combo(OptionCombo),
     ComboArrow(OptionCombo),
     Initialize,
+    AudioSlider(usize),
+    AudioMute,
 }
 
 #[derive(Debug, Clone)]
@@ -176,6 +178,15 @@ impl OptionView {
         {
             return Some(OptionHit::Initialize);
         }
+        if self.active_page() == Some(TAB_AUDIO) && self.audio_page.sliders {
+            let (px, py) = (x - PAGE_RECT.x, y - PAGE_RECT.y);
+            if let Some(index) = self.audio_page.slider_at(px, py) {
+                return Some(OptionHit::AudioSlider(index));
+            }
+            if self.audio_page.mute.enabled && self.audio_page.mute.contains(px, py) {
+                return Some(OptionHit::AudioMute);
+            }
+        }
         match self.active_page() {
             Some(TAB_VIDEO) => self.video_page.checks.iter().enumerate().find_map(|(index, check)| {
                 (check.enabled && check.contains(x - PAGE_RECT.x, y - PAGE_RECT.y)).then_some(OptionHit::VideoCheck(index))
@@ -190,7 +201,13 @@ impl OptionView {
     pub fn active_page(&self) -> Option<usize> { self.tabs.control.current }
 
     fn combo_count(&self) -> usize {
-        match self.active_page() { Some(TAB_VIDEO) => 13, Some(TAB_AUDIO) => 4, Some(TAB_GAME) => 2, _ => 0 }
+        match self.active_page() {
+            Some(TAB_VIDEO) => 13,
+            Some(TAB_AUDIO) if self.audio_page.sliders => 0,
+            Some(TAB_AUDIO) => 4,
+            Some(TAB_GAME) => 2,
+            _ => 0,
+        }
     }
 
     pub fn combo(&self, key: OptionCombo) -> Option<&ComboBox> {
@@ -241,6 +258,16 @@ impl OptionView {
         self.pressed_arrow_inside = false;
     }
 
+    pub fn audio_mouse_move(&mut self, x: i32, y: i32) {
+        let (x, y) = (x - PAGE_RECT.x, y - PAGE_RECT.y);
+        if self.active_page() != Some(TAB_AUDIO) {
+            self.audio_page.hovered = None;
+            return;
+        }
+        self.audio_page.slider_move(x);
+        self.audio_page.slider_hover(x, y);
+    }
+
     pub fn combo_mouse_move(&mut self, x: i32, y: i32) {
         if let Some(key) = self.pressed_arrow {
             self.pressed_arrow_inside = self.combo(key).is_some_and(|combo| combo.arrow_rect().contains(x - PAGE_RECT.x, y - PAGE_RECT.y));
@@ -275,6 +302,7 @@ impl OptionView {
     }
 
     pub fn combo_mouse_up(&mut self, released: Option<OptionHit>) {
+        self.audio_page.slider_up();
         self.pressed_arrow_inside = false;
         if let Some(key) = self.pressed_arrow.take()
             && released == Some(OptionHit::ComboArrow(key))
@@ -366,6 +394,9 @@ impl OptionView {
             }
             Some(TAB_AUDIO) => {
                 self.audio_page.paint_labels(list, origin, font);
+                if self.audio_page.sliders {
+                    self.audio_page.paint_sliders(list, origin, font);
+                }
             }
             Some(TAB_GAME) => {
                 for ((label_x, label_y, right_aligned), label) in [(24, 15, false), (79, 49, true), (76, 82, true), (79, 377, true)].into_iter().zip(&self.game_page.labels) {

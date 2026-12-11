@@ -159,3 +159,18 @@ fn interlude_mesh_materials_resolve_to_decodable_textures() {
         eprintln!("{name}: {} materiais distintos, {decoded} texturas decodificadas; exemplos sem textura: {missing:?}", paths.len());
     }
 }
+
+#[test]
+#[ignore]
+fn interlude_faces_and_hair_are_bound_to_the_head() {
+    let root = PathBuf::from(std::env::var_os("KILLER_INTERLUDE_DIR").expect("KILLER_INTERLUDE_DIR"));
+    let file = load(&root, "DarkElf").unwrap();
+    let package = Package::parse(&file).unwrap();
+    for name in ["FDarkElf_m000_f", "FDarkElf_m001_m00_bh", "FDarkElf_m000_m00_ah", "MDarkElf_m000_f", "MDarkElf_m000_m00_bh"] {
+        let export = package.exports().iter().find(|export| package.name(export.name) == name).unwrap();
+        let mesh = ue2_assets::read_skeletal_mesh(&package, file.as_slice(), export).unwrap();
+        let head = mesh.bones.iter().position(|bone| bone.name == "Bip01_head").unwrap();
+        let bound = |v: &ue2_assets::SkinVertex| v.bones.iter().zip(v.weights).any(|(&b, w)| usize::from(b) == head && w > 0.0);
+        assert!(mesh.vertices.iter().all(bound), "{name}");
+    }
+}

@@ -168,6 +168,7 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
     };
     let mut app =
         app::App::new(args.client, args.tile, args.hour, args.screenshot, args.demo, args.demo_crowd, lobby_demo);
+    app.adopt_detected_chronicle();
     app.configure_hud(args.hud.as_deref());
     app.configure_download(
         args.client_url.or_else(|| option_env!("KILLER_CLIENT_URL").map(str::to_owned)),

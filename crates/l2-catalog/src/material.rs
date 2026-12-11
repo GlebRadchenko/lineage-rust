@@ -1603,6 +1603,7 @@ fn is_modifier(class: &str) -> bool {
             | "texenvmap"
             | "texmodifier"
             | "modifier"
+            | "glowmodifier"
     )
 }
 

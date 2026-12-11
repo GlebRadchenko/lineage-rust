@@ -92,7 +92,8 @@ function start(files,trusted=false) {
     try { preferences = localStorage.getItem('killer.hud') || ''; settings = localStorage.getItem('killer.settings') || '{}'; } catch {warn('Não foi possível ler as preferências salvas neste navegador.');}
     preferences = withStyle(preferences, document.querySelector('#hud-style').value);
     try { localStorage.setItem('killer.hud', preferences); } catch {}
-    worker.postMessage({ type: 'start', canvas: surface, files, trusted, mode, crowd, varied, scale: devicePixelRatio, preferences, settings, gateway:document.querySelector('#gateway').value }, [surface]);
+    const chronicle = new URLSearchParams(location.search).get('chronicle') || config.chronicle || '';
+    worker.postMessage({ type: 'start', canvas: surface, files, trusted, mode, crowd, varied, scale: devicePixelRatio, preferences, settings, chronicle, gateway:document.querySelector('#gateway').value }, [surface]);
 }
 
 let remoteStats=null;

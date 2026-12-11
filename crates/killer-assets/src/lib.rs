@@ -34,6 +34,7 @@ pub mod loading_image;
 pub mod material_sequence;
 pub mod skill_attacks;
 pub mod skill_effects;
+pub mod skill_visual;
 pub mod skill_smoke;
 pub mod skeletal_lod;
 pub mod skeletal_material;

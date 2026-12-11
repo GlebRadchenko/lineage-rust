@@ -106,7 +106,7 @@ Credentials are never written to logs.
 | `--demo`, `--demo-crowd N` | With `--tile`: stress scene with N characters (default 300) |
 | `--lobby login\|servers\|characters\|create` | Open a lobby screen with synthetic data |
 | `--hud classic\|modern` | Original C4 interface or the modern theme; the choice is remembered |
-| `--chronicle c4\|interlude` / `KILLER_CHRONICLE` | Asset set to use (the protocol stays C4) |
+| `--chronicle c4\|interlude` / `KILLER_CHRONICLE` | Asset set to use; `interlude` also speaks protocol 746 (Interlude, L2J Mobius), `c4` stays on protocol 656; without it an Interlude client folder is detected at startup and treated as `interlude` (a client downloaded in the app needs a restart) |
 | `--hour 12` | Fix the time of day |
 | `--screenshot out.png` | Render one frame, save it and exit |
 

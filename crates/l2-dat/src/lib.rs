@@ -39,6 +39,8 @@ pub mod sysstring;
 pub mod systemmsg;
 pub mod weapongrp;
 pub mod xdat;
+pub mod huntingzone;
+pub mod raiddata;
 pub mod zonename;
 
 #[cfg(test)]

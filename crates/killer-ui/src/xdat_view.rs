@@ -748,6 +748,11 @@ pub fn centered_text(width: i32, height: i32, text_width: i32, text_height: i32)
 }
 
 pub const WORLD_MAP_PREFIX: &str = "Minimap.ch4_worldmap";
+pub const WORLD_MAP_PREFIX_INTERLUDE: &str = "Minimap.int_worldmap";
+
+pub fn world_map_prefix() -> &'static str {
+    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { WORLD_MAP_PREFIX_INTERLUDE } else { WORLD_MAP_PREFIX }
+}
 pub const TOWN_MAP_GROUP: &str = "TownMap";
 pub const FONT_PACKAGE: &str = "L2Font";
 pub const MINIMAP_POS: &str = "L2UI.MinimapWnd.MinimapPos";
@@ -1206,7 +1211,7 @@ pub fn paint(
                     for row in 0..WORLD_MAP_ROWS {
                         for col in 0..WORLD_MAP_COLUMNS {
                             if let Some((tile, (u, v))) = minimap_tile(col, row, scroll, view) {
-                                let texture = format!("{}.{WORLD_MAP_PREFIX}{}", data.font_package(), 1 + col + row * WORLD_MAP_COLUMNS);
+                                let texture = format!("{}.{}{}", data.font_package(), world_map_prefix(), 1 + col + row * WORLD_MAP_COLUMNS);
                                 if data.has_texture(&texture) {
                                     list.draw_texture(rect.x + tile.x, rect.y + tile.y, tile.w, tile.h, u, v, tile.w, tile.h, &texture, alpha);
                                 }

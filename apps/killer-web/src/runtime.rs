@@ -46,6 +46,7 @@ pub struct Runtime {
     fade: killer_world::screen_fade::ScreenFade,
     fade_shown: bool,
     effects: crate::pawn_effects::Effects,
+    flying_classes: std::collections::HashMap<String,bool>,
     abnormal: crate::abnormal_host::AbnormalStates,
     shared: Shared,
     walk_warned: std::collections::HashSet<String>,
@@ -164,7 +165,7 @@ impl Runtime {
         let mut shared=Shared::default();
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("colisão do tile: {error}");}
-        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),sound_bank:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
+        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),sound_bank:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
             bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),fishing_target:None,appendix:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
@@ -819,7 +820,9 @@ impl Runtime {
             let zone=self.level.bsp_tree.zone_at(position.to_array());
             if usize::from(zone)<self.zones {zone} else {0}
         });
-        let mut instances = characters::instances_drawn(&mut self.world,&mut self.cache,&self.tables,&frame,zone,|query|self.neighbours.tile_at(query.position).map_or(&self.lights,|tile|&tile.lighting).sample(query,0,0.0),|center,radius|frustum.contains_sphere(center,radius),|_|None,&drawn);
+        let (client,flying_classes)=(std::cell::RefCell::new(&mut self.client),std::cell::RefCell::new(&mut self.flying_classes));
+        let flies=|class: &str|*flying_classes.borrow_mut().entry(class.to_owned()).or_insert_with(||client.borrow_mut().class_is_a(class,crate::pawn_effects::PROJECTILE_BASE).unwrap_or(false));
+        let mut instances = characters::instances_drawn(&mut self.world,&mut self.cache,&self.tables,&frame,zone,|query|self.neighbours.tile_at(query.position).map_or(&self.lights,|tile|&tile.lighting).sample(query,0,0.0),|center,radius|frustum.contains_sphere(center,radius),|_|None,&drawn,&flies);
         if (self.orbit.default_move.hide_player || self.world.observer.hides_player())
             && let Some(me)=self.world.me.as_ref().map(|me|me.object_id) {
             instances.retain(|instance|instance.actor_id!=me);

@@ -235,7 +235,7 @@ fn question_of(index: usize, dialog: &Dialog) -> Option<Question> {
         Dialog::JoinAlliance(ask) => (QuestionKind::Alliance, format!("{} convida para a aliança {}", ask.requestor_name, ask.requestor_ally_name)),
         Dialog::TradeRequest { requestor_id } => (QuestionKind::Trade, format!("pedido de troca de #{requestor_id}")),
         Dialog::FriendRequest { requestor_name } => (QuestionKind::Friend, format!("{requestor_name} quer ser seu amigo")),
-        Dialog::Confirm(message) => (QuestionKind::Confirm, format!("confirmação #{}", message.id)),
+        Dialog::Confirm(message, _) => (QuestionKind::Confirm, format!("confirmação #{}", message.id)),
         _ => return None,
     };
     Some(Question { index, kind, text })

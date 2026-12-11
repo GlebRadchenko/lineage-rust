@@ -17,6 +17,7 @@ pub fn initial_position(viewport: (i32, i32)) -> crate::initial_position::Initia
 
 pub const NPC_HTML_BACK: &str = "L2UI.etcwnd.NPCHtml_BACK";
 pub const NPC_HTML_BACK_SIZE: (i32, i32) = (512, 256);
+pub const NPC_HTML_BACK_INTERLUDE: (i32, i32) = (300, 256);
 pub const CONTENT_POS: (i32, i32) = (7, 30);
 pub const CONTENT_INSET: (i32, i32) = (14, 37);
 pub const CHAT_TITLE_SYSSTRING: u32 = 444;
@@ -222,7 +223,9 @@ impl NpcViewer {
     pub fn paint(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont, alpha: f32) {
         let (w, h) = NPC_VIEWER_SIZE;
         FrameCtrl::titled(&self.title, true).paint(list, x, y, w, h, font, alpha);
-        list.draw_texture(x, y + TITLE_HEIGHT, w, h - TITLE_HEIGHT, 0, 0, w, h - TITLE_HEIGHT, NPC_HTML_BACK, alpha);
+        // the Interlude texture is one 300x256 panel, so 1:1 it would end in a line across the window
+        let (back_w, back_h) = if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { NPC_HTML_BACK_INTERLUDE } else { (w, h - TITLE_HEIGHT) };
+        list.draw_texture(x, y + TITLE_HEIGHT, w, h - TITLE_HEIGHT, 0, 0, back_w, back_h, NPC_HTML_BACK, alpha);
         let content = content_rect();
         let pushed = self.pressed.filter(|origin| self.button_at(self.pointer.map_or(-1, |p| p.0), self.pointer.map_or(-1, |p| p.1)) == Some(*origin));
         let start = list.quads.len();

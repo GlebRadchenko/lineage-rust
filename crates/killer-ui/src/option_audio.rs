@@ -1,3 +1,4 @@
+use crate::button::CheckBox;
 use crate::color::TEXT;
 use crate::combo::ComboBox;
 use crate::draw::DrawList;
@@ -7,6 +8,34 @@ use crate::window::Rect;
 pub const CONTROL_IDS: [u32; 4] = [0x1f12, 0x1f16, 0x1f22, 0x1f23];
 pub const LABEL_IDS: [u32; 4] = [216, 217, 977, 978];
 pub const CHOICE_IDS: [u32; 6] = [1233, 1234, 1235, 1236, 1237, 228];
+
+/// Interlude sliders and mute checkbox; positions are measured on the original page (page coordinates).
+pub const SLIDER_BACK: &str = "L2UI_CH3.OptionWnd.slider_back";
+pub const SLIDER_MARK: &str = "L2UI_CH3.OptionWnd.slider_mark";
+pub const SLIDER_CURSOR: &str = "L2UI_CH3.OptionWnd.slider_cursor";
+pub const SLIDER_CURSOR_OVER: &str = "L2UI_CH3.OptionWnd.slider_cursor_over";
+pub const SLIDER_CURSOR_DOWN: &str = "L2UI_CH3.OptionWnd.slider_cursor_down";
+pub const SLIDER_X: i32 = 107;
+pub const SLIDER_STEP: i32 = 25;
+pub const SLIDER_BACK_SIZE: (i32, i32) = (128, 16);
+pub const SLIDER_CURSOR_SIZE: (i32, i32) = (8, 16);
+pub const MUTE_LABEL_ID: u32 = 1444;
+pub const MUTE_RECT: Rect = Rect::new(40, 91, 200, 16);
+pub const LEVELS: i32 = CHOICE_IDS.len() as i32;
+
+pub fn slider_row_y(index: usize) -> i32 {
+    11 + 19 * index as i32
+}
+
+pub fn slider_rect(index: usize) -> Rect {
+    let half = SLIDER_CURSOR_SIZE.0 / 2;
+    Rect::new(SLIDER_X - half, slider_row_y(index), SLIDER_STEP * (LEVELS - 1) + 2 * half, SLIDER_CURSOR_SIZE.1)
+}
+
+pub fn slider_selection(x: i32) -> i32 {
+    let step = ((x - SLIDER_X) as f32 / SLIDER_STEP as f32).round() as i32;
+    LEVELS - 1 - step.clamp(0, LEVELS - 1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioChannel {
@@ -31,6 +60,10 @@ pub trait AudioApplyBackend {
 pub struct AudioPage {
     pub labels: [String; 4],
     pub combos: [ComboBox; 4],
+    pub sliders: bool,
+    pub mute: CheckBox,
+    pub dragging: Option<usize>,
+    pub hovered: Option<usize>,
 }
 
 impl AudioPage {
@@ -82,7 +115,62 @@ impl AudioPage {
         Self {
             labels: LABEL_IDS.map(|id| lookup(id).unwrap_or_default()),
             combos: std::array::from_fn(|index| ComboBox::new(Rect::new(107, 11 + 19 * index as i32, 125, 17), entries.clone(), 0)),
+            sliders: l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude),
+            mute: CheckBox::new(MUTE_RECT, &lookup(MUTE_LABEL_ID).unwrap_or_default()),
+            dragging: None,
+            hovered: None,
         }
+    }
+
+    pub fn slider_at(&self, x: i32, y: i32) -> Option<usize> {
+        if !self.sliders {
+            return None;
+        }
+        (0..self.combos.len()).find(|index| self.combos[*index].enabled && slider_rect(*index).contains(x, y))
+    }
+
+    pub fn slider_down(&mut self, index: usize, x: i32) {
+        self.dragging = Some(index);
+        self.slider_move(x);
+    }
+
+    pub fn slider_move(&mut self, x: i32) {
+        if let Some(combo) = self.dragging.and_then(|index| self.combos.get_mut(index)) {
+            combo.selected = slider_selection(x);
+        }
+    }
+
+    pub fn slider_hover(&mut self, x: i32, y: i32) {
+        self.hovered = self.slider_at(x, y);
+    }
+
+    pub fn slider_up(&mut self) {
+        self.dragging = None;
+    }
+
+    pub fn paint_sliders(&self, list: &mut DrawList, origin: (i32, i32), font: &BitmapFont) {
+        let (bw, bh) = SLIDER_BACK_SIZE;
+        let (cw, ch) = SLIDER_CURSOR_SIZE;
+        for (index, combo) in self.combos.iter().enumerate() {
+            let y = origin.1 + slider_row_y(index);
+            list.draw_texture(origin.0 + SLIDER_X, y, bw, bh, 0, 0, bw, bh, SLIDER_BACK, 1.0);
+            for step in 0..LEVELS {
+                list.draw_texture(origin.0 + SLIDER_X - cw / 2 + step * SLIDER_STEP, y, cw, ch, 0, 0, cw, ch, SLIDER_MARK, 1.0);
+            }
+            if !(0..LEVELS).contains(&combo.selected) {
+                continue;
+            }
+            let step = LEVELS - 1 - combo.selected;
+            let cursor = if self.dragging == Some(index) {
+                SLIDER_CURSOR_DOWN
+            } else if self.hovered == Some(index) {
+                SLIDER_CURSOR_OVER
+            } else {
+                SLIDER_CURSOR
+            };
+            list.draw_texture(origin.0 + SLIDER_X - cw / 2 + step * SLIDER_STEP, y, cw, ch, 0, 0, cw, ch, cursor, 1.0);
+        }
+        self.mute.paint(list, origin.0, origin.1, font);
     }
 
     pub fn set_font(&mut self, font: &BitmapFont) {
@@ -278,6 +366,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn interlude_sliders_stop_at_the_six_levels_and_drag_between_them() {
+        let mut page = AudioPage::new(|id| Some(id.to_string()));
+        page.sliders = true;
+        page.read_volumes(Some([0.4, 0.2, 0.6, 0.2]));
+        // The original draws the cursor 4 px left of the stop: 0.4 at 103 + 2 * 25.
+        let mut list = DrawList::default();
+        let glyphs: Vec<[i32; 4]> = (0..95).map(|i| [i * 7, 6, 0, 13]).collect();
+        let font = BitmapFont::new("font".into(), Glyphs::parse(&gly(&[(0x20, &glyphs)], (1024, 128))).unwrap());
+        page.paint_sliders(&mut list, (0, 0), &font);
+        let cursors: Vec<_> = list.quads.iter().filter(|q| q.texture == SLIDER_CURSOR).map(|q| (q.x, q.y)).collect();
+        assert_eq!(cursors, [(153.0, 11.0), (128.0, 30.0), (178.0, 49.0), (128.0, 68.0)]);
+        assert_eq!(list.quads.iter().filter(|q| q.texture == SLIDER_MARK).count(), 24);
+        assert_eq!(page.slider_at(SLIDER_X, 30), Some(1));
+        assert_eq!(page.slider_at(SLIDER_X, 100), None);
+        page.slider_down(1, SLIDER_X + 3 * SLIDER_STEP + 10);
+        assert_eq!(page.combos[1].selected, 2);
+        page.slider_move(-50);
+        assert_eq!(page.combos[1].selected, 5);
+        page.slider_move(1000);
+        assert_eq!(page.combos[1].selected, 0);
+        page.slider_up();
+        page.slider_move(SLIDER_X);
+        assert_eq!(page.combos[1].selected, 0);
+        assert_eq!(page.mute.label, "1444");
     }
 
     #[test]

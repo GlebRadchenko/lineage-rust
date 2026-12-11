@@ -177,7 +177,7 @@ pub enum DialogAnswer {
     JoinPledge,
     JoinParty,
     JoinAlliance,
-    Confirm { message_id: i32 },
+    Confirm { message_id: i32, requester: i32 },
     Notice,
     Trade,
     Friend,
@@ -289,9 +289,9 @@ pub fn dialog_request(
             let view = DialogView::new(DialogKind::YesNo, &system_text(tables, ALLIANCE_INVITE_SYSMSG, &args));
             (typed(view, DIALOG_TYPE_ALLIANCE), DialogAnswer::JoinAlliance, WindowId::DIALOG_BOTTOM)
         }
-        Dialog::Confirm(message) => {
+        Dialog::Confirm(message, requester) => {
             let view = DialogView::new(DialogKind::OkCancel, &system_text(tables, message.id as u32, &message.args));
-            (typed(view, DIALOG_TYPE_CONFIRM), DialogAnswer::Confirm { message_id: message.id }, WindowId::DIALOG)
+            (typed(view, DIALOG_TYPE_CONFIRM), DialogAnswer::Confirm { message_id: message.id, requester: *requester }, WindowId::DIALOG)
         }
         Dialog::Notice(message) => {
             let view = DialogView::new(DialogKind::OkCancel, &system_text(tables, message.id as u32, &message.args));
@@ -670,7 +670,7 @@ impl GameUi {
                 None
             };
             if let Some(replaced) = replaced {
-                let keeps_silent = replaced.answer == DialogAnswer::Confirm { message_id: CONFIRM_NOT_CANCELLED_SYSMSG };
+                let keeps_silent = matches!(replaced.answer, DialogAnswer::Confirm { message_id: CONFIRM_NOT_CANCELLED_SYSMSG, .. });
                 return (!keeps_silent).then_some(KeyAction::Dialog(replaced.answer, false));
             }
         }
@@ -834,6 +834,8 @@ pub struct GameUi {
     pub system_msg: SystemMsgView,
     pub option_synced: bool,
     pub audio_volumes: Option<[f32; 4]>,
+    /// Option.ini [Audio] AudioMuteOn, shown by the Interlude audio page.
+    pub audio_mute: bool,
     pub option_game_runtime: Option<crate::ui_options::GameOptionRuntime>,
     pub shortcut: ShortcutView,
     pub npc_viewer: Option<NpcViewer>,
@@ -892,6 +894,33 @@ pub struct GameUi {
     pub interlude: Option<crate::ui_interlude::InterludeUi>,
     pub script_natives_reported: usize,
     pub script_me: Option<i32>,
+}
+
+/// Grown in place the bar keeps its bottom right corner; one restored from WindowsInfo.ini keeps its saved top left.
+fn fit_shortcut(window: &mut Window, shortcut: &ShortcutView, keep_bottom_right: bool) {
+    let (width, height) = shortcut.size();
+    if (window.rect.w, window.rect.h) == (width, height) {
+        return;
+    }
+    if let Some(position) = window.initial_position.as_mut() {
+        position.x += width - window.rect.w;
+        position.y += height - window.rect.h;
+    }
+    if keep_bottom_right {
+        window.rect.x = (window.rect.x + window.rect.w - width).max(0);
+        window.rect.y = (window.rect.y + window.rect.h - height).max(0);
+    }
+    window.rect.w = width;
+    window.rect.h = height;
+    window.grip = shortcut.grip();
+}
+
+pub fn shortcut_rows_edits(rows: usize) -> Vec<crate::ui_option_config::ConfigEdit> {
+    let flag = |on: bool| if on { "True" } else { "False" };
+    vec![
+        crate::ui_option_config::ConfigEdit::new("Game", "Is1ExpandShortcutWnd", flag(rows >= 1)),
+        crate::ui_option_config::ConfigEdit::new("Game", "Is2ExpandShortcutWnd", flag(rows >= 2)),
+    ]
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -972,7 +1001,7 @@ impl GameUi {
         // else the resolution Option.ini records); the interface is built in that space and rescaled afterwards.
         options.viewport = windows_info.screen.or(options.viewport);
         windows_info.discard_off_screen(options.viewport.unwrap_or(size));
-        let filter = ChatFilter::from_ini(&parse_ini(&client.read_system_text(CHAT_FILTER_INI)?));
+        let filter = ChatFilter::from_ini(&optional_ini(client, CHAT_FILTER_INI));
         let mut ui = GameUi::new(small, large, options, windows_info, filter, size)?;
         for atlas in gfx_atlases {
             let data = killer_assets::textures::TextureData { width: atlas.width, height: atlas.height, format: killer_assets::textures::TextureFormatKind::Rgba8, mips: vec![atlas.rgba()] };
@@ -994,6 +1023,7 @@ impl GameUi {
         let language = localization.get("LanguageSet", "Language").and_then(|code| code.trim().parse::<i32>().ok()).and_then(killer_ui::ime::Language::from_code);
         ui.keys.set_input_language(language.unwrap_or(killer_ui::ime::Language::English));
         let system = optional_ini(client, "l2.ini");
+        ui.audio_mute = option_ini.bool("Audio", "AudioMuteOn").unwrap_or(false);
         let runtime = crate::ui_options::GameOptionRuntime::new(option_ini, localization, &system, false, None);
         ui.shortcut.joypad_visible = runtime.state.can_use_joystick != 0 && runtime.state.using_joystick != 0;
         ui.option_game_runtime = Some(runtime);
@@ -1031,11 +1061,18 @@ impl GameUi {
             Window::new(WindowId::TARGET, Rect::new(tx, ty, tw, th), target_grip)
                 .with_initial_position(killer_ui::initial_position::TARGET_INITIAL_POSITION),
         );
-        let shortcut = ShortcutView::new(!windows_info.shortcut_rotate.unwrap_or(SHORTCUT_DEFAULT_ROTATE));
+        let mut shortcut = ShortcutView::new(!windows_info.shortcut_rotate.unwrap_or(SHORTCUT_DEFAULT_ROTATE));
         let (bw, bh) = shortcut.size();
-        let (bx, by) = windows_info.position(WindowId::SHORTCUT).unwrap_or((viewport.0 - bw, viewport.1 / 2 - bh / 2));
-        desktop.windows.push(Window::new(WindowId::SHORTCUT, Rect::new(bx, by, bw, bh), shortcut.grip())
-            .with_initial_position(killer_ui::shortcut::initial_position(viewport)));
+        let saved_shortcut = windows_info.position(WindowId::SHORTCUT);
+        let (bx, by) = saved_shortcut.unwrap_or((viewport.0 - bw, viewport.1 / 2 - bh / 2));
+        let mut shortcut_window = Window::new(WindowId::SHORTCUT, Rect::new(bx, by, bw, bh), shortcut.grip())
+            .with_initial_position(killer_ui::shortcut::initial_position(viewport));
+        if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) {
+            shortcut.can_expand = true;
+            shortcut.extra_rows = options.shortcut_rows;
+            fit_shortcut(&mut shortcut_window, &shortcut, saved_shortcut.is_none());
+        }
+        desktop.windows.push(shortcut_window);
         let mut chat = ChatView::new(windows_info.chat_height.unwrap_or(DEFAULT_CHAT_HEIGHT), filter);
         chat.old_chat = options.old_chatting;
         chat.prefiltered = true;
@@ -1174,6 +1211,7 @@ impl GameUi {
             system_msg,
             option_synced: false,
             audio_volumes: None,
+            audio_mute: false,
             option_game_runtime: None,
             shortcut,
             npc_viewer: None,
@@ -1994,7 +2032,7 @@ impl GameUi {
             button_map.extend(list.buttons[first..].iter().map(|button| (window.id, *button)));
         }
         drop(button_map);
-        if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.enabled) {
+        if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()) {
             interlude.paint_generic(&mut list, self.cursor, world, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, &self.chat.lists, &self.system_msg.list, &self.chat.input.text, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha);
         }
         if self.shortcut.modern.is_none() && let Some(window) = self.desktop.window(WindowId::CHAT).filter(|w| w.visible) {
@@ -2219,8 +2257,19 @@ impl GameUi {
         };
         self.tick_chat_limiter(now);
         self.script_me = world.me.as_ref().map(|me| me.object_id);
+        let script_clicks = if self.interlude.is_some() {
+            std::mem::take(&mut self.keys.script_clicks)
+        } else {
+            Vec::new()
+        };
+        let map_rect = self.desktop.window(WindowId::MAP_COVER).filter(|window| window.visible).map(|window| window.rect);
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled) {
             interlude.sync(world);
+            for (window, button) in script_clicks {
+                let ran = interlude.runtime.click(window, button);
+                log::debug!("interface.u: {window}.OnClickButton({button}) -> {ran}");
+            }
+            interlude.glue_drawer(crate::interlude_script::minimap_wnd::GUIDE_WND, map_rect, now);
             if interlude.runtime.host.tables.is_none()
                 && let Some(tables) = &self.html_tables
             {
@@ -2240,6 +2289,38 @@ impl GameUi {
                 self.script_natives_reported = interlude.runtime.host.unhandled_natives.len();
             }
             self.apply_script_events(pending);
+        } else if let Some(interlude) = self.interlude.as_mut().filter(|interlude| !script_clicks.is_empty() || interlude.drawer.is_some()) {
+            // classic HUD: the script runs only for its drawer; only its sounds and the raid record are kept
+            interlude.runtime.load();
+            interlude.sync(world);
+            if interlude.runtime.host.tables.is_none()
+                && let Some(tables) = &self.html_tables
+            {
+                interlude.runtime.host.attach_tables(tables.clone());
+            }
+            for (window, button) in script_clicks {
+                interlude.runtime.click(window, button);
+            }
+            interlude.glue_drawer(crate::interlude_script::minimap_wnd::GUIDE_WND, map_rect, now);
+            let pending = interlude.runtime.drain();
+            for error in interlude.runtime.errors.drain(..) {
+                log::warn!("interface.u: {error}");
+            }
+            let mut raid_record = false;
+            for item in pending {
+                match item {
+                    crate::interlude_script::host_impl::HostEvent::Sound(name) => {
+                        self.keys.push_command(crate::ui_keys::UiCommand::InterfaceSoundNamed(name));
+                    }
+                    crate::interlude_script::host_impl::HostEvent::Request(crate::interlude_script::host_impl::ScriptRequest::RaidRecord) => {
+                        raid_record = true;
+                    }
+                    _ => {}
+                }
+            }
+            if raid_record {
+                interlude.script_event(crate::ui_interlude::EVENT_RAID_RECORD, crate::ui_interlude::EMPTY_RAID_RECORD);
+            }
         }
         self.sync_fishing(world, tables);
         if let Some(runtime) = &self.option_game_runtime {
@@ -2409,6 +2490,12 @@ impl GameUi {
                 self.keys.push_command(UiCommand::ScriptCommand(command));
                 return;
             }
+            ScriptRequest::RaidRecord => {
+                if let Some(interlude) = self.interlude.as_mut() {
+                    interlude.script_event(crate::ui_interlude::EVENT_RAID_RECORD, crate::ui_interlude::EMPTY_RAID_RECORD);
+                }
+                return;
+            }
             other => {
                 log::info!("script: pedido sem ponte no app: {other:?}");
                 return;
@@ -2435,6 +2522,7 @@ impl GameUi {
             }
             self.keys.option.audio_page.clear();
             self.keys.option.audio_page.fill(self.audio_volumes, |id| self.keys.sysstrings.get(&id).cloned());
+            self.keys.option.audio_page.mute.checked = self.audio_mute;
         }
         self.option_synced = open;
     }
@@ -3156,12 +3244,14 @@ impl GameUi {
     }
 
     fn press(&mut self, x: i32, y: i32, now: Instant, world: &World) -> bool {
-        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled)
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
             && let Some(index) = interlude.generic_at(x, y)
         {
             interlude.mouse_down_generic(index, x, y);
-            let pending = interlude.runtime.drain();
-            self.apply_script_events(pending);
+            if interlude.enabled {
+                let pending = interlude.runtime.drain();
+                self.apply_script_events(pending);
+            }
             return true;
         }
         self.cursor = (x, y);
@@ -3371,6 +3461,10 @@ impl GameUi {
                         let pending = interlude.runtime.drain();
                         self.apply_script_events(pending);
                     }
+                }
+                Some(crate::ui_interlude::Action::Minimize) => {
+                    let title = self.keys.sysstrings.get(&killer_ui::minimized::INVENTORY_TIP_SYSSTRING).cloned().unwrap_or_default();
+                    self.keys.minimized.minimize_frame(&mut self.desktop, id, &title);
                 }
                 Some(crate::ui_interlude::Action::Button(button)) => {
                     let pending = self
@@ -3779,6 +3873,7 @@ impl GameUi {
         }
         if let Some(window) = self.desktop.window(WindowId::OPTION).filter(|window| window.visible) {
             self.keys.option.combo_mouse_move(x - window.rect.x, y - window.rect.y);
+            self.keys.option.audio_mouse_move(x - window.rect.x, y - window.rect.y);
         }
         if let Some((tab, px, py)) = self.chat.tab_press.filter(|(_, px, py)| (*px, *py) != (x, y)) {
             self.chat.tab_press = None;
@@ -3937,14 +4032,7 @@ impl GameUi {
             && self.page_button_under(self.cursor.0, self.cursor.1) == Some(button)
         {
             self.shortcut.press_page_button(button);
-            if self.shortcut.modern.is_some() && let Some(window) = self.desktop.window_mut(WindowId::SHORTCUT) {
-                let (width, height) = self.shortcut.size();
-                if let Some(position) = window.initial_position.as_mut() { position.y += height-window.rect.h; }
-                window.rect.y = (window.rect.y + window.rect.h - height).max(0);
-                window.rect.w = width;
-                window.rect.h = height;
-                window.grip = self.shortcut.grip();
-            }
+            self.fit_shortcut_window();
         }
         let over = self.window_under(self.cursor.0, self.cursor.1);
         if self.drop_shortcut_on_macro_line(over, world) {
@@ -4357,6 +4445,12 @@ impl GameUi {
         {
             window.rect = rect;
             window.grip = self.shortcut.grip();
+        }
+    }
+
+    pub fn fit_shortcut_window(&mut self) {
+        if let Some(window) = self.desktop.window_mut(WindowId::SHORTCUT) {
+            fit_shortcut(window, &self.shortcut, true);
         }
     }
 
@@ -4867,7 +4961,7 @@ pub fn dialog_command(answer: DialogAnswer, accept: bool) -> Option<NetCommand> 
         DialogAnswer::JoinParty => NetCommand::AnswerJoinParty { accept },
         DialogAnswer::JoinAlliance => NetCommand::AnswerJoinAlly { accept },
         DialogAnswer::JoinMpcc => NetCommand::ExAcceptJoinMpcc { accept },
-        DialogAnswer::Confirm { message_id } => NetCommand::DlgAnswer { message_id, answer: i32::from(accept) },
+        DialogAnswer::Confirm { message_id, requester } => NetCommand::DlgAnswer { message_id, answer: i32::from(accept), requester },
         DialogAnswer::Notice | DialogAnswer::HtmlLink { .. } | DialogAnswer::RecipeShop | DialogAnswer::Shop | DialogAnswer::ShopPreview | DialogAnswer::PrivateShop | DialogAnswer::Warehouse | DialogAnswer::GmStore | DialogAnswer::ManorShop | DialogAnswer::Delivery | DialogAnswer::TradeCount | DialogAnswer::MultiSellCount | DialogAnswer::ManorSetting => return None,
         DialogAnswer::Trade => NetCommand::AnswerTrade { accept },
         DialogAnswer::Friend => NetCommand::AnswerFriendInvite { accept },
@@ -4988,6 +5082,23 @@ pub(crate) fn fixture_ui(size: (i32, i32)) -> GameUi {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn a_restored_shortcut_bar_keeps_its_saved_corner_and_one_grown_in_place_keeps_its_bottom() {
+        let mut shortcut = ShortcutView::new(false);
+        shortcut.can_expand = true;
+        let (w, h) = shortcut.size();
+        let screen = (2560, 1369);
+        shortcut.extra_rows = 2;
+        let (full_w, full_h) = shortcut.size();
+        assert!(full_h > h);
+        let mut saved = Window::new(WindowId::SHORTCUT, Rect::new(1017, screen.1 - full_h, w, h), shortcut.grip());
+        fit_shortcut(&mut saved, &shortcut, false);
+        assert_eq!((saved.rect.x, saved.rect.y, saved.rect.w, saved.rect.h), (1017, screen.1 - full_h, full_w, full_h));
+        let mut grown = Window::new(WindowId::SHORTCUT, Rect::new(1017, screen.1 - h, w, h), shortcut.grip());
+        fit_shortcut(&mut grown, &shortcut, true);
+        assert_eq!(grown.rect.y + grown.rect.h, screen.1);
+    }
+
     #[test]
     fn modern_system_submenu_keeps_the_toggle_fixed_and_opens_options() {
         let mut ui=game_ui((800,600));
@@ -6077,7 +6188,7 @@ pub(crate) mod tests {
         world.dialogs.push(Dialog::TradeRequest { requestor_id: 3 });
         world
             .dialogs
-            .push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Luzal".into())] }));
+            .push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Luzal".into())] }, 7));
         ui.tick_dialog(&mut world, Some(&tables), now);
         assert_eq!(ui.dialog.as_ref().unwrap().view.message, "Luzal requests a trade. Do you want to trade?");
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now + Duration::from_secs(3)), None);
@@ -6087,13 +6198,13 @@ pub(crate) mod tests {
         let dialog = ui.dialog.as_ref().unwrap();
         assert_eq!((dialog.window, dialog.view.kind), (WindowId::DIALOG, DialogKind::OkCancel));
         assert_eq!(dialog.view.labels.0, "OK");
-        assert_eq!((dialog.answer.clone(), dialog.view.dialog_type), (DialogAnswer::Confirm { message_id: 1510 }, 70));
+        assert_eq!((dialog.answer.clone(), dialog.view.dialog_type), (DialogAnswer::Confirm { message_id: 1510, requester: 7 }, 70));
         assert_eq!(
             ui.tick_dialog(&mut world, Some(&tables), now + Duration::from_secs(11)),
             Some(KeyAction::Dialog(DialogAnswer::Trade, false))
         );
         assert!(ui.parked_dialog.is_none() && !ui.desktop.window(WindowId::DIALOG_BOTTOM).unwrap().visible);
-        assert_eq!(ui.key(InputKey::Enter), KeyAction::Dialog(DialogAnswer::Confirm { message_id: 1510 }, false));
+        assert_eq!(ui.key(InputKey::Enter), KeyAction::Dialog(DialogAnswer::Confirm { message_id: 1510, requester: 7 }, false));
         assert!(ui.dialog.is_none());
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
         let (view, answer, window) = dialog_request(
@@ -7695,9 +7806,9 @@ pub(crate) mod tests {
         world.dialogs.push(Dialog::TradeRequest { requestor_id: 3 });
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
         assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Trade);
-        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("x".into())] }));
+        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("x".into())] }, 7));
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
-        assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Confirm { message_id: 1510 }, "caixas diferentes coexistem");
+        assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Confirm { message_id: 1510, requester: 7 }, "caixas diferentes coexistem");
         assert_eq!(ui.parked_dialog.as_ref().unwrap().answer, DialogAnswer::Trade);
         ui.close_dialog();
         assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Trade, "a outra caixa volta a ser a ativa");
@@ -7708,13 +7819,59 @@ pub(crate) mod tests {
         assert!(ui.dialog.is_none());
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
         assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Friend);
-        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("x".into())] }));
+        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("x".into())] }, 7));
         ui.close_dialog();
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
-        assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Confirm { message_id: 1510 });
-        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("y".into())] }));
+        assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Confirm { message_id: 1510, requester: 7 });
+        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("y".into())] }, 8));
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None, "o 0x46 com 0x5E6 é trocado sem cancelar");
         assert!(ui.dialog.is_none());
+    }
+
+    fn summon_confirm(requester: i32) -> Dialog {
+        Dialog::Confirm(SystemMessage { id: 1842, args: vec![SystemMessageArg::Text("Luzal".into())] }, requester)
+    }
+
+    fn declined(answer: Option<KeyAction>) -> Option<NetCommand> {
+        match answer {
+            Some(KeyAction::Dialog(answer, accept)) => dialog_command(answer, accept),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_replaced_confirm_dialog_answers_with_its_own_requester() {
+        let tables = tables();
+        let mut ui = game_ui((1558, 933));
+        let mut world = world();
+        let now = Instant::now();
+        world.dialogs.push(summon_confirm(111));
+        assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
+        world.dialogs.push(summon_confirm(222));
+        assert_eq!(
+            declined(ui.tick_dialog(&mut world, Some(&tables), now)),
+            Some(NetCommand::DlgAnswer { message_id: 1842, answer: 0, requester: 111 })
+        );
+        assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
+        assert_eq!(ui.dialog.as_ref().unwrap().answer, DialogAnswer::Confirm { message_id: 1842, requester: 222 });
+    }
+
+    #[test]
+    fn a_parked_confirm_dialog_answers_with_its_own_requester() {
+        let tables = tables();
+        let mut ui = game_ui((1558, 933));
+        let mut world = world();
+        let now = Instant::now();
+        world.dialogs.push(summon_confirm(111));
+        assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
+        world.dialogs.push(Dialog::TradeRequest { requestor_id: 3 });
+        assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
+        assert_eq!(ui.parked_dialog.as_ref().unwrap().answer, DialogAnswer::Confirm { message_id: 1842, requester: 111 });
+        world.dialogs.push(summon_confirm(222));
+        assert_eq!(
+            declined(ui.tick_dialog(&mut world, Some(&tables), now)),
+            Some(NetCommand::DlgAnswer { message_id: 1842, answer: 0, requester: 111 })
+        );
     }
 
     #[test]
@@ -8239,7 +8396,7 @@ pub(crate) mod tests {
         ui.world_event(&die, &world);
         assert!(ui.dialog.is_none());
         assert_eq!(ui.tick_dialog(&mut world, None, now), Some(KeyAction::Dialog(DialogAnswer::JoinParty, false)));
-        ui.open_dialog(&Dialog::Confirm(l2_net::game::SystemMessage { id: 1510, args: vec![] }), &world, None, now);
+        ui.open_dialog(&Dialog::Confirm(l2_net::game::SystemMessage { id: 1510, args: vec![] }, 0), &world, None, now);
         ui.world_event(&die, &world);
         assert!(ui.dialog.is_none());
         assert_eq!(ui.tick_dialog(&mut world, None, now), None);

@@ -77,9 +77,13 @@ pub(super) fn read(reader: &mut Reader<'_>, bones: &[Bone], layout: Layout) -> R
     } else {
         let mut lod = Lod { vertices: Vec::new(), indices: Vec::new(), sections: Vec::new() };
         soft_stream(&mut lod, &soft_sections, &soft_indices, soft)?;
+        // Interlude rigid sections name bone 0 (the root) for faces and hair; the legacy wedge and influence
+        // tables carry the real binding, or nothing for faces, which then follow the head as in Chronicle 4.
         let weights = match layout {
-            Layout::HighFive | Layout::Interlude => None,
-            Layout::Chronicle4 | Layout::Unlicensed => Some(rigid_weights(bones, rigid.len(), &wedges, &influences)?),
+            Layout::HighFive => None,
+            Layout::Chronicle4 | Layout::Unlicensed | Layout::Interlude => {
+                Some(rigid_weights(bones, rigid.len(), &wedges, &influences)?)
+            }
         };
         rigid_stream(&mut lod, &rigid_sections, &rigid_indices, rigid, weights)?;
         lod

@@ -2910,6 +2910,7 @@ dependencies = [
  "glam",
  "killer-assets",
  "killer-render",
+ "killer-world",
  "l2-crypto",
  "l2-dat",
  "l2-net",

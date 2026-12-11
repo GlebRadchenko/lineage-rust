@@ -14,6 +14,7 @@ ue2-assets = { path = "../../crates/ue2-assets" }
 ue2-core = { path = "../../crates/ue2-core" }
 ue2-level = { path = "../../crates/ue2-level" }
 killer-assets = { path = "../../crates/killer-assets" }
+killer-world = { path = "../../crates/killer-world" }
 killer-render = { path = "../../crates/killer-render" }
 clap.workspace = true
 rpassword.workspace = true

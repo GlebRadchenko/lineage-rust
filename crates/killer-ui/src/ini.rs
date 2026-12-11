@@ -144,6 +144,8 @@ pub struct Options {
     pub show_zone_title: bool,
     pub enter_chatting: bool,
     pub old_chatting: bool,
+    /// [Game] Is1ExpandShortcutWnd / Is2ExpandShortcutWnd
+    pub shortcut_rows: usize,
 }
 
 impl Options {
@@ -163,6 +165,11 @@ impl Options {
             show_zone_title: ini.bool("Game", "ShowZoneTitle").unwrap_or(true),
             enter_chatting: ini.bool("Game", "EnterChatting").unwrap_or(false),
             old_chatting: ini.bool("Game", "OldChatting").unwrap_or(true),
+            shortcut_rows: if ini.bool("Game", "Is2ExpandShortcutWnd").unwrap_or(false) {
+                2
+            } else {
+                usize::from(ini.bool("Game", "Is1ExpandShortcutWnd").unwrap_or(false))
+            },
         }
     }
 }
@@ -343,6 +350,14 @@ mod tests {
         assert_eq!(on(3), ["system", "damage", "chat", "shout", "pledge", "tell"]);
         assert_eq!(on(4), ["system", "damage", "chat", "shout", "tell", "ally"]);
         assert!(!filter.tabs[0].shows("hero"));
+    }
+
+    #[test]
+    fn the_expanded_shortcut_rows_come_from_the_game_section() {
+        let rows = |text: &str| Options::from_ini(&parse_ini(text)).shortcut_rows;
+        assert_eq!(rows(""), 0);
+        assert_eq!(rows("[Game]\nIs1ExpandShortcutWnd=True\n"), 1);
+        assert_eq!(rows("[Game]\nIs1ExpandShortcutWnd=True\nIs2ExpandShortcutWnd=True\n"), 2);
     }
 
     #[test]

@@ -26,7 +26,7 @@ pub fn answer_dialogs(env: &Env<'_>, options: &BotOptions) -> Option<NetCommand>
                     return Some(NetCommand::AnswerJoinParty { accept: true });
                 }
             }
-            Dialog::Confirm(message) if message.id == 1510 && party.accept_rez => {
+            Dialog::Confirm(message, requester_id) if message.id == 1510 && party.accept_rez => {
                 let requester = message.args.iter().find_map(|arg| match arg {
                     SystemMessageArg::Text(text) => Some(text.as_str()),
                     _ => None,
@@ -40,7 +40,7 @@ pub fn answer_dialogs(env: &Env<'_>, options: &BotOptions) -> Option<NetCommand>
                     None => true,
                 };
                 if allowed {
-                    return Some(NetCommand::DlgAnswer { message_id: message.id, answer: 1 });
+                    return Some(NetCommand::DlgAnswer { message_id: message.id, answer: 1, requester: *requester_id });
                 }
             }
             _ => {}
@@ -149,15 +149,15 @@ mod tests {
     fn a_revive_request_is_accepted_by_name_or_relation() {
         let none = HashSet::new();
         let mut world = base();
-        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Healer".into())] }));
+        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Healer".into())] }, 7));
         let mut options = BotOptions::default();
         assert_eq!(answer_dialogs(&env(&world, &none, 0), &options), None);
         options.party.accept_rez = true;
-        assert_eq!(answer_dialogs(&env(&world, &none, 0), &options), Some(NetCommand::DlgAnswer { message_id: 1510, answer: 1 }));
+        assert_eq!(answer_dialogs(&env(&world, &none, 0), &options), Some(NetCommand::DlgAnswer { message_id: 1510, answer: 1, requester: 7 }));
         options.party.accept_rez_party = true;
         assert_eq!(answer_dialogs(&env(&world, &none, 0), &options), None);
         world.party.members.push(member(3, "Healer"));
-        assert_eq!(answer_dialogs(&env(&world, &none, 0), &options), Some(NetCommand::DlgAnswer { message_id: 1510, answer: 1 }));
+        assert_eq!(answer_dialogs(&env(&world, &none, 0), &options), Some(NetCommand::DlgAnswer { message_id: 1510, answer: 1, requester: 7 }));
     }
 
     #[test]

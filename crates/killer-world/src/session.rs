@@ -143,7 +143,10 @@ pub struct Session {
     auth: Option<Authorization>,
     state: SessionState,
     high_five: bool,
+    interlude: bool,
 }
+
+type InterludeOutcome = (Option<SessionEvent>, Vec<Vec<u8>>, Option<GameCrypt>);
 
 impl Session {
     pub fn new(account: String, auth: Authorization) -> Session {
@@ -156,11 +159,18 @@ impl Session {
             auth: Some(auth),
             state: SessionState::AwaitingKey,
             high_five: chronicle == l2_dat::Chronicle::HighFive,
+            interlude: chronicle == l2_dat::Chronicle::Interlude,
         }
     }
 
-    pub fn replaying() -> Session {
-        Session { account: String::new(), auth: None, state: SessionState::InWorld, high_five: false }
+    pub fn replaying(chronicle: l2_dat::Chronicle) -> Session {
+        Session {
+            account: String::new(),
+            auth: None,
+            state: SessionState::InWorld,
+            high_five: chronicle == l2_dat::Chronicle::HighFive,
+            interlude: chronicle == l2_dat::Chronicle::Interlude,
+        }
     }
 
     pub fn is_high_five(&self) -> bool {
@@ -170,6 +180,8 @@ impl Session {
     pub fn opening(&self) -> Vec<u8> {
         if self.high_five {
             l2_net::game::high_five::protocol_version(l2_net::game::high_five::PROTOCOL_VERSION)
+        } else if self.interlude {
+            l2_net::game::interlude::protocol_version()
         } else {
             l2_net::game::packets::protocol_version()
         }
@@ -215,8 +227,11 @@ impl Session {
             },
             hw::OP_RESTART_RESPONSE => match body.get(1..5) {
                 Some(result) => {
-                    self.state = SessionState::AwaitingCharacters;
                     let result = i32::from_le_bytes([result[0], result[1], result[2], result[3]]);
+                    // a refused restart leaves the character in the world
+                    if result != 0 {
+                        self.state = SessionState::AwaitingCharacters;
+                    }
                     let response = l2_net::game::packets::RestartResponse { result, message: String::new() };
                     (Some(SessionEvent::RestartResponse(response)), Vec::new(), None)
                 }
@@ -276,6 +291,86 @@ impl Session {
         }
     }
 
+    fn on_body_interlude(&mut self, opcode: u8, body: &[u8]) -> Option<InterludeOutcome> {
+        use l2_net::game::interlude as il;
+        let malformed = |why: l2_net::wire::WireError| {
+            log::warn!("pacote Interlude {opcode:#04x} ({} bytes) malformado: {why}; início {:02x?}", body.len(), &body[..body.len().min(64)]);
+            (Some(SessionEvent::Malformed { opcode, size: body.len() }), Vec::new(), None)
+        };
+        let in_world = matches!(self.state, SessionState::Entering | SessionState::InWorld);
+        let world = |event: wire::Result<WorldEvent>| match event {
+            Ok(event) => (Some(SessionEvent::World(event)), Vec::new(), None),
+            Err(why) => malformed(why),
+        };
+        Some(match opcode {
+            OP_KEY_PACKET if self.state == SessionState::AwaitingKey => {
+                if il::key_packet_is_protocol_refusal(body) {
+                    return Some((Some(SessionEvent::Refused(PROTOCOL_MISMATCH.into())), vec![l2_net::game::packets::logout()], None));
+                }
+                match (GameCrypt::from_key_packet_interlude(body), &self.auth) {
+                    (Ok(crypt), Some(auth)) => {
+                        self.state = SessionState::AwaitingCharacters;
+                        (None, vec![auth_login(&self.account, auth)], Some(crypt))
+                    }
+                    (Err(_), _) => (Some(SessionEvent::Refused(format!("pacote {opcode:#04x} malformado"))), Vec::new(), None),
+                    (Ok(_), None) => (Some(SessionEvent::Unknown { opcode, size: body.len() }), Vec::new(), None),
+                }
+            }
+            OP_RESTART_RESPONSE => match il::read_restart_response(body) {
+                Ok(response) => {
+                    // A refused restart (in combat, enchanting, trading) leaves the character in the world.
+                    if response.result != 0 {
+                        self.state = SessionState::AwaitingCharacters;
+                    }
+                    (Some(SessionEvent::RestartResponse(response)), Vec::new(), None)
+                }
+                Err(why) => malformed(why),
+            },
+            OP_CHAR_SELECT_INFO => match il::read_char_select_info(body) {
+                Ok(characters) => {
+                    self.state = SessionState::Selecting;
+                    (Some(SessionEvent::Characters(characters)), Vec::new(), None)
+                }
+                Err(why) => malformed(why),
+            },
+            OP_CHAR_SELECTED => (Some(SessionEvent::Selected), vec![il::enter_world()], None),
+            OP_USER_INFO if in_world => match il::read_user_info(body) {
+                Ok(head) => {
+                    let out = if self.state == SessionState::Entering { vec![request_skill_list()] } else { Vec::new() };
+                    self.state = SessionState::InWorld;
+                    (Some(SessionEvent::UserInfo(Box::new(head))), out, None)
+                }
+                Err(why) => malformed(why),
+            },
+            l2_net::game::packets::OP_CHAR_INFO if in_world => world(il::read_char_info(body).map(|v| WorldEvent::CharInfo(Box::new(v)))),
+            l2_net::game::packets::OP_CONFIRM_DLG if in_world => match il::read_confirm_dlg(body) {
+                Ok((message, requester)) => (Some(SessionEvent::World(WorldEvent::ConfirmDlg(message, requester))), Vec::new(), None),
+                Err(why) => malformed(why),
+            },
+            OP_OBSERVER_START if in_world => world(il::read_observer_start(body).map(WorldEvent::ObserverStart)),
+            l2_net::game::packets::OP_GM_VIEW_SKILL_INFO if in_world => world(il::read_gm_view_skill_info(body).map(WorldEvent::GmViewSkillInfo)),
+            l2_net::game::packets::OP_GM_VIEW_CHARACTER_INFO if in_world => {
+                world(il::read_gm_view_character_info(body).map(|info| WorldEvent::GmViewCharacterInfo(Box::new(info))))
+            }
+            l2_net::game::packets::OP_GM_VIEW_ITEM_LIST if in_world => world(il::read_gm_view_item_list(body).map(WorldEvent::GmViewItemList)),
+            l2_net::game::packets::OP_SYSTEM_MESSAGE if in_world => world(il::read_system_message(body).map(WorldEvent::SystemMessage)),
+            l2_net::game::packets::OP_PET_INFO if in_world => world(il::read_pet_info(body).map(|v| WorldEvent::PetInfo(Box::new(v)))),
+            l2_net::game::packets::OP_PET_STATUS_UPDATE if in_world => world(il::read_pet_status_update(body).map(WorldEvent::PetStatusUpdate)),
+            l2_net::game::packets::OP_ITEM_LIST if in_world => world(il::read_item_list(body).map(WorldEvent::ItemList)),
+            l2_net::game::packets::OP_INVENTORY_UPDATE if in_world => world(il::read_inventory_update(body).map(WorldEvent::InventoryUpdate)),
+            l2_net::game::packets::OP_SKILL_LIST if in_world => world(il::read_skill_list(body).map(WorldEvent::SkillList)),
+            l2_net::game::packets::OP_SHORT_CUT_INIT if in_world => world(il::read_short_cut_init(body).map(WorldEvent::ShortCutInit)),
+            l2_net::game::packets::OP_SHORT_CUT_REGISTER if in_world => world(il::read_short_cut_register(body).map(WorldEvent::ShortCutRegister)),
+            l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_CURSED_WEAPON_LIST) => {
+                world(il::read_ex_cursed_weapon_list(body).map(WorldEvent::CursedWeaponList))
+            }
+            l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_CURSED_WEAPON_LOCATION) => {
+                world(il::read_ex_cursed_weapon_location(body).map(WorldEvent::CursedWeaponLocation))
+            }
+            _ => return None,
+        })
+    }
+
     pub fn on_body(&mut self, body: &[u8]) -> (Option<SessionEvent>, Vec<Vec<u8>>, Option<GameCrypt>) {
         if self.high_five {
             return self.on_body_high_five(body);
@@ -284,6 +379,11 @@ impl Session {
             Some(op) => *op,
             None => return (Some(SessionEvent::Unknown { opcode: 0, size: 0 }), Vec::new(), None),
         };
+        if self.interlude
+            && let Some(result) = self.on_body_interlude(opcode, body)
+        {
+            return result;
+        }
         match opcode {
             OP_KEY_PACKET => match GameCrypt::from_key_packet(body) {
                 Ok(crypt) => match &self.auth {
@@ -319,7 +419,10 @@ impl Session {
             },
             OP_RESTART_RESPONSE => match read_restart_response(body) {
                 Ok(response) => {
-                    self.state = SessionState::AwaitingCharacters;
+                    // a refused restart leaves the character in the world
+                    if response.result != 0 {
+                        self.state = SessionState::AwaitingCharacters;
+                    }
                     (Some(SessionEvent::RestartResponse(response)), Vec::new(), None)
                 }
                 Err(_) => (Some(SessionEvent::Malformed { opcode, size: body.len() }), Vec::new(), None),
@@ -567,7 +670,7 @@ pub fn decode_world(body: &[u8]) -> Option<wire::Result<WorldEvent>> {
         OP_SET_SUMMON_REMAIN_TIME => read_set_summon_remain_time(body).map(WorldEvent::SetSummonRemainTime),
         OP_DICE => read_dice(body).map(WorldEvent::Dice),
         OP_CHAIR_SIT => read_chair_sit(body).map(WorldEvent::ChairSit),
-        OP_CONFIRM_DLG => read_confirm_dlg(body).map(WorldEvent::ConfirmDlg),
+        OP_CONFIRM_DLG => read_confirm_dlg(body).map(|message| WorldEvent::ConfirmDlg(message, 0)),
         OP_PARTY_SPELLED => read_party_spelled(body).map(WorldEvent::PartySpelled),
         OP_SHORT_BUFF_STATUS_UPDATE => read_short_buff_status_update(body).map(WorldEvent::ShortBuffStatusUpdate),
         OP_SELL_LIST => read_sell_list(body).map(WorldEvent::SellList),
@@ -883,6 +986,18 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_restart_keeps_the_session_in_the_world() {
+        let mut s = in_world();
+        let mut w = Writer::new();
+        w.write_c(OP_RESTART_RESPONSE);
+        w.write_d(0);
+        w.write_s("no");
+        let (event, _, _) = s.on_body(&w.into_bytes());
+        assert!(matches!(event, Some(SessionEvent::RestartResponse(response)) if response.result == 0));
+        assert_eq!(s.state(), SessionState::InWorld);
+    }
+
+    #[test]
     fn restart_response_requires_the_original_d_s_body() {
         let mut s = in_world();
         let mut w = Writer::new();
@@ -898,6 +1013,70 @@ mod tests {
         assert_eq!(s.state(), SessionState::AwaitingCharacters);
     }
 
+    /// Mobius CT0 `CharSelectionInfo`: 64-bit exp, 17 paperdoll slots of each kind, a trailing augmentation word.
+    fn interlude_char_select_info(level: i32, karma: i32, chest: i32) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.write_c(OP_CHAR_SELECT_INFO);
+        w.write_d(1);
+        w.write_s("Elf");
+        w.write_d(0x1000_0001);
+        w.write_s("conta");
+        for v in [0, 0, 0, 1, 1, 25, 1, 100, 200, -300] {
+            w.write_d(v);
+        }
+        w.write_f(500.0);
+        w.write_f(300.0);
+        w.write_d(12345);
+        w.write_q(1_000_000);
+        w.write_d(level);
+        w.write_d(karma);
+        for _ in 0..9 {
+            w.write_d(0);
+        }
+        for _ in 0..2 {
+            for slot in 0..17 {
+                w.write_d(if slot == 10 { chest } else { 0 });
+            }
+        }
+        for v in [1, 2, 3] {
+            w.write_d(v);
+        }
+        w.write_f(900.0);
+        w.write_f(600.0);
+        for v in [0, 25, 1] {
+            w.write_d(v);
+        }
+        w.write_c(0);
+        w.write_d(0);
+        w.into_bytes()
+    }
+
+    #[test]
+    fn interlude_restart_reads_the_bare_result_and_the_interlude_character_list() {
+        let mut s = in_world();
+        s.interlude = true;
+        let (event, _, _) = s.on_body(&[OP_RESTART_RESPONSE, 0, 0, 0, 0]);
+        assert!(matches!(event, Some(SessionEvent::RestartResponse(response)) if response.result == 0));
+        assert_eq!(s.state(), SessionState::InWorld, "a refused restart stays in the world");
+        let (event, out, _) = s.on_body(&[OP_RESTART_RESPONSE, 1, 0, 0, 0]);
+        assert!(matches!(event, Some(SessionEvent::RestartResponse(response)) if response.result == 1));
+        assert!(out.is_empty());
+        assert_eq!(s.state(), SessionState::AwaitingCharacters);
+        let (event, _, _) = s.on_body(&interlude_char_select_info(76, 0, 2407));
+        let Some(SessionEvent::Characters(list)) = event else { panic!("esperava a lista, veio {event:?}") };
+        assert_eq!((list[0].level, list[0].karma, list[0].paperdoll_items[10]), (76, 0, 2407));
+        assert_eq!(s.state(), SessionState::Selecting);
+    }
+
+    #[test]
+    fn interlude_character_list_is_read_as_interlude_even_while_the_session_thinks_it_is_in_the_world() {
+        let mut s = in_world();
+        s.interlude = true;
+        let (event, _, _) = s.on_body(&interlude_char_select_info(76, 0, 2407));
+        let Some(SessionEvent::Characters(list)) = event else { panic!("esperava a lista, veio {event:?}") };
+        assert_eq!((list[0].level, list[0].karma, list[0].paperdoll_items[10]), (76, 0, 2407));
+    }
+
     fn ds(op: u8, values: &[i32]) -> Vec<u8> {
         let mut w = Writer::new();
         w.write_c(op);
@@ -905,6 +1084,26 @@ mod tests {
             w.write_d(*v);
         }
         w.into_bytes()
+    }
+
+    #[test]
+    fn a_replay_reads_the_packets_of_its_chronicle() {
+        use l2_dat::Chronicle;
+        let mut w = Writer::new();
+        w.write_c(l2_net::game::packets::OP_SYSTEM_MESSAGE);
+        for v in [95, 1, 6] {
+            w.write_d(v);
+        }
+        w.write_q(7);
+        let body = w.into_bytes();
+        let args = |chronicle| match Session::replaying(chronicle).on_body(&body).0 {
+            Some(SessionEvent::World(WorldEvent::SystemMessage(message))) => message.args,
+            _ => Vec::new(),
+        };
+        let long_number = [l2_net::game::SystemMessageArg::Number(7)];
+        assert_eq!(args(Chronicle::Interlude), long_number);
+        assert_ne!(args(Chronicle::C4), long_number);
+        assert!(Session::replaying(Chronicle::HighFive).is_high_five());
     }
 
     #[test]

@@ -110,10 +110,13 @@ fn without_source(catalog: &mut Catalog, path: &str, class: &str) -> bool {
         .unwrap_or(false)
 }
 
-const MATERIAL_CLASSES: [&str; 15] = [
+const MATERIAL_CLASSES: [&str; 18] = [
     "Shader", "Combiner", "FinalBlend", "ColorModifier", "TexPanner", "TexRotator", "TexScaler", "TexOscillator",
     "TexEnvMap", "Cubemap", "VertexColor", "ConstantColor", "TexPannerTriggered", "TexOscillatorTriggered", "TexMatrix",
+    "GlowModifier", "TexCoordSource", "FadeColor",
 ];
+
+const UNTEXTURED_CLASSES: [&str; 3] = ["VertexColor", "ConstantColor", "FadeColor"];
 
 #[test]
 #[ignore]
@@ -157,7 +160,16 @@ fn every_texture_and_material_object_of_every_package_resolves() {
                     None => Some("material não resolvido".to_owned()),
                     Some(material) => {
                         let paths: Vec<String> = material.texture_paths().into_iter().map(str::to_owned).collect();
-                        paths.iter().find_map(|inner| texture_cause(client.catalog(), inner))
+                        // an unknown inner node comes out as an untextured material instead of `None`; editor leftovers
+                        // with no source at all are skipped
+                        if paths.is_empty()
+                            && !UNTEXTURED_CLASSES.iter().any(|c| c.eq_ignore_ascii_case(&class))
+                            && !without_source(client.catalog(), &object, &class)
+                        {
+                            Some("material sem textura".to_owned())
+                        } else {
+                            paths.iter().find_map(|inner| texture_cause(client.catalog(), inner))
+                        }
                     }
                 }
             };

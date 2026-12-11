@@ -24,6 +24,11 @@ pub const MAP_SUN: &str = "L2UI_CH3.Minimap.Map_Sun";
 pub const BTN_NORMAL: &str = "L2UI_CH3.Button.Btn1_Normal";
 pub const BTN_DOWN: &str = "L2UI_CH3.Button.Btn1_NormalOn";
 pub const WORLD_MAP_PREFIX: &str = "L2Font-e.Minimap.ch4_worldmap";
+pub const WORLD_MAP_PREFIX_INTERLUDE: &str = "L2Font-e.Minimap.int_worldmap";
+
+pub fn world_map_prefix() -> &'static str {
+    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { WORLD_MAP_PREFIX_INTERLUDE } else { WORLD_MAP_PREFIX }
+}
 pub const COVER_RECT: Rect = Rect::new(3, 21, 328, 328);
 pub const VIEW: i32 = 0x148;
 pub const TILE_TEXTURE: i32 = 0x400;
@@ -63,6 +68,69 @@ pub const BUTTON_Y: i32 = 355;
 pub const BUTTON_XS: [i32; 3] = [89, 169, 249];
 pub const BUTTON_SYSSTRINGS: [u32; 3] = [1223, 886, 887];
 
+/// Layout of `MinimapWnd` in interface.xdat.
+pub const INTERLUDE_SIZE: (i32, i32) = (334, 413);
+pub const INTERLUDE_COVER: Rect = Rect::new(3, 51, 328, 328);
+pub const INTERLUDE_BUTTONS: [(MinimapButton, Rect); 6] = [
+    (MinimapButton::CurrentLoc, Rect::new(10, 385, 76, 23)),
+    (MinimapButton::PartyMember, Rect::new(90, 385, 76, 23)),
+    (MinimapButton::TargetLoc, Rect::new(170, 385, 76, 23)),
+    (MinimapButton::Enlarge, Rect::new(250, 385, 76, 23)),
+    (MinimapButton::Find, Rect::new(193, 25, 47, 21)),
+    (MinimapButton::WorldInfo, Rect::new(254, 25, 76, 23)),
+];
+pub const CURSED_COMBO_RECT: Rect = Rect::new(6, 27, 180, 19);
+pub const TOP_SHADOW: &str = "L2UI_CH3.FrameCtrl.Bar_Shadow";
+pub const TOP_SHADOW_HEIGHT: i32 = 16;
+pub const SMALL_BTN_NORMAL: &str = "L2UI_CH3.Button.SmallButton1";
+pub const SMALL_BTN_DOWN: &str = "L2UI_CH3.Button.SmallButton1_down";
+/// Enlarge Map, Find, World Info, the first line of the cursed weapon list and Minimize.
+pub const INTERLUDE_SYSSTRINGS: [u32; 5] = [1474, 1462, 1461, 1463, 1475];
+
+/// The cursed weapons `MinimapWnd` of interface.u marks.
+pub const ZARICHE_ID: i32 = 8190;
+pub const AKAMANAH_ID: i32 = 8689;
+pub const CURSED_ICON_BOTH: &str = "L2UI_CH3.MiniMap.cursedmapicon00";
+pub const CURSED_ICON_ZARICHE: &str = "L2UI_CH3.MiniMap.cursedmapicon01";
+pub const CURSED_ICON_AKAMANAH: &str = "L2UI_CH3.MiniMap.cursedmapicon02";
+/// The icon of a weapon lying on the ground is the wielded one's name with this suffix.
+pub const CURSED_ICON_DROP_SUFFIX: &str = "_drop";
+pub const CURSED_ICON_SIZE: i32 = 32;
+/// A banner over a faint square in the top 72 rows, the rest empty.
+pub const CURSED_ICON_TEXTURE: (i32, i32) = (64, 128);
+/// `DrawGridIcon` in `MinimapWnd.OnEvent`: with the texture hung by the middle of its top 64x64, the middle of the
+/// square (30, 43) lands on the weapon's spot.
+pub const CURSED_ICON_OFFSET: (i32, i32) = (0, -12);
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CursedMark {
+    pub item_id: i32,
+    pub world: (i32, i32, i32),
+    pub dropped: bool,
+}
+
+/// `MinimapWnd_Expand`: its controls hang from the right and bottom edges.
+pub const EXPAND_BACK: &str = "L2UI_CH3.Minimap.MapWnd_back_max";
+pub const EXPAND_SIDE: i32 = 6;
+pub const EXPAND_TOP: i32 = 51;
+pub const EXPAND_BOTTOM: i32 = 37;
+pub const EXPAND_SCREEN_MARGIN: i32 = 60;
+
+pub fn expanded_size(viewport: (i32, i32)) -> (i32, i32) {
+    let (map_w, map_h) = map_size(0);
+    let h = (viewport.1 - EXPAND_SCREEN_MARGIN).clamp(INTERLUDE_SIZE.1, map_h + EXPAND_TOP + EXPAND_BOTTOM);
+    let w = (viewport.0 - EXPAND_SCREEN_MARGIN).min(h).clamp(INTERLUDE_SIZE.0, map_w + 2 * EXPAND_SIDE);
+    (w, h)
+}
+
+pub fn interlude() -> bool {
+    l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude)
+}
+
+pub fn window_size(interlude: bool) -> (i32, i32) {
+    if interlude { INTERLUDE_SIZE } else { MINIMAP_SIZE }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MinimapButton {
     PartyMember,
@@ -70,6 +138,9 @@ pub enum MinimapButton {
     CurrentLoc,
     ZoomIn(usize),
     ZoomOut,
+    Enlarge,
+    Find,
+    WorldInfo,
 }
 
 pub const BUTTONS: [MinimapButton; 3] = [MinimapButton::PartyMember, MinimapButton::TargetLoc, MinimapButton::CurrentLoc];
@@ -77,6 +148,9 @@ pub const BUTTONS: [MinimapButton; 3] = [MinimapButton::PartyMember, MinimapButt
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MinimapHit {
     Close,
+    Minimize,
+    Combo,
+    ComboItem(usize),
     Title,
     Button(MinimapButton),
     Cover,
@@ -141,6 +215,18 @@ pub fn zone_map(zone_id: i32) -> usize {
     }
 }
 
+/// A map of the client's `zonename` table. A zone the fixed tables above know keeps the Chronicle 4 numbers; the
+/// table only adds the maps they are silent about (Schuttgart and the dungeons).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableMap {
+    pub zone: i32,
+    pub texture: String,
+    pub origin: (i32, i32),
+    pub size: (i32, i32),
+    pub scale: f32,
+    pub world_spot: (i32, i32),
+}
+
 pub fn map_size(map: usize) -> (i32, i32) {
     (MAP_WIDTHS.get(map).copied().unwrap_or(0), MAP_HEIGHTS.get(map).copied().unwrap_or(0))
 }
@@ -174,17 +260,25 @@ pub fn player_pos(map: usize, x: i32, y: i32, z: i32) -> (i32, i32) {
 }
 
 pub fn scroll_for(map: usize, pos: (i32, i32)) -> (i32, i32) {
-    let (width, height) = map_size(map);
-    let axis = |v: i32, size: i32| {
-        if v < 0xa4 {
+    scroll_in(map, pos, (VIEW, VIEW))
+}
+
+pub fn scroll_in_size(size: (i32, i32), pos: (i32, i32), view: (i32, i32)) -> (i32, i32) {
+    let axis = |v: i32, size: i32, view: i32| {
+        let half = view / 2;
+        if v < half {
             0
-        } else if v > size - 0xa4 {
-            size - VIEW
+        } else if v > size - view + half {
+            (size - view).max(0)
         } else {
-            v - 0xa4
+            v - half
         }
     };
-    (axis(pos.0, width), axis(pos.1, height))
+    (axis(pos.0, size.0, view.0), axis(pos.1, size.1, view.1))
+}
+
+pub fn scroll_in(map: usize, pos: (i32, i32), view: (i32, i32)) -> (i32, i32) {
+    scroll_in_size(map_size(map), pos, view)
 }
 
 pub fn grid_step() -> i32 {
@@ -204,21 +298,18 @@ pub fn scroll_centered_on(map: (i32, i32)) -> (i32, i32) {
 }
 
 pub fn tile_placement(col: i32, row: i32, scroll: (i32, i32)) -> Option<(Rect, (i32, i32))> {
-    let axis = |index: i32, scroll: i32| -> Option<(i32, i32, i32)> {
-        let start = index * TILE_TEXTURE;
-        if scroll >= start && scroll < start + TILE_TEXTURE {
-            let u = scroll - start;
-            Some((0, (TILE_TEXTURE - u).min(VIEW), u))
-        } else if scroll >= start - TILE_TEXTURE && scroll < start {
-            let size = scroll - start + VIEW;
-            Some((VIEW - size, size, 0))
-        } else {
-            None
-        }
+    tile_placement_in(col, row, scroll, (VIEW, VIEW))
+}
+
+pub fn tile_placement_in(col: i32, row: i32, scroll: (i32, i32), view: (i32, i32)) -> Option<(Rect, (i32, i32))> {
+    let axis = |index: i32, scroll: i32, view: i32| -> Option<(i32, i32, i32)> {
+        let at = index * TILE_TEXTURE - scroll;
+        let (from, to) = (at.max(0), (at + TILE_TEXTURE).min(view));
+        (to > from).then_some((from, to - from, from - at))
     };
-    let (dx, w, u) = axis(col, scroll.0)?;
-    let (dy, h, v) = axis(row, scroll.1)?;
-    (w > 0 && h > 0).then_some((Rect::new(dx, dy, w, h), (u, v)))
+    let (dx, w, u) = axis(col, scroll.0, view.0)?;
+    let (dy, h, v) = axis(row, scroll.1, view.1)?;
+    Some((Rect::new(dx, dy, w, h), (u, v)))
 }
 
 pub fn compass_rotation(yaw: i32) -> f32 {
@@ -226,7 +317,11 @@ pub fn compass_rotation(yaw: i32) -> f32 {
 }
 
 pub fn marker_visible(px: i32, py: i32) -> bool {
-    px > MARKER_MARGIN - 1 && px <= VIEW - MARKER_MARGIN && py > MARKER_MARGIN - 1 && py < VIEW - MARKER_MARGIN
+    marker_visible_in(px, py, (VIEW, VIEW))
+}
+
+pub fn marker_visible_in(px: i32, py: i32, view: (i32, i32)) -> bool {
+    px > MARKER_MARGIN - 1 && px <= view.0 - MARKER_MARGIN && py > MARKER_MARGIN - 1 && py < view.1 - MARKER_MARGIN
 }
 
 pub fn clock_text(hour: f32) -> (String, bool) {
@@ -301,6 +396,15 @@ pub struct MinimapView {
     pub player_hover: bool,
     pub party_hover: Option<usize>,
     pub player_name: String,
+    pub interlude: bool,
+    pub interlude_labels: [String; 5],
+    pub expanded: Option<(i32, i32)>,
+    pub cursed: Vec<(i32, String)>,
+    pub cursed_selected: usize,
+    pub cursed_open: bool,
+    pub cursed_hover: Option<usize>,
+    pub cursed_marks: Vec<CursedMark>,
+    pub table: Vec<TableMap>,
 }
 
 impl MinimapView {
@@ -312,33 +416,234 @@ impl MinimapView {
             position_label: text(POSITION_SYSSTRING),
             quest_status_label: text(QUEST_STATUS_SYSSTRING),
             period_labels: QUEST_PERIOD_SYSSTRINGS.map(text),
+            interlude: interlude(),
+            interlude_labels: INTERLUDE_SYSSTRINGS.map(text),
             ..Default::default()
         }
     }
 
+    pub fn size(&self) -> (i32, i32) {
+        self.expanded.unwrap_or(window_size(self.interlude))
+    }
+
+    pub fn cover(&self) -> Rect {
+        if let Some((w, h)) = self.expanded {
+            let full = Rect::new(EXPAND_SIDE, EXPAND_TOP, w - 2 * EXPAND_SIDE, h - EXPAND_TOP - EXPAND_BOTTOM);
+            let (map_w, map_h) = self.map_size();
+            if self.map == 0 || map_w <= 0 || map_h <= 0 {
+                return full;
+            }
+            let (vw, vh) = (full.w.min(map_w), full.h.min(map_h));
+            Rect::new(full.x + (full.w - vw) / 2, full.y + (full.h - vh) / 2, vw, vh)
+        } else if self.interlude {
+            INTERLUDE_COVER
+        } else {
+            COVER_RECT
+        }
+    }
+
+    pub fn view(&self) -> (i32, i32) {
+        let cover = self.cover();
+        (cover.w, cover.h)
+    }
+
+    pub fn close_rect(&self) -> Rect {
+        Rect::new(self.size().0 - crate::frame::CLOSE_INSET, crate::frame::BUTTON_Y, crate::frame::BUTTON_SIZE, crate::frame::BUTTON_SIZE)
+    }
+
+    pub fn minimize_rect(&self) -> Option<Rect> {
+        (self.interlude && self.expanded.is_none())
+            .then(|| Rect::new(self.size().0 - crate::frame::MINI_INSET, crate::frame::BUTTON_Y, crate::frame::BUTTON_SIZE, crate::frame::BUTTON_SIZE))
+    }
+
+    pub fn grip_rect(&self) -> Rect {
+        Rect::new(0, 0, self.size().0, TITLE_HEIGHT)
+    }
+
+    pub fn zoom_out_rect(&self) -> Rect {
+        let (vw, vh) = self.view();
+        Rect::new(vw - (VIEW - ZOOM_OUT_RECT.x), vh - (VIEW - ZOOM_OUT_RECT.y), ZOOM_OUT_RECT.w, ZOOM_OUT_RECT.h)
+    }
+
+    pub fn cursed_lines(&self) -> Vec<&str> {
+        std::iter::once(self.interlude_labels[3].as_str()).chain(self.cursed.iter().map(|(_, name)| name.as_str())).collect()
+    }
+
+    pub fn cursed_choice(&self) -> Option<i32> {
+        self.cursed_selected.checked_sub(1).and_then(|index| self.cursed.get(index)).map(|(id, _)| *id)
+    }
+
+    pub fn cursed_line_rect(&self, line: usize) -> Rect {
+        let combo = self.cursed_combo_rect();
+        Rect::new(combo.x, combo.y + combo.h + crate::combo::ROW_HEIGHT * line as i32, combo.w, crate::combo::ROW_HEIGHT)
+    }
+
+    fn cursed_line_at(&self, x: i32, y: i32) -> Option<usize> {
+        if !self.cursed_open {
+            return None;
+        }
+        (0..self.cursed_lines().len()).find(|line| self.cursed_line_rect(*line).contains(x, y))
+    }
+
+    pub fn toggle_cursed_list(&mut self) {
+        self.cursed_open = !self.cursed_open;
+        self.cursed_hover = None;
+    }
+
+    pub fn choose_cursed(&mut self, line: usize) {
+        if line < self.cursed_lines().len() {
+            self.cursed_selected = line;
+        }
+        self.cursed_open = false;
+        self.cursed_hover = None;
+    }
+
+    pub fn set_cursed(&mut self, weapons: Vec<(i32, String)>) {
+        if self.cursed != weapons {
+            self.cursed = weapons;
+            self.cursed_selected = 0;
+        }
+    }
+
+    pub fn cursed_target(&self) -> Option<(i32, i32, i32)> {
+        let choice = self.cursed_choice();
+        self.cursed_marks.iter().find(|mark| choice.is_none_or(|id| id == mark.item_id)).map(|mark| mark.world)
+    }
+
+    fn paint_cursed_marks(&self, list: &mut DrawList, cx: i32, cy: i32) {
+        let start = list.quads.len();
+        let half = CURSED_ICON_SIZE / 2;
+        let spots: Vec<((i32, bool), (i32, i32))> = self
+            .cursed_marks
+            .iter()
+            .map(|mark| {
+                let (mx, my) = self.marker_pos(mark.world.0, mark.world.1);
+                ((mark.item_id, mark.dropped), (mx - self.scroll.0, my - self.scroll.1))
+            })
+            .collect();
+        let (width, height) = CURSED_ICON_TEXTURE;
+        for (index, ((item_id, dropped), (px, py))) in spots.iter().enumerate() {
+            let shared = spots.iter().enumerate().any(|(other, (_, (ox, oy)))| other != index && (ox - px).abs() < half && (oy - py).abs() < half);
+            if shared && index > 0 {
+                continue;
+            }
+            let texture = match (shared, *item_id) {
+                (true, _) => CURSED_ICON_BOTH,
+                (false, AKAMANAH_ID) => CURSED_ICON_AKAMANAH,
+                _ => CURSED_ICON_ZARICHE,
+            };
+            let texture = if *dropped && !shared { format!("{texture}{CURSED_ICON_DROP_SUFFIX}") } else { texture.to_string() };
+            let x = cx + px - width / 2 + CURSED_ICON_OFFSET.0;
+            let y = cy + py - width / 2 + CURSED_ICON_OFFSET.1;
+            list.draw_texture(x, y, width, height, 0, 0, width, height, &texture, 1.0);
+        }
+        list.clip_from(start, Rect::new(cx, cy, self.view().0, self.view().1));
+    }
+
+    fn paint_cursed_list(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont) {
+        if !self.cursed_open {
+            return;
+        }
+        let text_height = font.line_height as i32;
+        for (line, text) in self.cursed_lines().into_iter().enumerate() {
+            let row = self.cursed_line_rect(line);
+            let (rx, ry) = (x + row.x, y + row.y);
+            // the row art is see-through, so the list needs a solid back over the map
+            list.draw_fill(rx, ry, row.w, row.h, Argb(0xFF000000));
+            for (dx, width, texture) in [(0, 8, crate::combo::NORMAL[0]), (8, row.w - 16, crate::combo::NORMAL[1]), (row.w - 8, 8, crate::combo::NORMAL[2])] {
+                list.draw_texture(rx + dx, ry, width, row.h, 0, 0, 8, crate::combo::ROW_HEIGHT, texture, 1.0);
+            }
+            if self.cursed_hover == Some(line) {
+                list.draw_texture(rx + 1, ry, row.w - 32, 16, 0, 0, 16, 13, crate::combo::SELECT, 1.0);
+                list.draw_texture(rx + row.w - 31, ry, 32, 16, 0, 0, 32, 13, crate::combo::SELECT_END, 1.0);
+            }
+            list.draw_text(rx + crate::combo::INDENT, ry + row.h / 2 - text_height / 2, TEXT_COLOR, text, font);
+        }
+    }
+
+    pub fn cursed_combo_rect(&self) -> Rect {
+        match self.expanded {
+            Some((w, _)) => Rect::new(w - 61 - CURSED_COMBO_RECT.w, 26, CURSED_COMBO_RECT.w, CURSED_COMBO_RECT.h),
+            None => CURSED_COMBO_RECT,
+        }
+    }
+
+    pub fn set_expanded(&mut self, size: Option<(i32, i32)>) {
+        let (vw, vh) = self.view();
+        let centre = (self.scroll.0 + vw / 2, self.scroll.1 + vh / 2);
+        self.expanded = size;
+        self.drag = None;
+        self.scroll = self.scroll_in(centre, self.view());
+    }
+
+    pub fn buttons(&self) -> Vec<(MinimapButton, Rect)> {
+        if let Some((w, h)) = self.expanded {
+            let y = h - 7 - 23;
+            vec![
+                (MinimapButton::CurrentLoc, Rect::new(w - 246 - 76, y, 76, 23)),
+                (MinimapButton::PartyMember, Rect::new(w - 166 - 76, y, 76, 23)),
+                (MinimapButton::TargetLoc, Rect::new(w - 86 - 76, y, 76, 23)),
+                (MinimapButton::Enlarge, Rect::new(w - 6 - 76, y, 76, 23)),
+                (MinimapButton::Find, Rect::new(w - 8 - 47, 25, 47, 21)),
+            ]
+        } else if self.interlude {
+            INTERLUDE_BUTTONS.to_vec()
+        } else {
+            BUTTONS.iter().enumerate().map(|(i, button)| (*button, button_rect(i))).collect()
+        }
+    }
+
+    fn label(&self, button: MinimapButton) -> &str {
+        match button {
+            MinimapButton::PartyMember => &self.labels[0],
+            MinimapButton::TargetLoc => &self.labels[1],
+            MinimapButton::CurrentLoc => &self.labels[2],
+            MinimapButton::Enlarge => &self.interlude_labels[if self.expanded.is_some() { 4 } else { 0 }],
+            MinimapButton::Find => &self.interlude_labels[1],
+            MinimapButton::WorldInfo => &self.interlude_labels[2],
+            MinimapButton::ZoomIn(_) | MinimapButton::ZoomOut => "",
+        }
+    }
+
     pub fn hit(&self, x: i32, y: i32) -> Option<MinimapHit> {
-        let (w, h) = MINIMAP_SIZE;
+        let (w, h) = self.size();
         if !Rect::new(0, 0, w, h).contains(x, y) {
             return None;
         }
-        if close_button().contains(x, y) {
+        if self.close_rect().contains(x, y) {
             return Some(MinimapHit::Close);
+        }
+        if self.minimize_rect().is_some_and(|rect| rect.contains(x, y)) {
+            return Some(MinimapHit::Minimize);
+        }
+        if self.interlude {
+            if let Some(line) = self.cursed_line_at(x, y) {
+                return Some(MinimapHit::ComboItem(line));
+            }
+            if self.cursed_combo_rect().contains(x, y) {
+                return Some(MinimapHit::Combo);
+            }
         }
         if y < TITLE_HEIGHT {
             return Some(MinimapHit::Title);
         }
-        for (i, button) in BUTTONS.iter().enumerate() {
-            if button_rect(i).contains(x, y) {
-                return Some(MinimapHit::Button(*button));
+        for (button, rect) in self.buttons() {
+            if rect.contains(x, y) {
+                return Some(MinimapHit::Button(button));
             }
         }
-        if COVER_RECT.contains(x, y) {
-            let (lx, ly) = (x - COVER_RECT.x, y - COVER_RECT.y);
+        if self.cover().contains(x, y) {
+            let (lx, ly) = (x - self.cover().x, y - self.cover().y);
             if self.map == 0 {
-                if let Some(index) = (0..ZOOM_IN_SPOTS.len()).find(|index| self.zoom_in_rect(*index).contains(lx, ly)) {
+                let rects: Vec<Rect> = self
+                    .zoom_spots()
+                    .iter()
+                    .map(|(sx, sy)| Rect::new(sx - self.scroll.0, sy - self.scroll.1, ZOOM_BUTTON_SIZE, ZOOM_BUTTON_SIZE))
+                    .collect();
+                if let Some(index) = rects.iter().position(|rect| rect.contains(lx, ly)) {
                     return Some(MinimapHit::Button(MinimapButton::ZoomIn(index)));
                 }
-            } else if ZOOM_OUT_RECT.contains(lx, ly) {
+            } else if self.zoom_out_rect().contains(lx, ly) {
                 return Some(MinimapHit::Button(MinimapButton::ZoomOut));
             }
             return Some(MinimapHit::Cover);
@@ -347,12 +652,12 @@ impl MinimapView {
     }
 
     pub fn quest_point(&self) -> Option<(i32, i32)> {
-        self.quest_target.as_ref().map(|mark| marker_pos(self.map, mark.world.0, mark.world.1))
+        self.quest_target.as_ref().map(|mark| self.marker_pos(mark.world.0, mark.world.1))
     }
 
     pub fn press_map(&mut self, x: i32, y: i32) -> bool {
-        let (mx, my) = (x - COVER_RECT.x, y - COVER_RECT.y);
-        if (1..=VIEW).contains(&mx) && (1..=VIEW).contains(&my) {
+        let (mx, my) = (x - self.cover().x, y - self.cover().y);
+        if (1..=self.view().0).contains(&mx) && (1..=self.view().1).contains(&my) {
             self.drag = Some((mx, my));
             return true;
         }
@@ -370,9 +675,9 @@ impl MinimapView {
             if (mark.world.0 == -1 && mark.world.1 == -1) || !mark.in_window {
                 continue;
             }
-            let (mx, my) = marker_pos(self.map, mark.world.0, mark.world.1);
+            let (mx, my) = self.marker_pos(mark.world.0, mark.world.1);
             let (px, py) = (mx - self.scroll.0, my - self.scroll.1);
-            if shown <= MAX_PARTY_MARKS && marker_visible(px, py) {
+            if shown <= MAX_PARTY_MARKS && marker_visible_in(px, py, self.view()) {
                 positions.push((index, (px, py)));
                 shown += 1;
             }
@@ -385,7 +690,7 @@ impl MinimapView {
         let index = self.party_hover.or(self.highlight)?;
         let (_, (px, py)) = positions.into_iter().find(|(i, _)| *i == index)?;
         let name = self.party.get(index)?.name.clone();
-        (!name.is_empty()).then_some((name, (COVER_RECT.x + px, COVER_RECT.y + py)))
+        (!name.is_empty()).then_some((name, (self.cover().x + px, self.cover().y + py)))
     }
 
     fn player_view_pos(&self) -> Option<(i32, i32)> {
@@ -393,27 +698,28 @@ impl MinimapView {
     }
 
     pub fn mouse_move(&mut self, x: i32, y: i32) {
-        let (mx, my) = (x - COVER_RECT.x, y - COVER_RECT.y);
+        let (mx, my) = (x - self.cover().x, y - self.cover().y);
         if let Some((click_x, click_y)) = self.drag
             && mx > 0
-            && mx <= VIEW
+            && mx <= self.view().0
             && my > 0
-            && my <= VIEW
+            && my <= self.view().1
         {
-            let (width, height) = map_size(self.map);
+            let (width, height) = self.map_size();
             let (dx, dy) = (click_x - mx, click_y - my);
-            self.scroll.0 = if dx > 0 { (self.scroll.0 + dx).min(width - VIEW) } else { (self.scroll.0 - dx.abs()).max(0) };
-            self.scroll.1 = if dy > 0 { (self.scroll.1 + dy).min(height - VIEW) } else { (self.scroll.1 - dy.abs()).max(0) };
+            self.scroll.0 = if dx > 0 { (self.scroll.0 + dx).min((width - self.view().0).max(0)) } else { (self.scroll.0 - dx.abs()).max(0) };
+            self.scroll.1 = if dy > 0 { (self.scroll.1 + dy).min((height - self.view().1).max(0)) } else { (self.scroll.1 - dy.abs()).max(0) };
         }
         self.player_hover = self.player_view_pos().is_some_and(|(px, py)| {
-            (MARKER_MARGIN..=VIEW - MARKER_MARGIN).contains(&px)
-                && (MARKER_MARGIN..VIEW - MARKER_MARGIN).contains(&py)
+            (MARKER_MARGIN..=self.view().0 - MARKER_MARGIN).contains(&px)
+                && (MARKER_MARGIN..self.view().1 - MARKER_MARGIN).contains(&py)
                 && (px - 10..=px + 10).contains(&mx)
                 && (py - 10..=py + 10).contains(&my)
         });
         if self.drag.is_some() {
             self.drag = Some((mx, my));
         }
+        self.cursed_hover = self.cursed_line_at(x, y);
         self.party_hover = self
             .party_positions()
             .into_iter()
@@ -421,8 +727,8 @@ impl MinimapView {
             .map(|(index, _)| index);
         self.quest_hover = self.quest_point().is_some_and(|point| {
             let (dx, dy) = (point.0 - self.scroll.0, point.1 - self.scroll.1);
-            (QUEST_MARK_EDGE..=VIEW - QUEST_MARK_EDGE).contains(&dx)
-                && (QUEST_MARK_EDGE..VIEW - QUEST_MARK_EDGE).contains(&dy)
+            (QUEST_MARK_EDGE..=self.view().0 - QUEST_MARK_EDGE).contains(&dx)
+                && (QUEST_MARK_EDGE..self.view().1 - QUEST_MARK_EDGE).contains(&dy)
                 && (dx..=dx + QUEST_MARK_HIT).contains(&mx)
                 && (dy - QUEST_MARK_HIT..=dy).contains(&my)
         });
@@ -430,26 +736,26 @@ impl MinimapView {
 
     pub fn paint_player_tooltip(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont) {
         let (Some((px, py)), true) = (self.player_view_pos(), self.player_hover) else { return };
-        let (cx, cy) = (x + COVER_RECT.x, y + COVER_RECT.y);
+        let (cx, cy) = (x + self.cover().x, y + self.cover().y);
         let width = font.measure(&self.player_name) as i32;
         let height = font.line_height as i32;
         let mut tx = px;
         let mut ty = py + 10;
-        if width + tx + 16 > VIEW - QUEST_TIP_MARGIN {
-            tx = VIEW - QUEST_TIP_MARGIN - 16 - width;
+        if width + tx + 16 > self.view().0 - QUEST_TIP_MARGIN {
+            tx = self.view().0 - QUEST_TIP_MARGIN - 16 - width;
         }
-        if height + ty + 16 > VIEW - QUEST_TIP_MARGIN {
-            ty = VIEW - QUEST_TIP_MARGIN - 16 - height;
+        if height + ty + 16 > self.view().1 - QUEST_TIP_MARGIN {
+            ty = self.view().1 - QUEST_TIP_MARGIN - 16 - height;
         }
         let start = list.quads.len();
         crate::tooltip::paint_frame(list, cx + tx, cy + ty, width + 2 * QUEST_TIP_FRAME, height + 2 * QUEST_TIP_FRAME);
         list.draw_text(cx + tx + QUEST_TIP_FRAME, cy + ty + QUEST_TIP_FRAME, TEXT_COLOR, &self.player_name, font);
-        list.clip_from(start, Rect::new(cx, cy, VIEW, VIEW));
+        list.clip_from(start, Rect::new(cx, cy, self.view().0, self.view().1));
     }
 
     pub fn paint_quest_tooltip(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont) {
         let (Some(mark), Some(point), true) = (self.quest_target.as_ref(), self.quest_point(), self.quest_hover) else { return };
-        let (cx, cy) = (x + COVER_RECT.x, y + COVER_RECT.y);
+        let (cx, cy) = (x + self.cover().x, y + self.cover().y);
         let (bx, by) = (point.0 - self.scroll.0, point.1 - self.scroll.1);
         let line = font.line_height as i32;
         let first = font.measure(&mark.name) as i32;
@@ -458,11 +764,11 @@ impl MinimapView {
         let height = if mark.id > 0 { line * 2 + 2 } else { line + 2 };
         let mut tx = (bx - QUEST_TIP_MARGIN).max(QUEST_TIP_MARGIN);
         let mut ty = if by - QUEST_TIP_MARGIN < QUEST_TIP_MARGIN { QUEST_TIP_MARGIN } else { by + QUEST_TIP_MARGIN };
-        if tx + width + 0x10 > VIEW - QUEST_TIP_MARGIN {
-            tx = VIEW - width - 0x15;
+        if tx + width + 0x10 > self.view().0 - QUEST_TIP_MARGIN {
+            tx = self.view().0 - width - 0x15;
         }
-        if ty + height + 0x10 > VIEW - QUEST_TIP_MARGIN {
-            ty = VIEW - height - 0x15;
+        if ty + height + 0x10 > self.view().1 - QUEST_TIP_MARGIN {
+            ty = self.view().1 - height - 0x15;
         }
         let start = list.quads.len();
         crate::tooltip::paint_frame(list, cx + tx, cy + ty, width + 2 * QUEST_TIP_FRAME, height + 2 * QUEST_TIP_FRAME);
@@ -470,7 +776,7 @@ impl MinimapView {
         if mark.id > 0 {
             list.draw_text(cx + tx + QUEST_TIP_FRAME, cy + ty + 10 + line, TEXT_COLOR, &mark.title, font);
         }
-        list.clip_from(start, Rect::new(cx, cy, VIEW, VIEW));
+        list.clip_from(start, Rect::new(cx, cy, self.view().0, self.view().1));
     }
 
     pub fn tick(&mut self, delta_ms: i32) {
@@ -482,16 +788,97 @@ impl MinimapView {
         }
     }
 
+    pub fn set_table(&mut self, table: Vec<TableMap>) {
+        self.table = table;
+    }
+
+    pub fn map_of_zone(&self, zone_id: i32) -> usize {
+        match zone_map(zone_id) {
+            0 => self
+                .table
+                .iter()
+                .position(|map| map.zone == zone_id)
+                .map_or(0, |index| TOWN_MAP_NAMES.len() + index + 1),
+            map => map,
+        }
+    }
+
+    fn table_map(&self, map: usize) -> Option<&TableMap> {
+        self.table.get(map.checked_sub(TOWN_MAP_NAMES.len() + 1)?)
+    }
+
+    pub fn map_size(&self) -> (i32, i32) {
+        match self.table_map(self.map) {
+            Some(map) => map.size,
+            None => map_size(self.map),
+        }
+    }
+
+    pub fn to_map(&self, x: i32, y: i32) -> (i32, i32) {
+        let Some(map) = self.table_map(self.map) else { return to_map(self.map, x, y) };
+        (
+            (f64::from(x.wrapping_sub(map.origin.0)) * f64::from(map.scale)) as i32,
+            (f64::from(y.wrapping_sub(map.origin.1)) * f64::from(map.scale)) as i32,
+        )
+    }
+
+    pub fn marker_pos(&self, x: i32, y: i32) -> (i32, i32) {
+        if self.table_map(self.map).is_some() {
+            return self.to_map(x, y);
+        }
+        marker_pos(self.map, x, y)
+    }
+
+    pub fn player_pos(&self, x: i32, y: i32, z: i32) -> (i32, i32) {
+        if self.table_map(self.map).is_some() {
+            return self.to_map(x, y);
+        }
+        player_pos(self.map, x, y, z)
+    }
+
+    fn scroll_in(&self, pos: (i32, i32), view: (i32, i32)) -> (i32, i32) {
+        scroll_in_size(self.map_size(), pos, view)
+    }
+
+    pub fn town_texture(&self) -> Option<(String, (i32, i32))> {
+        if self.map == 0 {
+            return None;
+        }
+        match self.table_map(self.map) {
+            Some(map) => Some((format!("{TOWN_MAP_PREFIX}{}", map.texture), map.size)),
+            None => TOWN_MAP_NAMES.get(self.map - 1).map(|name| (format!("{TOWN_MAP_PREFIX}{name}"), map_size(self.map))),
+        }
+    }
+
+    pub fn zoom_spots(&self) -> Vec<(i32, i32)> {
+        let mut spots: Vec<(i32, i32)> = ZOOM_IN_SPOTS.to_vec();
+        spots.extend(self.table.iter().filter(|map| zone_map(map.zone) == 0).map(|map| map.world_spot));
+        spots
+    }
+
+    fn zoom_map(&self, index: usize) -> usize {
+        match index.checked_sub(ZOOM_IN_SPOTS.len()) {
+            None => index + 1,
+            Some(extra) => self
+                .table
+                .iter()
+                .enumerate()
+                .filter(|(_, map)| zone_map(map.zone) == 0)
+                .nth(extra)
+                .map_or(0, |(position, _)| TOWN_MAP_NAMES.len() + position + 1),
+        }
+    }
+
     pub fn center_on(&mut self, map: (i32, i32)) {
-        self.scroll = scroll_for(self.map, map);
+        self.scroll = self.scroll_in(map, self.view());
     }
 
     pub fn show(&mut self, zone_id: i32, player: (i32, i32, i32)) {
-        self.map = zone_map(zone_id);
+        self.map = self.map_of_zone(zone_id);
         self.saved_scroll = (0, 0);
-        let (width, height) = map_size(self.map);
+        let (width, height) = self.map_size();
         if width > 0 && height > 0 {
-            self.center_on(player_pos(self.map, player.0, player.1, player.2));
+            self.center_on(self.player_pos(player.0, player.1, player.2));
         }
     }
 
@@ -506,18 +893,18 @@ impl MinimapView {
             }
             self.map = zone_map_at;
         }
-        let (width, height) = map_size(self.map);
+        let (width, height) = self.map_size();
         if width > 0 && height > 0 {
-            self.center_on(player_pos(self.map, world.0, world.1, world.2));
+            self.center_on(self.player_pos(world.0, world.1, world.2));
         }
     }
 
     pub fn zoom_in(&mut self, index: usize, player: (i32, i32)) {
-        self.map = index + 1;
+        self.map = self.zoom_map(index);
         self.saved_scroll = self.scroll;
-        let (width, height) = map_size(self.map);
-        let (tx, ty) = to_map(self.map, player.0, player.1);
-        self.scroll = if (0..=width).contains(&tx) && (0..=height).contains(&ty) { scroll_for(self.map, (tx, ty)) } else { (0, 0) };
+        let (width, height) = self.map_size();
+        let (tx, ty) = self.to_map(player.0, player.1);
+        self.scroll = if (0..=width).contains(&tx) && (0..=height).contains(&ty) { self.scroll_in((tx, ty), self.view()) } else { (0, 0) };
     }
 
     pub fn zoom_out(&mut self, player: (i32, i32, i32)) {
@@ -530,22 +917,33 @@ impl MinimapView {
     }
 
     pub fn paint(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont, alpha: f32) {
-        let (w, h) = MINIMAP_SIZE;
-        FrameCtrl::titled(&self.title, true).paint(list, x, y, w, h, font, alpha);
-        let (cx, cy) = (x + COVER_RECT.x, y + COVER_RECT.y);
-        list.draw_texture(cx, cy, VIEW, VIEW, 0, 0, VIEW, VIEW, MAP_BACK, alpha);
+        let (w, h) = self.size();
+        let (cx, cy) = (x + self.cover().x, y + self.cover().y);
+        if self.interlude {
+            let enlarged = self.expanded.is_some();
+            FrameCtrl { minimize_button: !enlarged, ..FrameCtrl::titled(&self.title, true) }.paint(list, x, y, w, h, font, alpha);
+            let back = if enlarged { EXPAND_BACK } else { MAP_BACK };
+            list.draw_texture(x, y + TITLE_HEIGHT, w, h - TITLE_HEIGHT, 0, 0, w, h - TITLE_HEIGHT, back, alpha);
+            let lines: Vec<String> = self.cursed_lines().into_iter().map(str::to_string).collect();
+            let mut combo = crate::combo::ComboBox::new(self.cursed_combo_rect(), lines, font.line_height as i32);
+            combo.selected = self.cursed_selected as i32;
+            combo.paint(list, (x, y), font, false, self.cursed_open);
+        } else {
+            FrameCtrl::titled(&self.title, true).paint(list, x, y, w, h, font, alpha);
+            list.draw_texture(cx, cy, VIEW, VIEW, 0, 0, VIEW, VIEW, MAP_BACK, alpha);
+        }
         if self.map == 0 {
             for row in 0..MAP_ROWS {
                 for col in 0..MAP_COLUMNS {
-                    if let Some((rect, (u, v))) = tile_placement(col, row, self.scroll) {
-                        let texture = format!("{WORLD_MAP_PREFIX}{}", 1 + col + row * MAP_COLUMNS);
+                    if let Some((rect, (u, v))) = tile_placement_in(col, row, self.scroll, self.view()) {
+                        let texture = format!("{}{}", world_map_prefix(), 1 + col + row * MAP_COLUMNS);
                         list.draw_texture(cx + rect.x, cy + rect.y, rect.w, rect.h, u, v, rect.w, rect.h, &texture, 1.0);
                     }
                 }
             }
-        } else if let Some(name) = TOWN_MAP_NAMES.get(self.map - 1) {
-            let texture = format!("{TOWN_MAP_PREFIX}{name}");
-            list.draw_texture(cx, cy, VIEW, VIEW, self.scroll.0, self.scroll.1, VIEW, VIEW, &texture, 1.0);
+        } else if let Some((texture, (map_w, map_h))) = self.town_texture() {
+            let (tw, th) = (self.view().0.min(map_w), self.view().1.min(map_h));
+            list.draw_texture(cx, cy, tw, th, self.scroll.0, self.scroll.1, tw, th, &texture, 1.0);
         }
         if self.map == 0 {
             self.paint_grid(list, cx, cy, font);
@@ -555,15 +953,15 @@ impl MinimapView {
         }
         if let Some((mx, my)) = self.player {
             let (px, py) = (mx - self.scroll.0, my - self.scroll.1);
-            if marker_visible(px, py) {
+            if marker_visible_in(px, py, self.view()) {
                 let (ox, oy) = (cx + px - MARKER_SIZE / 2, cy + py - MARKER_SIZE / 2);
                 list.draw_texture_rotated(ox, oy, MARKER_SIZE, MARKER_SIZE, MARKER_SIZE, MARKER_SIZE, MINIMAP_POS, compass_rotation(self.yaw.get()), 1.0);
             }
         }
         for &(wx, wy) in &self.targets {
-            let (mx, my) = marker_pos(self.map, wx, wy);
+            let (mx, my) = self.marker_pos(wx, wy);
             let (px, py) = (mx - self.scroll.0, my - self.scroll.1);
-            if marker_visible(px, py) {
+            if marker_visible_in(px, py, self.view()) {
                 list.draw_texture(cx + px, cy + py, MARKER_SIZE, MARKER_SIZE, 0, 0, MARKER_SIZE, MARKER_SIZE, TARGET_POS, 1.0);
             }
         }
@@ -572,13 +970,23 @@ impl MinimapView {
             list.draw_texture(cx + px, cy + py - QUEST_MARK_RISE, MARKER_SIZE, MARKER_SIZE, 0, 0, MARKER_SIZE, MARKER_SIZE, MAP_ICON_MARK, 1.0);
         }
         self.paint_zoom_buttons(list, cx, cy);
-        let bar = BOTTOM_BAR_RECT;
-        list.draw_texture(cx + bar.x, cy + bar.y, bar.w, bar.h, 0, 0, bar.w, bar.h, MAP_SHADOW, 1.0);
+        self.paint_cursed_marks(list, cx, cy);
+        let (vw, vh) = self.view();
+        if self.interlude && self.expanded.is_none() {
+            list.draw_texture(cx, cy, vw, TOP_SHADOW_HEIGHT, 0, 0, vw, TOP_SHADOW_HEIGHT, TOP_SHADOW, 1.0);
+        }
+        let bar = Rect::new(BOTTOM_BAR_RECT.x, vh - (VIEW - BOTTOM_BAR_RECT.y), vw + (BOTTOM_BAR_RECT.w - VIEW), BOTTOM_BAR_RECT.h);
+        let mut drawn = 0;
+        while drawn < bar.w {
+            let piece = (bar.w - drawn).min(BOTTOM_BAR_RECT.w);
+            list.draw_texture(cx + bar.x + drawn, cy + bar.y, piece, bar.h, 0, 0, piece, bar.h, MAP_SHADOW, 1.0);
+            drawn += piece;
+        }
         let position = format!("{} : {}", self.position_label, self.zone);
-        list.draw_text(cx + BOTTOM_TEXT_X, cy + VIEW - POSITION_TEXT_RISE, TEXT_COLOR, &position, font);
+        list.draw_text(cx + BOTTOM_TEXT_X, cy + vh - POSITION_TEXT_RISE, TEXT_COLOR, &position, font);
         if let Some(label) = usize::try_from(self.period).ok().and_then(|i| self.period_labels.get(i)) {
             let status = format!("{} : {}", self.quest_status_label, label);
-            list.draw_text(cx + BOTTOM_TEXT_X, cy + VIEW - QUEST_TEXT_RISE, TEXT_COLOR, &status, font);
+            list.draw_text(cx + BOTTOM_TEXT_X, cy + vh - QUEST_TEXT_RISE, TEXT_COLOR, &status, font);
         }
         if let Some(hour) = self.hour {
             let (text, sun) = clock_text(hour);
@@ -587,47 +995,46 @@ impl MinimapView {
             list.draw_texture(cx + icon.x, cy + icon.y, icon.w, icon.h, 0, 0, icon.w, icon.h, texture, 1.0);
             list.draw_text(cx + CLOCK_TEXT_POS.0, cy + CLOCK_TEXT_POS.1, TEXT_COLOR, &text, font);
         }
-        for (i, button) in BUTTONS.iter().enumerate() {
-            TextButton::new(button_rect(i), BTN_NORMAL, BTN_DOWN, &self.labels[i]).paint(
-                list,
-                x,
-                y,
-                self.pressed == Some(*button),
-                font,
-            );
+        for (button, rect) in self.buttons() {
+            let (normal, down) = if button == MinimapButton::Find { (SMALL_BTN_NORMAL, SMALL_BTN_DOWN) } else { (BTN_NORMAL, BTN_DOWN) };
+            TextButton::new(rect, normal, down, self.label(button)).paint(list, x, y, self.pressed == Some(button), font);
+        }
+        if self.interlude {
+            self.paint_cursed_list(list, x, y, font);
         }
     }
 
     pub fn zoom_in_rect(&self, index: usize) -> Rect {
-        let (x, y) = ZOOM_IN_SPOTS[index];
+        let Some((x, y)) = self.zoom_spots().get(index).copied() else { return Rect::new(0, 0, 0, 0) };
         Rect::new(x - self.scroll.0, y - self.scroll.1, ZOOM_BUTTON_SIZE, ZOOM_BUTTON_SIZE)
     }
 
     fn paint_zoom_buttons(&self, list: &mut DrawList, cx: i32, cy: i32) {
         let start = list.quads.len();
         if self.map == 0 {
-            for index in 0..ZOOM_IN_SPOTS.len() {
-                let rect = self.zoom_in_rect(index);
+            for (index, (x, y)) in self.zoom_spots().into_iter().enumerate() {
+                let rect = Rect::new(x - self.scroll.0, y - self.scroll.1, ZOOM_BUTTON_SIZE, ZOOM_BUTTON_SIZE);
                 let texture = ZOOM_IN_TEXTURES[usize::from(self.pressed == Some(MinimapButton::ZoomIn(index)))];
                 list.draw_texture(cx + rect.x, cy + rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h, texture, 1.0);
             }
         } else {
-            let rect = ZOOM_OUT_RECT;
+            let rect = self.zoom_out_rect();
             let texture = ZOOM_OUT_TEXTURES[usize::from(self.pressed == Some(MinimapButton::ZoomOut))];
             list.draw_texture(cx + rect.x, cy + rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h, texture, 1.0);
         }
-        list.clip_from(start, Rect::new(cx, cy, VIEW, VIEW));
+        list.clip_from(start, Rect::new(cx, cy, self.view().0, self.view().1));
     }
 
     fn paint_grid(&self, list: &mut DrawList, cx: i32, cy: i32, font: &BitmapFont) {
         let step = grid_step();
+        let (vw, vh) = self.view();
         let line_height = font.line_height as i32;
         let first_x = step - self.scroll.0 % step;
         let first_col = self.scroll.0 / step + GRID_LABEL_BASE;
-        for i in 0..=VIEW / step {
+        for i in 0..=vw / step {
             let (gx, col) = (first_x + i * step, first_col + i);
             // the original leaves the last line to the window's clipping; nothing clips here
-            if gx >= VIEW {
+            if gx >= vw {
                 break;
             }
             if col >= 0 && gx > GRID_LABEL_MIN_X {
@@ -635,13 +1042,13 @@ impl MinimapView {
                 let lw = font.measure(&label) as i32;
                 list.draw_text(cx + gx - lw / 2, cy + 2, TEXT_COLOR, &label, font);
             }
-            list.draw_vline(cx + gx, cy + line_height, VIEW - line_height, GRID_LINE_COLOR);
+            list.draw_vline(cx + gx, cy + line_height, vh - line_height, GRID_LINE_COLOR);
         }
         let first_y = step - self.scroll.1 % step;
         let first_row = self.scroll.1 / step + GRID_LABEL_BASE;
-        for i in 0..=VIEW / step {
+        for i in 0..=vh / step {
             let (gy, row) = (first_y + i * step, first_row + i);
-            if gy >= VIEW {
+            if gy >= vh {
                 break;
             }
             let mut lw = 0;
@@ -652,7 +1059,7 @@ impl MinimapView {
                     list.draw_text(cx, cy + gy - line_height / 2, TEXT_COLOR, &label, font);
                 }
             }
-            list.draw_hline(cx + lw, cy + gy, VIEW - lw, GRID_LINE_COLOR);
+            list.draw_hline(cx + lw, cy + gy, vw - lw, GRID_LINE_COLOR);
         }
     }
 }
@@ -704,6 +1111,110 @@ mod tests {
         assert_eq!(player_map_pos(45000.0, 245000.0, -6000.0), FIXED_SPOT_MAP);
         assert_eq!(player_map_pos(45000.0, 245000.0, -3000.0), world_to_map(45000, 245000));
         assert_eq!(grid_step(), 61);
+    }
+
+    #[test]
+    fn the_interlude_window_has_its_top_row_a_lower_map_and_four_buttons_below() {
+        let mut view = MinimapView::with_sysstrings(|id| Some(format!("s{id}")));
+        view.interlude = true;
+        assert_eq!(view.size(), (334, 413));
+        assert_eq!(view.hit(100, 30), Some(MinimapHit::Combo));
+        assert_eq!(view.hit(190, 30), Some(MinimapHit::Body));
+        assert_eq!(view.hit(200, 30), Some(MinimapButton::Find.into()));
+        assert_eq!(view.hit(260, 30), Some(MinimapButton::WorldInfo.into()));
+        assert_eq!(view.hit(100, 100), Some(MinimapHit::Cover));
+        assert_eq!(view.hit(20, 390), Some(MinimapButton::CurrentLoc.into()));
+        assert_eq!(view.hit(100, 390), Some(MinimapButton::PartyMember.into()));
+        assert_eq!(view.hit(180, 390), Some(MinimapButton::TargetLoc.into()));
+        assert_eq!(view.hit(260, 390), Some(MinimapButton::Enlarge.into()));
+        assert_eq!(view.hit(100, 412), Some(MinimapHit::Body));
+        assert_eq!(view.hit(100, 413), None);
+        assert_eq!(view.hit(334 - 35, 8), Some(MinimapHit::Minimize));
+        assert_eq!(view.hit(334 - 15, 8), Some(MinimapHit::Close));
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font(), 1.0);
+        let back = list.quads.iter().find(|q| q.texture == MAP_BACK).unwrap();
+        assert_eq!((back.y, back.h), (20.0, 393.0));
+        assert!(list.quads.iter().any(|q| q.texture == TOP_SHADOW && q.y == 51.0));
+        assert!(list.quads.iter().any(|q| q.texture == SMALL_BTN_NORMAL && (q.x, q.y) == (193.0, 25.0)));
+        assert_eq!(list.quads.iter().filter(|q| q.texture == BTN_NORMAL).count(), 5);
+    }
+
+    #[test]
+    fn the_enlarged_map_grows_with_the_screen_and_hangs_its_controls_from_the_edges() {
+        assert_eq!(expanded_size((1920, 1080)), (1020, 1020));
+        assert_eq!(expanded_size((800, 600)), (540, 540));
+        assert_eq!(expanded_size((5000, 5000)), (1804 + 12, 2624 + 88));
+        let mut view = MinimapView::with_sysstrings(|id| Some(format!("s{id}")));
+        view.interlude = true;
+        view.scroll = (836, 1836);
+        view.set_expanded(Some((1020, 1020)));
+        assert_eq!(view.view(), (1008, 932));
+        assert_eq!(view.scroll, (836 + 164 - 504, 1836 + 164 - 466));
+        assert_eq!(view.hit(1020 - 40, 1020 - 20), Some(MinimapButton::Enlarge.into()));
+        assert_eq!(view.hit(1020 - 30, 30), Some(MinimapButton::Find.into()));
+        assert_eq!(view.hit(500, 500), Some(MinimapHit::Cover));
+        assert_eq!(view.hit(1020 - 15, 8), Some(MinimapHit::Close));
+        assert_eq!(view.hit(1020 - 35, 8), Some(MinimapHit::Title));
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font(), 1.0);
+        let tiles: Vec<_> = list.quads.iter().filter(|q| q.texture.contains("worldmap")).collect();
+        let area: f32 = tiles.iter().map(|q| q.w * q.h).sum();
+        assert_eq!(area, 1008.0 * 932.0);
+        assert!(list.quads.iter().any(|q| q.texture == EXPAND_BACK));
+        view.set_expanded(None);
+        assert_eq!(view.view(), (328, 328));
+        assert_eq!(view.scroll, (836, 1836));
+        assert_eq!(tile_placement_in(1, 1, (500, 500), (1008, 932)), Some((Rect::new(524, 524, 484, 408), (0, 0))));
+        view.set_expanded(Some((1020, 1020)));
+        view.zoom_in(7, (45_000, 49_000));
+        assert_eq!(view.cover(), Rect::new(6 + (1008 - 633) / 2, 51 + (932 - 675) / 2, 633, 675));
+        assert_eq!(view.scroll, (0, 0));
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font(), 1.0);
+        let shadows: Vec<_> = list.quads.iter().filter(|q| q.texture == MAP_SHADOW).collect();
+        assert_eq!(shadows.iter().map(|q| q.w as i32).collect::<Vec<_>>(), [329, 305]);
+    }
+
+    #[test]
+    fn the_cursed_weapon_combo_lists_the_weapons_and_find_follows_the_choice() {
+        let mut view = MinimapView::with_sysstrings(|id| Some(format!("s{id}")));
+        view.interlude = true;
+        assert_eq!(view.cursed_lines(), ["s1463"]);
+        view.set_cursed(vec![(AKAMANAH_ID, "Blood Sword Akamanah".into()), (ZARICHE_ID, "Demonic Sword Zariche".into())]);
+        assert_eq!(view.cursed_lines(), ["s1463", "Blood Sword Akamanah", "Demonic Sword Zariche"]);
+        assert_eq!(view.hit(100, 30), Some(MinimapHit::Combo));
+        assert_eq!(view.hit(100, 60), Some(MinimapHit::Cover));
+        view.toggle_cursed_list();
+        assert_eq!(view.hit(100, 27 + 19 + 2), Some(MinimapHit::ComboItem(0)));
+        assert_eq!(view.hit(100, 27 + 19 + 17 * 2 + 2), Some(MinimapHit::ComboItem(2)));
+        assert_eq!(view.hit(100, 27 + 19 + 17 * 3 + 2), Some(MinimapHit::Cover));
+        view.mouse_move(100, 27 + 19 + 17 + 2);
+        assert_eq!(view.cursed_hover, Some(1));
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font(), 1.0);
+        assert!(list.quads.iter().any(|q| q.texture == crate::combo::SELECT));
+        view.cursed_marks = vec![
+            CursedMark { item_id: ZARICHE_ID, world: (83_400, 148_000, -3_400), dropped: false },
+            CursedMark { item_id: AKAMANAH_ID, world: (-80_000, 150_000, -3_000), dropped: true },
+        ];
+        assert_eq!(view.cursed_target(), Some((83_400, 148_000, -3_400)));
+        view.choose_cursed(1);
+        assert!(!view.cursed_open);
+        assert_eq!(view.cursed_choice(), Some(AKAMANAH_ID));
+        assert_eq!(view.cursed_target(), Some((-80_000, 150_000, -3_000)));
+        view.cursed_marks.truncate(1);
+        assert_eq!(view.cursed_target(), None);
+        view.scroll = scroll_for(0, marker_pos(0, 83_400, 148_000));
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font(), 1.0);
+        let icons: Vec<_> = list.quads.iter().filter(|q| q.texture == CURSED_ICON_ZARICHE).collect();
+        assert_eq!(icons.len(), 1);
+        assert_eq!((icons[0].w, icons[0].h), (64.0, 128.0));
+        view.cursed_marks[0].dropped = true;
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font(), 1.0);
+        assert_eq!(list.quads.iter().filter(|q| q.texture == "L2UI_CH3.MiniMap.cursedmapicon01_drop").count(), 1);
     }
 
     #[test]
@@ -886,6 +1397,151 @@ mod tests {
         assert_eq!((view.map, view.scroll), (0, scroll_for(0, player_pos(0, 83400, 148000, -3400))));
         view.zoom_in(8, (-200_000, 0));
         assert_eq!((view.map, view.scroll), (9, (0, 0)));
+    }
+
+    fn table_maps() -> Vec<TableMap> {
+        vec![
+            TableMap {
+                zone: 32,
+                texture: "dungeon_map_elven_ruin".into(),
+                origin: (34830, 235950),
+                size: (1024, 1024),
+                scale: 0.05,
+                world_spot: (106, 2485),
+            },
+            TableMap {
+                zone: 60,
+                texture: "dungeon_map_dungeon_of_trial".into(),
+                origin: (7400, -124192),
+                size: (1024, 1024),
+                scale: 0.05,
+                world_spot: (745, 765),
+            },
+            TableMap {
+                zone: 66,
+                texture: "dungeon_map_abaodoned_mime".into(),
+                origin: (134800, -182650),
+                size: (1024, 1024),
+                scale: 0.05,
+                world_spot: (1388, 453),
+            },
+            TableMap {
+                zone: 110,
+                texture: "dungeon_map_black_magic_laboratory".into(),
+                origin: (-57500, 39808),
+                size: (1024, 1024),
+                scale: 0.05,
+                world_spot: (444, 1572),
+            },
+            TableMap {
+                zone: 114,
+                texture: "dungeon_map_elven_underground_fortress".into(),
+                origin: (8320, 68086),
+                size: (1024, 1024),
+                scale: 0.05,
+                world_spot: (794, 1687),
+            },
+            TableMap {
+                zone: 326,
+                texture: "map_town_of_schuttgart".into(),
+                origin: (77344, -147392),
+                size: (1024, 1024),
+                scale: 0.05,
+                world_spot: (1104, 605),
+            },
+        ]
+    }
+
+    #[test]
+    fn the_table_gives_schuttgart_and_the_dungeons_maps_of_their_own() {
+        let mut view = MinimapView::with_sysstrings(|id| Some(format!("s{id}")));
+        view.table = table_maps();
+        for (index, zone) in [32, 60, 66, 110, 114, 326].into_iter().enumerate() {
+            assert_eq!(view.map_of_zone(zone), TOWN_MAP_NAMES.len() + index + 1, "zone {zone}");
+        }
+        assert_eq!(view.map_of_zone(6), 0);
+        view.show(326, (80_000, -140_000, -3_000));
+        assert_eq!(view.map, TOWN_MAP_NAMES.len() + 6);
+        assert_eq!(view.town_texture().as_ref().map(|(texture, _)| texture.as_str()), Some("L2Font-e.TownMap.map_town_of_schuttgart"));
+        assert_eq!(view.map_size(), (1024, 1024));
+        assert_eq!(view.to_map(80_000, -140_000), (132, 369));
+        assert_eq!(view.scroll, (0, 369 - 0xa4));
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font(), 1.0);
+        assert!(list.quads.iter().any(|q| q.texture == "L2Font-e.TownMap.map_town_of_schuttgart"));
+        assert!(list.quads.iter().any(|q| q.texture == ZOOM_OUT_TEXTURES[0]));
+        view.zoom_out((80_000, -140_000, -3_000));
+        assert_eq!(view.map, 0);
+        assert_eq!(view.zoom_spots().len(), ZOOM_IN_SPOTS.len() + 6);
+        assert_eq!(view.zoom_spots().last().copied(), Some((1104, 605)));
+        view.zoom_in(view.zoom_spots().len() - 1, (80_000, -140_000));
+        assert_eq!(view.map, TOWN_MAP_NAMES.len() + 6);
+        assert_eq!(view.scroll, (0, 369 - 0xa4));
+    }
+
+    #[test]
+    fn the_scroll_never_passes_the_last_pixel_of_the_map_for_odd_views_either() {
+        for view in [325, 328, 1008] {
+            let last = 1024 - view;
+            let scrolls: Vec<i32> = (0..=1024).map(|v| scroll_in_size((1024, 1024), (v, 0), (view, view)).0).collect();
+            assert!(scrolls.iter().all(|scroll| (0..=last).contains(scroll)), "view {view}");
+        }
+        assert_eq!(scroll_in_size((1024, 1024), (862, 0), (325, 325)).0, 699);
+        assert_eq!(scroll_in_size((1024, 1024), (861, 0), (325, 325)).0, 699);
+        assert_eq!(scroll_in_size((1024, 1024), (860, 0), (325, 325)).0, 698);
+        assert_eq!(scroll_in_size((1024, 1024), (900, 0), (328, 328)).0, 1024 - 328);
+        assert_eq!(scroll_in_size((1024, 1024), (860, 0), (328, 328)).0, 860 - 164);
+    }
+
+    #[test]
+    fn enlarging_and_shrinking_a_table_map_keeps_the_place_on_it() {
+        let mut view = MinimapView::with_sysstrings(|id| Some(format!("s{id}")));
+        view.interlude = true;
+        view.table = table_maps();
+        view.show(326, (80_000, -140_000, -3_000));
+        view.set_expanded(Some((1020, 1020)));
+        assert_eq!(view.view(), (1008, 932));
+        view.scroll = (16, 92);
+        view.set_expanded(None);
+        assert_eq!(view.scroll, (16 + 504 - 164, 92 + 466 - 164));
+    }
+
+    #[test]
+    fn the_fixed_spot_of_the_chronicle_4_map_does_not_apply_to_a_table_map() {
+        let mut view = MinimapView::with_sysstrings(|id| Some(format!("s{id}")));
+        view.table = table_maps();
+        view.show(32, (45_000, 246_000, -5_000));
+        assert_eq!(view.town_texture().unwrap().0, "L2Font-e.TownMap.dungeon_map_elven_ruin");
+        assert_eq!(view.player_pos(45_000, 246_000, -5_000), (508, 502));
+        assert_eq!(view.marker_pos(45_000, 246_000), (508, 502));
+        let (width, height) = view.map_size();
+        assert!((0..=width).contains(&508) && (0..=height).contains(&502));
+        view.map = 0;
+        assert_eq!(view.player_pos(45_000, 246_000, -5_000), FIXED_SPOT_MAP);
+        assert_eq!(view.marker_pos(45_000, 246_000), FIXED_SPOT_MAP);
+    }
+
+    #[test]
+    fn the_table_places_the_coded_towns_where_the_fixed_tables_do() {
+        for (zone, map, spot) in [(0x14, 3usize, (-12_000, 110_000)), (0x2b, 9, (83_400, 148_000)), (0x4d, 11, (147_000, 24_600))] {
+            assert_eq!(zone_map(zone), map);
+            let mut view = MinimapView::default();
+            view.table = vec![TableMap {
+                zone: 10_000 + map as i32,
+                texture: TOWN_MAP_NAMES[map - 1].to_string(),
+                origin: MAP_ORIGINS[map],
+                size: (1024, 1024),
+                scale: TOWN_MAP_SCALE_F32,
+                world_spot: ZOOM_IN_SPOTS[map - 1],
+            }];
+            view.map = view.map_of_zone(10_000 + map as i32);
+            assert_eq!(view.to_map(spot.0, spot.1), to_map(map, spot.0, spot.1), "town {map}");
+            assert_eq!(view.marker_pos(spot.0, spot.1), to_map(map, spot.0, spot.1));
+            assert_eq!(
+                view.town_texture().as_ref().map(|(texture, _)| texture.as_str()),
+                Some(&*format!("{TOWN_MAP_PREFIX}{}", TOWN_MAP_NAMES[map - 1]))
+            );
+        }
     }
 
     #[test]

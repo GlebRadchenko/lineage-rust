@@ -101,7 +101,7 @@ impl LoginFlow {
     pub fn for_chronicle(chronicle: Chronicle, user: &str, password: &str, choosing: bool) -> Result<Self, LoginError> {
         let mut flow = Self::new(user, password)?;
         flow.choosing = choosing;
-        if chronicle == Chronicle::HighFive {
+        if chronicle != Chronicle::C4 {
             flow.modern = Some(ModernState { session_id: 0, modulus: [0; 128], session_key: None });
         }
         Ok(flow)
@@ -303,9 +303,9 @@ mod tests {
     }
 
     #[test]
-    fn only_high_five_uses_the_modern_login_scheme() {
+    fn only_c4_uses_the_old_login_scheme() {
         assert!(!LoginFlow::for_chronicle(Chronicle::C4, "c", "p", false).unwrap().is_modern());
-        assert!(!LoginFlow::for_chronicle(Chronicle::Interlude, "c", "p", false).unwrap().is_modern());
+        assert!(LoginFlow::for_chronicle(Chronicle::Interlude, "c", "p", false).unwrap().is_modern());
         assert!(LoginFlow::for_chronicle(Chronicle::HighFive, "c", "p", false).unwrap().is_modern());
     }
 
