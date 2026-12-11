@@ -260,9 +260,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "reads the client's scripts (C:/Games/Lineage II Interlude)"]
+    #[ignore = "reads the client's scripts (KILLER_USCRIPT_DIR)"]
     fn the_waiting_list_script_disables_both_page_buttons_when_there_is_one_page() {
-        let Ok(vm) = Runtime::load_packages(std::path::Path::new("C:/Games/Lineage II Interlude/system")) else { return };
+        let Some(dir) = packages_dir() else { return };
+        let Ok(vm) = Runtime::load_packages(&dir) else { return };
         let name = "PartyMatchOutWaitListWnd".to_string();
         let mut runtime = Runtime::from_vm(vm, &[(name.clone(), name.clone())]);
         runtime.load();
