@@ -7,7 +7,7 @@ use killer_assets::client::Client;
 use killer_assets::options::ClientOptions;
 use killer_assets::scene::{Neighbours, build_scene_with};
 use killer_assets::texture_pack::{EXTENSION, file_stem};
-use killer_assets::textures::{TextureData, TextureFormatKind, dds_bytes, write_png};
+use killer_assets::textures::{TextureData, TextureFormatKind, dds_bytes, dds_texture_data, write_png};
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,23 @@ enum Command {
     Export(ExportArgs),
     /// Turn a folder of (upscaled) PNG files into the DDS files of a texture pack.
     Build(BuildArgs),
+    /// Rewrite a pack's textures without the levels above `--scale` times the client's own size: a 4x pack becomes
+    /// a 2x one in place, from the mips it already has. Textures the client does not have are left as they are.
+    Shrink(ShrinkArgs),
+}
+
+#[derive(ClapArgs)]
+struct ShrinkArgs {
+    /// Folder of the texture pack, rewritten in place.
+    pack: PathBuf,
+    #[arg(long)]
+    client: Option<PathBuf>,
+    /// The largest enlargement kept, against the client's own size of each texture.
+    #[arg(long, default_value_t = 2)]
+    scale: u32,
+    /// Only count what would be freed.
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(ClapArgs)]
@@ -65,7 +82,84 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     match args.command {
         Command::Export(args) => export(args),
         Command::Build(args) => build(args),
+        Command::Shrink(args) => shrink(args),
     }
+}
+
+/// The client's own size of a texture: its first level, or the size its material gives it.
+fn original_size(client: &mut Client, path: &str) -> Option<u32> {
+    let catalog = client.catalog();
+    if let Some(mip) = catalog.texture_raw(path).and_then(|raw| raw.mips.into_iter().next()) {
+        return Some(mip.width.max(mip.height));
+    }
+    catalog.texture_size(path).map(|[width, height]| width.max(height) as u32)
+}
+
+/// The largest side a pack texture keeps: `scale` times the client's own, never below one DXT block.
+fn shrink_limit(original: u32, scale: u32) -> u32 {
+    original.saturating_mul(scale.max(1)).max(MIN_BLOCK)
+}
+
+fn shrink(args: ShrinkArgs) -> Result<(), Box<dyn Error>> {
+    let mut client = Client::open(&client_dir(args.client))?;
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&args.pack)?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION)))
+        .collect();
+    // Sorted by name, the files of one package come together and the catalog reads each package once.
+    files.sort();
+    let (mut shrunk, mut kept, mut unknown, mut failed) = (0usize, 0usize, 0usize, 0usize);
+    let (mut before, mut after) = (0u64, 0u64);
+    for (index, file) in files.iter().enumerate() {
+        if index % 2000 == 0 {
+            println!("{index}/{}", files.len());
+        }
+        let Some(stem) = file.file_stem().and_then(|stem| stem.to_str()) else { continue };
+        let Some(original) = original_size(&mut client, stem) else {
+            unknown += 1;
+            continue;
+        };
+        let result = std::fs::read(file).map_err(|error| error.to_string()).and_then(|bytes| {
+            let data = dds_texture_data(&bytes)?;
+            let limit = shrink_limit(original, args.scale);
+            if data.width.max(data.height) <= limit {
+                return Ok(None);
+            }
+            let smaller = dds_bytes(&killer_assets::texture_pack::within(data, limit));
+            Ok(Some((bytes.len() as u64, smaller)))
+        });
+        match result {
+            Ok(None) => kept += 1,
+            Ok(Some((old, smaller))) => {
+                before += old;
+                after += smaller.len() as u64;
+                if !args.dry_run {
+                    let temporary = file.with_extension("dds.tmp");
+                    if let Err(error) = std::fs::write(&temporary, &smaller).and_then(|()| std::fs::rename(&temporary, file)) {
+                        eprintln!("{}: {error}", file.display());
+                        failed += 1;
+                        continue;
+                    }
+                }
+                shrunk += 1;
+            }
+            Err(error) => {
+                eprintln!("{}: {error}", file.display());
+                failed += 1;
+            }
+        }
+    }
+    const GB: f64 = (1u64 << 30) as f64;
+    println!(
+        "{} {shrunk} textures: {:.2} GB -> {:.2} GB, {:.2} GB freed; {kept} already within {}x, {unknown} not in the client, {failed} failed",
+        if args.dry_run { "would shrink" } else { "shrank" },
+        before as f64 / GB,
+        after as f64 / GB,
+        (before - after) as f64 / GB,
+        args.scale,
+    );
+    Ok(())
 }
 
 fn package_file(root: &Path, name: &str) -> Option<PathBuf> {
@@ -242,7 +336,14 @@ fn build(args: BuildArgs) -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use killer_assets::textures::dds_texture_data;
+
+    #[test]
+    fn shrinking_keeps_scale_times_the_client_size() {
+        assert_eq!(shrink_limit(256, 2), 512);
+        assert_eq!(shrink_limit(512, 2), 1024);
+        assert_eq!(shrink_limit(1, 2), MIN_BLOCK);
+        assert_eq!(shrink_limit(256, 0), 256);
+    }
 
     #[test]
     fn halving_weights_colours_by_alpha_and_handles_odd_sides() {

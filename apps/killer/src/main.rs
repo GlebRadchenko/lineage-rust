@@ -210,6 +210,10 @@ struct Args {
     /// textures of the same name; `off` stops using one.
     #[arg(long)]
     texture_pack: Option<String>,
+    /// The largest side, in texels, the texture pack's textures are used at (1024 leaves out the largest level of
+    /// a texture enlarged from 512 four times); 0 for their full size.
+    #[arg(long)]
+    texture_pack_max_size: Option<u32>,
 }
 
 impl Args {
@@ -231,6 +235,7 @@ impl Args {
             foliage_cutout: switch(&self.foliage_cutout),
             model_smoothing: self.model_smoothing.as_deref().and_then(|value| value.parse().ok()),
             texture_pack: self.texture_pack.clone(),
+            texture_pack_max_size: self.texture_pack_max_size,
         }
     }
 }
@@ -313,6 +318,7 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
             _ => folder.clone(),
         };
         let folder = &folder;
+        killer_assets::texture_pack::set_max_size(graphics.texture_pack_max_size);
         match killer_assets::texture_pack::set_texture_pack(folder) {
             Ok(count) => log::info!("texture pack {}: {count} textures", folder.display()),
             Err(error) => log::warn!("texture pack {}: {error}", folder.display()),

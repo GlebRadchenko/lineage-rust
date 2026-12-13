@@ -9,6 +9,8 @@ pub struct Settings {
     pub enhancements: Enhancements,
     /// Folder of replacement textures.
     pub texture_pack: Option<PathBuf>,
+    /// The largest side a pack texture is used at (`texture_pack::set_max_size`), 0 for its full size.
+    pub texture_pack_max_size: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,6 +31,7 @@ pub struct Overrides {
     pub model_smoothing: Option<u32>,
     /// A folder, or `off` to stop using a pack.
     pub texture_pack: Option<String>,
+    pub texture_pack_max_size: Option<u32>,
 }
 
 /// What a texture pack value names: nothing for an empty value or `off`.
@@ -62,6 +65,7 @@ impl Overrides {
                 Some(value) => pack_folder(value),
                 None => saved.texture_pack.clone(),
             },
+            texture_pack_max_size: self.texture_pack_max_size.unwrap_or(saved.texture_pack_max_size),
         }
     }
 }
@@ -69,6 +73,7 @@ impl Overrides {
 pub fn parse(text: &str) -> Settings {
     let mut value = Enhancements::default();
     let mut texture_pack = None;
+    let mut texture_pack_max_size = 0;
     for line in text.lines() {
         let Some((key, raw)) = line.split_once('=') else { continue };
         let raw = raw.trim();
@@ -89,10 +94,11 @@ pub fn parse(text: &str) -> Settings {
             "foliage_cutout" => value.foliage_cutout = on,
             "model_smoothing" => value.model_smoothing = raw.parse().unwrap_or(value.model_smoothing),
             "texture_pack" => texture_pack = pack_folder(raw),
+            "texture_pack_max_size" => texture_pack_max_size = raw.parse().unwrap_or(texture_pack_max_size),
             _ => {}
         }
     }
-    Settings { enhancements: value.sanitized(), texture_pack }
+    Settings { enhancements: value.sanitized(), texture_pack, texture_pack_max_size }
 }
 
 pub fn text(settings: &Settings) -> String {
@@ -114,6 +120,7 @@ pub fn text(settings: &Settings) -> String {
         format!("foliage_cutout={}", value.foliage_cutout),
         format!("model_smoothing={}", value.model_smoothing),
         format!("texture_pack={pack}"),
+        format!("texture_pack_max_size={}", settings.texture_pack_max_size),
     ]
     .join("\n")
         + "\n"
@@ -173,7 +180,7 @@ mod tests {
 
     #[test]
     fn the_file_round_trips_and_bad_values_are_clamped() {
-        let settings = Settings { enhancements: full(), texture_pack: Some(PathBuf::from(r"D:\packs\elven x4")) };
+        let settings = Settings { enhancements: full(), texture_pack: Some(PathBuf::from(r"D:\packs\elven x4")), texture_pack_max_size: 1024 };
         assert_eq!(parse(&text(&settings)), settings);
         assert_eq!(parse(&text(&Settings::default())), Settings::default());
         let wild = parse("anisotropy = 400\nmsaa = 3\nrender_scale = 12\nfxaa = yes\nsharpen = 7\nlod_scale = 0\nmodel_smoothing = 9\n");
@@ -184,12 +191,12 @@ mod tests {
     fn a_file_from_before_an_option_existed_leaves_that_option_off() {
         let old = parse("anisotropy=16\nmsaa=4\nalpha_to_coverage=true\nfxaa=false\nrender_scale=1.5\n");
         let expected = Enhancements { anisotropy: 16, multisample: 4, alpha_to_coverage: true, render_scale: 1.5, ..Default::default() };
-        assert_eq!(old, Settings { enhancements: expected, texture_pack: None });
+        assert_eq!(old, Settings { enhancements: expected, ..Default::default() });
     }
 
     #[test]
     fn the_command_line_overrides_only_the_keys_it_names() {
-        let saved = Settings { enhancements: full(), texture_pack: Some(PathBuf::from("pack")) };
+        let saved = Settings { enhancements: full(), texture_pack: Some(PathBuf::from("pack")), texture_pack_max_size: 1024 };
         assert_eq!(Overrides::default().apply(&saved), saved);
         let overrides = Overrides { msaa: Some(0), fxaa: Some(false), render_scale: Some(0.1), ambient_occlusion: Some(false), lod_scale: Some(2.0), model_smoothing: Some(1), ..Default::default() };
         let expected = Enhancements { multisample: 0, fxaa: false, render_scale: 0.5, ambient_occlusion: false, lod_scale: 2.0, model_smoothing: 1, ..full() };
@@ -198,5 +205,7 @@ mod tests {
         assert_eq!(off.apply(&saved).texture_pack, None);
         let other = Overrides { texture_pack: Some("other".into()), ..Default::default() };
         assert_eq!(other.apply(&saved).texture_pack, Some(PathBuf::from("other")));
+        let full_size = Overrides { texture_pack_max_size: Some(0), ..Default::default() };
+        assert_eq!(full_size.apply(&saved), Settings { texture_pack_max_size: 0, ..saved.clone() });
     }
 }

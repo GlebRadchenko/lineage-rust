@@ -8,6 +8,7 @@
 use crate::textures::{TextureData, dds_texture_data};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 pub const EXTENSION: &str = "dds";
@@ -60,6 +61,33 @@ impl Pack {
 }
 
 static PACK: OnceLock<Pack> = OnceLock::new();
+
+/// The largest side a pack texture is given to the renderer with, 0 for no limit. See `set_max_size`.
+static MAX_SIZE: AtomicU32 = AtomicU32::new(0);
+
+/// Limits the pack's textures to `size` texels on their larger side, 0 for none. A pack texture enlarged four times
+/// mostly shows its largest level only up close, and that level takes three quarters of its memory: with a limit the
+/// levels above it are left out at loading. Takes effect for textures loaded after the call.
+pub fn set_max_size(size: u32) {
+    MAX_SIZE.store(size, Ordering::Relaxed);
+}
+
+/// `data` without the levels whose larger side is above `max` (0 for no limit); the last level always stays.
+pub fn within(mut data: TextureData, max: u32) -> TextureData {
+    let mut drop = 0;
+    let (mut width, mut height) = (data.width, data.height);
+    while max > 0 && width.max(height) > max && drop + 1 < data.mips.len() {
+        drop += 1;
+        width = (width / 2).max(1);
+        height = (height / 2).max(1);
+    }
+    if drop > 0 {
+        data.mips.drain(..drop);
+        data.width = width;
+        data.height = height;
+    }
+    data
+}
 
 /// The client's own size of every texture the pack has replaced so far, by lower-case object path.
 static SIZES: Mutex<Option<HashMap<String, [f32; 2]>>> = Mutex::new(None);
@@ -140,7 +168,7 @@ pub(crate) fn load(path: &str) -> Option<TextureData> {
     let file = pack.root.join(format!("{stem}.{EXTENSION}"));
     let bytes = std::fs::read(&file).map_err(|error| log::warn!("texture pack {}: {error}", file.display())).ok()?;
     let data = dds_texture_data(&bytes).map_err(|error| log::warn!("texture pack {}: {error}", file.display())).ok()?;
-    (data.width > 0 && data.height > 0 && !data.mips.is_empty()).then_some(data)
+    (data.width > 0 && data.height > 0 && !data.mips.is_empty()).then(|| within(data, MAX_SIZE.load(Ordering::Relaxed)))
 }
 
 #[cfg(test)]
@@ -161,6 +189,23 @@ mod tests {
         assert_ne!(revision_of(root, files(&[("a.x", 10, 101), ("b.y", 20, 200)])), base);
         assert_ne!(revision_of(Path::new("other"), files(&[("a.x", 10, 100), ("b.y", 20, 200)])), base);
         assert_ne!(revision_of(root, Vec::new()), 0);
+    }
+
+    #[test]
+    fn a_size_limit_leaves_out_the_levels_above_it() {
+        use crate::textures::TextureFormatKind;
+        let mips = |sizes: &[u8]| sizes.iter().map(|&size| vec![size; 4]).collect::<Vec<_>>();
+        let data = TextureData { width: 2048, height: 1024, format: TextureFormatKind::Bc1, mips: mips(&[0, 1, 2, 3]) };
+        assert_eq!(within(data.clone(), 0), data);
+        assert_eq!(within(data.clone(), 2048), data);
+        let limited = within(data.clone(), 1024);
+        assert_eq!((limited.width, limited.height, limited.mips), (1024, 512, mips(&[1, 2, 3])));
+        // A limit between two sizes keeps the smaller one.
+        let limited = within(data.clone(), 700);
+        assert_eq!((limited.width, limited.height, limited.mips), (512, 256, mips(&[2, 3])));
+        // The last level stays, whatever the limit.
+        let limited = within(data, 1);
+        assert_eq!((limited.width, limited.height, limited.mips), (256, 128, mips(&[3])));
     }
 
     #[test]

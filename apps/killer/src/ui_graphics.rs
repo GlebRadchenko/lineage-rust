@@ -517,6 +517,9 @@ impl GraphicsWindow {
                         ui.weak("none");
                     }
                 }
+                if self.settings.texture_pack_max_size > 0 {
+                    ui.weak(format!("up to {} px", self.settings.texture_pack_max_size));
+                }
                 ui.weak("set with --texture-pack, needs a restart");
             });
             pack.response.on_hover_text(TEXTURE_PACK_TIP);
@@ -743,6 +746,7 @@ mod tests {
                     + "pixel_lights=false\nsoft_particles=false\nlod_scale=1\nsun_shadows=false\nnormal_maps=false\nfoliage_cutout=false\n"
                     + "model_smoothing=0\n"
                     + "texture_pack=pack\n"
+                    + "texture_pack_max_size=0\n"
             )
         );
     }
@@ -807,7 +811,7 @@ mod tests {
     #[test]
     fn applying_a_preset_changes_the_options_like_a_manual_change() {
         for preset in Preset::ALL {
-            let mut window = GraphicsWindow::new(Settings { enhancements: full(), texture_pack: Some(pack()) });
+            let mut window = GraphicsWindow::new(Settings { enhancements: full(), texture_pack: Some(pack()), ..Default::default() });
             window.set_effective(full());
             assert!(window.apply_preset(preset), "{:?} differs from the full setting", preset);
             assert_eq!(window.settings.enhancements, preset.enhancements());

@@ -69,6 +69,9 @@ pub struct Args {
     lod_scale: Option<f32>,
     #[arg(long)]
     texture_pack: Option<PathBuf>,
+    /// The largest side the pack's textures are used at, 0 for their full size.
+    #[arg(long, default_value_t = 0)]
+    texture_pack_max_size: u32,
 }
 
 fn parse_vec3(text: &str) -> Result<Vec3, Box<dyn Error>> {
@@ -129,6 +132,7 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let (width, height) = parse_size(&args.size)?;
     let mut headless = Headless::new(width, height)?;
     if let Some(pack) = &args.texture_pack {
+        killer_assets::texture_pack::set_max_size(args.texture_pack_max_size);
         println!("pacote de texturas: {} texturas", killer_assets::texture_pack::set_texture_pack(pack)?);
     }
     let wanted = killer_render::video::Enhancements {
