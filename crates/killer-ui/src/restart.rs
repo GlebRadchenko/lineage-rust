@@ -9,6 +9,9 @@ pub const RESTART_INITIAL_POSITION: crate::initial_position::InitialPosition = c
 };
 pub const RESTART_BACK: &str = "L2UI_CH3.SystemMenuWnd.system2_back";
 pub const RESTART_BACK_SIZE: (i32, i32) = (141, 131);
+/// Interlude `RestartMenuWnd` (`interface.xdat`): `system2_back` is the window's `back_tex`, drawn 1:1 over the
+/// 128x128 window only; the C4 141x131 piece shows the texture's next border beyond the frame.
+pub const INTERLUDE_BACK_SIZE: (i32, i32) = RESTART_SIZE;
 pub const BIG_BUTTON: &str = "L2UI_CH3.button.bigbutton";
 pub const BIG_BUTTON_DOWN: &str = "L2UI_CH3.button.bigbutton_down";
 pub const BUTTON_X: i32 = 16;
@@ -23,11 +26,14 @@ pub const RESTART_POINTS: [i32; 5] = [0, 1, 2, 3, 4];
 pub struct RestartView {
     pub labels: [String; 5],
     pub enabled: [bool; 5],
+    pub back_size: (i32, i32),
 }
 
 impl RestartView {
     pub fn new(enabled: [bool; 5]) -> RestartView {
-        RestartView { labels: BUTTON_DEFAULT_LABELS.map(String::from), enabled }
+        let interlude = l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude);
+        let back_size = if interlude { INTERLUDE_BACK_SIZE } else { RESTART_BACK_SIZE };
+        RestartView { labels: BUTTON_DEFAULT_LABELS.map(String::from), enabled, back_size }
     }
 
     pub fn buttons(&self) -> Vec<TextButton> {
@@ -69,7 +75,7 @@ pub fn paint_restart(
     pressed: Option<usize>,
     font: &BitmapFont,
 ) {
-    let (bw, bh) = RESTART_BACK_SIZE;
+    let (bw, bh) = view.back_size;
     list.draw_texture(x, y, bw, bh, 0, 0, bw, bh, RESTART_BACK, 1.0);
     for (index, button) in view.buttons().iter().enumerate().filter(|(_, b)| b.enabled) {
         button.paint(list, x, y, pressed == Some(index), font);
@@ -129,6 +135,14 @@ mod tests {
         assert!(labels.iter().all(|q| q.y != 30.0 + 11.0 - 6.0));
         assert!(labels.iter().all(|q| q.color != BUTTON_TEXT_DISABLED.rgba()));
         assert_eq!(default_position((1558, 933)), (715, 402));
+    }
+
+    #[test]
+    fn interlude_cuts_the_back_to_the_128_square_window() {
+        let view = RestartView { back_size: INTERLUDE_BACK_SIZE, ..view() };
+        let quads = painted(&view, None);
+        let back = with_texture(&quads, RESTART_BACK);
+        assert_eq!((back[0].w, back[0].h, back[0].uw, back[0].vh), (128.0, 128.0, 128.0, 128.0));
     }
 
     #[test]

@@ -1158,6 +1158,14 @@ impl App {
                         ui.keys.special_maps.world_event(&event, self.tables.as_deref(), &mut ui.desktop);
                         ui.shop_event(&event, self.tables.as_deref());
                         ui.private_shop_event(&event, self.tables.as_deref());
+                        if matches!(event, WorldEvent::PrivateStoreListSell(_) | WorldEvent::PrivateStoreListBuy(_)) {
+                            let shop = &mut ui.keys.private_shop;
+                            shop.view.merchant_name = shop
+                                .private_store_id
+                                .and_then(|id| self.world.entities.get(&id))
+                                .map(|entity| entity.name.clone())
+                                .unwrap_or_default();
+                        }
                         ui.multisell_event(&event, &self.world, self.tables.as_deref());
                         ui.manor_event(&event, self.tables.as_deref());
                         ui.hero_event(&event, &self.world);

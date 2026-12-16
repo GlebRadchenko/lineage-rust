@@ -62,6 +62,99 @@ pub const KEYPAD_TEXTURES: [(&str, &str); KEYPAD_KEYS] = [
     ("L2UI_CH3.Calculate.Calculate1_all", "L2UI_CH3.Calculate.Calculate1_all_down"),
     ("L2UI_CH3.Calculate.Calculate1_c", "L2UI_CH3.Calculate.Calculate1_c_down"),
 ];
+/// Where the native question dialog (`NCGaraDialogBox`) puts its parts. C4 is the 256x108 `system_back` box; the
+/// Interlude `nwindow.dll` OnPaint draws the text at (41, 9) as wide as the window less 48, lays the buttons at y 99
+/// from `(width - 154) / 2` (the single one at `width / 2 - 38`) and the keypad square right of the body; the body is
+/// the 306x128 `Calculate12_back` (warning icon included), the sizes of `DialogBox` in `interface.xdat`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DialogGeometry {
+    pub size: (i32, i32),
+    pub back: &'static str,
+    pub icon: (i32, i32),
+    pub text: (i32, i32),
+    pub text_width: i32,
+    pub timer: Rect,
+    pub edit: Rect,
+    /// Interlude's `DialogBoxEdit` is an EditBox control with its own `inputbox` frame; the C4 port draws only text.
+    pub edit_skin: bool,
+    pub button_y: i32,
+    pub keypad_width: i32,
+    pub keypad_back: &'static str,
+    pub keypad_origin: (i32, i32),
+    pub keypad_step: i32,
+    pub keypad_key: i32,
+    pub keypad_long: i32,
+}
+
+pub const C4_GEOMETRY: DialogGeometry = DialogGeometry {
+    size: DIALOG_SIZE,
+    back: SYSTEM_BACK,
+    icon: WARNING_ICON_POS,
+    text: TEXT_POS,
+    text_width: TEXT_WIDTH,
+    timer: TIMER_RECT,
+    edit: EDIT_RECT,
+    edit_skin: false,
+    button_y: BUTTON_Y,
+    keypad_width: KEYPAD_WIDTH,
+    keypad_back: CALCULATE_BACK,
+    keypad_origin: KEYPAD_ORIGIN,
+    keypad_step: KEYPAD_STEP,
+    keypad_key: KEYPAD_KEY,
+    keypad_long: KEYPAD_LONG,
+};
+
+pub const INTERLUDE_BACK: &str = "L2UI_ch3.Calculate.Calculate12_back";
+pub const INTERLUDE_GEOMETRY: DialogGeometry = DialogGeometry {
+    size: (306, 128),
+    back: INTERLUDE_BACK,
+    icon: (11, 8),
+    text: (41, 9),
+    text_width: 306 - 48,
+    timer: Rect::new(42, 61, 222, 6),
+    edit: Rect::new(75, 73, 156, 17),
+    edit_skin: true,
+    button_y: 99,
+    keypad_width: 128,
+    keypad_back: CALCULATE_BACK,
+    keypad_origin: (7, 7),
+    keypad_step: 29,
+    keypad_key: 28,
+    keypad_long: 57,
+};
+
+impl Default for DialogGeometry {
+    fn default() -> Self {
+        C4_GEOMETRY
+    }
+}
+
+/// The question dialog of the chronicle being played.
+pub fn geometry() -> DialogGeometry {
+    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { INTERLUDE_GEOMETRY } else { C4_GEOMETRY }
+}
+
+impl DialogGeometry {
+    pub fn keypad_rect(&self, key: usize) -> Rect {
+        let (ox, oy) = self.keypad_origin;
+        let (step, k, long) = (self.keypad_step, self.keypad_key, self.keypad_long);
+        match key {
+            0..=8 => Rect::new(ox + (key as i32 % 3) * step, oy + (key as i32 / 3) * step, k, k),
+            KEY_ZERO => Rect::new(ox, oy + 3 * step, k, k),
+            KEY_BACKSPACE => Rect::new(ox + 3 * step, oy, k, long),
+            KEY_ALL => Rect::new(ox + step, oy + 3 * step, long, k),
+            _ => Rect::new(ox + 3 * step, oy + 2 * step, k, long),
+        }
+        .offset(self.size.0, 0)
+    }
+
+    /// First and second button x: the pair centred, `(width - 154) / 2` and 80 to its right (51 and 131 in C4).
+    fn button_xs(&self) -> (i32, i32) {
+        let first = (self.size.0 - 154) / 2;
+        (first, first + 80)
+    }
+}
+
 pub const EDIT_TEXT_INSET: (i32, i32) = (2, 2);
 pub const COUNT_LIMIT: i64 = 2_000_000_000;
 pub const COUNT_LIMIT_LOW: i64 = 1_000_000;
@@ -159,6 +252,7 @@ pub struct DialogView {
     pub timer_elapsed_ms: Option<i32>,
     pub dialog_type: i32,
     pub input: Option<CountInput>,
+    pub geometry: DialogGeometry,
 }
 
 impl DialogView {
@@ -171,6 +265,7 @@ impl DialogView {
             timer_elapsed_ms: None,
             dialog_type: 0,
             input: None,
+            geometry: geometry(),
         }
     }
 
@@ -187,7 +282,12 @@ impl DialogView {
     }
 
     pub fn width(&self) -> i32 {
-        if self.keypad() { DIALOG_SIZE.0 + KEYPAD_WIDTH } else { DIALOG_SIZE.0 }
+        let g = &self.geometry;
+        if self.keypad() { g.size.0 + g.keypad_width } else { g.size.0 }
+    }
+
+    pub fn height(&self) -> i32 {
+        self.geometry.size.1
     }
 
     pub fn single_button(&self) -> bool {
@@ -196,10 +296,12 @@ impl DialogView {
 
     pub fn buttons(&self) -> [TextButton; 2] {
         let (w, h) = BUTTON_SIZE;
-        let first_x = if self.single_button() { (self.width() as f32 * 0.5 - 38.0) as i32 } else { FIRST_BUTTON_X };
+        let y = self.geometry.button_y;
+        let (first, second) = self.geometry.button_xs();
+        let first_x = if self.single_button() { (self.width() as f32 * 0.5 - 38.0) as i32 } else { first };
         [
-            TextButton::new(Rect::new(first_x, BUTTON_Y, w, h), BTN1_NORMAL, BTN1_DOWN, &self.labels.0),
-            TextButton::new(Rect::new(SECOND_BUTTON_X, BUTTON_Y, w, h), BTN1_NORMAL, BTN1_DOWN, &self.labels.1),
+            TextButton::new(Rect::new(first_x, y, w, h), BTN1_NORMAL, BTN1_DOWN, &self.labels.0),
+            TextButton::new(Rect::new(second, y, w, h), BTN1_NORMAL, BTN1_DOWN, &self.labels.1),
         ]
     }
 
@@ -210,7 +312,7 @@ impl DialogView {
         } else if second.contains(x, y) && !self.single_button() {
             Some(DialogButton::Second)
         } else if self.keypad() {
-            (0..KEYPAD_KEYS).find(|key| keypad_rect(*key).contains(x, y)).map(DialogButton::Key)
+            (0..KEYPAD_KEYS).find(|key| self.geometry.keypad_rect(*key).contains(x, y)).map(DialogButton::Key)
         } else {
             None
         }
@@ -222,20 +324,18 @@ impl DialogView {
 
     pub fn paint_message(&self, list: &mut DrawList, origin: (i32, i32), font: &BitmapFont) {
         let message = self.message.replace("\\n", "\r\n");
-        let lines = crate::text_align::bitmap_lines(&message, TEXT_WIDTH, font, 1, false);
+        let lines = crate::text_align::bitmap_lines(&message, self.geometry.text_width, font, 1, false);
         crate::text_align::paint(list, origin, &lines, TEXT, font, true);
     }
 
     pub fn lines(&self, font: &BitmapFont) -> Vec<String> {
-        self.message
-            .split('\n')
-            .flat_map(|part| wrap_line(part, TEXT_WIDTH, 0, font).into_iter().map(|(_, l)| l))
-            .collect()
+        let width = self.geometry.text_width;
+        self.message.split('\n').flat_map(|part| wrap_line(part, width, 0, font).into_iter().map(|(_, l)| l)).collect()
     }
 }
 
 pub fn default_position(id_bottom: bool, viewport: (i32, i32)) -> (i32, i32) {
-    let (w, h) = DIALOG_SIZE;
+    let (w, h) = geometry().size;
     if id_bottom {
         (DIALOG_BOTTOM_X, crate::window_restore::x87_to_int(f64::from(viewport.1 as f32) - f64::from(h) - 2.0))
     } else {
@@ -263,7 +363,7 @@ pub fn initial_position(id_bottom: bool, viewport: (i32, i32)) -> crate::initial
     } else {
         crate::initial_position::InitialPosition {
             enabled: true, horizontal_mode: 2, vertical_mode: 2,
-            x: DIALOG_SIZE.0, y: DIALOG_SIZE.1,
+            x: geometry().size.0, y: geometry().size.1,
         }
     }
 }
@@ -276,9 +376,10 @@ pub fn paint_dialog(
     pressed: Option<DialogButton>,
     font: &BitmapFont,
 ) {
-    let (w, h) = DIALOG_SIZE;
-    list.draw_texture(x, y, w, h, 0, 0, w, h, SYSTEM_BACK, 1.0);
-    let (ix, iy) = WARNING_ICON_POS;
+    let g = &view.geometry;
+    let (w, h) = g.size;
+    list.draw_texture(x, y, w, h, 0, 0, w, h, g.back, 1.0);
+    let (ix, iy) = g.icon;
     list.draw_texture(
         x + ix,
         y + iy,
@@ -291,10 +392,10 @@ pub fn paint_dialog(
         WARNING_ICON,
         1.0,
     );
-    let (tx, ty) = TEXT_POS;
+    let (tx, ty) = g.text;
     view.paint_message(list, (x + tx, y + ty), font);
     if let Some(elapsed) = view.timer_elapsed_ms {
-        let Rect { x: rx, y: ry, w: rw, h: rh } = TIMER_RECT;
+        let Rect { x: rx, y: ry, w: rw, h: rh } = g.timer;
         DIALOG_TIMER.paint(list, x + rx, y + ry, rw, rh, elapsed.min(TIMER_TOTAL_MS), TIMER_TOTAL_MS);
     }
     let [first, second] = view.buttons();
@@ -304,14 +405,18 @@ pub fn paint_dialog(
     }
     if let Some(input) = &view.input {
         if view.keypad() {
-            list.draw_texture(x + KEYPAD_X, y, KEYPAD_WIDTH, h, 0, 0, KEYPAD_WIDTH, h, CALCULATE_BACK, 1.0);
+            let kw = g.keypad_width;
+            list.draw_texture(x + w, y, kw, h, 0, 0, kw, h, g.keypad_back, 1.0);
             for (key, &(normal, down)) in KEYPAD_TEXTURES.iter().enumerate().take(KEYPAD_KEYS) {
-                let rect = keypad_rect(key);
+                let rect = g.keypad_rect(key);
                 let texture = if pressed == Some(DialogButton::Key(key)) { down } else { normal };
                 list.draw_texture(x + rect.x, y + rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h, texture, 1.0);
             }
         }
-        let (ex, ey) = (x + EDIT_RECT.x + EDIT_TEXT_INSET.0, y + EDIT_RECT.y + EDIT_TEXT_INSET.1);
+        if g.edit_skin {
+            crate::edit_box::paint_skin(list, g.edit.offset(x, y), true);
+        }
+        let (ex, ey) = (x + g.edit.x + EDIT_TEXT_INSET.0, y + g.edit.y + EDIT_TEXT_INSET.1);
         let end = list.draw_text(ex, ey, TEXT, &input.text, font);
         list.draw_text(end - 1, ey, TEXT, CURSOR_TEXT, font);
     }
@@ -408,6 +513,34 @@ mod tests {
         let mut list = DrawList::default();
         paint_dialog(&mut list, 0, 0, view, pressed, &font());
         list.quads
+    }
+
+    #[test]
+    fn interlude_uses_the_306_by_128_gara_box_with_wider_text_and_lower_buttons() {
+        let message = "Kerchief is making an attempt at resurrection. Do you want to continue with this resurrection?";
+        let mut view = DialogView { geometry: INTERLUDE_GEOMETRY, ..DialogView::new(DialogKind::OkCancel, message) };
+        view.timer_elapsed_ms = Some(0);
+        assert_eq!((view.width(), view.height()), (306, 128));
+        let quads = painted(&view, None);
+        let back = with_texture(&quads, INTERLUDE_BACK);
+        assert_eq!((back[0].w, back[0].h, back[0].uw, back[0].vh), (306.0, 128.0, 306.0, 128.0));
+        let icon = with_texture(&quads, WARNING_ICON);
+        assert_eq!((icon[0].x, icon[0].y), (11.0, 8.0));
+        let text: Vec<&Quad> = quads.iter().filter(|q| q.texture == "f").collect();
+        assert!(text.iter().any(|q| q.x == 41.0 && q.y == 9.0));
+        assert!(text.iter().all(|q| q.x + q.w <= 41.0 + 258.0));
+        let timer = with_texture(&quads, MINIBAR_BACK);
+        assert_eq!((timer[0].x, timer[0].y), (42.0, 61.0));
+        let buttons = with_texture(&quads, BTN1_NORMAL);
+        assert_eq!((buttons[0].x, buttons[0].y), (76.0, 99.0));
+        assert_eq!((buttons[1].x, buttons[1].y), (156.0, 99.0));
+        assert_eq!(view.button_at(80, 105), Some(DialogButton::First));
+        let mut count = DialogView { geometry: INTERLUDE_GEOMETRY, ..DialogView::with_count(DialogKind::OkCancel, "n?", 10) };
+        count.dialog_type = 0;
+        assert_eq!(count.width(), 306 + 128);
+        assert_eq!(INTERLUDE_GEOMETRY.keypad_rect(0), Rect::new(313, 7, 28, 28));
+        assert_eq!(INTERLUDE_GEOMETRY.keypad_rect(KEY_BACKSPACE), Rect::new(313 + 87, 7, 28, 57));
+        assert_eq!(count.button_at(320, 10), Some(DialogButton::Key(0)));
     }
 
     #[test]

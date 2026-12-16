@@ -52,11 +52,20 @@ impl TradeWindow {
         match event {
             WorldEvent::TradeStart(start) => {
                 self.clear();
+                self.view.apply_geometry(trade::geometry());
                 if let Some(window) = desktop.window_mut(WindowId::INVENTORY) { window.visible = false; }
                 if let (Some(me), Some(partner)) = (world.me.as_ref(), world.entities.get(&start.partner_id)) {
                     self.view.my_name = me.name.clone();
-                    self.view.partner_name = partner.name.clone();
-                    if let Some(window) = desktop.window_mut(WindowId::TRADE) { window.visible = true; }
+                    // Interlude TradeWnd.HandleStartTrade: "Name - Clan" when the partner is in a clan.
+                    let clan = (self.view.geometry.interlude && partner.clan_id > 0).then(|| world.pledge_name(partner.clan_id)).flatten();
+                    self.view.partner_name = match clan {
+                        Some(clan) if !clan.is_empty() => format!("{} - {clan}", partner.name),
+                        _ => partner.name.clone(),
+                    };
+                    if let Some(window) = desktop.window_mut(WindowId::TRADE) {
+                        window.visible = true;
+                        (window.rect.w, window.rect.h) = self.view.geometry.size;
+                    }
                     if let Some(index) = desktop.windows.iter().position(|w| w.id == WindowId::TRADE) {
                         let window = desktop.windows.remove(index);
                         desktop.windows.push(window);

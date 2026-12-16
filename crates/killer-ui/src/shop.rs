@@ -43,6 +43,14 @@ pub const DOWN_RECT: Rect = Rect::new(130, 194, 15, 15);
 pub const OK_RECT: Rect = Rect::new(51, 372, 76, 23);
 pub const CANCEL_RECT: Rect = Rect::new(131, 372, 76, 23);
 pub const PRIVATE_SIZE: (i32, i32) = (256, 409);
+/// Interlude `PrivateShopWnd` (`interface.xdat`) is 256x401, as tall as its back; the C4 window is 8 taller, which in
+/// Interlude leaves a strip of frame under the back.
+pub const INTERLUDE_PRIVATE_SIZE: (i32, i32) = (256, 401);
+
+/// The private store window size of the chronicle being played.
+pub fn private_size() -> (i32, i32) {
+    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { INTERLUDE_PRIVATE_SIZE } else { PRIVATE_SIZE }
+}
 pub const PRIVATE_ABORT_RECT: Rect = Rect::new(10, 372, 76, 23);
 pub const PRIVATE_MESSAGE_RECT: Rect = Rect::new(87, 372, 76, 23);
 pub const PRIVATE_START_RECT: Rect = Rect::new(164, 372, 76, 23);
@@ -52,6 +60,8 @@ pub const PRIVATE_TITLE_SYSSTRING: u32 = 498;
 pub const PRIVATE_PACKAGE_SYSSTRING: u32 = 1198;
 pub const PRIVATE_WISH_LIST_SYSSTRING: u32 = 502;
 pub const PRIVATE_FOR_SALE_SYSSTRING: u32 = 503;
+pub const PRIVATE_SELL_WORD_SYSSTRING: u32 = 1157;
+pub const PRIVATE_BUY_WORD_SYSSTRING: u32 = 1434;
 pub const LABEL_X: i32 = 11;
 pub const TOP_LABEL_Y: i32 = 32;
 pub const BOTTOM_LABEL_Y: i32 = 198;
@@ -294,6 +304,9 @@ pub struct ShopStrings {
     pub private_package: String,
     pub private_wish_list: String,
     pub private_for_sale: String,
+    /// Interlude title words: "Sell" (1157) and "Buy" (1434).
+    pub private_sell_word: String,
+    pub private_buy_word: String,
     pub preview_list: String,
     pub preview_selection: String,
     pub preview_cost: String,
@@ -331,6 +344,8 @@ impl ShopStrings {
             private_package: text(PRIVATE_PACKAGE_SYSSTRING),
             private_wish_list: text(PRIVATE_WISH_LIST_SYSSTRING),
             private_for_sale: text(PRIVATE_FOR_SALE_SYSSTRING),
+            private_sell_word: text(PRIVATE_SELL_WORD_SYSSTRING),
+            private_buy_word: text(PRIVATE_BUY_WORD_SYSSTRING),
             preview_list: text(PREVIEW_LIST_SYSSTRING),
             preview_selection: text(PREVIEW_SELECTION_SYSSTRING),
             preview_cost: text(PREVIEW_COST_SYSSTRING),
@@ -405,6 +420,8 @@ pub struct ShopView {
     pub package_sale: bool,
     pub item_limit: i32,
     pub private_sell_title: String,
+    /// The other side of a private store (the seller or the buyer), for the Interlude title.
+    pub merchant_name: String,
     pub strings: ShopStrings,
     pub gm: bool,
 }
@@ -796,7 +813,8 @@ impl ShopView {
     }
 
     pub fn private_hit(&self, x: i32, y: i32) -> Option<ShopHit> {
-        if !Rect::new(0, 0, PRIVATE_SIZE.0, PRIVATE_SIZE.1).contains(x, y) {
+        let (w, h) = private_size();
+        if !Rect::new(0, 0, w, h).contains(x, y) {
             return None;
         }
         if close_button().contains(x, y) {
@@ -891,11 +909,27 @@ impl ShopView {
         };
     }
 
-    pub fn private_title(&self) -> &str {
-        match self.private_window {
-            PrivateWindow::Shop => &self.private_sell_title,
-            PrivateWindow::Buy => "",
+    pub fn private_title(&self) -> String {
+        if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) {
+            return self.interlude_private_title();
         }
+        match self.private_window {
+            PrivateWindow::Shop => self.private_sell_title.clone(),
+            PrivateWindow::Buy => String::new(),
+        }
+    }
+
+    /// Interlude `PrivateShopWnd.HandleOpenWindow`: "Private Store(Sell|Buy|Package Sale)", plus " - name" of the
+    /// other player when this is not the player's own store.
+    pub fn interlude_private_title(&self) -> String {
+        let s = &self.strings;
+        let word = match (self.private_window, self.private_manage, self.package_sale) {
+            (PrivateWindow::Shop, false, true) => &s.private_package,
+            (PrivateWindow::Shop, _, _) => &s.private_sell_word,
+            (PrivateWindow::Buy, _, _) => &s.private_buy_word,
+        };
+        let title = format!("{}({word})", s.private_title);
+        if self.private_manage || self.merchant_name.is_empty() { title } else { format!("{title} - {}", self.merchant_name) }
     }
 
     pub fn private_labels(&self) -> (u32, u32, u32) {
@@ -909,8 +943,8 @@ impl ShopView {
 
     pub fn private_paint(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont, _alpha: f32) {
         let alpha = 1.0;
-        let (w, h) = PRIVATE_SIZE;
-        FrameCtrl::titled(self.private_title(), true).paint(list, x, y, w, h, font, alpha);
+        let (w, h) = private_size();
+        FrameCtrl::titled(&self.private_title(), true).paint(list, x, y, w, h, font, alpha);
         list.draw_texture(x, y + BACK_RECT.y, BACK_RECT.w, BACK_RECT.h, 0, 0, BACK_RECT.w, BACK_RECT.h, STORE_BACK, alpha);
         let (top, bottom, price) = self.private_labels();
         list.draw_text(x + LABEL_X, y + TOP_LABEL_Y, TEXT, self.strings.of(top), font);
@@ -1201,6 +1235,23 @@ mod tests {
             assert!(buy_visit.iter().any(|text| text == expected), "{expected} em {buy_visit:?}");
         }
         assert!(!buy_visit.iter().any(|text| text.starts_with('(')));
+    }
+
+    #[test]
+    fn interlude_titles_follow_the_private_shop_script_with_the_other_players_name() {
+        let mut view = private_view(PrivateWindow::Shop, true);
+        view.merchant_name = "Kerchief".into();
+        assert_eq!(view.interlude_private_title(), "s498(s1157)");
+        view.private_manage = false;
+        assert_eq!(view.interlude_private_title(), "s498(s1157) - Kerchief");
+        view.package_sale = true;
+        assert_eq!(view.interlude_private_title(), "s498(s1198) - Kerchief");
+        let mut buy = private_view(PrivateWindow::Buy, true);
+        assert_eq!(buy.interlude_private_title(), "s498(s1434)");
+        buy.private_manage = false;
+        buy.merchant_name = "Luzal".into();
+        assert_eq!(buy.interlude_private_title(), "s498(s1434) - Luzal");
+        assert_eq!(INTERLUDE_PRIVATE_SIZE, (256, 401));
     }
 
     #[test]

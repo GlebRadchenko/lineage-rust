@@ -1192,9 +1192,10 @@ impl GameUi {
         restart_window.visible = false;
         desktop.windows.push(restart_window);
         let (dw, dh) = DIALOG_SIZE;
+        let (qw, qh) = dialog::geometry().size;
         for (id, bottom) in [(WindowId::DIALOG, false), (WindowId::DIALOG_BOTTOM, true)] {
             let (dx, dy) = windows_info.position(id).unwrap_or_else(|| dialog::default_position(bottom, viewport));
-            let mut window = Window::new(id, Rect::new(dx, dy, dw, dh), Rect::new(0, 0, 0, 0))
+            let mut window = Window::new(id, Rect::new(dx, dy, qw, qh), Rect::new(0, 0, 0, 0))
                 .with_initial_position(dialog::initial_position(bottom, viewport));
             window.visible = false;
             desktop.windows.push(window);
@@ -1494,7 +1495,7 @@ impl GameUi {
         if let (Some(a), Some(b)) = (self.button_labels.get(&first), self.button_labels.get(&second)) {
             view.labels = (a.clone(), b.clone());
         }
-        let width = view.width();
+        let (width, height) = (view.width(), view.height());
         if let Some(previous) = self.dialog.take()
             && previous.window != window
         {
@@ -1507,6 +1508,7 @@ impl GameUi {
                 w.visible = id == window || Some(id) == parked;
                 if id == window {
                     w.rect.w = width;
+                    w.rect.h = height;
                 }
             }
         }

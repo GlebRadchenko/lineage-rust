@@ -862,6 +862,7 @@ impl KeyWindows {
         self.trade.view.title = lookup(killer_ui::trade::TITLE_SYSSTRING).unwrap_or_default();
         self.trade.view.ok_label = lookup(killer_ui::trade::OK_SYSSTRING).unwrap_or_default();
         self.trade.view.cancel_label = lookup(killer_ui::trade::CANCEL_SYSSTRING).unwrap_or_default();
+        self.trade.view.my_list_label = lookup(killer_ui::trade::MY_LIST_SYSSTRING).unwrap_or_default();
         self.multisell.view = killer_ui::multisell::MultiSellView::new(lookup);
         self.manor_info = killer_ui::manor_info::ManorInfoView::new(lookup);
         self.manor_setting = crate::ui_manor_setting::ManorSettingWindow::new(lookup);
@@ -974,7 +975,8 @@ impl KeyWindows {
         shop.visible = false;
         desktop.windows.push(shop);
         let (x, y) = windows_info.position(WindowId::PRIVATE_SHOP).unwrap_or_else(|| killer_ui::shop::private_default_position(viewport));
-        let mut private_shop = Window::new(WindowId::PRIVATE_SHOP, Rect::new(x, y, 256, 409), killer_ui::shop::grip())
+        let private_size = killer_ui::shop::private_size();
+        let mut private_shop = Window::new(WindowId::PRIVATE_SHOP, Rect::new(x, y, private_size.0, private_size.1), killer_ui::shop::grip())
             .with_initial_position(killer_ui::shop::private_initial_position(viewport));
         private_shop.visible = false;
         desktop.windows.push(private_shop);
@@ -1006,7 +1008,8 @@ impl KeyWindows {
         gm_store.visible = false;
         desktop.windows.push(gm_store);
         let (x, y) = windows_info.position(WindowId::TRADE).unwrap_or_else(|| killer_ui::trade::default_position(viewport));
-        let mut trade = Window::new(WindowId::TRADE, Rect::new(x, y, 256, 401), killer_ui::trade::grip())
+        let trade_size = killer_ui::trade::geometry().size;
+        let mut trade = Window::new(WindowId::TRADE, Rect::new(x, y, trade_size.0, trade_size.1), killer_ui::trade::grip())
             .with_initial_position(killer_ui::trade::initial_position(viewport));
         trade.visible = false;
         desktop.windows.push(trade);
@@ -2815,6 +2818,8 @@ impl KeyWindows {
         self.inventory.adena = i64::from(world.inventory.adena());
         self.inventory.load = world.stats.load;
         self.inventory.max_load = world.stats.max_load;
+        self.trade.view.load = world.stats.load;
+        self.trade.view.max_load = world.stats.max_load;
         self.inventory.limit = world.inventory_limit;
         self.inventory.paperdoll_ids = PaperdollIds {
             r_ear: world.paperdoll[PAPERDOLL_R_EAR].object_id,

@@ -15,7 +15,8 @@ use crate::edit_box::{EditBox, FontMetrics};
 use crate::font::BitmapFont;
 use crate::frame::FrameCtrl;
 use crate::frame_contract::FrameHit;
-use crate::list_ctrl::{ListCell, ListCtrl, ListRow};
+use crate::child_contract::ChildContract;
+use crate::list_ctrl::{ListCell, ListContract, ListCtrl, ListRow};
 use crate::manor_info::{castle_name, join_names};
 use crate::manor_setting::{TEXT_COLOR, app_atoi, app_itoa};
 use crate::window::{Rect, WindowId};
@@ -308,17 +309,43 @@ pub struct ProcureChangeView {
     pressed: Option<ChangeHit>,
 }
 
+/// Interlude `ManorCropSellChangeWnd` (`interface.xdat`): the list starts 3 px lower than in C4 and Max is a
+/// full-size `Btn1_normal` button instead of the small one.
+const INTERLUDE_CHANGE_LIST: ListContract = ListContract {
+    child: ChildContract { rect: Rect::new(7, 95, 322, 109), ..change_controls::CHILD_208 },
+    columns: change_controls::COLUMNS_208,
+};
+const INTERLUDE_CHANGE_MAX: change_controls::TextButtonContract = change_controls::TextButtonContract {
+    rect: Rect::new(196, 240, 76, 23),
+    normal: "L2UI_CH3.Button.btn1_normal",
+    down: "L2UI_CH3.Button.btn1_normalon",
+    ..change_controls::BUTTON_1F4
+};
+
+fn change_contracts(interlude: bool) -> (&'static ListContract, &'static change_controls::TextButtonContract) {
+    if interlude {
+        (&INTERLUDE_CHANGE_LIST, &INTERLUDE_CHANGE_MAX)
+    } else {
+        (&change_controls::LIST_208, &change_controls::BUTTON_1F4)
+    }
+}
+
 impl ProcureChangeView {
     pub fn new(lookup: impl Fn(u32) -> Option<String>) -> Self {
+        Self::for_chronicle(l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude), lookup)
+    }
+
+    pub fn for_chronicle(interlude: bool, lookup: impl Fn(u32) -> Option<String>) -> Self {
         let text = |id: u32| lookup(id).unwrap_or_default();
+        let (list, max) = change_contracts(interlude);
         Self {
             frame: change_controls::FRAME_7C.build(text),
-            list: ListCtrl::from_contract(&change_controls::LIST_208),
+            list: ListCtrl::from_contract(list),
             combo: ComboBox::from_contract(&change_controls::CHILD_200, Vec::new(), 13),
             combo_data: Vec::new(),
             count: EditBox::from_contract(&change_controls::CHILD_204),
             buttons: [
-                change_controls::BUTTON_1F4.build((0, 0), text),
+                max.build((0, 0), text),
                 change_controls::BUTTON_1F8.build((0, 0), text),
                 change_controls::BUTTON_1FC.build((0, 0), text),
             ],
@@ -647,6 +674,21 @@ mod tests {
         let mut view = ProcureChangeView::new(lookup);
         view.set_data(&detail_rows(), &lookup);
         view
+    }
+
+    #[test]
+    fn interlude_change_window_moves_the_list_and_uses_a_full_size_max_button() {
+        let font = font();
+        let c4 = ProcureChangeView::for_chronicle(false, lookup);
+        assert_eq!(c4.list.rect, change_controls::CHILD_208.rect);
+        assert_eq!(c4.buttons[0].rect, change_controls::BUTTON_1F4.rect);
+        let mut view = ProcureChangeView::for_chronicle(true, lookup);
+        assert_eq!(view.list.rect, Rect::new(7, 95, 322, 109));
+        assert_eq!(view.buttons[0].rect, Rect::new(196, 240, 76, 23));
+        view.set_data(&detail_rows(), &lookup);
+        view.mouse_down(268, 260, &font);
+        assert_eq!(view.mouse_up(268, 260, 7), None);
+        assert_eq!(crate::edit_box::to_string(view.count.left()), "7");
     }
 
     #[test]

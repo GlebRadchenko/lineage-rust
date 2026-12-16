@@ -152,12 +152,22 @@ pub enum GmHit {
     Edit,
 }
 
+/// The name box: 112 wide in C4 (the OnCreate snapshot), 180 in the Interlude `GMWnd.EditBox` (`interface.xdat`).
+const C4_EDIT: crate::child_contract::ChildContract =
+    crate::child_contract::ChildContract { rect: layout::RECT_EC, ..controls::CHILD_EC };
+const INTERLUDE_EDIT: crate::child_contract::ChildContract =
+    crate::child_contract::ChildContract { rect: Rect::new(35, 55, 180, 14), ..controls::CHILD_EC };
+
 impl GmView {
     pub fn new(lookup: impl Fn(u32) -> Option<String>) -> Self {
+        Self::for_chronicle(l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude), lookup)
+    }
+
+    pub fn for_chronicle(interlude: bool, lookup: impl Fn(u32) -> Option<String>) -> Self {
         let text = |id: u32| lookup(id).unwrap_or_default();
         Self {
             frame: FRAME.build(text),
-            edit: EditBox::from_contract(&controls::CHILD_EC),
+            edit: EditBox::from_contract(if interlude { &INTERLUDE_EDIT } else { &C4_EDIT }),
             buttons: BUTTONS.iter().map(|(rect, sysstring, _)| TextButton::new(*rect, BUTTON_NORMAL, BUTTON_DOWN, &text(*sysstring))).collect(),
             name_label: text(NAME_LABEL_SYSSTRING),
             pressed: None,
@@ -215,7 +225,7 @@ impl GmView {
         if let Some(index) = self.buttons.iter().position(|button| button.contains(x, y)) {
             return Some(GmHit::Button(index));
         }
-        layout::RECT_EC.contains(x, y).then_some(GmHit::Edit)
+        self.edit.rect.contains(x, y).then_some(GmHit::Edit)
     }
 
     pub fn mouse_down(&mut self, x: i32, y: i32, font: &BitmapFont) -> Option<GmHit> {
@@ -294,6 +304,14 @@ mod tests {
         assert_eq!(view.buttons[16].rect, Rect::new(74, 180, 54, 18));
         assert_eq!(view.name_label, "s50");
         assert_eq!(default_position((1280, 800)), (1023, 473));
+    }
+
+    #[test]
+    fn interlude_widens_the_name_box_to_its_xdat_size() {
+        let view = GmView::for_chronicle(true, |id| Some(format!("s{id}")));
+        assert_eq!(view.edit.rect, Rect::new(35, 55, 180, 14));
+        assert_eq!(view.hit(200, 60), Some(GmHit::Edit));
+        assert_eq!(GmView::for_chronicle(false, |_| None).hit(200, 60), None);
     }
 
     #[test]

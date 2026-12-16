@@ -68,6 +68,15 @@ pub trait Metrics {
 
 pub struct FontMetrics<'a>(pub &'a BitmapFont);
 
+/// The three-part edit box frame (`inputbox1..3`, or their `_disable` versions when not focused).
+pub fn paint_skin(list: &mut DrawList, rect: Rect, focused: bool) {
+    let skin = if focused { FOCUS_SKIN } else { DISABLED_SKIN };
+    let Rect { x, y, w, h } = rect;
+    list.draw_texture(x, y, SKIN_CAP, h, 0, 0, SKIN_CAP, SKIN_ROW, skin[0], 1.0);
+    list.draw_texture(x + SKIN_CAP, y, (w as f32 - SKIN_MIDDLE_TRIM) as i32, h, 0, 0, SKIN_CAP, SKIN_ROW, skin[1], 1.0);
+    list.draw_texture(x + (w as f32 - SKIN_CAP_FROM_RIGHT) as i32, y, SKIN_CAP, h, 0, 0, SKIN_CAP, SKIN_ROW, skin[2], 1.0);
+}
+
 pub fn to_string(text: &[u16]) -> String {
     String::from_utf16_lossy(text)
 }
@@ -930,11 +939,8 @@ impl EditBox {
     pub fn paint(&self, list: &mut DrawList, origin: (i32, i32), m: &dyn Metrics, font: &BitmapFont) {
         let (x, y) = (origin.0 + self.rect.x, origin.1 + self.rect.y);
         let start = list.quads.len();
-        let skin = if self.focused { FOCUS_SKIN } else { DISABLED_SKIN };
         let (w, h) = (self.rect.w, self.rect.h);
-        list.draw_texture(x, y, SKIN_CAP, h, 0, 0, SKIN_CAP, SKIN_ROW, skin[0], 1.0);
-        list.draw_texture(x + SKIN_CAP, y, (w as f32 - SKIN_MIDDLE_TRIM) as i32, h, 0, 0, SKIN_CAP, SKIN_ROW, skin[1], 1.0);
-        list.draw_texture(x + (w as f32 - SKIN_CAP_FROM_RIGHT) as i32, y, SKIN_CAP, h, 0, 0, SKIN_CAP, SKIN_ROW, skin[2], 1.0);
+        paint_skin(list, Rect::new(x, y, w, h), self.focused);
         if self.marked || self.highlight {
             list.draw_texture(x, y, w, h, 0, 0, HIGHLIGHT_WIDTH, HIGHLIGHT_ROW, HIGHLIGHT_SKIN, 1.0);
         }

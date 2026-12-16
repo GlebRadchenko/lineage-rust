@@ -27,6 +27,8 @@ pub const OK_RECT: Rect = layout::RECT_FC;
 pub const CANCEL_RECT: Rect = layout::RECT_100;
 pub const MY_NAME_POS: (i32, i32) = (11, 184);
 pub const PARTNER_NAME_POS: (i32, i32) = (11, 278);
+/// "My Exchange List": the Interlude `TradeNameTextConst` caption, where C4 writes the player's name.
+pub const MY_LIST_SYSSTRING: u32 = 1435;
 pub const TITLE_SYSSTRING: u32 = 445;
 pub const OK_SYSSTRING: u32 = 140;
 pub const CANCEL_SYSSTRING: u32 = 141;
@@ -38,6 +40,67 @@ pub const UPDATE_ADD: i16 = 1;
 pub const UPDATE_REMOVE: i16 = 2;
 pub const UPDATE_COUNT: i16 = 3;
 pub const GRID_CAPACITY: usize = 160;
+
+/// Where the window's parts sit. The C4 window is 256x401 with two-row offer lists; the Interlude `TradeWnd` is
+/// 256x471 with three-row lists, a fixed caption over the player's list and a weight bar (`interface.xdat`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Geometry {
+    pub size: (i32, i32),
+    pub back: Rect,
+    pub mine: Rect,
+    pub offered: Rect,
+    pub theirs: Rect,
+    pub offer_rows: usize,
+    pub add: Rect,
+    pub ok: Rect,
+    pub cancel: Rect,
+    pub partner_name: (i32, i32),
+    /// Interlude: the `InvenWeight` control; C4 has none.
+    pub weight: Option<Rect>,
+    /// Interlude writes the "My Exchange List" caption where C4 writes the player's name.
+    pub interlude: bool,
+}
+
+pub const C4_GEOMETRY: Geometry = Geometry {
+    size: TRADE_SIZE,
+    back: BACK_RECT,
+    mine: MINE_RECT,
+    offered: OFFERED_RECT,
+    theirs: THEIRS_RECT,
+    offer_rows: OFFER_ROWS,
+    add: ADD_RECT,
+    ok: OK_RECT,
+    cancel: CANCEL_RECT,
+    partner_name: PARTNER_NAME_POS,
+    weight: None,
+    interlude: false,
+};
+
+pub const INTERLUDE_GEOMETRY: Geometry = Geometry {
+    size: (256, 471),
+    back: Rect::new(0, 20, 256, 451),
+    mine: Rect::new(9, 35, 239, 139),
+    offered: Rect::new(9, 202, 239, 108),
+    theirs: Rect::new(9, 329, 239, 108),
+    offer_rows: 3,
+    add: Rect::new(140, 181, 15, 15),
+    ok: Rect::new(51, 442, 76, 23),
+    cancel: Rect::new(131, 442, 76, 23),
+    partner_name: (11, 313),
+    weight: Some(Rect::new(180, 182, 70, 12)),
+    interlude: true,
+};
+
+impl Default for Geometry {
+    fn default() -> Self {
+        C4_GEOMETRY
+    }
+}
+
+/// The layout of the chronicle being played.
+pub fn geometry() -> Geometry {
+    if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) { INTERLUDE_GEOMETRY } else { C4_GEOMETRY }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TradeEntry {
@@ -96,6 +159,11 @@ pub struct TradeView {
     pub cancel_pressed: bool,
     pub ok_label: String,
     pub cancel_label: String,
+    pub my_list_label: String,
+    pub geometry: Geometry,
+    /// The player's weight for the Interlude bar.
+    pub load: i32,
+    pub max_load: i32,
 }
 
 pub fn close_button() -> Rect {
@@ -159,16 +227,45 @@ impl TradeView {
     }
 
     pub fn with_sysstrings(lookup: impl Fn(u32) -> Option<String>) -> TradeView {
+        Self::with_geometry(geometry(), lookup)
+    }
+
+    pub fn with_geometry(geometry: Geometry, lookup: impl Fn(u32) -> Option<String>) -> TradeView {
         let text = |id: u32| lookup(id).unwrap_or_else(|| format!("sysstring {id}"));
         TradeView {
             title: text(TITLE_SYSSTRING),
             ok_label: text(OK_SYSSTRING),
             cancel_label: text(CANCEL_SYSSTRING),
-            mine_grid: boxed_grid(MINE_RECT, MINE_ROWS),
-            offered_grid: boxed_grid(OFFERED_RECT, OFFER_ROWS),
-            theirs_grid: boxed_grid(THEIRS_RECT, OFFER_ROWS),
+            my_list_label: text(MY_LIST_SYSSTRING),
+            mine_grid: boxed_grid(geometry.mine, MINE_ROWS),
+            offered_grid: boxed_grid(geometry.offered, geometry.offer_rows),
+            theirs_grid: boxed_grid(geometry.theirs, geometry.offer_rows),
+            geometry,
             ..Default::default()
         }
+    }
+
+    /// Moves the lists to `geometry` (the chronicle can be settled after the window was made). Empties the grids.
+    pub fn apply_geometry(&mut self, geometry: Geometry) {
+        if self.geometry == geometry {
+            return;
+        }
+        self.geometry = geometry;
+        self.mine_grid = boxed_grid(geometry.mine, MINE_ROWS);
+        self.offered_grid = boxed_grid(geometry.offered, geometry.offer_rows);
+        self.theirs_grid = boxed_grid(geometry.theirs, geometry.offer_rows);
+        self.mine_grid.update_rows(self.mine.len());
+        self.offered_grid.update_rows(self.offered.len());
+        self.theirs_grid.update_rows(self.theirs.len());
+    }
+
+    /// What the Interlude `TradeWnd` script feeds its weight bar: `AddWeight` for each item the partner puts in,
+    /// `ReduceWeight` for each item the player offers (count times unit weight).
+    pub fn weight_change(&self) -> i32 {
+        let sum = |entries: &[TradeEntry]| {
+            entries.iter().fold(0i32, |total, entry| total.wrapping_add(entry.grid.weight.wrapping_mul(entry.quantity as i32)))
+        };
+        sum(&self.theirs).wrapping_sub(sum(&self.offered))
     }
 
     pub fn clear(&mut self) {
@@ -247,7 +344,8 @@ impl TradeView {
     }
 
     pub fn hit(&self, x: i32, y: i32) -> Option<TradeHit> {
-        if !Rect::new(0, 0, TRADE_SIZE.0, TRADE_SIZE.1).contains(x, y) {
+        let g = &self.geometry;
+        if !Rect::new(0, 0, g.size.0, g.size.1).contains(x, y) {
             return None;
         }
         if close_button().contains(x, y) {
@@ -256,13 +354,13 @@ impl TradeView {
         if y < TITLE_HEIGHT {
             return Some(TradeHit::Title);
         }
-        if ADD_RECT.contains(x, y) {
+        if g.add.contains(x, y) {
             return Some(TradeHit::Add);
         }
-        if OK_RECT.contains(x, y) {
+        if g.ok.contains(x, y) {
             return Some(TradeHit::Ok);
         }
-        if CANCEL_RECT.contains(x, y) {
+        if g.cancel.contains(x, y) {
             return Some(TradeHit::Cancel);
         }
         let grids = [(TradeGrid::Mine, &self.mine_grid), (TradeGrid::Offered, &self.offered_grid), (TradeGrid::Theirs, &self.theirs_grid)];
@@ -277,22 +375,29 @@ impl TradeView {
     }
 
     pub fn paint(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont, alpha: f32) {
-        let (w, h) = TRADE_SIZE;
+        let g = &self.geometry;
+        let (w, h) = g.size;
         FrameCtrl::titled(&self.title, true).paint(list, x, y, w, h, font, alpha);
-        let back = BACK_RECT;
+        let back = g.back;
         list.draw_texture(x + back.x, y + back.y, back.w, back.h, 0, 0, back.w, back.h, TRADE_BACK, alpha);
-        if !self.my_name.is_empty() {
-            list.draw_text(x + MY_NAME_POS.0, y + MY_NAME_POS.1, TEXT, &self.my_name, font);
+        let my_caption = if g.interlude { &self.my_list_label } else { &self.my_name };
+        if !my_caption.is_empty() {
+            list.draw_text(x + MY_NAME_POS.0, y + MY_NAME_POS.1, TEXT, my_caption, font);
         }
         if !self.partner_name.is_empty() {
-            list.draw_text(x + PARTNER_NAME_POS.0, y + PARTNER_NAME_POS.1, TEXT, &self.partner_name, font);
+            list.draw_text(x + g.partner_name.0, y + g.partner_name.1, TEXT, &self.partner_name, font);
         }
         self.mine_grid.paint(list, x, y, &self.grid_entries(TradeGrid::Mine), font);
         self.offered_grid.paint(list, x, y, &self.grid_entries(TradeGrid::Offered), font);
         self.theirs_grid.paint(list, x, y, &self.grid_entries(TradeGrid::Theirs), font);
-        list.draw_texture(x + ADD_RECT.x, y + ADD_RECT.y, ADD_RECT.w, ADD_RECT.h, 0, 0, ADD_RECT.w, ADD_RECT.h, ADD_BUTTON, 1.0);
-        TextButton::new(OK_RECT, BTN_NORMAL, BTN_DOWN, &self.ok_label).paint(list, x, y, self.ok_pressed, font);
-        TextButton::new(CANCEL_RECT, BTN_NORMAL, BTN_DOWN, &self.cancel_label).paint(list, x, y, self.cancel_pressed, font);
+        let add = g.add;
+        list.draw_texture(x + add.x, y + add.y, add.w, add.h, 0, 0, add.w, add.h, ADD_BUTTON, 1.0);
+        if let Some(weight) = g.weight {
+            let change = self.weight_change();
+            crate::xdat_paint_items::paint_inven_weight(list, weight.offset(x, y), self.load, self.max_load, change, &|_| true, font, alpha);
+        }
+        TextButton::new(g.ok, BTN_NORMAL, BTN_DOWN, &self.ok_label).paint(list, x, y, self.ok_pressed, font);
+        TextButton::new(g.cancel, BTN_NORMAL, BTN_DOWN, &self.cancel_label).paint(list, x, y, self.cancel_pressed, font);
     }
 }
 
@@ -386,6 +491,46 @@ mod tests {
         assert_eq!(view.hit(140, 380), Some(TradeHit::Cancel));
         assert_eq!(view.hit(128, 285), Some(TradeHit::Body));
         assert_eq!(default_position((1558, 933)), (1256, 214));
+    }
+
+    #[test]
+    fn interlude_uses_the_taller_tradewnd_of_interface_xdat_with_its_caption_and_weight_bar() {
+        let font = font();
+        let mut view = TradeView::with_geometry(INTERLUDE_GEOMETRY, |id| Some(format!("s{id}")));
+        view.partner_name = "Kerchief - Clan".into();
+        view.set_lists(vec![entry(1, 1, 0, "a")], vec![entry(3, 2, 1, "c")], vec![entry(4, 2, 1, "d")]);
+        view.offered[0].grid.weight = 10;
+        view.theirs[0].grid.weight = 30;
+        assert_eq!(view.weight_change(), 2 * 30 - 2 * 10);
+        view.load = 100;
+        view.max_load = 1000;
+        assert_eq!(view.hit(10, 203), Some(TradeHit::Slot(TradeGrid::Offered, 0)));
+        assert_eq!(view.hit(10, 330), Some(TradeHit::Slot(TradeGrid::Theirs, 0)));
+        assert_eq!(view.hit(60, 450), Some(TradeHit::Ok));
+        assert_eq!(view.hit(140, 450), Some(TradeHit::Cancel));
+        assert_eq!(view.hit(10, 470), Some(TradeHit::Body));
+        assert_eq!(view.hit(10, 471), None);
+        let mut list = DrawList::default();
+        view.paint(&mut list, 0, 0, &font, 1.0);
+        let back = list.quads.iter().find(|q| q.texture == TRADE_BACK).unwrap();
+        assert_eq!((back.x, back.y, back.w, back.h), (0.0, 20.0, 256.0, 451.0));
+        let d = list.quads.iter().find(|q| q.texture == "d").unwrap();
+        assert_eq!((d.x, d.y), (10.0, 330.0));
+        let text: Vec<_> = list.quads.iter().filter(|q| q.texture == "f").collect();
+        assert!(text.iter().any(|q| q.x == 11.0 && q.y == 184.0));
+        assert!(text.iter().any(|q| q.x == 11.0 && q.y == 313.0));
+        assert!(list.quads.iter().any(|q| q.texture.contains("PS_weightbar") && q.x == 180.0 && q.y == 182.0));
+        assert!(list.quads.iter().any(|q| q.texture == BTN_NORMAL && q.x == 51.0 && q.y == 442.0));
+    }
+
+    #[test]
+    fn applying_a_geometry_moves_the_grids_and_keeps_the_entries() {
+        let mut view = view();
+        view.apply_geometry(INTERLUDE_GEOMETRY);
+        assert_eq!(view.offered_grid.rect, INTERLUDE_GEOMETRY.offered);
+        assert_eq!(view.theirs_grid.rect, INTERLUDE_GEOMETRY.theirs);
+        assert_eq!(view.mine.len(), 2);
+        assert_eq!(view.hit(10, 330), Some(TradeHit::Slot(TradeGrid::Theirs, 0)));
     }
 
     #[test]
