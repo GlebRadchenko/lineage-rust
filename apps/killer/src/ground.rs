@@ -30,7 +30,7 @@ pub struct TerrainFloor(FloorCells);
 impl TerrainFloor {
     pub fn build(draws: &[MeshDraw]) -> Self {
         let terrain: Vec<&MeshDraw> = draws.iter().filter(|d| d.kind == DrawKind::Terrain && d.pass == Pass::Opaque).collect();
-        Self(FloorCells::build(&terrain))
+        Self(FloorCells::build(&terrain, facing_up))
     }
 }
 
@@ -59,7 +59,9 @@ impl GroundGrid {
         let (terrain, statics): (Vec<&MeshDraw>, Vec<&MeshDraw>) = scene.draws.iter().filter(solid).partition(|d| d.kind == DrawKind::Terrain);
         // The layer passes of the terrain repeat the triangles of its opaque pass.
         let terrain: Vec<&MeshDraw> = terrain.into_iter().filter(|d| d.pass == Pass::Opaque).collect();
-        Self { statics: FloorCells::build(&statics), terrain: FloorCells::build(&terrain) }
+        // Terrain is solid wherever it is drawn: a quad too steep to stand on still keeps the search from passing
+        // through it to a floor below (a pawn wedged in a steep crease was put on a cave roof 820 units under it).
+        Self { statics: FloorCells::build(&statics, walkable), terrain: FloorCells::build(&terrain, facing_up) }
     }
 
     /// Swaps in the terrain built again with its seam: the first build has no floor under the seam strip.
@@ -78,9 +80,12 @@ impl GroundGrid {
     }
 }
 
+/// Which triangles of a draw are kept: its corners and the sum of its vertex normals.
+type Keep = fn(Vec3, Vec3, Vec3, Vec3) -> bool;
+
 impl FloorCells {
-    fn build(draws: &[&MeshDraw]) -> Self {
-        let triangles = walkable_triangles(draws);
+    fn build(draws: &[&MeshDraw], keep: Keep) -> Self {
+        let triangles = floor_triangles(draws, keep);
         let (all_min, all_max) = bounds(triangles.iter().flatten());
         if triangles.is_empty() || !all_min.is_finite() || !all_max.is_finite() {
             return Self::default();
@@ -208,7 +213,7 @@ fn stand_on(entity: &mut Entity, floor: Option<f32>) -> bool {
     }
 }
 
-fn draw_walkable(draw: &MeshDraw, out: &mut Vec<[Vec3; 3]>) {
+fn draw_floor(draw: &MeshDraw, keep: Keep, out: &mut Vec<[Vec3; 3]>) {
     let triangles = draw.indices.as_chunks::<3>().0;
     let facings: Vec<Vec3> = triangles
         .iter()
@@ -226,14 +231,14 @@ fn draw_walkable(draw: &MeshDraw, out: &mut Vec<[Vec3; 3]>) {
         }
         for (triangle, &facing) in triangles.iter().zip(&facings) {
             let [a, b, c] = triangle.map(|vertex| positions[vertex as usize]);
-            if walkable(a, b, c, facing) {
+            if keep(a, b, c, facing) {
                 out.push([a, b, c]);
             }
         }
     }
 }
 
-fn walkable_triangles(draws: &[&MeshDraw]) -> Vec<[Vec3; 3]> {
+fn floor_triangles(draws: &[&MeshDraw], keep: Keep) -> Vec<[Vec3; 3]> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let workers = std::thread::available_parallelism().map_or(1, usize::from).min(draws.len().max(1));
@@ -260,7 +265,7 @@ fn walkable_triangles(draws: &[&MeshDraw]) -> Vec<[Vec3; 3]> {
                         scope.spawn(move || {
                             let mut out = Vec::new();
                             for draw in *chunk {
-                                draw_walkable(draw, &mut out);
+                                draw_floor(draw, keep, &mut out);
                             }
                             out
                         })
@@ -273,21 +278,30 @@ fn walkable_triangles(draws: &[&MeshDraw]) -> Vec<[Vec3; 3]> {
     }
     let mut out = Vec::new();
     for draw in draws {
-        draw_walkable(draw, &mut out);
+        draw_floor(draw, keep, &mut out);
     }
     out
 }
 
-pub(crate) fn walkable(a: Vec3, b: Vec3, c: Vec3, facing: Vec3) -> bool {
+/// The upward component of the triangle's unit normal, turned to the side its vertex normals face.
+fn rise(a: Vec3, b: Vec3, c: Vec3, facing: Vec3) -> Option<f32> {
     let mut normal = (b - a).cross(c - a);
     let length = normal.length();
     if length <= 0.0 {
-        return false;
+        return None;
     }
     if normal.dot(facing) < 0.0 {
         normal = -normal;
     }
-    normal.z / length >= WALKABLE_FLOOR_Z
+    Some(normal.z / length)
+}
+
+pub(crate) fn walkable(a: Vec3, b: Vec3, c: Vec3, facing: Vec3) -> bool {
+    rise(a, b, c, facing).is_some_and(|rise| rise >= WALKABLE_FLOOR_Z)
+}
+
+fn facing_up(a: Vec3, b: Vec3, c: Vec3, facing: Vec3) -> bool {
+    rise(a, b, c, facing).is_some_and(|rise| rise > 0.0)
 }
 
 fn height_on(tri: &[Vec3; 3], p: Vec2) -> Option<f32> {
@@ -403,6 +417,31 @@ mod tests {
         grid.set_terrain(TerrainFloor::build(&[terrain(4.0, 100.0)]));
         assert_eq!(grid.ground_at(-50.0, 0.0, 50.0, -50.0), Some(0.0));
         assert_eq!(grid.ground_at(150.0, 0.0, 50.0, -50.0), Some(4.0));
+    }
+
+    #[test]
+    fn a_steep_terrain_slope_keeps_the_search_from_the_floor_under_it() {
+        // A 60-degree terrain slope (rise 0.5) over a cave roof far below, as by the Ant Nest in 19_23.
+        let v = vec![vertex([0.0, 0.0, 0.0]), vertex([100.0, 0.0, 0.0]), vertex([100.0, 100.0, 173.2]), vertex([0.0, 100.0, 173.2])];
+        let mut slope = draw(v, vec![0, 1, 2, 0, 2, 3], Pass::Opaque, 0);
+        slope.kind = DrawKind::Terrain;
+        let scene = Scene { draws: vec![slope.clone(), plane(-820.0, 300.0, Pass::Opaque, 0)], zones: vec![ZoneLighting::default()], ..Default::default() };
+        let grid = GroundGrid::build(&scene);
+        let z = grid.settling_floor(50.0, 50.0, 80.0, 23.0, 0.0).unwrap();
+        assert!((z - 86.6).abs() < 0.1, "{z}");
+        assert!((grid.placement_floor(50.0, 50.0, 80.0, 23.0).unwrap() - 86.6).abs() < 0.1);
+        // The same slope as a static mesh is no floor: a steep mesh may be a bush the pawn stands in.
+        let mut mesh = scene.clone();
+        mesh.draws[0].kind = DrawKind::StaticMesh;
+        assert_eq!(GroundGrid::build(&mesh).settling_floor(50.0, 50.0, 80.0, 23.0, 0.0), Some(-820.0));
+        // Under the terrain (a cave) the floor search from the head still finds the cave floor.
+        assert_eq!(grid.settling_floor(50.0, 50.0, -800.0, 23.0, 0.0), Some(-820.0));
+        let reseamed = {
+            let mut grid = GroundGrid::build(&Scene { draws: vec![plane(-820.0, 300.0, Pass::Opaque, 0)], zones: vec![ZoneLighting::default()], ..Default::default() });
+            grid.set_terrain(TerrainFloor::build(&[slope]));
+            grid
+        };
+        assert!((reseamed.settling_floor(50.0, 50.0, 80.0, 23.0, 0.0).unwrap() - 86.6).abs() < 0.1);
     }
 
     #[test]
