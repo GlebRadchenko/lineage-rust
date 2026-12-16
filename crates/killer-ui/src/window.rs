@@ -312,14 +312,23 @@ impl Desktop {
         self.drag = None;
     }
 
+    /// Moves the windows to a new screen size. Windows stuck together move as one: their joint rectangle keeps its
+    /// place in the free space, as `NCWindow::Rearrange` moves a stuck group (`window_rearrange::rearrange_position`).
+    /// The stuck links are not saved, so visible windows that lie edge to edge ([`stacked`]) count as stuck: a party
+    /// window saved under the status window stays under it on a smaller screen.
     pub fn rearrange(&mut self, new: (i32, i32)) {
         let old = self.size;
-        for window in &mut self.windows {
-            let (dx, scale_x) = rearranged(window.rect.x, window.rect.w, old.0, new.0, f32::from_bits(window.rearrange_scale.0));
-            let (dy, scale_y) = rearranged(window.rect.y, window.rect.h, old.1, new.1, f32::from_bits(window.rearrange_scale.1));
-            window.rearrange_scale = (scale_x.to_bits(), scale_y.to_bits());
-            window.rect.x = window.rect.x.wrapping_add(dx);
-            window.rect.y = window.rect.y.wrapping_add(dy);
+        for group in stuck_groups(&self.windows) {
+            let bounds = group.iter().map(|&index| self.windows[index].rect).reduce(union).unwrap_or_default();
+            let scale = self.windows[group[0]].rearrange_scale;
+            let (dx, scale_x) = rearranged(bounds.x, bounds.w, old.0, new.0, f32::from_bits(scale.0));
+            let (dy, scale_y) = rearranged(bounds.y, bounds.h, old.1, new.1, f32::from_bits(scale.1));
+            for index in group {
+                let window = &mut self.windows[index];
+                window.rearrange_scale = (scale_x.to_bits(), scale_y.to_bits());
+                window.rect.x = window.rect.x.wrapping_add(dx);
+                window.rect.y = window.rect.y.wrapping_add(dy);
+            }
         }
         self.size = new;
     }
@@ -358,6 +367,51 @@ pub fn settle(rect: Rect, screen: (i32, i32), others: &[Rect]) -> Rect {
 /// Keeps a window inside the screen; one larger than the screen keeps its top-left corner on it.
 pub fn clamp_to_screen(rect: Rect, screen: (i32, i32)) -> Rect {
     Rect { x: rect.x.min(screen.0 - rect.w).max(0), y: rect.y.min(screen.1 - rect.h).max(0), ..rect }
+}
+
+/// Whether one window lies on top of, under, or beside the other: their facing edges are at most [`SNAP_DISTANCE`]
+/// apart and they share columns (or rows), as a drag snaps them ([`settle`]).
+fn stacked(a: Rect, b: Rect) -> bool {
+    let near = |edge: i32, other: i32| (edge - other).abs() <= SNAP_DISTANCE;
+    let share_columns = a.x < b.x + b.w && b.x < a.x + a.w;
+    let share_rows = a.y < b.y + b.h && b.y < a.y + a.h;
+    (share_columns && (near(a.y + a.h, b.y) || near(b.y + b.h, a.y)))
+        || (share_rows && (near(a.x + a.w, b.x) || near(b.x + b.w, a.x)))
+}
+
+/// The windows by stuck group, as indices in window order (the first member keeps the group's scale): visible
+/// windows joined by [`stacked`], directly or through others; a hidden window is a group of its own.
+fn stuck_groups(windows: &[Window]) -> Vec<Vec<usize>> {
+    let mut grouped = vec![false; windows.len()];
+    let mut groups = Vec::new();
+    for start in 0..windows.len() {
+        if grouped[start] {
+            continue;
+        }
+        grouped[start] = true;
+        let mut members = vec![start];
+        let mut next = 0;
+        while let Some(&current) = members.get(next) {
+            next += 1;
+            if !windows[current].visible {
+                continue;
+            }
+            for other in 0..windows.len() {
+                if !grouped[other] && windows[other].visible && stacked(windows[current].rect, windows[other].rect) {
+                    grouped[other] = true;
+                    members.push(other);
+                }
+            }
+        }
+        members.sort_unstable();
+        groups.push(members);
+    }
+    groups
+}
+
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect::new(x, y, (a.x + a.w).max(b.x + b.w) - x, (a.y + a.h).max(b.y + b.h) - y)
 }
 
 fn rearranged(pos: i32, extent: i32, old: i32, new: i32, mut scale: f32) -> (i32, f32) {
@@ -591,6 +645,37 @@ mod tests {
         assert_eq!(desktop.size, (2000, 800));
         desktop.rearrange((2000, 1000));
         assert_eq!(desktop.window(WindowId::CHAT).unwrap().rect.y, 813);
+    }
+
+    /// The desktop client's saved layout (status at the top left, the party window right under it, 2560x1369) shown in
+    /// a smaller browser frame: the party window keeps its place under the status window instead of sliding over it.
+    #[test]
+    fn rearrange_moves_windows_lying_edge_to_edge_as_one() {
+        let mut desktop = Desktop::new((2560, 1369));
+        desktop.windows.push(Window::new(WindowId::STATUS, Rect::new(0, 0, 176, 84), Rect::new(0, 0, 12, 84)));
+        desktop.windows.push(Window::new(WindowId::PARTY_STATUS, Rect::new(0, 81, 176, 368), Rect::new(0, 0, 12, 46)));
+        desktop.windows.push(Window::new(WindowId::CHAT, Rect::new(0, 1182, 348, 187), Rect::new(0, 0, 348, 18)));
+        desktop.rearrange((1280, 800));
+        assert_eq!(desktop.positions()[..2], [(WindowId::STATUS, 0, 0), (WindowId::PARTY_STATUS, 0, 81)]);
+        assert_eq!(desktop.window(WindowId::CHAT).unwrap().rect.y, 613, "a window apart still keeps its own place");
+        desktop.rearrange((2560, 1369));
+        assert_eq!(desktop.window(WindowId::PARTY_STATUS).unwrap().rect.y, 81);
+    }
+
+    #[test]
+    fn rearrange_moves_a_group_by_its_joint_rectangle_and_leaves_a_hidden_neighbour_alone() {
+        let mut desktop = Desktop::new((1000, 800));
+        desktop.windows.push(Window::new(WindowId::STATUS, Rect::new(400, 100, 200, 84), Rect::new(0, 0, 12, 84)));
+        desktop.windows.push(Window::new(WindowId::TARGET, Rect::new(600, 100, 200, 84), Rect::new(0, 0, 12, 84)));
+        let mut hidden = Window::new(WindowId::PARTY_STATUS, Rect::new(400, 184, 200, 100), Rect::new(0, 0, 12, 46));
+        hidden.visible = false;
+        desktop.windows.push(hidden);
+        desktop.rearrange((1600, 800));
+        // the pair is 400 wide at 400 of 600 free: two thirds of the new 1200 free is 800
+        assert_eq!(desktop.window(WindowId::STATUS).unwrap().rect.x, 800);
+        assert_eq!(desktop.window(WindowId::TARGET).unwrap().rect.x, 1000);
+        // alone, 400 of 800 free is half of the new 1400
+        assert_eq!(desktop.window(WindowId::PARTY_STATUS).unwrap().rect.x, 700);
     }
 
     #[test]

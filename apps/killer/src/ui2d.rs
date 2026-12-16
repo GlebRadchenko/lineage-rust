@@ -7290,7 +7290,8 @@ pub(crate) mod tests {
         let mut ui = saved_layout_ui(BUFFS_AT_THE_STATUS_BAR, (1280, 720));
         ui.resized((1707, 913));
         assert_eq!(ui.desktop.window(WindowId::ABNORMAL_STATUS).unwrap().rect, direct);
-        assert_eq!(direct.x, 236);
+        // the buff panel lies against the end of the status bar, so the two move as one and it stays there
+        assert_eq!(direct.x, 374);
     }
 
     #[test]
