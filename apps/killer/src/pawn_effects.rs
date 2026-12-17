@@ -12,6 +12,8 @@ pub struct Effects {
     spawned: HashMap<u64, TransientSpawn>,
     respawn: Vec<TransientSpawn>,
     loose: Vec<EffectId>,
+    /// Cast-phase effects standing in the world, with their (caster, skill): removed when the cast ends.
+    cast_loose: Vec<(i32, i32, EffectId)>,
     camera: Vec<EffectId>,
     viewer: Option<(glam::Vec3, [i32; 3], u8)>,
     pub assets: HashMap<String, Option<EmitterAsset>>,
@@ -445,6 +447,7 @@ impl Effects {
                     owner: owner.map(|(object_id, key)| characters::OwnerSpawn { object_id, key, relative: false, pre_pivot }),
                     projectile: None,
                     trailer_physics: Some((ARRIVAL_PHYSICS, true, same_rotation)),
+                    cast: None,
                 });
             }
         }
@@ -467,6 +470,7 @@ impl Effects {
         }
         self.spawned.clear();
         for id in self.loose.drain(..) {renderer.remove_effect(id);}
+        for (_, _, id) in self.cast_loose.drain(..) {renderer.remove_effect(id);}
         if let Some(id) = self.quest_arrow.take() {renderer.remove_effect(id);}
         self.assets.clear();
         self.bank=TextureBank::new();
@@ -642,8 +646,20 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
             continue;
         }
         renderer.place_effect(id, EffectPlacement { location: spawn.location, rotation: spawn.rotation, zone: spawn.zone, visible: true });
-        transients.loose.push(id);
+        match spawn.cast {
+            Some((caster, skill)) => transients.cast_loose.push((caster, skill, id)),
+            None => transients.loose.push(id),
+        }
     }
+    transients.cast_loose.retain(|&(caster, skill, id)| {
+        let entity = world.me.iter().find(|me| me.object_id == caster).or_else(|| world.entities.get(&caster));
+        let casting = entity.is_some_and(|entity| matches!(&entity.anim.action, killer_world::anim::Action::Magic(magic) if magic.skill_id == skill));
+        let keep = casting && !renderer.effect_finished(id);
+        if !keep {
+            renderer.remove_effect(id);
+        }
+        keep
+    });
     transients.loose.retain(|id| {
         let finished = renderer.effect_finished(*id);
         if finished {

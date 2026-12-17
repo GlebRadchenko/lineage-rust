@@ -527,6 +527,8 @@ pub struct WorldSpawn {
     pub owner: Option<OwnerSpawn>,
     pub projectile: Option<ProjectileSpawn>,
     pub trailer_physics: Option<(u8, bool, bool)>,
+    /// (caster, skill) of a cast-phase effect left standing in the world: it goes away with the cast.
+    pub cast: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -888,6 +890,7 @@ fn run_skill_effects<'a>(
                 flying_time: None,
             }),
             trailer_physics: planned.trailer_physics,
+            cast: None,
         });
     }
 }
@@ -1019,6 +1022,7 @@ fn spawn_visual_placement(
             owner: None,
             projectile,
             trailer_physics: None,
+            cast: None,
         }),
         attach => {
             let Some((object_id, key)) = host else {
@@ -1180,6 +1184,7 @@ pub fn route_explosion(
             owner: owner.map(|(object_id, key)| OwnerSpawn { object_id, key, relative: planned.relative, pre_pivot: planned.pre_pivot }),
             projectile: None,
             trailer_physics: planned.trailer_physics,
+            cast: None,
         });
     }
     route.shakes = explosion.shakes.iter().map(explosion_shake).collect();
@@ -2133,6 +2138,7 @@ impl CharacterCache {
             owner: Some(OwnerSpawn { object_id, key, relative: false, pre_pivot: Vec3::ZERO }),
             projectile: None,
             trailer_physics: None,
+            cast: None,
         });
     }
 
@@ -2868,7 +2874,11 @@ pub fn instances_drawn(
     }
     let find = |id: i32| world.me.iter().find(|me| me.object_id == id).or_else(|| world.entities.get(&id));
     for (object_id, key, skill_id, level, target, shot_time) in casts {
+        let before = cache.world_spawns.len();
         run_skill_effects(cache, &find, killer_assets::skill_effects::Phase::Cast, object_id, key, skill_id, level, target, shot_time, &[], &zone_of, tables, flies);
+        for spawn in cache.world_spawns.iter_mut().skip(before) {
+            spawn.cast = Some((object_id, skill_id));
+        }
     }
     for (object_id, key, skill_id, level, target, shot_time) in pre_shots {
         run_skill_effects(cache, &find, killer_assets::skill_effects::Phase::PreShot, object_id, key, skill_id, level, target, shot_time, &[], &zone_of, tables, flies);
@@ -2916,6 +2926,7 @@ pub fn instances_drawn(
                 owner: None,
                 projectile: None,
                 trailer_physics: None,
+                cast: None,
             })
             .collect();
         if ranged {

@@ -123,6 +123,7 @@ impl FishingHost {
                 owner: None,
                 projectile: None,
                 trailer_physics: None,
+                cast: None,
             });
         }
         let world: Mat4 = world_matrix(actor.location, [0, heading, 0], 1.0, asset.mesh.local);
