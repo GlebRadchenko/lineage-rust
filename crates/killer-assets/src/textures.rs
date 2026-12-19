@@ -97,6 +97,12 @@ impl TextureBank {
                 }
             }
         }
+        if raw.is_err()
+            && let Some(alias) = default_package_alias(path)
+            && let Ok(aliased) = catalog.try_texture_raw(&alias)
+        {
+            raw = Ok(aliased);
+        }
         if let Err(why) = &raw
             && self.warned.insert(key.clone())
         {
@@ -174,8 +180,19 @@ impl TextureBank {
     }
 
     pub fn size(&mut self, catalog: &mut Catalog, path: &str) -> [f32; 2] {
-        catalog.texture_size(path).unwrap_or([64.0, 64.0])
+        catalog
+            .texture_size(path)
+            .or_else(|| default_package_alias(path).and_then(|alias| catalog.texture_size(&alias)))
+            .unwrap_or([64.0, 64.0])
     }
+}
+
+/// The C4 native interface draws `NWindow.ChatBack` and `NWindow.BlackTexture`; the Interlude client has no `NWindow`
+/// package and its own interface scripts name the same plates `Default.ChatBack` and `Default.BlackTexture`
+/// (`RecipeTreeWnd`, `default.utx`). Without this, every such plate drew the missing-texture checker.
+fn default_package_alias(path: &str) -> Option<String> {
+    let (package, name) = path.split_once('.')?;
+    (package.eq_ignore_ascii_case("NWindow") && !name.contains('.')).then(|| format!("Default.{name}"))
 }
 
 pub struct BankSource<'a> {
@@ -410,6 +427,16 @@ mod tests {
         bank.insert("Nope.Missing", checker_texture_data());
         assert_eq!(bank.texture_available("nope.missing"), Some(true));
         assert_eq!(bank.missing().collect::<Vec<_>>(), ["nope.missing"]);
+    }
+
+    #[test]
+    fn c4_nwindow_plates_fall_back_to_the_interlude_default_package() {
+        assert_eq!(default_package_alias("NWindow.ChatBack").as_deref(), Some("Default.ChatBack"));
+        assert_eq!(default_package_alias("nwindow.BlackTexture").as_deref(), Some("Default.BlackTexture"));
+        // `L2UI.NWindow.*` is a group of the L2UI package, which both clients have.
+        assert_eq!(default_package_alias("l2ui.NWindow.item_click"), None);
+        assert_eq!(default_package_alias("NWindow.group.name"), None);
+        assert_eq!(default_package_alias("ChatBack"), None);
     }
 
     #[test]
