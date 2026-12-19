@@ -37,17 +37,25 @@ pub fn coronas(client: &mut crate::client::Client, lights: &[Light]) -> Vec<Coro
         let corona = light.corona.as_ref()?;
         let mut material = super::resolve_material(client, &corona.skin);
         if !corona.own_blend {
-            for pass in &mut material.passes {
-                pass.src = l2_catalog::BlendFactor::One;
-                pass.dst = l2_catalog::BlendFactor::InvSrcColor;
-                pass.alpha_blend = true;
-                pass.z_write = false;
-                pass.z_test = false;
-                pass.two_sided = true;
-            }
+            translucent_corona_blend(&mut material);
         }
         Some(CoronaLight { position: Vec3::from(light.location), radius: light.radius, hue: light.hue, saturation: light.saturation, min_size: corona.min_size, max_size: corona.max_size, draw_scale: corona.draw_scale, scale_glow: corona.scale_glow, material })
     }).collect()
+}
+
+/// The standard corona blend (`UseOwnFinalBlend` off): translucent, no depth, both sides. Like every translucent
+/// pass it fogs towards black, so the sprite's black border adds nothing; fogging towards the zone colour turned
+/// the whole quad into a square of fog colour in fogged interiors.
+pub fn translucent_corona_blend(material: &mut l2_catalog::Material) {
+    for pass in &mut material.passes {
+        pass.src = l2_catalog::BlendFactor::One;
+        pass.dst = l2_catalog::BlendFactor::InvSrcColor;
+        pass.alpha_blend = true;
+        pass.z_write = false;
+        pass.z_test = false;
+        pass.two_sided = true;
+        pass.fog = l2_catalog::FogMode::Black;
+    }
 }
 
 pub fn effect(light: &Light, time: f32, life_fraction: f32, flicker: f32, strobe: bool) -> f32 {
@@ -314,6 +322,16 @@ mod tests {
             special_lit: false,
             corona: None,
         }
+    }
+
+    #[test]
+    fn a_standard_corona_is_translucent_and_fogs_towards_black() {
+        let mut material = super::super::texture_material("FX_E_T.LightGlowSet.LIGHT_GLOW01");
+        translucent_corona_blend(&mut material);
+        let pass = &material.passes[0];
+        assert_eq!((pass.src, pass.dst), (l2_catalog::BlendFactor::One, l2_catalog::BlendFactor::InvSrcColor));
+        assert_eq!(pass.fog, l2_catalog::FogMode::Black);
+        assert!(!pass.z_test && !pass.z_write);
     }
 
     #[test]
