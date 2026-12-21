@@ -82,6 +82,7 @@ pub struct WebClient {
     validate: crate::pace::ValidatePacer,
     previous_time: Option<f32>,
     demo_crowd: (usize,bool),
+    wheel: crate::wheel::Wheel,
 }
 
 static GPU_LOST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -470,7 +471,7 @@ impl WebClient {
             network: Default::default(),
             validate: Default::default(),
             camera: Camera { eye: Vec3::new(81000.0,146000.0,-2200.0), target: Vec3::new(83400.0,148000.0,-3400.0),
-                fov_x_deg: 60.0, near: 10.0, far: 60000.0 }, previous_time: None, demo_crowd: (0,false) })
+                fov_x_deg: 60.0, near: 10.0, far: 60000.0 }, previous_time: None, demo_crowd: (0,false), wheel: crate::wheel::Wheel::default() })
     }
 
     pub fn load_scene(&mut self, name: &str, bytes: &[u8], size: u64, hash: u64) -> Result<(), JsValue> {
@@ -697,7 +698,22 @@ impl WebClient {
         }
     }
 
-    pub fn wheel(&mut self, x: i32, y: i32, ticks: f32) {
+    /// Wheel input in lines (`dx` > 0 moves the content right, `dy` > 0 down). `mouse` marks a whole wheel notch,
+    /// which Chrome scales with the display, so 1.25 lines is still one notch and not a touchpad.
+    pub fn wheel(&mut self, x: i32, y: i32, dx: f32, dy: f32, pinch: bool, mouse: bool) {
+        let dy = if mouse {dy.signum()*dy.abs().round().max(1.0)} else {dy};
+        let now = killer_platform::time::Instant::now();
+        let over = self.c4_lobby() || self.runtime.as_ref().is_none_or(|runtime|runtime.ui.window_under(x,y).is_some());
+        let notches = match self.wheel.input(dx,dy,pinch,now) {
+            crate::wheel::WheelInput::Swipe(dx,dy) if !over => {self.swipe(x,y,dx,dy);return;}
+            crate::wheel::WheelInput::Swipe(..) => self.wheel.scroll(dy,now),
+            crate::wheel::WheelInput::Notches(notches) => notches,
+            crate::wheel::WheelInput::None => return,
+        };
+        if notches != 0.0 {self.wheel_notches(x,y,notches);}
+    }
+
+    fn wheel_notches(&mut self, x: i32, y: i32, ticks: f32) {
         if self.c4_lobby() {
             if let Some(lobby)=&mut self.lobby && !lobby.c4_wheel_at(x as f32,y as f32,ticks) {lobby.c4_wheel(ticks);}
             return;
@@ -709,14 +725,15 @@ impl WebClient {
         }
     }
 
-    /// A sideways touchpad swipe turns the camera like a right-button drag, unless it is over a window.
-    pub fn swipe(&mut self, x: i32, y: i32, dx: f32) {
-        if self.c4_lobby() {return;}
+    /// A two-finger touchpad swipe turns the camera like a right-button drag.
+    fn swipe(&mut self, _x: i32, _y: i32, dx: f32, dy: f32) {
         let Some(runtime) = &mut self.runtime else {return};
-        if runtime.ui.window_under(x,y).is_some() || runtime.world.camera_fixed && runtime.world.pending_click_target.is_some() {return;}
-        runtime.orbit.drag(dx,0.0);
-        let (yaw,_)=runtime.orbit.settings.drag_radians(dx,0.0);
-        if let Some(command)=runtime.ui.tutorial.camera_rotated(yaw) {runtime.ui.keys.send(command);}
+        if runtime.world.camera_fixed && runtime.world.pending_click_target.is_some() {return;}
+        runtime.orbit.drag(dx,dy);
+        let (yaw,pitch)=runtime.orbit.settings.drag_radians(dx,dy);
+        for delta in [yaw,pitch] {
+            if let Some(command)=runtime.ui.tutorial.camera_rotated(delta) {runtime.ui.keys.send(command);}
+        }
     }
 
     pub fn keyboard(&mut self, text: &str, vk: u32, alt: bool, pressed: bool, repeat: bool) {

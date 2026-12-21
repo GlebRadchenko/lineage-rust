@@ -4,7 +4,7 @@ import {prefetch,discardStale,openCache,learnPaths,wantedFiles} from './prefetch
 import {upgrade} from './upgrade.mjs';
 import {config} from './config.mjs';
 import {BrowserAudio} from './audio.mjs';
-import {PointerDelta,CursorBank} from './pointer.mjs';
+import {PointerDelta,CursorBank,TouchGestures} from './pointer.mjs';
 import {readStyle,withStyle} from './hud-style.mjs';
 import {LoadingModel,LoadingView,LOBBY_STAGES,WORLD_STAGES} from './loading.mjs';
 const canvas = document.querySelector('#game');
@@ -312,34 +312,28 @@ addEventListener('blur', () => { keys.clear(); if (ready) {movement();worker.pos
 addEventListener('focus', () => {if (ready) worker.postMessage({type:'focus',focused:true});});
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 const pointerDelta=new PointerDelta();
+const touches=new TouchGestures(
+    (...values)=>{if (ready) worker.postMessage({type:'pointer',values});},
+    (x,y,notches)=>{if (ready) worker.postMessage({type:'wheel',values:[x,y,0,notches,true,false]});},
+);
+canvas.style.touchAction='none';
 for (const kind of ['down','move','up','cancel','leave']) canvas.addEventListener(`pointer${kind}`, event => {
     if (kind === 'down') {canvas.focus();canvas.setPointerCapture(event.pointerId);}
+    if (event.pointerType === 'touch') {
+        if (kind !== 'leave') touches.handle(kind,event.pointerId,event.offsetX,event.offsetY);
+        return;
+    }
     const [dx,dy]=pointerDelta.update(kind,event.offsetX,event.offsetY);
     if (ready) worker.postMessage({type:'pointer',values:[kind,event.offsetX,event.offsetY,dx,dy,event.buttons,event.button]});
 });
-// Touchpads send dozens of small deltas per swipe and pinches arrive as Ctrl+wheel; the game wants whole
-// mouse-wheel notches, so fractions add up until they make one. A sideways swipe turns the camera.
-let wheelPending=0,wheelAt=0;
+// The wheel goes to the game in lines; it tells a mouse notch from a touchpad swipe (which turns the camera)
+// and a pinch, which Chrome sends as Ctrl+wheel. A mouse notch is a multiple of 120 in wheelDeltaY.
 canvas.addEventListener('wheel', event => {
     event.preventDefault();
     if (!ready) return;
     const unit=event.deltaMode===1?3:event.deltaMode===2?1:event.ctrlKey?25:100;
-    const x=Math.round(event.offsetX),y=Math.round(event.offsetY);
-    if (Math.abs(event.deltaX)>Math.abs(event.deltaY) && !event.shiftKey) {
-        worker.postMessage({type:'swipe',values:[x,y,-event.deltaX/unit*40]});
-        return;
-    }
-    const notches=-event.deltaY/unit,now=performance.now();
-    let whole;
-    if (Math.abs(notches)>=1) {wheelPending=0;whole=Math.trunc(notches);}
-    else {
-        if (now-wheelAt>250 || notches*wheelPending<0) wheelPending=0;
-        wheelPending+=notches;
-        whole=Math.trunc(wheelPending);
-        wheelPending-=whole;
-    }
-    wheelAt=now;
-    if (whole) worker.postMessage({type:'wheel',values:[x,y,whole]});
+    const mouse=event.deltaMode!==0 || (event.deltaX===0 && event.wheelDeltaY!==0 && event.wheelDeltaY%120===0);
+    worker.postMessage({type:'wheel',values:[Math.round(event.offsetX),Math.round(event.offsetY),-event.deltaX/unit,-event.deltaY/unit,event.ctrlKey,mouse]});
 },{passive:false});
 if (mode === 'cache') start(null);
 if (config.clientUrl && (!mode || mode==='demo') && new URLSearchParams(location.search).get('gate')!=='1') {

@@ -27,6 +27,9 @@ pub mod walk_world;
 #[path = "../../killer/src/input.rs"]
 pub mod input;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../killer/src/wheel.rs"]
+pub mod wheel;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui2d.rs"]
 pub mod ui2d;
 #[path = "../../killer/src/ui_status_resize.rs"]

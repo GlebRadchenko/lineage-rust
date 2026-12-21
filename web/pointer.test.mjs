@@ -1,6 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PointerDelta,decodeCursor,CursorBank} from './pointer.mjs';
+import {PointerDelta,decodeCursor,CursorBank,TouchGestures} from './pointer.mjs';
+
+const recorder=()=>{
+    const sent=[];
+    const touches=new TouchGestures((...values)=>sent.push(values),(x,y,notches)=>sent.push(['wheel',x,y,notches]));
+    return {sent,touches};
+};
+
+test('a tap clicks with the left button where the finger landed',()=>{
+    const {sent,touches}=recorder();
+    touches.handle('down',1,50,60);
+    touches.handle('move',1,53,62);
+    touches.handle('up',1,53,62);
+    assert.deepEqual(sent.map(([kind,x,y,,,buttons,button])=>[kind,x,y,buttons,button]),[['move',50,60,0,-1],['down',50,60,1,0],['up',50,60,0,0]]);
+});
+
+test('a moving finger drags with the left button',()=>{
+    const {sent,touches}=recorder();
+    touches.handle('down',1,50,60);
+    touches.handle('move',1,80,60);
+    touches.handle('up',1,90,60);
+    const kinds=sent.map(([kind,,,dx,,buttons,button])=>[kind,dx,buttons,button]);
+    assert.deepEqual(kinds,[['move',0,0,-1],['move',0,0,-1],['down',0,1,0],['move',30,1,-1],['move',10,1,-1],['up',0,0,0]]);
+});
+
+test('two fingers drag the camera with the right button and their spread zooms',()=>{
+    const {sent,touches}=recorder();
+    touches.handle('down',1,100,100);
+    touches.handle('down',2,200,100);
+    touches.handle('move',2,248,100);
+    touches.handle('up',1,100,100);
+    touches.handle('move',2,300,100);
+    touches.handle('up',2,300,100);
+    const down=sent.find(([kind])=>kind==='down');
+    assert.deepEqual([down[1],down[2],down[6]],[150,100,2]);
+    const drag=sent.find(([kind,,,,,buttons])=>kind==='move' && buttons===2);
+    assert.deepEqual([drag[1],drag[3]],[174,24]);
+    assert.deepEqual(sent.find(([kind])=>kind==='wheel'),['wheel',174,100,1]);
+    assert.deepEqual(sent.filter(([kind])=>kind==='up').map(([,,,,,,button])=>button),[2]);
+});
+
+test('a long press right-clicks once and the finger then does nothing',async()=>{
+    const {sent,touches}=recorder();
+    touches.handle('down',1,50,60);
+    await new Promise(resolve=>setTimeout(resolve,550));
+    touches.handle('move',1,90,60);
+    touches.handle('up',1,90,60);
+    assert.deepEqual(sent.filter(([kind])=>kind!=='move').map(([kind,,,,,,button])=>[kind,button]),[['down',2],['up',2]]);
+});
 
 test('drag starts at press and uses canvas coordinates regardless of browser movement units',()=>{
     const pointer=new PointerDelta();
