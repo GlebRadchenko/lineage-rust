@@ -362,6 +362,9 @@ pub struct App {
     quit: bool,
     started: Instant,
     first_frame: bool,
+    /// `frame()` rodou desde o último `about_to_wait`. No Windows a janela oculta atrás da splash não recebe
+    /// `RedrawRequested`, então sem isso o carregamento só avançaria no `SPLASH_TIMEOUT`.
+    framed_since_wait: bool,
     audio: Option<crate::ui_audio_host::AudioHost>,
 }
 
@@ -535,6 +538,7 @@ impl App {
             quit: false,
             started: Instant::now(),
             first_frame: true,
+            framed_since_wait: false,
             audio: None,
         }
     }
@@ -3788,6 +3792,7 @@ impl App {
     }
 
     fn frame(&mut self) {
+        self.framed_since_wait = true;
         self.apply_ui_scale();
         if std::mem::take(&mut self.first_frame) {
             log::info!("primeiro quadro {:.1?} depois do início", self.started.elapsed());
@@ -4467,6 +4472,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if self.splash.is_some() && self.stage.is_some() && !std::mem::take(&mut self.framed_since_wait) {
+            self.frame();
+        }
         if self.splash.is_some() && self.splash_finished() {
             if let Some(stage) = &self.stage {
                 stage.window.set_visible(true);
