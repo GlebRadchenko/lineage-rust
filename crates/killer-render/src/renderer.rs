@@ -225,65 +225,65 @@ struct DrawInstance {
 }
 
 struct ShadowTarget {
+    owner: Option<i32>,
+}
+
+/// All pawn shadows share one atlas: `SHADOW_TARGETS` tiles of `SHADOW_SIZE`, drawn in one pass and blurred in one
+/// pass. One silhouette pass and one blur pass per shadow (40 small passes a frame with 20 shadows) hung the
+/// Adreno X1 GPU every minute or two (TDR, "VIDEO_ENGINE_TIMEOUT_DETECTED") on Vulkan and on D3D12 in Chrome.
+struct ShadowTargets {
+    entries: Vec<ShadowTarget>,
     _color: wgpu::Texture,
     color_view: wgpu::TextureView,
+    _depth: wgpu::Texture,
+    depth_view: wgpu::TextureView,
     _blurred: wgpu::Texture,
     blurred_view: wgpu::TextureView,
     blurred_array_view: wgpu::TextureView,
     blur_group: wgpu::BindGroup,
-    _depth: wgpu::Texture,
-    depth_view: wgpu::TextureView,
-    owner: Option<i32>,
 }
 
-struct ShadowTargets {
-    entries: Vec<ShadowTarget>,
-}
+const SHADOW_ATLAS_COLUMNS: u32 = 5;
 
 impl ShadowTargets {
+    fn rows() -> u32 {
+        (crate::shadow::SHADOW_TARGETS as u32).div_ceil(SHADOW_ATLAS_COLUMNS)
+    }
+
+    /// The tile of a target, in pixels of the atlas.
+    fn tile(index: usize) -> (u32, u32) {
+        let index = index as u32;
+        ((index % SHADOW_ATLAS_COLUMNS) * crate::shadow::SHADOW_SIZE, (index / SHADOW_ATLAS_COLUMNS) * crate::shadow::SHADOW_SIZE)
+    }
+
+    /// Takes a target's 0..1 coordinates to its tile of the atlas: the rows of `uv_u`/`uv_v` in `stage_uv`.
+    fn tile_uv(index: usize) -> ([f32; 4], [f32; 4]) {
+        let (columns, rows) = (SHADOW_ATLAS_COLUMNS as f32, Self::rows() as f32);
+        let (x, y) = Self::tile(index);
+        let size = crate::shadow::SHADOW_SIZE as f32;
+        ([1.0 / columns, 0.0, x as f32 / size / columns, 0.0], [0.0, 1.0 / rows, y as f32 / size / rows, 0.0])
+    }
+
     fn new(device: &wgpu::Device, blur: &crate::shadow_blur::ShadowBlur) -> Self {
-        let entries = (0..crate::shadow::SHADOW_TARGETS)
-            .map(|_| {
-                let color = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("sombra do pawn"),
-                    size: wgpu::Extent3d { width: crate::shadow::SHADOW_SIZE, height: crate::shadow::SHADOW_SIZE, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: crate::pipeline::COLOR_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                });
-                let depth = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("profundidade da sombra do pawn"),
-                    size: wgpu::Extent3d { width: crate::shadow::SHADOW_SIZE, height: crate::shadow::SHADOW_SIZE, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: crate::pipeline::DEPTH_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                });
-                let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
-                let color_array_view = color.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), array_layer_count: Some(1), ..Default::default() });
-                let blurred = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("sombra do pawn desfocada"),
-                    size: wgpu::Extent3d { width: crate::shadow::SHADOW_SIZE, height: crate::shadow::SHADOW_SIZE, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: crate::pipeline::COLOR_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                });
-                let blurred_view = blurred.create_view(&wgpu::TextureViewDescriptor::default());
-                let blurred_array_view = blurred.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), array_layer_count: Some(1), ..Default::default() });
-                let blur_group = blur.group(device, &color_array_view);
-                let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
-                ShadowTarget { _color: color, color_view, _blurred: blurred, blurred_view, blurred_array_view, blur_group, _depth: depth, depth_view, owner: None }
-            })
-            .collect();
-        Self { entries }
+        let size = wgpu::Extent3d { width: SHADOW_ATLAS_COLUMNS * crate::shadow::SHADOW_SIZE, height: Self::rows() * crate::shadow::SHADOW_SIZE, depth_or_array_layers: 1 };
+        let texture = |label, format, usage| device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[] });
+        let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let color = texture("sombras dos pawns", crate::pipeline::COLOR_FORMAT, sampled);
+        let depth = texture("profundidade das sombras dos pawns", crate::pipeline::DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let blurred = texture("sombras dos pawns desfocadas", crate::pipeline::COLOR_FORMAT, sampled);
+        let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
+        let blur_group = blur.group(device, &color_view);
+        Self {
+            entries: (0..crate::shadow::SHADOW_TARGETS).map(|_| ShadowTarget { owner: None }).collect(),
+            depth_view: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            blurred_view: blurred.create_view(&wgpu::TextureViewDescriptor::default()),
+            blurred_array_view: blurred.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), array_layer_count: Some(1), ..Default::default() }),
+            _color: color,
+            color_view,
+            _depth: depth,
+            _blurred: blurred,
+            blur_group,
+        }
     }
 
     fn begin_frame(&mut self) {
@@ -1656,13 +1656,14 @@ impl Renderer {
         }
         let pass = material.passes.first()?;
         let context = DrawContext { ambient: Default::default(), kind: DrawKind::Projector, sun_affect: false, zone: 0, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None };
-        let gpu = MaterialGpu::new(&material, pass, &context, self.time);
+        let mut gpu = MaterialGpu::new(&material, pass, &context, self.time);
+        (gpu.uv_u[0], gpu.uv_v[0]) = ShadowTargets::tile_uv(target);
         let key = PipelineKey::of(pass, DrawKind::Projector);
         if self.shadow_bindings.len() <= target {
             self.shadow_bindings.resize_with(target + 1, || None);
         }
         let current = self.shadow_bindings[target].as_ref().is_some_and(|binding| {
-            binding.key == key && binding.materials == self.materials.buffer && binding.target == self.shadow_targets.entries[target].blurred_array_view
+            binding.key == key && binding.materials == self.materials.buffer && binding.target == self.shadow_targets.blurred_array_view
         });
         if !current {
             let slot = match self.shadow_bindings[target].as_ref() {
@@ -1674,7 +1675,7 @@ impl Renderer {
             };
             self.pipelines.prepare(&self.device, key, false);
             self.pipelines.prepare(&self.device, PipelineKey { instanced: true, ..key }, false);
-            let target_view = self.shadow_targets.entries[target].blurred_array_view.clone();
+            let target_view = self.shadow_targets.blurred_array_view.clone();
             let views = PassViews {
                 textures: std::iter::once(Arc::new(target_view.clone())).chain((1..MAX_STAGES).map(|_| self.textures.white_array())).collect(),
                 clamps: vec![true; MAX_STAGES],
@@ -1713,6 +1714,8 @@ impl Renderer {
             actor.radius = actor.radius.max(instance.radius);
             parts.push(*instance);
         }
+        // Each actor's light, tile and camera first: the silhouettes then go to the atlas in a single pass.
+        let mut shadows: Vec<(usize, crate::shadow::Projection, wgpu::BindGroup, Vec<DrawInstance>)> = Vec::new();
         for (instance, parts) in actors {
             if crate::shadow::hidden(false, true, instance.position.to_array(), None, Some(crate::shadow::Viewer { controller: viewer.position.to_array(), pawn: None }), 0.2) {
                 continue;
@@ -1732,27 +1735,39 @@ impl Renderer {
             });
             let projection = crate::shadow::projection(instance.position, instance.radius, glam::Vec3::from(light.direction), light.distance);
             let Some(target_index) = self.shadow_targets.acquire(instance.actor_id) else { break };
-            let target = &self.shadow_targets.entries[target_index];
             let group0 = self.shadow_group0(&projection);
+            shadows.push((target_index, projection, group0, parts));
+        }
+        if shadows.is_empty() {
+            return;
+        }
+        {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("silhueta da sombra"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &target.color_view, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store }, depth_slice: None })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &target.depth_view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }),
+                label: Some("silhuetas das sombras"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.shadow_targets.color_view, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store }, depth_slice: None })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow_targets.depth_view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }),
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipelines.shadow);
-            pass.set_bind_group(0, &group0, &[]);
-            for part in parts {
-                let Some(character) = self.characters.get(part.character).and_then(Option::as_ref) else { continue };
-                pass.set_bind_group(1, &self.object_buffers.bind_group, &[part.offset]);
-                pass.set_vertex_buffer(0, character.vertices.slice(..));
-                pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
-                for section in &character.sections {
-                    pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, 0..1);
+            let size = crate::shadow::SHADOW_SIZE;
+            for (target_index, _, group0, parts) in &shadows {
+                let (x, y) = ShadowTargets::tile(*target_index);
+                pass.set_viewport(x as f32, y as f32, size as f32, size as f32, 0.0, 1.0);
+                pass.set_scissor_rect(x, y, size, size);
+                pass.set_bind_group(0, group0, &[]);
+                for part in parts {
+                    let Some(character) = self.characters.get(part.character).and_then(Option::as_ref) else { continue };
+                    pass.set_bind_group(1, &self.object_buffers.bind_group, &[part.offset]);
+                    pass.set_vertex_buffer(0, character.vertices.slice(..));
+                    pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    for section in &character.sections {
+                        pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, 0..1);
+                    }
                 }
             }
-            drop(pass);
-            self.shadow_blur.draw(encoder, &self.shadow_targets.entries[target_index].blur_group, &self.shadow_targets.entries[target_index].blurred_view);
+        }
+        self.shadow_blur.draw(encoder, &self.shadow_targets.blur_group, &self.shadow_targets.blurred_view);
+        for (target_index, projection, _, _) in shadows {
             if let Some(material) = self.shadow_material(target_index, &projection) {
                 self.shadow_projectors.push(ShadowProjector { material, projection });
             }
