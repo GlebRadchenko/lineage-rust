@@ -1,3 +1,4 @@
+pub mod adapter;
 pub mod camera;
 pub mod coronas;
 pub mod display_modes;

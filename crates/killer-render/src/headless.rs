@@ -28,8 +28,8 @@ pub struct Headless {
 
 impl Headless {
     pub fn new(width: u32, height: u32) -> Result<Self, RenderError> {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).map_err(|_| RenderError::NoAdapter)?;
+        let instance = crate::adapter::instance();
+        let adapter = pollster::block_on(crate::adapter::request(&instance, None)).map_err(|_| RenderError::NoAdapter)?;
         let required_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features, ..Default::default() })).map_err(|e| RenderError::Device(e.to_string()))?;
         let color = target(&device, width, height, COLOR_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);

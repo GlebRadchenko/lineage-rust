@@ -19,9 +19,11 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn new(window: Arc<Window>) -> Result<Self, RenderError> {
-        let instance = wgpu::Instance::default();
+        let instance = killer_render::adapter::instance();
         let surface = instance.create_surface(window.clone()).map_err(|e| RenderError::Device(e.to_string()))?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })).map_err(|_| RenderError::NoAdapter)?;
+        let adapter = pollster::block_on(killer_render::adapter::request(&instance, Some(&surface))).map_err(|_| RenderError::NoAdapter)?;
+        let info = adapter.get_info();
+        log::info!("GPU: {} ({:?}, {:?}, driver {} {})", info.name, info.backend, info.device_type, info.driver, info.driver_info);
         let required_features = adapter.features() & (wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features, ..Default::default() })).map_err(|e| RenderError::Device(e.to_string()))?;
         let caps = surface.get_capabilities(&adapter);

@@ -19,7 +19,8 @@ pub struct VeilRenderer {
 impl VeilRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("véu"),
+            // ASCII: no DX12 o wgpu passa o rótulo do módulo ao DXC como nome do arquivo, e com acento ele falha ("error reading 'véu'").
+            label: Some("veil"),
             source: wgpu::ShaderSource::Wgsl(include_str!("veil.wgsl").into()),
         });
         let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
