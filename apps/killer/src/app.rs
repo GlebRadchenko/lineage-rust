@@ -256,6 +256,7 @@ const TOUCH_RADIUS_POINTS: f32 = 22.0;
 pub struct App {
     client_root: PathBuf,
     touches: crate::touch::Touches,
+    wheel: crate::wheel::WheelNotches,
     applied_ui: Option<(u32, u32, u32)>,
     walk: crate::walk_world::WalkPhysics,
     music_zone: Option<killer_assets::collision::world::MusicZone>,
@@ -374,6 +375,8 @@ const L2_INI: &str = "l2.ini";
 const BANK_TRIM_INTERVAL: Duration = Duration::from_secs(30);
 const OPTION_INI: &str = "option.ini";
 const SCREENSHOT_FRAME: u32 = 30;
+/// Pixels of right-button drag that one line of a sideways touchpad swipe stands for.
+const SWIPE_PIXELS_PER_LINE: f32 = 40.0;
 const DEMO_CAST_SECONDS: f32 = 6.0;
 const DEMO_CAST_SKILLS: [i32; 2] = [1177, 3];
 const SCREENSHOT_FRAME_ENV: &str = "KILLER_SCREENSHOT_FRAME";
@@ -438,6 +441,7 @@ impl App {
             start_maximized: false,
             client_root,
             touches: crate::touch::Touches::default(),
+            wheel: crate::wheel::WheelNotches::default(),
             applied_ui: None,
             tile,
             hour,
@@ -2784,6 +2788,25 @@ impl App {
         }
     }
 
+    /// A sideways two-finger swipe on a touchpad turns the camera, as dragging with the right button does.
+    fn swipe(&mut self, lines: f32) {
+        if self.lobby_c4_active() || self.world.camera_fixed && self.world.pending_click_target.is_some() {
+            return;
+        }
+        if let (Some((x, y)), Some(ui)) = (self.cursor, self.game_ui.as_ref())
+            && ui.window_under(x as i32, y as i32).is_some()
+        {
+            return;
+        }
+        let Some(view) = self.world_view.as_mut().filter(|view| !view.use_free) else { return };
+        let dx = -lines * SWIPE_PIXELS_PER_LINE;
+        view.camera.drag(dx, 0.0);
+        let (yaw, _) = view.camera.settings.drag_radians(dx, 0.0);
+        if let Some(command) = self.game_ui.as_mut().and_then(|ui| ui.tutorial.camera_rotated(yaw)) {
+            self.send(command);
+        }
+    }
+
     fn exec_engine_commands(&mut self, commands: Vec<String>, action: killer_world::engine_input::InputAction, delta: f32) {
         let has_pawn = self.world.me.is_some();
         for command in commands {
@@ -4464,6 +4487,20 @@ impl ApplicationHandler for App {
                     for event in self.touches.handle(touch, Instant::now()) {
                         self.dispatch(event);
                     }
+                }
+            }
+            WindowEvent::MouseWheel { device_id, delta, phase } if self.stage.is_some() => {
+                let (x, y) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x, y),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32 / 40.0, p.y as f32 / 40.0),
+                };
+                if x.abs() > y.abs() {
+                    self.swipe(x);
+                    return;
+                }
+                let notches = self.wheel.notches(y, Instant::now());
+                if notches != 0.0 {
+                    self.dispatch(WindowEvent::MouseWheel { device_id, delta: MouseScrollDelta::LineDelta(0.0, notches), phase });
                 }
             }
             event if self.stage.is_some() => self.dispatch(event),

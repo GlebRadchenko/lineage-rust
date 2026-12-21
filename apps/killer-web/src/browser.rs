@@ -709,6 +709,16 @@ impl WebClient {
         }
     }
 
+    /// A sideways touchpad swipe turns the camera like a right-button drag, unless it is over a window.
+    pub fn swipe(&mut self, x: i32, y: i32, dx: f32) {
+        if self.c4_lobby() {return;}
+        let Some(runtime) = &mut self.runtime else {return};
+        if runtime.ui.window_under(x,y).is_some() || runtime.world.camera_fixed && runtime.world.pending_click_target.is_some() {return;}
+        runtime.orbit.drag(dx,0.0);
+        let (yaw,_)=runtime.orbit.settings.drag_radians(dx,0.0);
+        if let Some(command)=runtime.ui.tutorial.camera_rotated(yaw) {runtime.ui.keys.send(command);}
+    }
+
     pub fn keyboard(&mut self, text: &str, vk: u32, alt: bool, pressed: bool, repeat: bool) {
         if self.c4_lobby() {
             if vk==0x10 {self.lobby_shift=pressed;}

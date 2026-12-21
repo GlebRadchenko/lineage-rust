@@ -14,6 +14,7 @@ mod interlude_script;
 mod touch_hud;
 mod ui_interlude;
 mod input;
+mod wheel;
 mod loader;
 mod notifies;
 mod world_sound;

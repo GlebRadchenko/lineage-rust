@@ -317,9 +317,29 @@ for (const kind of ['down','move','up','cancel','leave']) canvas.addEventListene
     const [dx,dy]=pointerDelta.update(kind,event.offsetX,event.offsetY);
     if (ready) worker.postMessage({type:'pointer',values:[kind,event.offsetX,event.offsetY,dx,dy,event.buttons,event.button]});
 });
+// Touchpads send dozens of small deltas per swipe and pinches arrive as Ctrl+wheel; the game wants whole
+// mouse-wheel notches, so fractions add up until they make one. A sideways swipe turns the camera.
+let wheelPending=0,wheelAt=0;
 canvas.addEventListener('wheel', event => {
     event.preventDefault();
-    if (ready) worker.postMessage({type:'wheel',values:[Math.round(event.offsetX),Math.round(event.offsetY),-Math.sign(event.deltaY)]});
+    if (!ready) return;
+    const unit=event.deltaMode===1?3:event.deltaMode===2?1:event.ctrlKey?25:100;
+    const x=Math.round(event.offsetX),y=Math.round(event.offsetY);
+    if (Math.abs(event.deltaX)>Math.abs(event.deltaY) && !event.shiftKey) {
+        worker.postMessage({type:'swipe',values:[x,y,-event.deltaX/unit*40]});
+        return;
+    }
+    const notches=-event.deltaY/unit,now=performance.now();
+    let whole;
+    if (Math.abs(notches)>=1) {wheelPending=0;whole=Math.trunc(notches);}
+    else {
+        if (now-wheelAt>250 || notches*wheelPending<0) wheelPending=0;
+        wheelPending+=notches;
+        whole=Math.trunc(wheelPending);
+        wheelPending-=whole;
+    }
+    wheelAt=now;
+    if (whole) worker.postMessage({type:'wheel',values:[x,y,whole]});
 },{passive:false});
 if (mode === 'cache') start(null);
 if (config.clientUrl && (!mode || mode==='demo') && new URLSearchParams(location.search).get('gate')!=='1') {
