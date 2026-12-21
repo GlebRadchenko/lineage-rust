@@ -7,17 +7,17 @@ pub fn instance() -> wgpu::Instance {
 }
 
 /// Escolhe o adaptador. No Windows, sem `WGPU_BACKEND` definido, a ordem é:
-/// 1. DX12, o driver principal das GPUs no Windows.
-/// 2. Vulkan com driver próprio do fabricante, para quem não tem DX12 utilizável.
+/// 1. Vulkan com driver próprio do fabricante. No Snapdragon X (Adreno X1-85) a cena de 300 personagens roda a
+///    ~60 fps no Vulkan da Qualcomm contra ~38 fps no DX12: o custo de CPU por draw no DX12 é quase o dobro.
+/// 2. DX12, para quem não tem Vulkan próprio.
 /// 3. A escolha padrão do wgpu.
 ///
-/// No Snapdragon X (Adreno X1-85, driver 31.0.137.0) o Vulkan da Qualcomm é mais rápido (~60 fps contra ~40 fps
-/// na cena de 300 personagens, por custo de CPU por draw), mas pisca em branco; quem quiser testar usa
-/// `WGPU_BACKEND=vulkan`. O Vulkan do "Compatibility Pack" (Dozen) é uma camada sobre o D3D12 e fica de fora.
+/// O Vulkan do "OpenCL, OpenGL & Vulkan Compatibility Pack" (Dozen) é uma camada sobre o D3D12 e fica de fora.
+/// `WGPU_BACKEND=dx12` força o DX12.
 pub async fn request(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<wgpu::Adapter, wgpu::RequestAdapterError> {
     #[cfg(windows)]
     if wgpu::Backends::from_env().is_none() {
-        for backend in [wgpu::Backends::DX12, wgpu::Backends::VULKAN] {
+        for backend in [wgpu::Backends::VULKAN, wgpu::Backends::DX12] {
             if let Some(adapter) = best(instance.enumerate_adapters(backend).await, surface) {
                 return Ok(adapter);
             }

@@ -26,8 +26,17 @@ impl Gpu {
         log::info!("GPU: {} ({:?}, {:?}, driver {} {})", info.name, info.backend, info.device_type, info.driver, info.driver_info);
         let required_features = adapter.features() & (wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features, ..Default::default() })).map_err(|e| RenderError::Device(e.to_string()))?;
+        // Without these a lost device only shows up later as "superfície inválida" and a panic on an invalid buffer.
+        device.set_device_lost_callback(|reason, message| log::error!("GPU: dispositivo perdido ({reason:?}): {message}"));
+        device.on_uncaptured_error(Arc::new(|error: wgpu::Error| log::error!("GPU: {error}")));
         let caps = surface.get_capabilities(&adapter);
-        let format = caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(caps.formats[0]);
+        log::info!("GPU: modos de apresentação {:?}, formatos {:?}, alpha {:?}", caps.present_modes, caps.formats, caps.alpha_modes);
+        // BGRA is what the Windows compositor scans out; the Adreno Vulkan driver lists RGBA first, and presenting RGBA
+        // makes it convert every frame.
+        let format = [wgpu::TextureFormat::Bgra8UnormSrgb].into_iter().find(|f| caps.formats.contains(f)).or_else(|| caps.formats.iter().copied().find(|f| f.is_srgb())).unwrap_or(caps.formats[0]);
+        // AutoVsync takes FifoRelaxed where it exists (Vulkan): a late frame is then shown mid-scan. Plain Fifo is the
+        // vsync DX12 already gets.
+        let vsync = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) { wgpu::PresentMode::Fifo } else { wgpu::PresentMode::AutoVsync };
         let size = surface_size(&window);
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | (caps.usages & wgpu::TextureUsages::COPY_SRC);
         let config = wgpu::SurfaceConfiguration {
@@ -36,7 +45,7 @@ impl Gpu {
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
+            present_mode: vsync,
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
