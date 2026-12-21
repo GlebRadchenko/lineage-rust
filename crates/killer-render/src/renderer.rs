@@ -47,6 +47,7 @@ struct GpuCorona {
 const PALETTE_MATRICES: u64 = 256;
 const MATERIAL_SLOTS: u64 = 1024;
 
+#[derive(Clone)]
 struct PassViews {
     textures: Vec<SharedView>,
     clamps: Vec<bool>,
@@ -303,6 +304,19 @@ struct ShadowProjector {
     projection: crate::shadow::Projection,
 }
 
+/// What the projector of one shadow target keeps from frame to frame: only the projection changes per frame, so the
+/// material slot and the bind group (the target's blurred view) are built once. Building them per actor per frame
+/// cost ~1-2 ms a frame on DX12 with 300 characters (`create_bind_group` allocates descriptors there).
+struct ShadowBinding {
+    slot: u32,
+    key: PipelineKey,
+    bind_group: wgpu::BindGroup,
+    views: PassViews,
+    /// The bind group points at these; a grown material buffer or a new target view means building it again.
+    materials: wgpu::Buffer,
+    target: wgpu::TextureView,
+}
+
 struct ObjectBuffers {
     stride: u64,
     objects: wgpu::Buffer,
@@ -411,6 +425,7 @@ pub struct Renderer {
     shadow_targets: ShadowTargets,
     shadow_blur: crate::shadow_blur::ShadowBlur,
     shadow_projectors: Vec<ShadowProjector>,
+    shadow_bindings: Vec<Option<ShadowBinding>>,
     pawn_shadow: bool,
     keep_min_frame_rate: bool,
     materials: MaterialSlots,
@@ -521,6 +536,7 @@ impl Renderer {
             shadow_targets,
             shadow_blur,
             shadow_projectors: Vec::new(),
+            shadow_bindings: Vec::new(),
             pawn_shadow: true,
             keep_min_frame_rate: false,
             materials,
@@ -1639,31 +1655,44 @@ impl Renderer {
             pass.light_after = 1;
         }
         let pass = material.passes.first()?;
-        self.reserve_materials(1);
-        let slot = self.materials.take()?;
-        let gpu = MaterialGpu::new(&material, pass, &DrawContext { ambient: Default::default(), kind: DrawKind::Projector, sun_affect: false, zone: 0, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None }, self.time);
-        self.materials.write(&self.queue, slot, &gpu);
+        let context = DrawContext { ambient: Default::default(), kind: DrawKind::Projector, sun_affect: false, zone: 0, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None };
+        let gpu = MaterialGpu::new(&material, pass, &context, self.time);
         let key = PipelineKey::of(pass, DrawKind::Projector);
-        self.pipelines.prepare(&self.device, key, false);
-        self.pipelines.prepare(&self.device, PipelineKey { instanced: true, ..key }, false);
-        let target_view = Arc::new(self.shadow_targets.entries[target].blurred_array_view.clone());
-        let views = PassViews {
-            textures: std::iter::once(target_view).chain((1..MAX_STAGES).map(|_| self.textures.white_array())).collect(),
-            clamps: vec![true; MAX_STAGES],
-            cube: self.textures.projector_facing(&self.device, &self.queue),
-            mask: self.textures.white(),
-            lightmap: self.textures.white_array(),
-        };
-        let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials.buffer, slot, &views);
-        Some(GpuMaterial { material, context: DrawContext { ambient: Default::default(), kind: DrawKind::Projector, sun_affect: false, zone: 0, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None }, passes: vec![GpuPass { key, bind_group, views, slot, animated: false, pass: 0, fades: false }] })
+        if self.shadow_bindings.len() <= target {
+            self.shadow_bindings.resize_with(target + 1, || None);
+        }
+        let current = self.shadow_bindings[target].as_ref().is_some_and(|binding| {
+            binding.key == key && binding.materials == self.materials.buffer && binding.target == self.shadow_targets.entries[target].blurred_array_view
+        });
+        if !current {
+            let slot = match self.shadow_bindings[target].as_ref() {
+                Some(binding) => binding.slot,
+                None => {
+                    self.reserve_materials(1);
+                    self.materials.take()?
+                }
+            };
+            self.pipelines.prepare(&self.device, key, false);
+            self.pipelines.prepare(&self.device, PipelineKey { instanced: true, ..key }, false);
+            let target_view = self.shadow_targets.entries[target].blurred_array_view.clone();
+            let views = PassViews {
+                textures: std::iter::once(Arc::new(target_view.clone())).chain((1..MAX_STAGES).map(|_| self.textures.white_array())).collect(),
+                clamps: vec![true; MAX_STAGES],
+                cube: self.textures.projector_facing(&self.device, &self.queue),
+                mask: self.textures.white(),
+                lightmap: self.textures.white_array(),
+            };
+            let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials.buffer, slot, &views);
+            self.shadow_bindings[target] = Some(ShadowBinding { slot, key, bind_group, views, materials: self.materials.buffer.clone(), target: target_view });
+        }
+        let binding = self.shadow_bindings[target].as_ref()?;
+        self.materials.write(&self.queue, binding.slot, &gpu);
+        Some(GpuMaterial { material, context, passes: vec![GpuPass { key, bind_group: binding.bind_group.clone(), views: binding.views.clone(), slot: binding.slot, animated: false, pass: 0, fades: false }] })
     }
 
+    /// The slots stay with `shadow_bindings`, which reuses them next frame.
     fn clear_shadow_projectors(&mut self) {
-        for projector in self.shadow_projectors.drain(..) {
-            for pass in projector.material.passes {
-                self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
-            }
-        }
+        self.shadow_projectors.clear();
     }
 
     fn render_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, environment: &Environment) {
@@ -1731,17 +1760,22 @@ impl Renderer {
     }
 
     fn draw_shadow_projectors<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.shadow_projectors.is_empty() {
+            return;
+        }
+        // The layers of a terrain are the same ground again. The cards of leaves would show the shadow on their clear
+        // parts; the sections of leaves have `bNoDynamicShadowCast` in the original.
+        let ground = |draw: &&GpuDraw| draw.pass == Pass::Opaque
+            && draw.material.material.passes.iter().all(|pass| pass.alpha_test.is_none())
+            && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
+        // Once per frame instead of once per projector (20 projectors x ~10k draws): each projector then only tests its frustum.
+        let candidates: Vec<&GpuDraw> = self.draws.iter().filter(ground).filter(|draw| draw.index_count != 0 && self.tile_visible(draw)).collect();
         for projector in &self.shadow_projectors {
             let Some(gpu_pass) = projector.material.passes.first() else { continue };
             let frustum = crate::camera::Frustum::new(projector.projection.view_proj);
             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
             let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
-            // The layers of a terrain are the same ground again. The cards of leaves would show the shadow on their clear
-            // parts; the sections of leaves have `bNoDynamicShadowCast` in the original.
-            let ground = |draw: &&GpuDraw| draw.pass == Pass::Opaque
-                && draw.material.material.passes.iter().all(|pass| pass.alpha_test.is_none())
-                && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
-            for draw in self.draws.iter().filter(ground).filter(|draw| draw.index_count != 0 && self.tile_visible(draw) && frustum.contains_sphere(draw.center, draw.radius)) {
+            for &draw in candidates.iter().filter(|draw| frustum.contains_sphere(draw.center, draw.radius)) {
                 let key = PipelineKey { instanced: draw.instances.is_some(), ..gpu_pass.key };
                 let Some(pipeline) = self.pipelines.statics(&key) else { continue };
                 pass.set_pipeline(pipeline);
