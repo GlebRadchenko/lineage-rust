@@ -27,12 +27,17 @@ struct WetState {
     definition: Arc<l2_catalog::WetTexture>,
     simulation: ue2_assets::wet::WaterSimulation,
     prime_current: u8,
+    /// Como `UTexture::Get(Time)` do UE2: a simulação avança uma vez por valor de tempo, não uma vez por draw.
+    evaluated_at: Option<f64>,
+    /// Muda a cada avaliação; o alvo só é reenviado à GPU quando o seu `uploaded` fica para trás.
+    generation: u64,
 }
 
 struct WetTarget {
     path: String,
     texture: wgpu::Texture,
     layer: u32,
+    uploaded: Option<u64>,
 }
 
 struct WetRuntime {
@@ -140,10 +145,16 @@ impl GpuTextures {
     pub fn evaluate_material(&self, queue: &wgpu::Queue, slot: u32, time: f64) {
         let mut runtime = self.wet.borrow_mut();
         let WetRuntime { states, targets, random } = &mut *runtime;
-        let Some(targets) = targets.get(&slot) else { return; };
+        let Some(targets) = targets.get_mut(&slot) else { return; };
         for target in targets {
             let Some(state) = states.get_mut(&target.path) else { continue; };
-            state.definition.evaluate_with_animation(&mut state.simulation,&mut state.prime_current,time,random,self.no_fractal_anim);
+            if state.evaluated_at != Some(time) {
+                state.definition.evaluate_with_animation(&mut state.simulation,&mut state.prime_current,time,random,self.no_fractal_anim);
+                state.evaluated_at = Some(time);
+                state.generation += 1;
+            }
+            if target.uploaded == Some(state.generation) { continue; }
+            target.uploaded = Some(state.generation);
             let bytes = state.definition.rgba(&state.simulation.pixels);
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo { texture: &target.texture, mip_level: 0, origin: wgpu::Origin3d { x:0, y:0, z:target.layer }, aspect: wgpu::TextureAspect::All },
@@ -169,8 +180,8 @@ impl GpuTextures {
         for (layer,(path,definition)) in paths.iter().zip(definitions).enumerate() {
             if let Some(definition)=definition {
                 let path=path.to_lowercase();
-                runtime.states.entry(path.clone()).or_insert_with(||WetState { simulation:definition.simulation.clone(),definition,prime_current:0 });
-                runtime.targets.entry(slot).or_default().push(WetTarget { path,texture:entry.0.texture().clone(),layer:layer as u32 });
+                runtime.states.entry(path.clone()).or_insert_with(||WetState { simulation:definition.simulation.clone(),definition,prime_current:0,evaluated_at:None,generation:0 });
+                runtime.targets.entry(slot).or_default().push(WetTarget { path,texture:entry.0.texture().clone(),layer:layer as u32,uploaded:None });
             }
         }
         self.remember(key, &entry);
