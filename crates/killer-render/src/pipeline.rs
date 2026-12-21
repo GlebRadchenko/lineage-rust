@@ -507,7 +507,8 @@ impl Pipelines {
         let object_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: NonZeroU64::new(size_of::<ObjectUniform>() as u64) },
+            // A storage array read by `instance_index`: one draw covers every instance of a mesh.
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: NonZeroU64::new(size_of::<ObjectUniform>() as u64) },
             count: None,
         };
         let object_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

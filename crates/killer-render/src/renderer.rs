@@ -4,7 +4,7 @@ use crate::fog::{FogFrame, FogInput, FogState};
 use crate::headless::CLEAR_RGBA;
 use crate::pipeline::{COLOR_FORMAT, CameraUniform, DrawContext, MATERIAL_STRIDE, MAX_STAGES, MaterialGpu, PipelineKey, Pipelines, SwayInstance, ZoneUniform};
 use crate::present::Present;
-use crate::skinned::{CharacterId, CharacterInstance, ObjectUniform, SkinnedVertex, aligned_stride, valid_sections};
+use crate::skinned::{CharacterId, CharacterInstance, ObjectUniform, SkinnedVertex, valid_sections};
 use crate::sky::{QUAD_INDICES, body_quad, flare_quad, flare_visible, lens_flare, pixel_projection, place_body, project, sky_camera};
 use crate::textures::{GpuTextures, SharedView, TextureSource};
 pub use crate::viewport::ViewportTarget;
@@ -215,7 +215,8 @@ struct GpuCharacter {
 #[derive(Clone, Copy)]
 struct DrawInstance {
     character: usize,
-    offset: u32,
+    /// The instance's element in the objects array; the instances of one mesh have consecutive elements.
+    object: u32,
     center: glam::Vec3,
     actor_id: i32,
     position: glam::Vec3,
@@ -463,7 +464,7 @@ impl Renderer {
         let samplers = [sampler(wgpu::AddressMode::Repeat), sampler(wgpu::AddressMode::ClampToEdge)];
         let zone_buffer = zone_buffer(&device, &[], 0);
         let env_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("ambiente"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let stride = aligned_stride(size_of::<ObjectUniform>() as u64, u64::from(device.limits().min_uniform_buffer_offset_alignment));
+        let stride = size_of::<ObjectUniform>() as u64;
         let object_buffers = object_buffers(&device, &pipelines.object_layout, stride, OBJECT_SLOTS, PALETTE_MATRICES);
         let materials = MaterialSlots::new(&device, MATERIAL_SLOTS);
         let shadow_blur = crate::shadow_blur::ShadowBlur::new(&device, &queue, COLOR_FORMAT, crate::shadow::SHADOW_SIZE);
@@ -1438,6 +1439,7 @@ impl Renderer {
     pub fn set_instances(&mut self, instances: &[CharacterInstance]) {
         let stride = self.object_buffers.stride;
         let mut objects = std::mem::take(&mut self.object_bytes);
+        let mut uniforms: Vec<ObjectUniform> = Vec::with_capacity(instances.len());
         let mut palette = std::mem::take(&mut self.palette_matrices);
         objects.clear();
         palette.clear();
@@ -1461,16 +1463,14 @@ impl Renderer {
             uniform.overlay = instance.overlay;
             uniform.set_visibility(self.character_visibility.get(&instance.actor_id).copied().unwrap_or(1.0));
             uniform.set_light_sphere(instance.light_sphere, &lights);
-            let offset = objects.len();
-            objects.extend_from_slice(bytemuck::bytes_of(&uniform));
-            objects.resize(offset + stride as usize, 0);
+            uniforms.push(uniform);
             palette.extend(instance.palette.iter().map(Mat4::to_cols_array_2d));
             let radius = self.characters[instance.mesh.0].as_ref().map_or(0.0, |character| {
                 character.radius * instance.world.x_axis.truncate().length().max(instance.world.y_axis.truncate().length()).max(instance.world.z_axis.truncate().length())
             });
             self.instances.push(DrawInstance {
                 character: instance.mesh.0,
-                offset: offset as u32,
+                object: 0,
                 center: instance.world.w_axis.truncate(),
                 actor_id: instance.actor_id,
                 position: instance.actor_position,
@@ -1478,6 +1478,14 @@ impl Renderer {
                 shadow_caster: instance.shadow_caster,
                 radius,
             });
+        }
+        // The objects go to the GPU grouped by mesh, so `draw_characters` draws each mesh's instances in one call.
+        // The instances keep their order: it decides which actors get one of the shadow targets.
+        let mut order: Vec<usize> = (0..self.instances.len()).collect();
+        order.sort_by_key(|&index| self.instances[index].character);
+        for (element, &index) in order.iter().enumerate() {
+            self.instances[index].object = element as u32;
+            objects.extend_from_slice(bytemuck::bytes_of(&uniforms[index]));
         }
         if !self.instances.is_empty()
             && (objects.len() as u64 > self.object_buffers.objects.size() || palette.len() as u64 * 64 > self.object_buffers.palette.size())
@@ -1749,6 +1757,7 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipelines.shadow);
+            pass.set_bind_group(1, &self.object_buffers.bind_group, &[]);
             let size = crate::shadow::SHADOW_SIZE;
             for (target_index, _, group0, parts) in &shadows {
                 let (x, y) = ShadowTargets::tile(*target_index);
@@ -1757,11 +1766,10 @@ impl Renderer {
                 pass.set_bind_group(0, group0, &[]);
                 for part in parts {
                     let Some(character) = self.characters.get(part.character).and_then(Option::as_ref) else { continue };
-                    pass.set_bind_group(1, &self.object_buffers.bind_group, &[part.offset]);
                     pass.set_vertex_buffer(0, character.vertices.slice(..));
                     pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
                     for section in &character.sections {
-                        pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, 0..1);
+                        pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, part.object..part.object + 1);
                     }
                 }
             }
@@ -2014,17 +2022,29 @@ impl Renderer {
         let mut instances: Vec<&DrawInstance> = self.instances.iter().collect();
         if translucent {
             instances.sort_by(|a, b| (b.center - eye).length_squared().total_cmp(&(a.center - eye).length_squared()));
+        } else {
+            instances.sort_by_key(|instance| instance.object);
         }
+        pass.set_bind_group(2, &self.object_buffers.bind_group, &[]);
         let mut previous_pipeline=None;
         let mut previous_material=None;
         let mut previous_character=None;
-        for instance in instances {
+        let mut next = 0;
+        while next < instances.len() {
+            let instance = instances[next];
+            // Opaque instances of one mesh have consecutive objects: one instanced draw per section covers them all.
+            // Translucent ones keep their back-to-front order, one at a time.
+            let mut end = next + 1;
+            while !translucent && end < instances.len() && instances[end].character == instance.character && instances[end].object == instances[end - 1].object + 1 {
+                end += 1;
+            }
+            let objects = instance.object..instance.object + (end - next) as u32;
+            next = end;
             let Some(character) = self.characters.get(instance.character).and_then(Option::as_ref) else { continue };
             let in_layer = |section: &GpuSection| section.translucent == translucent;
             if !character.sections.iter().any(in_layer) {
                 continue;
             }
-            pass.set_bind_group(2, &self.object_buffers.bind_group, &[instance.offset]);
             if previous_character!=Some(instance.character) {
                 pass.set_vertex_buffer(0, character.vertices.slice(..));
                 pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -2042,7 +2062,7 @@ impl Renderer {
                         pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
                         previous_material=Some(gpu_pass.slot);
                     }
-                    pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, 0..1);
+                    pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, objects.clone());
                 }
             }
         }
@@ -2127,13 +2147,13 @@ fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers
 }
 
 fn object_buffers(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, stride: u64, slots: u64, matrices: u64) -> ObjectBuffers {
-    let objects = device.create_buffer(&wgpu::BufferDescriptor { label: Some("objetos"), size: stride * slots.max(1), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let objects = device.create_buffer(&wgpu::BufferDescriptor { label: Some("objetos"), size: stride * slots.max(1), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let palette = device.create_buffer(&wgpu::BufferDescriptor { label: Some("paleta"), size: 64 * matrices.max(1), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("objeto"),
         layout,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &objects, offset: 0, size: NonZeroU64::new(size_of::<ObjectUniform>() as u64) }) },
+            wgpu::BindGroupEntry { binding: 0, resource: objects.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: palette.as_entire_binding() },
         ],
     });

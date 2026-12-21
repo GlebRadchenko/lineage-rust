@@ -107,3 +107,5 @@ fn vs_faded_swayed(input: VertexInput, instance: FadeInput, sway: SwayInput) -> 
     out.actor_fade = instance.fade + 1.0;
     return out;
 }
+
+fn begin_fragment(input: VertexOutput) {}

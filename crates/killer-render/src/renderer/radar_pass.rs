@@ -122,7 +122,7 @@ impl Renderer {
             objects.resize(offset + stride as usize, 0);
             let view = view_matrix(&camera);
             cameras.push(CameraUniform { view_proj: (proj * view).to_cols_array_2d(), view: view.to_cols_array_2d(), eye: camera.location.extend(1.0).to_array(), relative_view_proj: CameraUniform::relative(proj * view, camera.location) });
-            draws.push(RadarDraw { mesh: mesh.index(), object: offset as u32, camera: cameras.len() - 1 });
+            draws.push(RadarDraw { mesh: mesh.index(), object: (offset as u64 / stride) as u32, camera: cameras.len() - 1 });
         }
         let slots = (objects.len() as u64 / stride).max(1);
         if self.radar.objects.as_ref().is_none_or(|buffers| buffers.objects.size() < slots * stride) {
@@ -177,7 +177,7 @@ impl Renderer {
                     let Some(character) = self.radar.meshes[draw.mesh].as_ref() else { continue };
                     let Some((_, group)) = self.radar.cameras.get(draw.camera) else { continue };
                     pass.set_bind_group(0, group, &[]);
-                    pass.set_bind_group(2, &buffers.bind_group, &[draw.object]);
+                    pass.set_bind_group(2, &buffers.bind_group, &[]);
                     pass.set_vertex_buffer(0, character.vertices.slice(..));
                     pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
                     for section in &character.sections {
@@ -186,7 +186,7 @@ impl Renderer {
                             self.textures.evaluate_material(&self.queue, gpu_pass.slot, f64::from(self.time));
                             pass.set_pipeline(pipeline);
                             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
-                            pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, 0..1);
+                            pass.draw_indexed(section.first_index..section.first_index + section.index_count, 0, draw.object..draw.object + 1);
                         }
                     }
                 }

@@ -317,6 +317,7 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    begin_fragment(input);
     return shade_material(input);
 }
 
@@ -327,6 +328,7 @@ struct ProjectorOutput {
 
 @fragment
 fn fs_bsp_projector(input: VertexOutput) -> ProjectorOutput {
+    begin_fragment(input);
     let slope = max(abs(dpdx(input.clip.z)), abs(dpdy(input.clip.z)));
     let depth = input.clip.z + (-4.0 * slope + bitcast<f32>(0xb58637bdu));
     return ProjectorOutput(shade_material(input), clamp(depth, 0.0, 1.0));

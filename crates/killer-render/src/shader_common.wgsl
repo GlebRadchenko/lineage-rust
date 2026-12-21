@@ -107,6 +107,8 @@ struct VertexOutput {
     @location(3) normal: vec3<f32>,
     @location(4) world_pos: vec3<f32>,
     @location(5) actor_fade: f32,
+    // The element of the objects array (skinned draws); 0 for the others.
+    @location(6) @interpolate(flat) object_index: u32,
 };
 
 fn sun_term(normal: vec3<f32>) -> vec3<f32> {

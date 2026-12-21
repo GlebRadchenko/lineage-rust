@@ -22,7 +22,13 @@ struct Object {
     overlay: vec4<f32>,
 };
 
-@group(2) @binding(0) var<uniform> object: Object;
+@group(2) @binding(0) var<storage, read> objects: array<Object>;
+/// The draw's object: `instance_index` in the vertex stage, passed flat to the fragment stage.
+var<private> object_index: u32;
+
+fn begin_fragment(input: VertexOutput) {
+    object_index = input.object_index;
+}
 @group(2) @binding(1) var<storage, read> palette: array<mat4x4<f32>>;
 
 struct SkinnedInput {
@@ -34,7 +40,7 @@ struct SkinnedInput {
 };
 
 fn bone_matrix(index: u32) -> mat4x4<f32> {
-    return palette[object.palette_offset + min(index, object.bone_count - 1u)];
+    return palette[objects[object_index].palette_offset + min(index, objects[object_index].bone_count - 1u)];
 }
 
 fn rotation_of(m: mat4x4<f32>) -> mat3x3<f32> {
@@ -43,26 +49,27 @@ fn rotation_of(m: mat4x4<f32>) -> mat3x3<f32> {
 
 fn point_lights(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    for (var i = 0u; i < object.light_count; i = i + 1u) {
-        let light = object.light_position[i];
+    for (var i = 0u; i < objects[object_index].light_count; i = i + 1u) {
+        let light = objects[object_index].light_position[i];
         let offset = light.xyz - world_pos;
         let distance = length(offset);
         if (distance >= light.w) {
             continue;
         }
-        let direction = object.light_direction[i];
+        let direction = objects[object_index].light_direction[i];
         if (direction.w != 0.0 && dot(-offset / max(distance, 1e-6), direction.xyz) <= 0.7071067811865476) {
             continue;
         }
         let lambert = max(dot(normal, offset / max(distance, 1e-6)), 0.0);
-        let attenuation = object.light_attenuation[i];
-        sum = sum + object.light_color[i].rgb * (ACTOR_POINT_SCALE * lambert / (attenuation.x + attenuation.y * distance));
+        let attenuation = objects[object_index].light_attenuation[i];
+        sum = sum + objects[object_index].light_color[i].rgb * (ACTOR_POINT_SCALE * lambert / (attenuation.x + attenuation.y * distance));
     }
     return sum;
 }
 
 @vertex
-fn vs_main(input: SkinnedInput) -> VertexOutput {
+fn vs_main(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    object_index = instance;
     let m0 = bone_matrix(input.bones.x);
     let m1 = bone_matrix(input.bones.y);
     let m2 = bone_matrix(input.bones.z);
@@ -71,39 +78,40 @@ fn vs_main(input: SkinnedInput) -> VertexOutput {
     let w = input.weights;
     let skinned = w.x * (m0 * p) + w.y * (m1 * p) + w.z * (m2 * p) + w.w * (m3 * p);
     let skinned_normal = w.x * (rotation_of(m0) * input.normal) + w.y * (rotation_of(m1) * input.normal) + w.z * (rotation_of(m2) * input.normal) + w.w * (rotation_of(m3) * input.normal);
-    let world_pos = object.world * vec4<f32>(skinned.xyz, 1.0);
-    let normal_matrix = mat3x3<f32>(object.normal0.xyz, object.normal1.xyz, object.normal2.xyz);
+    let world_pos = objects[object_index].world * vec4<f32>(skinned.xyz, 1.0);
+    let normal_matrix = mat3x3<f32>(objects[object_index].normal0.xyz, objects[object_index].normal1.xyz, objects[object_index].normal2.xyz);
     var out: VertexOutput;
-    out.clip = model_to_clip(object.world, skinned.xyz);
+    out.clip = model_to_clip(objects[object_index].world, skinned.xyz);
     out.uv = input.uv;
     out.mask_uv = input.uv;
     out.normal = normalize(normal_matrix * skinned_normal);
     out.color = vec4<f32>(point_lights(world_pos.xyz, out.normal), 1.0);
     out.world_pos = world_pos.xyz;
+    out.object_index = instance;
     return out;
 }
 
 fn object_zone() -> u32 {
-    return object.zone;
+    return objects[object_index].zone;
 }
 
 fn object_sun_affect() -> u32 {
-    return object.sun_affect;
+    return objects[object_index].sun_affect;
 }
 
 fn object_ambient() -> vec3<f32> {
-    return object.ambient.rgb;
+    return objects[object_index].ambient.rgb;
 }
 
 fn object_overlay() -> vec4<f32> {
-    return object.overlay;
+    return objects[object_index].overlay;
 }
 
 /// The share of the character's pixels that are drawn (1.0 opaque), carried in the first padding word.
 fn object_visibility() -> f32 {
-    return bitcast<f32>(object.pad1);
+    return bitcast<f32>(objects[object_index].pad1);
 }
 
 fn object_sun_visible() -> f32 {
-    return f32(object.sun_visible);
+    return f32(objects[object_index].sun_visible);
 }

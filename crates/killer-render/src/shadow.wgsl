@@ -23,10 +23,12 @@ struct Object {
     light_direction: array<vec4<f32>, 8>,
     light_attenuation: array<vec4<f32>, 8>,
     ambient: vec4<f32>,
+    // Unused here, but the array stride has to match `ObjectUniform`.
+    overlay: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
-@group(1) @binding(0) var<uniform> object: Object;
+@group(1) @binding(0) var<storage, read> objects: array<Object>;
 @group(1) @binding(1) var<storage, read> palette: array<mat4x4<f32>>;
 
 struct Input {
@@ -36,15 +38,15 @@ struct Input {
 };
 
 @vertex
-fn vs_main(input: Input) -> @builtin(position) vec4<f32> {
+fn vs_main(input: Input, @builtin(instance_index) instance: u32) -> @builtin(position) vec4<f32> {
     let p = vec4<f32>(input.position, 1.0);
     let w = input.weights;
-    let m0 = palette[object.palette_offset + min(input.bones.x, object.bone_count - 1u)];
-    let m1 = palette[object.palette_offset + min(input.bones.y, object.bone_count - 1u)];
-    let m2 = palette[object.palette_offset + min(input.bones.z, object.bone_count - 1u)];
-    let m3 = palette[object.palette_offset + min(input.bones.w, object.bone_count - 1u)];
+    let m0 = palette[objects[instance].palette_offset + min(input.bones.x, objects[instance].bone_count - 1u)];
+    let m1 = palette[objects[instance].palette_offset + min(input.bones.y, objects[instance].bone_count - 1u)];
+    let m2 = palette[objects[instance].palette_offset + min(input.bones.z, objects[instance].bone_count - 1u)];
+    let m3 = palette[objects[instance].palette_offset + min(input.bones.w, objects[instance].bone_count - 1u)];
     let skinned = w.x * (m0 * p) + w.y * (m1 * p) + w.z * (m2 * p) + w.w * (m3 * p);
-    let offset = (object.world * vec4<f32>(skinned.xyz, 0.0)).xyz + (object.world[3].xyz - camera.eye.xyz);
+    let offset = (objects[instance].world * vec4<f32>(skinned.xyz, 0.0)).xyz + (objects[instance].world[3].xyz - camera.eye.xyz);
     return camera.relative_view_proj * vec4<f32>(offset, 1.0);
 }
 
