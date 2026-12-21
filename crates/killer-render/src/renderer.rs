@@ -375,6 +375,9 @@ pub struct Renderer {
     color_format: wgpu::TextureFormat,
     sample_count: u32,
     multisample_frame: Option<crate::video::MultisampleFrame>,
+    /// The sky pass's own depth: on the Adreno X1 Vulkan driver, sky draws into the world's depth buffer left its
+    /// low-resolution Z wrong for the next pass, and whole screen tiles of the world went missing for a frame.
+    sky_depth: Option<((u32, u32), u32, wgpu::TextureView)>,
     draws: Vec<GpuDraw>,
     bodies: Vec<GpuBody>,
     flares: Vec<GpuFlare>,
@@ -486,6 +489,7 @@ impl Renderer {
             color_format,
             sample_count: 1,
             multisample_frame: None,
+            sky_depth: None,
             draws: Vec::new(),
             bodies: Vec::new(),
             flares: Vec::new(),
@@ -1890,8 +1894,22 @@ impl Renderer {
         let mut sky_zones: Vec<u32> = sky.iter().map(|draw| draw.zone).chain(self.bodies.iter().filter(|body| self.tiles.get(body.tile).is_none_or(|tile| tile.visible)).map(|body| body.zone)).collect();
         sky_zones.sort_unstable();
         sky_zones.dedup();
-        if !sky_zones.is_empty() {
-            let mut pass = begin_pass(encoder, "céu", color, depth, color_load);
+        let samples = if multisample.is_some() { self.sample_count } else { 1 };
+        if !sky_zones.is_empty() && self.sky_depth.as_ref().is_none_or(|(at, count, _)| *at != size || *count != samples) {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("profundidade do céu"),
+                size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::pipeline::DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            self.sky_depth = Some((size, samples, texture.create_view(&wgpu::TextureViewDescriptor::default())));
+        }
+        if !sky_zones.is_empty() && let Some((_, _, sky_depth)) = &self.sky_depth {
+            let mut pass = begin_pass(encoder, "céu", color, sky_depth, color_load);
             for zone in sky_zones {
                 let sky_view = sky_camera(camera, glam::Vec3::from(self.zone(zone).sky_location));
                 let group0 = self.group0(&sky_view, aspect);
