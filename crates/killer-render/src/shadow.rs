@@ -124,6 +124,32 @@ mod tests {
     }
 
     #[test]
+    fn a_shadow_falls_on_the_ground_under_its_actor_and_not_on_what_is_above_or_aside() {
+        let volume = projection(Vec3::new(1000.0, 2000.0, 25.0), 30.0, Vec3::new(1.0, 0.0, 1.0), 700.0).volume((Vec2::NEG_ONE, Vec2::ONE));
+        let ground = (Vec3::new(-9000.0, -9000.0, -5.0), Vec3::new(9000.0, 9000.0, 0.0));
+        let (min, max) = volume.overlap(ground).unwrap();
+        assert!(min.cmple(Vec3::new(975.0, 2000.0, 0.0)).all() && max.cmpge(Vec3::new(975.0, 2000.0, 0.0)).all(), "{min} {max}");
+        assert!((max - min).max_element() < 450.0, "{min} {max}");
+        assert!(volume.overlap((Vec3::new(-9000.0, -9000.0, 400.0), Vec3::new(9000.0, 9000.0, 500.0))).is_none());
+        assert!(volume.overlap((Vec3::new(1000.0, 4000.0, -5.0), Vec3::new(1100.0, 4100.0, 0.0))).is_none());
+    }
+
+    #[test]
+    fn the_volume_of_a_silhouette_covers_the_shadow_of_its_points_and_little_more() {
+        let projection = projection(Vec3::new(1000.0, 2000.0, 25.0), 17.0, Vec3::new(1.0, 0.0, 1.0), 768.0);
+        let body = |corner: i32| Vec3::new(if corner & 1 == 0 { 985.0 } else { 1015.0 }, if corner & 2 == 0 { 1985.0 } else { 2015.0 }, if corner & 4 == 0 { 0.0 } else { 50.0 });
+        let volume = projection.volume(projection.silhouette((0..8).map(body)));
+        let ground = (Vec3::new(-9000.0, -9000.0, -5.0), Vec3::new(9000.0, 9000.0, 0.0));
+        let (min, max) = volume.overlap(ground).unwrap();
+        // The light comes from +X at 45 degrees: the top of the body falls 50 further to -X, out of the light's rays.
+        for point in [Vec3::new(940.0, 1986.0, 0.0), Vec3::new(940.0, 2014.0, 0.0)] {
+            assert!(min.cmple(point).all() && max.cmpge(point).all(), "{point} {min} {max}");
+        }
+        assert!((max - min).max_element() < 150.0, "{min} {max}");
+        assert_eq!(projection.silhouette(std::iter::empty()), (Vec2::NEG_ONE, Vec2::ONE));
+    }
+
+    #[test]
     fn update_light_preserves_geometry_on_early_returns() {
         for context in [
             LightContext { default_shadow: 2, ..light_context() },
@@ -245,6 +271,86 @@ pub struct Projection {
     pub texture_matrix: Mat4,
     /// Turns a normal so that its Z is how much it faces the light.
     pub normal_matrix: Mat4,
+}
+
+/// The part of a projection a shadow can fall on: from the actor to the far end.
+pub struct ShadowVolume {
+    frustum: crate::camera::Frustum,
+    /// The four corners at the actor, then the same four at the far end.
+    corners: [Vec3; 8],
+    min: Vec3,
+    max: Vec3,
+}
+
+impl Projection {
+    /// The part of the projection's square the actor covers, for `volume`: `points` are corners of boxes around all of it.
+    pub fn silhouette(&self, points: impl Iterator<Item = Vec3>) -> (Vec2, Vec2) {
+        const WHOLE: (Vec2, Vec2) = (Vec2::NEG_ONE, Vec2::ONE);
+        // The blur takes the edge 1.5 texels out and the filter one more, on each of the two samplings.
+        const MARGIN: f32 = 4.0 * 2.0 / SHADOW_SIZE as f32;
+        let (mut min, mut max) = (Vec2::MAX, Vec2::MIN);
+        for point in points {
+            let clip = self.view_proj * point.extend(1.0);
+            if !clip.is_finite() || clip.w <= 1.0 { return WHOLE; }
+            let point = clip.truncate().truncate() / clip.w;
+            (min, max) = (min.min(point), max.max(point));
+        }
+        let (min, max) = ((min - MARGIN).max(Vec2::NEG_ONE), (max + MARGIN).min(Vec2::ONE));
+        if min.cmplt(max).all() { (min, max) } else { WHOLE }
+    }
+
+    pub fn volume(&self, (low, high): (Vec2, Vec2)) -> ShadowVolume {
+        // The projection of that part alone.
+        let (scale, middle) = (2.0 / (high - low), (low + high) * 0.5);
+        let crop = Mat4::from_scale(scale.extend(1.0)) * Mat4::from_translation(-middle.extend(0.0));
+        let view_proj = crop * self.view_proj;
+        let inverse = view_proj.inverse();
+        let corners: [Vec3; 8] = std::array::from_fn(|corner| {
+            let (x, y) = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)][corner % 4];
+            let end = inverse.project_point3(Vec3::new(x, y, 1.0));
+            // The far end is at twice the distance of the actor.
+            if corner < 4 { self.camera.midpoint(end) } else { end }
+        });
+        let min = corners.into_iter().fold(Vec3::MAX, Vec3::min);
+        let max = corners.into_iter().fold(Vec3::MIN, Vec3::max);
+        ShadowVolume { frustum: crate::camera::Frustum::new(view_proj), corners, min, max }
+    }
+}
+
+impl ShadowVolume {
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        (self.min, self.max)
+    }
+
+    /// The cheap test before `overlap`: whether the boxes meet at all.
+    pub fn near(&self, (min, max): (Vec3, Vec3)) -> bool {
+        min.cmple(self.max).all() && max.cmpge(self.min).all()
+    }
+
+    /// The box in which the ground of a box can take the shadow. The volume leans, so its own box is far larger than
+    /// the part at the height of the ground: it is cut to the box one axis at a time.
+    pub fn overlap(&self, (mut min, mut max): (Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
+        if !self.frustum.contains_box(min, max) { return None; }
+        for axis in [2, 0, 1] {
+            let (low, high) = (min[axis], max[axis]);
+            let (mut cut_min, mut cut_max) = (Vec3::MAX, Vec3::MIN);
+            let mut add = |point: Vec3| (cut_min, cut_max) = (cut_min.min(point), cut_max.max(point));
+            for i in 0..4 {
+                for (a, b) in [(i, i + 4), (i, (i + 1) % 4), (i + 4, (i + 1) % 4 + 4)] {
+                    let (a, b) = (self.corners[a], self.corners[b]);
+                    for point in [a, b] {
+                        if (low..=high).contains(&point[axis]) { add(point); }
+                    }
+                    for side in [low, high] {
+                        if (a[axis] < side) != (b[axis] < side) { add(a.lerp(b, (side - a[axis]) / (b[axis] - a[axis]))); }
+                    }
+                }
+            }
+            (min, max) = (min.max(cut_min), max.min(cut_max));
+            if min.cmpgt(max).any() { return None; }
+        }
+        self.frustum.contains_box(min, max).then_some((min, max))
+    }
 }
 
 /// The view of an actor from its light, which is in `direction` (Engine `UShadowBitmapMaterial::Get` 106acec0).

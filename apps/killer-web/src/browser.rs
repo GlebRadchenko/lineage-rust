@@ -49,6 +49,7 @@ pub struct WebClient {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     depth: wgpu::Texture,
+    paced: Option<crate::paced::Paced>,
     environment: Environment,
     timeenv: Option<Weather>,
     camera: Camera,
@@ -101,6 +102,32 @@ fn gpu_failure() -> Option<String> {
 
 fn error(value: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&value.to_string())
+}
+
+impl WebClient {
+    /// The canvas texture of this animation frame, or `None` when there is nothing to draw to yet.
+    fn canvas_texture(&self) -> Result<Option<wgpu::SurfaceTexture>, JsValue> {
+        match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(output) | wgpu::CurrentSurfaceTexture::Suboptimal(output) => Ok(Some(output)),
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.surface.configure(self.renderer.device(), &self.config);
+                Ok(None)
+            }
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => Ok(None),
+            wgpu::CurrentSurfaceTexture::Validation => Err(error("superfície WebGPU inválida")),
+        }
+    }
+
+    /// Shows the frame recorded in the previous animation frame.
+    fn show_held(&mut self) -> Result<(), JsValue> {
+        let size=(self.config.width,self.config.height);
+        if self.paced.as_ref().is_none_or(|paced|!paced.waiting(size)) {return Ok(());}
+        let Some(output)=self.canvas_texture()? else {return Ok(());};
+        let view=output.texture.create_view(&Default::default());
+        if let Some(paced)=&mut self.paced {paced.submit(&self.renderer,&view);}
+        self.renderer.queue().present(output);
+        Ok(())
+    }
 }
 
 fn depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
@@ -177,7 +204,7 @@ impl WebClient {
         });
         let ground=self.runtime.as_ref().and_then(crate::runtime::Runtime::ground_diagnostic);
         let panels:Vec<_>=self.runtime.as_ref().map(|runtime|runtime.ui.desktop.windows.iter().filter(|window|window.visible).map(|window|[window.rect.x,window.rect.y,window.rect.w,window.rect.h]).collect()).unwrap_or_default();
-        let result=serde_json::json!({"loads":loads,"panels":panels,"ground":ground,"stages":stages,"render":self.render_ms/frames,"hud":self.hud_ms/frames,"entities":entities,"pieces":self.renderer.instance_count(),"simd":cfg!(target_feature="simd128")});
+        let result=serde_json::json!({"loads":loads,"panels":panels,"ground":ground,"stages":stages,"render":self.render_ms/frames,"hud":self.hud_ms/frames,"entities":entities,"pieces":self.renderer.instance_count(),"simd":cfg!(target_feature="simd128"),"scale":self.paced.as_ref().map(crate::paced::Paced::scale),"gpu":self.paced.as_ref().map(crate::paced::Paced::gpu_ms)});
         self.render_ms=0.0;self.hud_ms=0.0;self.render_frames=0;
         result.to_string()
     }
@@ -440,7 +467,7 @@ impl WebClient {
         let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: Some(&surface), ..Default::default()
         }).await.map_err(error)?;
-        let required_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        let required_features = adapter.features() & (wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TIMESTAMP_QUERY);
         let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor {
             required_features, ..Default::default()
         }).await.map_err(error)?;
@@ -464,7 +491,7 @@ impl WebClient {
         let renderer = Renderer::new(device, queue, config.format);
         let lobby_ui = crate::lobby_ui::LobbyUi::new(&renderer, config.format);
         let direction = Vec3::new(2400.0, 2000.0, -1200.0).normalize();
-        Ok(Self { renderer, adapter, surface, config, depth, environment: Environment::default(),timeenv:None,
+        Ok(Self { renderer, adapter, surface, config, depth, paced: None, environment: Environment::default(),timeenv:None,
             free_camera: FreeCamera { position: Vec3::new(81000.0,146000.0,-2200.0), yaw: direction.y.atan2(direction.x), pitch: direction.z.asin() },
             movement: Movement::default(),
             runtime: None, lobby:None, lobby_ui, boot_lobby:crate::lobby::Lobby::new(Default::default()), lobby_ui_enabled:true, lobby_shift:false, lobby_actions:Vec::new(), table_cache:Default::default(), audio_enabled:false, parked_audio:None, entry_events:Default::default(), loading_stats:String::new(), background_loading:false, pending_world:None, loading_art:false, progress:None, pending_events:Vec::new(), render_ms:0.0,hud_ms:0.0,render_frames:0,scale: scale.max(0.1), click: Default::default(), ui_drag: false, right_pressed_at: None,
@@ -548,6 +575,12 @@ impl WebClient {
     pub fn enable_background_loading(&mut self) { self.background_loading = true; }
 
     pub fn set_demo_crowd(&mut self, crowd: u32, varied: bool) { self.demo_crowd = (crowd as usize,varied); }
+
+    /// Sends every frame to the GPU right behind the desktop compositor, see `paced`.
+    pub fn set_paced(&mut self, paced: bool) {
+        self.paced = paced.then(|| crate::paced::Paced::new(&self.renderer, self.config.format));
+        self.renderer.set_screen_size(None);
+    }
 
     /// `?skip=shadows,sky,...` leaves those parts out of every frame, to find the one that hangs a GPU driver.
     pub fn set_skipped_parts(&mut self, list: &str) { killer_render::renderer::set_skipped_parts(list); }
@@ -779,12 +812,14 @@ impl WebClient {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(self.renderer.device(), &self.config);
+        if let Some(paced) = &mut self.paced {paced.discard();}
         self.depth = depth(self.renderer.device(), self.config.width, self.config.height);
         if let Some(runtime) = &mut self.runtime {runtime.resize((self.config.width,self.config.height),self.scale);}
     }
 
     pub fn frame(&mut self, seconds: f32) -> Result<(), JsValue> {
         if let Some(reason)=gpu_failure() {return Err(error(reason));}
+        self.show_held()?;
         let dt = self.previous_time.map_or(0.0, |previous| crate::pace::engine_delta(std::time::Duration::from_secs_f32((seconds-previous).max(0.0))));
         self.previous_time = Some(seconds);
         self.free_camera.advance(&self.movement, dt);
@@ -823,21 +858,21 @@ impl WebClient {
         let hud=self.runtime.as_mut().map(|runtime|runtime.prepare_hud(&mut self.renderer,(self.config.width,self.config.height),f64::from(seconds)));
         if hud.is_none() {self.renderer.clear_world_text();}
         self.hud_ms+=prepare_started.elapsed().as_secs_f64()*1000.0;
-        let output = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(output) | wgpu::CurrentSurfaceTexture::Suboptimal(output) => output,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(self.renderer.device(), &self.config);
-                return Ok(());
-            }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
-            wgpu::CurrentSurfaceTexture::Validation => return Err(error("superfície WebGPU inválida")),
-        };
-        let view = output.texture.create_view(&Default::default());
-        let depth = self.depth.create_view(&Default::default());
+        let size=(self.config.width,self.config.height);
         let mut encoder = self.renderer.device().create_command_encoder(&Default::default());
+        let (output,view,world,depth,world_size) = if let Some(paced)=&mut self.paced {
+            let (view,world,depth,world_size)=paced.begin(&self.renderer,&mut encoder,size);
+            (None,view,world,depth,world_size)
+        } else {
+            let Some(output)=self.canvas_texture()? else {return Ok(());};
+            let view=output.texture.create_view(&Default::default());
+            (Some(output),view.clone(),view,self.depth.create_view(&Default::default()),size)
+        };
+        self.renderer.set_screen_size((world_size!=size).then_some(size));
         let render_started=killer_platform::time::Instant::now();
         if let Some(runtime)=self.runtime.as_mut() {runtime.render_fishing(&mut self.renderer,&self.camera,&self.environment);}
-        self.renderer.render(&mut encoder, &view, &depth, (self.config.width, self.config.height), &self.camera, &self.environment);
+        self.renderer.render(&mut encoder, &world, &depth, world_size, &self.camera, &self.environment);
+        if let Some(paced)=&self.paced {paced.enlarge(&self.renderer,&mut encoder);}
         self.render_ms+=render_started.elapsed().as_secs_f64()*1000.0;
         let hud_started=killer_platform::time::Instant::now();
         let mut commands = self.runtime.as_mut().zip(hud).map(|(runtime,hud)|runtime.paint(&self.renderer,&mut encoder,&view,(self.config.width,self.config.height),hud)).unwrap_or_default();
@@ -858,8 +893,9 @@ impl WebClient {
         }
         self.hud_ms+=hud_started.elapsed().as_secs_f64()*1000.0;
         self.render_frames+=1;
-        self.renderer.queue().submit(commands.into_iter().chain([encoder.finish()]));
-        self.renderer.queue().present(output);
+        let commands=commands.into_iter().chain([encoder.finish()]);
+        if let Some(paced)=&mut self.paced {paced.hold(commands);} else {self.renderer.queue().submit(commands);}
+        if let Some(output)=output {self.renderer.queue().present(output);}
         if let Some(runtime)=&mut self.runtime {
             let exit=std::mem::take(&mut runtime.exit_requested);
             if (std::mem::take(&mut runtime.leave_requested) || exit)

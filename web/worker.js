@@ -185,6 +185,13 @@ async function response(path) {
     return result;
 }
 
+// The Adreno driver for Windows can lose a frame that the desktop compositor interrupts, see paced.rs
+async function losesFrames() {
+    if (!/Windows/.test(navigator.userAgent)) return false;
+    const info=(await navigator.gpu.requestAdapter())?.info;
+    return /qualcomm|adreno/i.test(`${info?.vendor} ${info?.description}`);
+}
+
 async function start(data) {
     status('Carregando o motor WebAssembly…');
     const version=new URL(import.meta.url).searchParams.get('v') || 'lobby-1';
@@ -196,6 +203,7 @@ async function start(data) {
     status('Inicializando WebGPU…');
     canvas = data.canvas;
     client = guarded(await WebClient.create(canvas, data.scale));
+    if (data.pace ?? await losesFrames()) client.set_paced(true);
     client.set_progress((name)=>stage('complete',name));
     const url=new URL(data.gateway);
     if (!['ws:','wss:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('Endereço do gateway inválido');

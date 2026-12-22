@@ -321,6 +321,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return shade_material(input);
 }
 
+// The shadow of a pawn on the ground: what `shade_material` gives for `shadow_material`, a black silhouette as opaque
+// as the surface faces the light, without the lighting, the stages and the fog that a black pixel does not need.
+@fragment
+fn fs_pawn_shadow(input: VertexOutput) -> @location(0) vec4<f32> {
+    begin_fragment(input);
+    let projected = material.projection[0] * vec4<f32>(input.world_pos, 1.0);
+    let uv = projected.xy / projected.z;
+    // `w` is the depth behind the actor, and 1 at the end of its shadow.
+    if (projected.w < 0.0 || projected.w > 1.0 || projected.z <= 0.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        discard;
+    }
+    let normal = (material.projection[1] * vec4<f32>(input.normal, 0.0)).xyz;
+    let silhouette = sample_stage(0u, input, (material.stages[0].flags >> 4u) & 7u, 0u);
+    return vec4<f32>(0.0, 0.0, 0.0, silhouette.a * textureSample(cube_texture, cube_sampler, normal).a);
+}
+
 // The pull toward the camera that keeps a projector off the ground it repeats is the pipeline's depth bias:
 // writing frag_depth here turned off early depth testing (and Adreno's LRZ) on all that ground.
 @fragment

@@ -2,7 +2,7 @@ use crate::camera::{Camera, Frustum};
 use crate::environment::{Environment, EnvironmentUniform, SkyState};
 use crate::fog::{FogFrame, FogInput, FogState};
 use crate::headless::CLEAR_RGBA;
-use crate::pipeline::{COLOR_FORMAT, CameraUniform, DrawContext, MATERIAL_STRIDE, MAX_STAGES, MaterialGpu, PipelineKey, Pipelines, SwayInstance, ZoneUniform};
+use crate::pipeline::{COLOR_FORMAT, CameraUniform, CullMode, DrawContext, MATERIAL_STRIDE, MAX_STAGES, MaterialGpu, PipelineKey, Pipelines, SwayInstance, ZoneUniform};
 use crate::present::Present;
 use crate::skinned::{CharacterId, CharacterInstance, ObjectUniform, SkinnedVertex, valid_sections};
 use crate::sky::{QUAD_INDICES, body_quad, flare_quad, flare_visible, lens_flare, pixel_projection, place_body, project, sky_camera};
@@ -73,6 +73,9 @@ struct GpuMaterial {
     passes: Vec<GpuPass>,
 }
 
+/// A BSP section gathers one material from all over the map: the shadows pick its triangles by groups of eight.
+const CHUNK_INDICES: usize = 24;
+
 struct GpuDraw {
     instances: Option<wgpu::Buffer>,
     instance_count: u32,
@@ -90,6 +93,10 @@ struct GpuDraw {
     sort_level: u8,
     center: glam::Vec3,
     radius: f32,
+    /// The world box, minimum and maximum.
+    bounds: (glam::Vec3, glam::Vec3),
+    /// The world boxes of each `CHUNK_INDICES` of a ground draw, empty when it has instances or moves.
+    chunks: Vec<(glam::Vec3, glam::Vec3)>,
     zone: u32,
     sector: Option<SectorBounds>,
     actor: Option<ActorCull>,
@@ -210,6 +217,8 @@ struct GpuCharacter {
     indices: wgpu::Buffer,
     sections: Vec<GpuSection>,
     radius: f32,
+    /// The box of the vertices each bone moves: the skinned mesh stays inside the moved boxes.
+    bone_boxes: Vec<(glam::Vec3, glam::Vec3)>,
 }
 
 #[derive(Clone, Copy)]
@@ -223,6 +232,9 @@ struct DrawInstance {
     collision_height: f32,
     shadow_caster: bool,
     radius: f32,
+    world: Mat4,
+    /// The instance's part of `palette_matrices`: the first matrix and how many.
+    palette: (usize, usize),
 }
 
 struct ShadowTarget {
@@ -303,6 +315,8 @@ impl ShadowTargets {
 struct ShadowProjector {
     material: GpuMaterial,
     projection: crate::shadow::Projection,
+    /// What `Projection::silhouette` gave for the actor.
+    silhouette: (glam::Vec2, glam::Vec2),
 }
 
 /// What the projector of one shadow target keeps from frame to frame: only the projection changes per frame, so the
@@ -399,6 +413,7 @@ pub struct Renderer {
     particle_actors: Vec<particles::GpuEmitter>,
     l2_event_actors: Vec<(usize, usize)>,
     ui_size: Option<(u32, u32)>,
+    screen_size: Option<(u32, u32)>,
     next_effect: u64,
     particle_time: f32,
     moving_time: f32,
@@ -511,6 +526,7 @@ impl Renderer {
             particle_actors: Vec::new(),
             l2_event_actors: Vec::new(),
             ui_size: None,
+            screen_size: None,
             next_effect: 0,
             particle_time: 0.0,
             moving_time: 0.0,
@@ -1263,6 +1279,11 @@ impl Renderer {
         self.lines.upload(&self.device, &self.queue, lines);
     }
 
+    /// Pixels of the screen that the text above the characters is laid out for, when the world is drawn smaller than that.
+    pub fn set_screen_size(&mut self, size: Option<(u32, u32)>) {
+        self.screen_size = size;
+    }
+
     pub fn set_ui_size(&mut self, size: Option<(u32, u32)>) {
         self.ui_size = size;
     }
@@ -1404,6 +1425,11 @@ impl Renderer {
         let sum = draw.world_vertices().fold(glam::Vec3::ZERO, |acc, v| acc + glam::Vec3::from(v.position));
         let center = sum / draw.world_vertex_count().max(1) as f32;
         let radius = draw.world_vertices().map(|v| glam::Vec3::from(v.position).distance(center)).fold(0.0, f32::max);
+        let bounds = draw.world_vertices().map(|v| glam::Vec3::from(v.position)).fold((glam::Vec3::MAX, glam::Vec3::MIN), |(min, max), v| (min.min(v), max.max(v)));
+        let chunked = draw.instances.is_empty() && draw.pass == Pass::Opaque && matches!(draw.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
+        let chunks = draw.indices.chunks(CHUNK_INDICES).filter(|_| chunked).map(|chunk| {
+            chunk.iter().filter_map(|&index| draw.vertices.get(index as usize)).map(|v| glam::Vec3::from(v.position)).fold((glam::Vec3::MAX, glam::Vec3::MIN), |(min, max), v| (min.min(v), max.max(v)))
+        }).collect();
         let view = draw.actor.filter(|_| draw.kind == DrawKind::StaticMesh).map(|cull| {
             let GpuTile { views, view_ids, .. } = &mut self.tiles[tile];
             *view_ids.entry(cull.id).or_insert_with(|| {
@@ -1411,7 +1437,7 @@ impl Renderer {
                 views.len() - 1
             })
         });
-        Some(GpuDraw { instances, instance_count: draw.instances.len().max(1) as u32, projector: None, source: 0, moving: None, spawned: None, vertices, indices, base_vertex, first_index, index_count: draw.indices.len() as u32, material, pass: draw.pass, sort_level: draw.material.sorting_level, center, radius, zone, sector: draw.sector, actor: draw.actor, view, tile })
+        Some(GpuDraw { instances, instance_count: draw.instances.len().max(1) as u32, projector: None, source: 0, moving: None, spawned: None, vertices, indices, base_vertex, first_index, index_count: draw.indices.len() as u32, material, pass: draw.pass, sort_level: draw.material.sorting_level, center, radius, bounds, chunks, zone, sector: draw.sector, actor: draw.actor, view, tile })
     }
 
     pub fn upload_character(&mut self, mesh: &CharacterMesh, textures: &mut dyn TextureSource) -> CharacterId {
@@ -1438,7 +1464,16 @@ impl Renderer {
             let Some(material) = self.gpu_material(&section.material, context, None, None, textures, true) else { continue };
             sections.push(GpuSection { first_index: section.first_index, index_count: section.index_count, material, translucent: section.pass == Pass::Translucent });
         }
-        GpuCharacter { vertices, indices, sections, radius: mesh.bounding_sphere[3] }
+        let mut bone_boxes = Vec::new();
+        for vertex in &mesh.vertices {
+            for (&bone, _) in vertex.bones.iter().zip(&vertex.weights).filter(|(_, weight)| **weight != 0.0) {
+                let bone = usize::from(bone);
+                if bone_boxes.len() <= bone { bone_boxes.resize(bone + 1, (glam::Vec3::MAX, glam::Vec3::MIN)); }
+                let (min, max) = &mut bone_boxes[bone];
+                (*min, *max) = (min.min(vertex.position.into()), max.max(vertex.position.into()));
+            }
+        }
+        GpuCharacter { vertices, indices, sections, radius: mesh.bounding_sphere[3], bone_boxes }
     }
 
     pub fn remove_character(&mut self, id: CharacterId) {
@@ -1495,6 +1530,8 @@ impl Renderer {
                 collision_height: instance.collision_height,
                 shadow_caster: instance.shadow_caster,
                 radius,
+                world: instance.world,
+                palette: (palette.len() - instance.palette.len(), instance.palette.len()),
             });
         }
         // The objects go to the GPU grouped by mesh, so `draw_characters` draws each mesh's instances in one call.
@@ -1684,7 +1721,7 @@ impl Renderer {
         let context = DrawContext { ambient: Default::default(), kind: DrawKind::Projector, sun_affect: false, zone: 0, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None };
         let mut gpu = MaterialGpu::new(&material, pass, &context, self.time);
         (gpu.uv_u[0], gpu.uv_v[0]) = ShadowTargets::tile_uv(target);
-        let key = PipelineKey::of(pass, DrawKind::Projector);
+        let key = PipelineKey { pawn_shadow: true, ..PipelineKey::of(pass, DrawKind::Projector) };
         if self.shadow_bindings.len() <= target {
             self.shadow_bindings.resize_with(target + 1, || None);
         }
@@ -1699,8 +1736,13 @@ impl Renderer {
                     self.materials.take()?
                 }
             };
-            self.pipelines.prepare(&self.device, key, false);
-            self.pipelines.prepare(&self.device, PipelineKey { instanced: true, ..key }, false);
+            // The ground is drawn again with its own culling: the faces of the BSP wind the other way, and a shadow
+            // culled like a mesh dropped every one of them that is seen.
+            for cull in [CullMode::None, CullMode::Back, CullMode::Front] {
+                for instanced in [false, true] {
+                    self.pipelines.prepare(&self.device, PipelineKey { instanced, cull, ..key }, false);
+                }
+            }
             let target_view = self.shadow_targets.blurred_array_view.clone();
             let views = PassViews {
                 textures: std::iter::once(Arc::new(target_view.clone())).chain((1..MAX_STAGES).map(|_| self.textures.white_array())).collect(),
@@ -1715,6 +1757,20 @@ impl Renderer {
         let binding = self.shadow_bindings[target].as_ref()?;
         self.materials.write(&self.queue, binding.slot, &gpu);
         Some(GpuMaterial { material, context, passes: vec![GpuPass { key, bind_group: binding.bind_group.clone(), views: binding.views.clone(), slot: binding.slot, animated: false, pass: 0, fades: false }] })
+    }
+
+    /// The world corners of the boxes a drawn instance's bones move, skinned like `shadow.wgsl`.
+    fn skinned_corners(&self, part: &DrawInstance) -> impl Iterator<Item = glam::Vec3> + '_ {
+        let boxes = self.characters.get(part.character).and_then(Option::as_ref).map_or(&[][..], |character| &character.bone_boxes);
+        let (world, (first, count)) = (part.world, part.palette);
+        let palette = self.palette_matrices.get(first..first + count).unwrap_or_default();
+        boxes.iter().enumerate().filter(|(_, (min, max))| min.cmple(*max).all()).filter_map(move |(bone, &(min, max))| {
+            let matrix = world * Mat4::from_cols_array_2d(palette.get(bone.min(count - 1))?);
+            Some((0..8).map(move |corner| {
+                let pick = glam::BVec3::new(corner & 1 != 0, corner & 2 != 0, corner & 4 != 0);
+                matrix.transform_point3(glam::Vec3::select(pick, max, min))
+            }))
+        }).flatten()
     }
 
     /// The slots stay with `shadow_bindings`, which reuses them next frame.
@@ -1793,14 +1849,15 @@ impl Renderer {
             }
         }
         self.shadow_blur.draw(encoder, &self.shadow_targets.blur_group, &self.shadow_targets.blurred_view);
-        for (target_index, projection, _, _) in shadows {
+        for (target_index, projection, _, parts) in shadows {
+            let silhouette = projection.silhouette(parts.iter().flat_map(|part| self.skinned_corners(part)));
             if let Some(material) = self.shadow_material(target_index, &projection) {
-                self.shadow_projectors.push(ShadowProjector { material, projection });
+                self.shadow_projectors.push(ShadowProjector { material, projection, silhouette });
             }
         }
     }
 
-    fn draw_shadow_projectors<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, camera: Mat4, size: (u32, u32)) {
+    fn draw_shadow_projectors(&self, pass: &mut wgpu::RenderPass<'_>, camera: Mat4, size: (u32, u32)) {
         if self.shadow_projectors.is_empty() {
             return;
         }
@@ -1809,20 +1866,45 @@ impl Renderer {
         let ground = |draw: &&GpuDraw| draw.pass == Pass::Opaque
             && draw.material.material.passes.iter().all(|pass| pass.alpha_test.is_none())
             && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
-        // Once per frame instead of once per projector (20 projectors x ~10k draws): each projector then only tests its frustum.
-        let candidates: Vec<&GpuDraw> = self.draws.iter().filter(ground).filter(|draw| draw.index_count != 0 && self.tile_visible(draw)).collect();
-        for projector in &self.shadow_projectors {
+        let volumes: Vec<_> = self.shadow_projectors.iter().map(|projector| projector.projection.volume(projector.silhouette)).collect();
+        let (low, high) = volumes.iter().map(|volume| volume.bounds()).fold((glam::Vec3::MAX, glam::Vec3::MIN), |(min, max), (a, b)| (min.min(a), max.max(b)));
+        let view = Frustum::new(camera);
+        // Once per frame instead of once per projector (20 projectors x ~10k draws): the ground in view near any shadow.
+        let candidates: Vec<&GpuDraw> = self.draws.iter()
+            .filter(|draw| draw.index_count != 0 && draw.bounds.0.cmple(high).all() && draw.bounds.1.cmpge(low).all())
+            .filter(ground)
+            .filter(|draw| self.tile_visible(draw) && view.contains_box(draw.bounds.0, draw.bounds.1))
+            .collect();
+        let mut runs: Vec<std::ops::Range<u32>> = Vec::new();
+        for (projector, volume) in self.shadow_projectors.iter().zip(&volumes) {
             let Some(gpu_pass) = projector.material.passes.first() else { continue };
-            // A ground draw is a whole BSP section or terrain sector: without the scissor every projector shaded all of
-            // it again, ~20 extra passes over the visible ground, which halved the frame rate on Adreno.
-            let Some((x, y, width, height)) = projector_scissor(projector.projection.view_proj, camera, size) else { continue };
-            pass.set_scissor_rect(x, y, width, height);
-            let frustum = crate::camera::Frustum::new(projector.projection.view_proj);
             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
             let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
-            for &draw in candidates.iter().filter(|draw| frustum.contains_sphere(draw.center, draw.radius)) {
-                let key = PipelineKey { instanced: draw.instances.is_some(), ..gpu_pass.key };
+            for &draw in &candidates {
+                // A shadow repeats only the triangles it can fall on, and only on the pixels of that part: whole
+                // sections made some 2400 draws and 20 more passes over the ground out of 20 shadows.
+                if !volume.near(draw.bounds) { continue; }
+                runs.clear();
+                let (mut min, mut max) = (glam::Vec3::MAX, glam::Vec3::MIN);
+                let whole = std::slice::from_ref(&draw.bounds);
+                let (parts, step) = if draw.chunks.is_empty() { (whole, draw.index_count) } else { (draw.chunks.as_slice(), CHUNK_INDICES as u32) };
+                for (index, part) in parts.iter().enumerate().filter(|(_, part)| volume.near(**part)) {
+                    let Some((low, high)) = volume.overlap(*part) else { continue };
+                    (min, max) = (min.min(low), max.max(high));
+                    let start = index as u32 * step;
+                    let end = (start + step).min(draw.index_count);
+                    match runs.last_mut() {
+                        // A short gap costs less than another draw.
+                        Some(run) if start <= run.end + 2 * step => run.end = end,
+                        _ => runs.push(start..end),
+                    }
+                }
+                if runs.is_empty() { continue; }
+                let Some((x, y, width, height)) = box_scissor(min, max, camera, size) else { continue };
+                let Some(cull) = draw.material.passes.first().map(|pass| pass.key.cull) else { continue };
+                let key = PipelineKey { instanced: draw.instances.is_some(), cull, ..gpu_pass.key };
                 let Some(pipeline) = self.pipelines.statics(&key) else { continue };
+                pass.set_scissor_rect(x, y, width, height);
                 pass.set_pipeline(pipeline);
                 if let Some(instances) = &draw.instances { pass.set_vertex_buffer(1, instances.slice(..)); }
                 if bound != Some((&draw.vertices, &draw.indices)) {
@@ -1830,7 +1912,9 @@ impl Renderer {
                     pass.set_index_buffer(draw.indices.slice(..), wgpu::IndexFormat::Uint32);
                     bound = Some((&draw.vertices, &draw.indices));
                 }
-                pass.draw_indexed(draw.first_index..draw.first_index + draw.index_count, draw.base_vertex, 0..draw.instance_count);
+                for run in &runs {
+                    pass.draw_indexed(draw.first_index + run.start..draw.first_index + run.end, draw.base_vertex, 0..draw.instance_count);
+                }
             }
         }
         pass.set_scissor_rect(0, 0, size.0.max(1), size.1.max(1));
@@ -1941,7 +2025,9 @@ impl Renderer {
             color_load = wgpu::LoadOp::Load;
         }
         let group0 = self.group0(camera, aspect);
-        let mut pass = begin_pass(encoder, "mundo", color, depth, color_load);
+        // Everything on top of the world goes to its pass as well: four more passes over the whole screen for a few quads
+        // cost time on tiled GPUs, and the Adreno X1 has hung between the world and the first of them
+        let mut pass = begin_pass(encoder, "mundo", color, depth, color_load).forget_lifetime();
         pass.set_bind_group(0, &group0, &[]);
         let frustum = camera.frustum(aspect);
         let draws = ordered(world.into_iter().filter(|draw| self.sector_visible(draw, &frustum, camera.eye)), camera.eye);
@@ -1975,26 +2061,36 @@ impl Renderer {
             }
         }
         self.lines.draw(&mut pass, &self.queue, camera.relative_view_proj(aspect), camera.eye);
-        drop(pass);
         if !skipped("flare") {
-            self.draw_lens_flare(encoder, color, depth, size, camera, aspect);
+            self.draw_lens_flare(&mut pass, size, camera, aspect);
         }
+        let overlay_drawn = overlay && !skipped("ui");
+        let veil = if overlay_drawn { self.veil_fade.advance(self.veil_target, dt) } else { None };
+        let separate = post_input.is_some() || veil.is_some_and(|veil| veil[3] > 0.0);
+        let mut pass = (!separate).then_some(pass);
         if post_input.is_some() && !skipped("post") && let Some(postprocess) = &mut self.postprocess {
             postprocess.render(&self.device, encoder, resolved_color, self.time, self.texture_filtering.trilinear);
         }
         let ui_color = if post_input.is_some() { resolved_color } else { color };
-        if overlay && !skipped("ui") {
-            let veil = self.veil_fade.advance(self.veil_target, dt);
+        if overlay_drawn {
             self.veil.draw(&self.device, &self.queue, encoder, ui_color, (COLOR_FORMAT, self.sample_count), veil);
-            self.world_text.render_depth(encoder, &self.queue, ui_color, size, Some(depth));
-            let ui_size = self.ui_size.unwrap_or(size);
+            let screen_size = self.screen_size.unwrap_or(size);
+            let pass = pass.get_or_insert_with(|| encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("interface"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: ui_color, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }, depth_slice: None })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
+                ..Default::default()
+            }).forget_lifetime());
+            self.world_text.draw_part(pass, &self.queue, (screen_size, size), true, 0..usize::MAX, 1.0);
+            let ui_size = self.ui_size.unwrap_or(screen_size);
             let snap = size.0 as f32 / ui_size.0.max(1) as f32;
             self.ui.set_mag_nearest(&self.device, snap > 1.0 && (snap - snap.round()).abs() < 0.001);
             let radar_batch = self.ui.radar_batch();
-            self.ui.render_part(encoder, &self.queue, ui_color, ui_size, Some(depth), 0..radar_batch, snap);
-            self.render_radar(encoder, ui_color, depth, size, &env_uniform);
-            self.ui.render_part(encoder, &self.queue, ui_color, ui_size, Some(depth), radar_batch..usize::MAX, snap);
+            self.ui.draw_part(pass, &self.queue, (ui_size, size), true, 0..radar_batch, snap);
+            self.render_radar(pass, size, &env_uniform);
+            self.ui.draw_part(pass, &self.queue, (ui_size, size), true, radar_batch..usize::MAX, snap);
         }
+        drop(pass);
         if multisample.is_some() {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("video resolve"),
@@ -2013,7 +2109,7 @@ impl Renderer {
         }
     }
 
-    fn draw_bodies<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, zone: u32, sky_view: &Camera, aspect: f32) {
+    fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>, zone: u32, sky_view: &Camera, aspect: f32) {
         let view = sky_view.view_proj(aspect);
         for body in self.bodies.iter().filter(|body| body.zone == zone && self.tiles.get(body.tile).is_none_or(|tile| tile.visible)) {
             let Some(placement) = place_body(&body.body, &self.sky) else { continue };
@@ -2042,7 +2138,7 @@ impl Renderer {
         project(sky_view.view_proj(aspect), placement.center, size.0 as f32, size.1 as f32)
     }
 
-    fn draw_lens_flare(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView, depth: &wgpu::TextureView, size: (u32, u32), camera: &Camera, aspect: f32) {
+    fn draw_lens_flare(&self, pass: &mut wgpu::RenderPass<'_>, size: (u32, u32), camera: &Camera, aspect: f32) {
         if self.flares.is_empty() || !self.flare_clear || self.sky.phase == killer_assets::timeenv::PHASE_NIGHT {
             return;
         }
@@ -2054,7 +2150,8 @@ impl Renderer {
         for (flare, quad) in drawn() {
             self.queue.write_buffer(&flare.vertices, 0, bytemuck::cast_slice(&flare_quad(*quad)));
         }
-        let mut pass = begin_pass(encoder, "lens flare", color, depth, wgpu::LoadOp::Load);
+        // In front of the whole world, whose depth the names still need
+        pass.set_viewport(0.0, 0.0, width, height, 0.0, 0.0);
         pass.set_bind_group(0, &group0, &[]);
         for (flare, _) in drawn().filter(|(flare, _)| self.tiles.get(flare.tile).is_none_or(|tile| tile.visible)) {
             pass.set_vertex_buffer(0, flare.vertices.slice(..));
@@ -2067,9 +2164,10 @@ impl Renderer {
                 pass.draw_indexed(0..QUAD_INDICES.len() as u32, 0, 0..1);
             }
         }
+        pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
     }
 
-    fn draw_characters<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, translucent: bool, eye: glam::Vec3) {
+    fn draw_characters(&self, pass: &mut wgpu::RenderPass<'_>, translucent: bool, eye: glam::Vec3) {
         let mut instances: Vec<&DrawInstance> = self.instances.iter().collect();
         if translucent {
             instances.sort_by(|a, b| (b.center - eye).length_squared().total_cmp(&(a.center - eye).length_squared()));
@@ -2119,7 +2217,7 @@ impl Renderer {
         }
     }
 
-    fn draw_all<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, draws: &[&'a GpuDraw]) {
+    fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[&GpuDraw]) {
         let mut previous_pipeline=None;
         let mut previous_material=None;
         let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
@@ -2242,22 +2340,30 @@ fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str, color: &'a
     })
 }
 
-/// The pixels a projector can touch: the screen box of its volume's eight corners, or the whole screen when a
-/// corner is behind the camera. `None` when the box is off screen.
-fn projector_scissor(projector: Mat4, camera: Mat4, size: (u32, u32)) -> Option<(u32, u32, u32, u32)> {
+/// The pixels a world box can touch, cut at the near side of the camera. `None` when it is off screen.
+fn box_scissor(min: glam::Vec3, max: glam::Vec3, camera: Mat4, size: (u32, u32)) -> Option<(u32, u32, u32, u32)> {
+    const NEAR: f32 = 1.0;
     let (width, height) = (size.0.max(1), size.1.max(1));
-    let inverse = projector.inverse();
+    let corners: [glam::Vec4; 8] = std::array::from_fn(|corner| {
+        let pick = glam::BVec3::new(corner & 1 != 0, corner & 2 != 0, corner & 4 != 0);
+        camera * glam::Vec3::select(pick, max, min).extend(1.0)
+    });
     let (mut low, mut high) = (glam::Vec2::splat(f32::MAX), glam::Vec2::splat(f32::MIN));
-    for corner in 0..8 {
-        let ndc = glam::Vec3::new(if corner & 1 == 0 { -1.0 } else { 1.0 }, if corner & 2 == 0 { -1.0 } else { 1.0 }, if corner & 4 == 0 { 0.0 } else { 1.0 });
-        let clip = camera * inverse.project_point3(ndc).extend(1.0);
-        if !clip.is_finite() || clip.w <= 1e-3 {
-            return Some((0, 0, width, height));
-        }
+    let mut add = |clip: glam::Vec4| {
         let point = clip.truncate().truncate() / clip.w;
         low = low.min(point);
         high = high.max(point);
+    };
+    for (index, &corner) in corners.iter().enumerate() {
+        if corner.w >= NEAR { add(corner); }
+        for axis in [1, 2, 4] {
+            let other = corners[index | axis];
+            if index & axis == 0 && (corner.w < NEAR) != (other.w < NEAR) {
+                add(corner.lerp(other, (NEAR - corner.w) / (other.w - corner.w)));
+            }
+        }
     }
+    if low.x > high.x { return None; }
     let pixel_x = |ndc: f32| ((ndc * 0.5 + 0.5) * width as f32).clamp(0.0, width as f32);
     let pixel_y = |ndc: f32| ((0.5 - ndc * 0.5) * height as f32).clamp(0.0, height as f32);
     let (x0, x1) = (pixel_x(low.x).floor() as u32, pixel_x(high.x).ceil() as u32);
@@ -2304,27 +2410,31 @@ fn ordered<'a>(draws: impl Iterator<Item = &'a GpuDraw>, eye: glam::Vec3) -> Vec
 }
 
 #[cfg(test)]
-mod projector_scissor_tests {
-    use super::projector_scissor;
+mod box_scissor_tests {
+    use super::box_scissor;
     use glam::{Mat4, Vec3};
 
     fn camera() -> Mat4 {
-        Mat4::perspective_lh(1.2, 1.0, 10.0, 10000.0) * Mat4::look_at_lh(Vec3::new(0.0, 0.0, 500.0), Vec3::ZERO, Vec3::Y)
+        crate::camera::Camera { eye: Vec3::ZERO, target: Vec3::X, fov_x_deg: 60.0, near: 1.0, far: 10000.0 }.view_proj(1.0)
     }
 
     #[test]
-    fn a_small_projector_ahead_gets_a_small_box_around_its_footprint() {
-        let projector = Mat4::orthographic_lh(-20.0, 20.0, -20.0, 20.0, 0.0, 100.0) * Mat4::look_at_lh(Vec3::new(0.0, 0.0, 50.0), Vec3::ZERO, Vec3::Y);
-        let (x, y, width, height) = projector_scissor(projector, camera(), (1000, 1000)).unwrap();
+    fn a_small_box_ahead_gets_a_small_scissor() {
+        let (x, y, width, height) = box_scissor(Vec3::new(490.0, -20.0, -20.0), Vec3::new(510.0, 20.0, 20.0), camera(), (1000, 1000)).unwrap();
         assert!(width < 200 && height < 200, "{width}x{height}");
         assert!((400..600).contains(&(x + width / 2)) && (400..600).contains(&(y + height / 2)), "{x},{y}");
     }
 
     #[test]
-    fn a_projector_behind_the_camera_falls_back_to_the_whole_screen_and_one_off_screen_is_dropped() {
-        let around = Mat4::orthographic_lh(-20.0, 20.0, -20.0, 20.0, 0.0, 1000.0) * Mat4::look_at_lh(Vec3::new(0.0, 0.0, 900.0), Vec3::ZERO, Vec3::Y);
-        assert_eq!(projector_scissor(around, camera(), (1000, 1000)), Some((0, 0, 1000, 1000)));
-        let aside = Mat4::orthographic_lh(-20.0, 20.0, -20.0, 20.0, 0.0, 100.0) * Mat4::look_at_lh(Vec3::new(5000.0, 0.0, 50.0), Vec3::new(5000.0, 0.0, 0.0), Vec3::Y);
-        assert_eq!(projector_scissor(aside, camera(), (1000, 1000)), None);
+    fn ground_that_runs_behind_the_camera_keeps_only_the_part_below_the_horizon() {
+        let (_, y, width, height) = box_scissor(Vec3::new(-500.0, -500.0, -110.0), Vec3::new(500.0, 500.0, -100.0), camera(), (1000, 1000)).unwrap();
+        assert_eq!((width, y + height), (1000, 1000));
+        assert!(y > 500, "{y}");
+    }
+
+    #[test]
+    fn boxes_behind_or_beside_the_camera_are_dropped() {
+        assert_eq!(box_scissor(Vec3::new(-510.0, -20.0, -20.0), Vec3::new(-490.0, 20.0, 20.0), camera(), (1000, 1000)), None);
+        assert_eq!(box_scissor(Vec3::new(490.0, 5000.0, -20.0), Vec3::new(510.0, 5040.0, 20.0), camera(), (1000, 1000)), None);
     }
 }

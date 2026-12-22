@@ -12,6 +12,7 @@ pub mod particles;
 pub mod present;
 pub mod radar;
 pub mod renderer;
+pub mod resolution;
 pub mod shadow;
 pub mod shadow_blur;
 pub mod skinned;

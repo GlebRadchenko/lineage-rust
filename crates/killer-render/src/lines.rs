@@ -90,7 +90,7 @@ impl LineRenderer {
         self.count == 0
     }
 
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, queue: &wgpu::Queue, relative_view_proj: Mat4, eye: Vec3) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, queue: &wgpu::Queue, relative_view_proj: Mat4, eye: Vec3) {
         if self.count == 0 {
             return;
         }

@@ -93,7 +93,7 @@ function start(files,trusted=false) {
     preferences = withStyle(preferences, document.querySelector('#hud-style').value);
     try { localStorage.setItem('killer.hud', preferences); } catch {}
     const chronicle = new URLSearchParams(location.search).get('chronicle') || config.chronicle || '';
-    worker.postMessage({ type: 'start', canvas: surface, files, trusted, mode, crowd, varied, skip:new URLSearchParams(location.search).get('skip') || '', scale: devicePixelRatio, preferences, settings, chronicle, gateway:document.querySelector('#gateway').value }, [surface]);
+    worker.postMessage({ type: 'start', canvas: surface, files, trusted, mode, crowd, varied, skip:new URLSearchParams(location.search).get('skip') || '', pace:{0:false,1:true}[new URLSearchParams(location.search).get('pace')], scale: devicePixelRatio, preferences, settings, chronicle, gateway:document.querySelector('#gateway').value }, [surface]);
 }
 
 let remoteStats=null;
@@ -148,7 +148,7 @@ worker.addEventListener('message', ({ data }) => {
         panel.hidden=top===undefined && !panel.open;
         panel.style.top=`${top??112}px`;
         const names=['Mundo/mapas','Personagens','Carga/efeitos','Interface'];
-        panel.querySelector('pre').textContent=`CPU: ${data.cpu.toFixed(1)} ms · pico ${data.worst.toFixed(1)} ms\n${names.map((name,i)=>`${name}: ${data.stages[i].toFixed(1)} ms`).join('\n')}\nRender (CPU): ${data.render.toFixed(1)} ms\nHUD: ${data.hud.toFixed(1)} ms${data.loads&&data.loads.count?`\nCargas: ${data.loads.count} · ${data.loads.total.toFixed(0)} ms · pico ${data.loads.worst.toFixed(1)} ms`:''}\nEntidades: ${data.entities} · peças: ${data.pieces}\nSIMD: ${data.simd?'ativo':'inativo'}`;
+        panel.querySelector('pre').textContent=`CPU: ${data.cpu.toFixed(1)} ms · pico ${data.worst.toFixed(1)} ms\n${names.map((name,i)=>`${name}: ${data.stages[i].toFixed(1)} ms`).join('\n')}\nRender (CPU): ${data.render.toFixed(1)} ms\nHUD: ${data.hud.toFixed(1)} ms${data.loads&&data.loads.count?`\nCargas: ${data.loads.count} · ${data.loads.total.toFixed(0)} ms · pico ${data.loads.worst.toFixed(1)} ms`:''}\nEntidades: ${data.entities} · peças: ${data.pieces}\nSIMD: ${data.simd?'ativo':'inativo'}${data.scale?`\nMundo: ${Math.round(data.scale*100)}% · GPU ${data.gpu.toFixed(1)} ms`:''}`;
         if (remoteStats) panel.querySelector('pre').textContent+=`\nR2: ${remoteStats.requests} leituras · ${(remoteStats.bytes/1048576).toFixed(0)} MB · ${remoteStats.ms.toFixed(0)} ms${upgraded?` · ${upgraded.files}/${upgraded.total} locais`:''}`;
         if (data.ground) {
             const ground=data.ground;

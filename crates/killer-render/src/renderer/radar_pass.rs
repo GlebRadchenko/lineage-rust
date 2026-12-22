@@ -88,7 +88,7 @@ impl Renderer {
         self.radar.steps = steps;
     }
 
-    pub(super) fn render_radar(&mut self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView, depth: &wgpu::TextureView, size: (u32, u32), environment: &EnvironmentUniform) {
+    pub(super) fn render_radar(&mut self, pass: &mut wgpu::RenderPass<'_>, size: (u32, u32), environment: &EnvironmentUniform) {
         if self.radar.steps.is_empty() || size.0 == 0 || size.1 == 0 {
             return;
         }
@@ -154,12 +154,6 @@ impl Renderer {
             self.queue.write_buffer(&buffers.objects, 0, &objects);
         }
         self.queue.write_buffer(&buffers.palette, 0, bytemuck::cast_slice(&[Mat4::IDENTITY.to_cols_array_2d()]));
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("radar"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: color, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }, depth_slice: None })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
-            ..Default::default()
-        });
         pass.set_viewport(rect[0], rect[1], rect[2], rect[3], 0.0, 1.0);
         pass.set_scissor_rect(rect[0] as u32, rect[1] as u32, (rect[2] as u32).max(1), (rect[3] as u32).max(1));
         let mut next = draws.iter();
@@ -192,5 +186,7 @@ impl Renderer {
                 }
             }
         }
+        pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
+        pass.set_scissor_rect(0, 0, size.0, size.1);
     }
 }

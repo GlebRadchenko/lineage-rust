@@ -190,6 +190,8 @@ impl Renderer {
                 .collect();
             self.queue.write_buffer(&draw.vertices, 0, bytemuck::cast_slice(&vertices));
             draw.center = matrix.transform_point3(moving.center);
+            draw.bounds = (draw.center - draw.radius, draw.center + draw.radius);
+            draw.chunks.clear();
             if let Some(actor) = &mut draw.actor {
                 actor.xy = [state.pose.location[0], state.pose.location[1]];
             }

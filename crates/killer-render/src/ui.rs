@@ -444,11 +444,6 @@ impl UiRenderer {
         if batches.is_empty() {
             return;
         }
-        queue.write_buffer(
-            &self.screen_buffer,
-            0,
-            bytemuck::bytes_of(&ScreenUniform { size: [size.0 as f32, size.1 as f32], snap: [snap, 0.0] }),
-        );
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ui"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -462,25 +457,72 @@ impl UiRenderer {
             }),
             ..Default::default()
         });
+        self.draw_part(&mut pass, queue, (size, size), depth.is_some(), batches, snap);
+    }
+
+    /// Draws the batches in a pass that is already open, with a depth buffer or without one. The interface is laid out
+    /// for `size` and stretched over the `target` of the pass.
+    pub fn draw_part(&self, pass: &mut wgpu::RenderPass<'_>, queue: &wgpu::Queue, (size, target): ((u32, u32), (u32, u32)), depth: bool, batches: Range<usize>, snap: f32) {
+        let batches = batches.start.min(self.batches.len())..batches.end.min(self.batches.len());
+        if batches.is_empty() {
+            return;
+        }
+        queue.write_buffer(
+            &self.screen_buffer,
+            0,
+            bytemuck::bytes_of(&ScreenUniform { size: [size.0 as f32, size.1 as f32], snap: [snap, 0.0] }),
+        );
         let mut additive = false;
-        pass.set_pipeline(if depth.is_some() {&self.depth_pipeline} else {&self.pipeline});
+        let mut clipped = false;
+        pass.set_pipeline(if depth {&self.depth_pipeline} else {&self.pipeline});
         pass.set_bind_group(0, &self.screen_group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         for batch in &self.batches[batches] {
             let Some(group) = self.bind_groups.get(&*batch.texture) else { continue };
-            if let Some([x,y,w,h])=batch.clip {
-                if w==0 || h==0 {continue;}
+            if let Some(clip)=batch.clip {
+                let Some([x,y,w,h])=stretched(clip,size,target) else {continue;};
                 pass.set_scissor_rect(x,y,w,h);
+                clipped=true;
             }
             if batch.additive != additive {
                 additive = batch.additive;
-                let (plain, brighten) = if depth.is_some() { (&self.depth_pipeline, &self.additive_depth_pipeline) } else { (&self.pipeline, &self.additive_pipeline) };
+                let (plain, brighten) = if depth { (&self.depth_pipeline, &self.additive_depth_pipeline) } else { (&self.pipeline, &self.additive_pipeline) };
                 pass.set_pipeline(if additive { brighten } else { plain });
             }
             pass.set_bind_group(1, group, &[]);
             pass.draw_indexed(batch.indices.clone(), 0, 0..1);
         }
+        if clipped {pass.set_scissor_rect(0,0,target.0,target.1);}
+    }
+}
+
+/// A clip rectangle of the interface in pixels of the target, `None` when nothing of it is left.
+fn stretched([x,y,w,h]: [u32;4], size: (u32,u32), target: (u32,u32)) -> Option<[u32;4]> {
+    if w==0 || h==0 {return None;}
+    if size==target {return Some([x,y,w,h]);}
+    let side=|start: u32,length: u32,from: u32,to: u32| {
+        let scale=to as f32/from.max(1) as f32;
+        let low=((start as f32*scale).floor() as u32).min(to);
+        let high=(((start+length) as f32*scale).ceil() as u32).min(to);
+        (high>low).then_some((low,high-low))
+    };
+    let (x,w)=side(x,w,size.0,target.0)?;
+    let (y,h)=side(y,h,size.1,target.1)?;
+    Some([x,y,w,h])
+}
+
+#[cfg(test)]
+mod stretched_tests {
+    use super::stretched;
+
+    #[test]
+    fn clips_follow_the_target_and_stay_inside_it() {
+        assert_eq!(stretched([10,20,30,40],(100,100),(100,100)),Some([10,20,30,40]));
+        assert_eq!(stretched([10,20,30,40],(100,100),(50,50)),Some([5,10,15,20]));
+        assert_eq!(stretched([90,90,10,10],(100,100),(33,33)),Some([29,29,4,4]));
+        assert_eq!(stretched([100,0,10,10],(100,100),(50,50)),None);
+        assert_eq!(stretched([0,0,0,10],(100,100),(50,50)),None);
     }
 }
 
