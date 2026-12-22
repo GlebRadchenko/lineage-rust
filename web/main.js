@@ -93,7 +93,7 @@ function start(files,trusted=false) {
     preferences = withStyle(preferences, document.querySelector('#hud-style').value);
     try { localStorage.setItem('killer.hud', preferences); } catch {}
     const chronicle = new URLSearchParams(location.search).get('chronicle') || config.chronicle || '';
-    worker.postMessage({ type: 'start', canvas: surface, files, trusted, mode, crowd, varied, scale: devicePixelRatio, preferences, settings, chronicle, gateway:document.querySelector('#gateway').value }, [surface]);
+    worker.postMessage({ type: 'start', canvas: surface, files, trusted, mode, crowd, varied, skip:new URLSearchParams(location.search).get('skip') || '', scale: devicePixelRatio, preferences, settings, chronicle, gateway:document.querySelector('#gateway').value }, [surface]);
 }
 
 let remoteStats=null;

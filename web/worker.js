@@ -225,6 +225,7 @@ async function start(data) {
         preparation=new Preparation(mountedFiles,...preparationArgs);
         setInterval(reportStale,1000);
         client.enable_background_loading();
+        if (data.skip) client.set_skipped_parts(data.skip);
         if (data.mode==='demo') {
             status('Carregando prévia de Giran…');
             if (data.crowd) client.set_demo_crowd(data.crowd,Boolean(data.varied));

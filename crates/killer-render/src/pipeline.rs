@@ -326,6 +326,10 @@ pub fn blend_state(key: &PipelineKey) -> Option<wgpu::BlendState> {
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
+/// A projector draws the ground again, pulled toward the camera by 4 depth slopes plus about 1e-6
+/// (16 units of 2^-24, the float step of depths just under 1) so it wins the depth test.
+const PROJECTOR_DEPTH_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState { constant: -16, slope_scale: -4.0, clamp: 0.0 };
+
 pub const STATIC_SHADER: &str = concat!(include_str!("shader_common.wgsl"), include_str!("material.wgsl"), include_str!("shader.wgsl"));
 pub const SKINNED_SHADER: &str = concat!(include_str!("shader_common.wgsl"), include_str!("material.wgsl"), include_str!("skinned.wgsl"));
 pub const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
@@ -417,7 +421,7 @@ impl Variant {
                     depth_write_enabled: Some(key.z_write),
                     depth_compare: Some(if key.z_test { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Always }),
                     stencil: Default::default(),
-                    bias: Default::default(),
+                    bias: if key.bsp_projector { PROJECTOR_DEPTH_BIAS } else { Default::default() },
                 }),
                 multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
                 multiview_mask: None,

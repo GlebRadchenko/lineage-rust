@@ -549,6 +549,9 @@ impl WebClient {
 
     pub fn set_demo_crowd(&mut self, crowd: u32, varied: bool) { self.demo_crowd = (crowd as usize,varied); }
 
+    /// `?skip=shadows,sky,...` leaves those parts out of every frame, to find the one that hangs a GPU driver.
+    pub fn set_skipped_parts(&mut self, list: &str) { killer_render::renderer::set_skipped_parts(list); }
+
     pub fn finish_world(&mut self, scene: Option<web_sys::Blob>, trace: Option<web_sys::Blob>) -> Result<String,JsValue> {
         let (tile,spawn,heading) = self.pending_world.clone().ok_or_else(|| error("nenhum carregamento pendente"))?;
         self.load_world(&tile,Some((spawn,heading)),scene,trace)?;

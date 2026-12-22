@@ -365,6 +365,20 @@ impl MaterialSlots {
     }
 }
 
+/// Parts of the frame a diagnosis can leave out, to find which one hangs a GPU driver.
+static SKIPPED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const SKIP_PARTS: [&str; 10] = ["shadows", "sky", "world", "projectors", "characters", "translucent", "coronas", "flare", "post", "ui"];
+
+/// Takes a comma-separated list of `SKIP_PARTS` names; unknown names are ignored.
+pub fn set_skipped_parts(list: &str) {
+    let mask = list.split(',').filter_map(|name| SKIP_PARTS.iter().position(|part| *part == name.trim())).fold(0, |mask, bit| mask | 1 << bit);
+    SKIPPED.store(mask, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn skipped(part: &str) -> bool {
+    SKIP_PARTS.iter().position(|name| *name == part).is_some_and(|bit| SKIPPED.load(std::sync::atomic::Ordering::Relaxed) & 1 << bit != 0)
+}
+
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -1786,7 +1800,7 @@ impl Renderer {
         }
     }
 
-    fn draw_shadow_projectors<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+    fn draw_shadow_projectors<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, camera: Mat4, size: (u32, u32)) {
         if self.shadow_projectors.is_empty() {
             return;
         }
@@ -1799,6 +1813,10 @@ impl Renderer {
         let candidates: Vec<&GpuDraw> = self.draws.iter().filter(ground).filter(|draw| draw.index_count != 0 && self.tile_visible(draw)).collect();
         for projector in &self.shadow_projectors {
             let Some(gpu_pass) = projector.material.passes.first() else { continue };
+            // A ground draw is a whole BSP section or terrain sector: without the scissor every projector shaded all of
+            // it again, ~20 extra passes over the visible ground, which halved the frame rate on Adreno.
+            let Some((x, y, width, height)) = projector_scissor(projector.projection.view_proj, camera, size) else { continue };
+            pass.set_scissor_rect(x, y, width, height);
             let frustum = crate::camera::Frustum::new(projector.projection.view_proj);
             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
             let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
@@ -1815,6 +1833,7 @@ impl Renderer {
                 pass.draw_indexed(draw.first_index..draw.first_index + draw.index_count, draw.base_vertex, 0..draw.instance_count);
             }
         }
+        pass.set_scissor_rect(0, 0, size.0.max(1), size.1.max(1));
     }
 
     pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, output: &wgpu::TextureView, depth: &wgpu::TextureView, size: (u32, u32), camera: &Camera, environment: &Environment) {
@@ -1882,7 +1901,9 @@ impl Renderer {
         self.last_fog = Some(fog);
         self.queue.write_buffer(&self.env_buffer, 0, bytemuck::bytes_of(&env_uniform));
         self.uniform_slots.get_mut().next = 0;
-        self.render_shadows(encoder, environment);
+        if !skipped("shadows") {
+            self.render_shadows(encoder, environment);
+        }
         let viewer_zone = self.viewer.map_or_else(ZoneLighting::default, |viewer| self.zone(self.zone_base_at(viewer.position) + u32::from(viewer.zone)));
         let clear = match (viewer_zone.clear_to_fog, viewer_zone.fog) {
             (true, Some(zone_fog)) => wgpu::Color { r: f64::from(zone_fog.color[0]), g: f64::from(zone_fog.color[1]), b: f64::from(zone_fog.color[2]), a: 1.0 },
@@ -1908,7 +1929,7 @@ impl Renderer {
             });
             self.sky_depth = Some((size, samples, texture.create_view(&wgpu::TextureViewDescriptor::default())));
         }
-        if !sky_zones.is_empty() && let Some((_, _, sky_depth)) = &self.sky_depth {
+        if !sky_zones.is_empty() && !skipped("sky") && let Some((_, _, sky_depth)) = &self.sky_depth {
             let mut pass = begin_pass(encoder, "céu", color, sky_depth, color_load);
             for zone in sky_zones {
                 let sky_view = sky_camera(camera, glam::Vec3::from(self.zone(zone).sky_location));
@@ -1926,12 +1947,22 @@ impl Renderer {
         let draws = ordered(world.into_iter().filter(|draw| self.sector_visible(draw, &frustum, camera.eye)), camera.eye);
         let split = draws.iter().position(|draw| draw.pass == Pass::Translucent).unwrap_or(draws.len());
         let (solid, translucent) = draws.split_at(split);
-        self.draw_all(&mut pass, solid);
-        self.draw_shadow_projectors(&mut pass);
-        self.draw_characters(&mut pass, false, camera.eye);
-        self.draw_all(&mut pass, translucent);
-        self.draw_characters(&mut pass, true, camera.eye);
-        for corona in self.coronas.iter().filter(|c| c.state.fade > 0.0 && self.tiles.get(c.tile).is_some_and(|t| t.visible)) {
+        if !skipped("world") {
+            self.draw_all(&mut pass, solid);
+        }
+        if !skipped("projectors") {
+            self.draw_shadow_projectors(&mut pass, camera.view_proj(aspect), size);
+        }
+        if !skipped("characters") {
+            self.draw_characters(&mut pass, false, camera.eye);
+        }
+        if !skipped("translucent") {
+            self.draw_all(&mut pass, translucent);
+        }
+        if !skipped("characters") {
+            self.draw_characters(&mut pass, true, camera.eye);
+        }
+        for corona in self.coronas.iter().filter(|c| !skipped("coronas") && c.state.fade > 0.0 && self.tiles.get(c.tile).is_some_and(|t| t.visible)) {
             self.queue.write_buffer(&corona.vertices, 0, bytemuck::cast_slice(&crate::coronas::quad(&corona.light, camera, aspect, corona.state.fade)));
             pass.set_vertex_buffer(0, corona.vertices.slice(..));
             pass.set_index_buffer(corona.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1945,12 +1976,14 @@ impl Renderer {
         }
         self.lines.draw(&mut pass, &self.queue, camera.relative_view_proj(aspect), camera.eye);
         drop(pass);
-        self.draw_lens_flare(encoder, color, depth, size, camera, aspect);
-        if post_input.is_some() && let Some(postprocess) = &mut self.postprocess {
+        if !skipped("flare") {
+            self.draw_lens_flare(encoder, color, depth, size, camera, aspect);
+        }
+        if post_input.is_some() && !skipped("post") && let Some(postprocess) = &mut self.postprocess {
             postprocess.render(&self.device, encoder, resolved_color, self.time, self.texture_filtering.trilinear);
         }
         let ui_color = if post_input.is_some() { resolved_color } else { color };
-        if overlay {
+        if overlay && !skipped("ui") {
             let veil = self.veil_fade.advance(self.veil_target, dt);
             self.veil.draw(&self.device, &self.queue, encoder, ui_color, (COLOR_FORMAT, self.sample_count), veil);
             self.world_text.render_depth(encoder, &self.queue, ui_color, size, Some(depth));
@@ -2209,6 +2242,29 @@ fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str, color: &'a
     })
 }
 
+/// The pixels a projector can touch: the screen box of its volume's eight corners, or the whole screen when a
+/// corner is behind the camera. `None` when the box is off screen.
+fn projector_scissor(projector: Mat4, camera: Mat4, size: (u32, u32)) -> Option<(u32, u32, u32, u32)> {
+    let (width, height) = (size.0.max(1), size.1.max(1));
+    let inverse = projector.inverse();
+    let (mut low, mut high) = (glam::Vec2::splat(f32::MAX), glam::Vec2::splat(f32::MIN));
+    for corner in 0..8 {
+        let ndc = glam::Vec3::new(if corner & 1 == 0 { -1.0 } else { 1.0 }, if corner & 2 == 0 { -1.0 } else { 1.0 }, if corner & 4 == 0 { 0.0 } else { 1.0 });
+        let clip = camera * inverse.project_point3(ndc).extend(1.0);
+        if !clip.is_finite() || clip.w <= 1e-3 {
+            return Some((0, 0, width, height));
+        }
+        let point = clip.truncate().truncate() / clip.w;
+        low = low.min(point);
+        high = high.max(point);
+    }
+    let pixel_x = |ndc: f32| ((ndc * 0.5 + 0.5) * width as f32).clamp(0.0, width as f32);
+    let pixel_y = |ndc: f32| ((0.5 - ndc * 0.5) * height as f32).clamp(0.0, height as f32);
+    let (x0, x1) = (pixel_x(low.x).floor() as u32, pixel_x(high.x).ceil() as u32);
+    let (y0, y1) = (pixel_y(high.y).floor() as u32, pixel_y(low.y).ceil() as u32);
+    (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
+}
+
 fn ordered<'a>(draws: impl Iterator<Item = &'a GpuDraw>, eye: glam::Vec3) -> Vec<&'a GpuDraw> {
     let mut opaque = Vec::new();
     let mut layers = Vec::new();
@@ -2245,4 +2301,30 @@ fn ordered<'a>(draws: impl Iterator<Item = &'a GpuDraw>, eye: glam::Vec3) -> Vec
         db.total_cmp(&da).then(a.sort_level.cmp(&b.sort_level))
     });
     opaque.into_iter().chain(layers).chain(projectors).chain(translucent).collect()
+}
+
+#[cfg(test)]
+mod projector_scissor_tests {
+    use super::projector_scissor;
+    use glam::{Mat4, Vec3};
+
+    fn camera() -> Mat4 {
+        Mat4::perspective_lh(1.2, 1.0, 10.0, 10000.0) * Mat4::look_at_lh(Vec3::new(0.0, 0.0, 500.0), Vec3::ZERO, Vec3::Y)
+    }
+
+    #[test]
+    fn a_small_projector_ahead_gets_a_small_box_around_its_footprint() {
+        let projector = Mat4::orthographic_lh(-20.0, 20.0, -20.0, 20.0, 0.0, 100.0) * Mat4::look_at_lh(Vec3::new(0.0, 0.0, 50.0), Vec3::ZERO, Vec3::Y);
+        let (x, y, width, height) = projector_scissor(projector, camera(), (1000, 1000)).unwrap();
+        assert!(width < 200 && height < 200, "{width}x{height}");
+        assert!((400..600).contains(&(x + width / 2)) && (400..600).contains(&(y + height / 2)), "{x},{y}");
+    }
+
+    #[test]
+    fn a_projector_behind_the_camera_falls_back_to_the_whole_screen_and_one_off_screen_is_dropped() {
+        let around = Mat4::orthographic_lh(-20.0, 20.0, -20.0, 20.0, 0.0, 1000.0) * Mat4::look_at_lh(Vec3::new(0.0, 0.0, 900.0), Vec3::ZERO, Vec3::Y);
+        assert_eq!(projector_scissor(around, camera(), (1000, 1000)), Some((0, 0, 1000, 1000)));
+        let aside = Mat4::orthographic_lh(-20.0, 20.0, -20.0, 20.0, 0.0, 100.0) * Mat4::look_at_lh(Vec3::new(5000.0, 0.0, 50.0), Vec3::new(5000.0, 0.0, 0.0), Vec3::Y);
+        assert_eq!(projector_scissor(aside, camera(), (1000, 1000)), None);
+    }
 }

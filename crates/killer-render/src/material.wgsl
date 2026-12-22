@@ -321,15 +321,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return shade_material(input);
 }
 
-struct ProjectorOutput {
-    @location(0) color: vec4<f32>,
-    @builtin(frag_depth) depth: f32,
-};
-
+// The pull toward the camera that keeps a projector off the ground it repeats is the pipeline's depth bias:
+// writing frag_depth here turned off early depth testing (and Adreno's LRZ) on all that ground.
 @fragment
-fn fs_bsp_projector(input: VertexOutput) -> ProjectorOutput {
+fn fs_bsp_projector(input: VertexOutput) -> @location(0) vec4<f32> {
     begin_fragment(input);
-    let slope = max(abs(dpdx(input.clip.z)), abs(dpdy(input.clip.z)));
-    let depth = input.clip.z + (-4.0 * slope + bitcast<f32>(0xb58637bdu));
-    return ProjectorOutput(shade_material(input), clamp(depth, 0.0, 1.0));
+    return shade_material(input);
 }
