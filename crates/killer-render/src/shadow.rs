@@ -135,6 +135,16 @@ mod tests {
     }
 
     #[test]
+    fn a_flat_floor_takes_the_shadow_from_every_side() {
+        let floor = (Vec3::new(-500.0, -500.0, -25.0), Vec3::new(500.0, 500.0, -25.0));
+        for step in 0..2000 {
+            let (y, x) = (step as f32 * std::f32::consts::TAU / 2000.0).sin_cos();
+            let volume = projection(Vec3::ZERO, 90.0, Vec3::new(593.0 * x, 593.0 * y, 297.0), 700.0).volume((Vec2::NEG_ONE, Vec2::ONE));
+            assert!(volume.overlap(floor).is_some(), "step {step}");
+        }
+    }
+
+    #[test]
     fn the_volume_of_a_silhouette_covers_the_shadow_of_its_points_and_little_more() {
         let projection = projection(Vec3::new(1000.0, 2000.0, 25.0), 17.0, Vec3::new(1.0, 0.0, 1.0), 768.0);
         let body = |corner: i32| Vec3::new(if corner & 1 == 0 { 985.0 } else { 1015.0 }, if corner & 2 == 0 { 1985.0 } else { 2015.0 }, if corner & 4 == 0 { 0.0 } else { 50.0 });
@@ -342,7 +352,12 @@ impl ShadowVolume {
                         if (low..=high).contains(&point[axis]) { add(point); }
                     }
                     for side in [low, high] {
-                        if (a[axis] < side) != (b[axis] < side) { add(a.lerp(b, (side - a[axis]) / (b[axis] - a[axis]))); }
+                        if (a[axis] < side) != (b[axis] < side) {
+                            let mut cut = a.lerp(b, (side - a[axis]) / (b[axis] - a[axis]));
+                            // Rounding would put the cut beside a flat floor, whose box has no height, and leave nothing.
+                            cut[axis] = side;
+                            add(cut);
+                        }
                     }
                 }
             }
