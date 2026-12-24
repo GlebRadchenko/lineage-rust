@@ -1406,8 +1406,7 @@ impl World {
                 let mine = self.me.as_ref().is_some_and(|me| me.object_id == t.target_id);
                 if mine {
                     self.teleport_start(t.target_id);
-                    self.entities.clear();
-                    self.target = None;
+                    self.forget_surroundings();
                 }
                 self.update(t.target_id, |e| {
                     e.position = Vec3::new(t.x as f32, t.y as f32, t.z as f32);
@@ -2423,8 +2422,7 @@ impl World {
     pub fn observer_fade_done(&mut self) -> bool {
         let Some(location) = self.observer.fade_done() else { return false };
         let Some(id) = self.me.as_ref().map(|me| me.object_id) else { return false };
-        self.entities.clear();
-        self.target = None;
+        self.forget_surroundings();
         self.update(id, |entity| {
             entity.position = Vec3::new(location[0], location[1], location[2]);
             entity.dest = None;
@@ -2435,6 +2433,7 @@ impl World {
 
     fn teleport_start(&mut self, object_id: i32) {
         self.target = None;
+        self.target_color = None;
         self.attack_intend = false;
         self.music_stop = true;
         self.update(object_id, |entity| {
@@ -2657,6 +2656,19 @@ impl World {
         }
         if self.combat.auto_attack_target == Some(object_id) {
             self.combat.auto_attack_target = None;
+        }
+    }
+
+    /// The server describes the surroundings again after a teleport.
+    fn forget_surroundings(&mut self) {
+        let around: HashSet<i32> = (self.entities.keys())
+            .chain(self.doors.keys())
+            .chain(self.static_objects.keys())
+            .chain(self.vehicles.keys())
+            .copied()
+            .collect();
+        for object_id in around {
+            self.forget_object(object_id);
         }
     }
 
@@ -5233,7 +5245,7 @@ mod frente_p_tests {
                 ("door", world.doors.contains_key(&7)),
                 ("static object", world.static_objects.contains_key(&7)),
                 ("vehicle", world.vehicles.contains_key(&7)),
-                ("passenger", world.entities[&1].vehicle.is_some()),
+                ("passenger", world.entities.get(&1).is_some_and(|passenger| passenger.vehicle.is_some())),
                 ("target", world.target.is_some()),
                 ("target colour", world.target_color.is_some()),
                 ("clicked target", world.pending_click_target.is_some()),
@@ -5245,11 +5257,17 @@ mod frente_p_tests {
         for gone in [
             WorldEvent::DeleteObject(DeleteObject { object_id: 7 }),
             WorldEvent::GetItem(GetItem { player_id: 1, object_id: 7, x: 0, y: 0, z: 0 }),
+            WorldEvent::TeleportToLocation(TeleportToLocation { target_id: ME, x: 0, y: 0, z: 0, instant: 1 }),
         ] {
             let mut world = filled();
             world.apply_world(&gone);
             assert_eq!(left(&world), Vec::<&str>::new(), "{gone:?}");
         }
+        let mut world = filled();
+        world.teleport_fades = true;
+        world.apply_world(&WorldEvent::TeleportToLocation(TeleportToLocation { target_id: ME, x: 0, y: 0, z: 0, instant: 0 }));
+        assert!(world.observer_fade_done());
+        assert_eq!(left(&world), Vec::<&str>::new(), "teleport behind a fade");
     }
 
     #[test]
