@@ -308,6 +308,7 @@ pub struct App {
     cache: CharacterCache,
     items: crate::items::Items,
     fences: crate::server_objects::Fences,
+    vehicles: crate::vehicles::Vehicles,
     sound_bank: crate::world_sound::SoundBank,
     pick_ticket: u64,
     pending_pick: Option<PendingPick>,
@@ -487,6 +488,7 @@ impl App {
             cache: CharacterCache::default(),
             items: crate::items::Items::default(),
             fences: crate::server_objects::Fences::default(),
+            vehicles: crate::vehicles::Vehicles::default(),
             sound_bank: Default::default(),
             pick_ticket: 0,
             pending_pick: None,
@@ -780,6 +782,7 @@ impl App {
         self.world = World { rotation_rates: std::mem::take(&mut self.world.rotation_rates), enter_events: std::mem::take(&mut self.world.enter_events), walk_anim_frames: std::mem::take(&mut self.world.walk_anim_frames), ..World::default() };
         self.items.clear();
         self.fences.clear();
+        self.vehicles.clear();
         self.pending_pick = None;
         self.pick_ticket = self.pick_ticket.wrapping_add(1);
         self.hover_pending = false;
@@ -2275,6 +2278,8 @@ impl App {
             self.items.request(tables,view,&stage.renderer,&loader.requests);
             self.fences.sync(&self.world,&mut stage.renderer);
             self.fences.request_with(&self.world,view,&stage.renderer,view.options.clipping,|request| loader.requests.send(request).is_ok());
+            self.vehicles.sync(&self.world,&mut stage.renderer);
+            self.vehicles.request_with(&self.world,view,&stage.renderer,view.options.clipping,|request| loader.requests.send(request).is_ok());
         }
         let max_loads = self
             .world_view
@@ -2310,6 +2315,7 @@ impl App {
                         self.loader = None;
                         self.items.retry_pending();
                         self.fences.retry_pending();
+                        self.vehicles.retry_pending();
                         self.pending_pick = None;
                         let retried = self.cache.retry_pending();
                         log::error!("carga de personagens terminou sem resposta; repetindo {retried:?}");
@@ -2345,6 +2351,13 @@ impl App {
                 match open_uploader(&mut self.uploader,&self.client_root) {
                     Ok(client) => self.fences.install(batch,&mut stage.renderer,client),
                     Err(error) => { log::error!("cliente para a cerca do coliseu: {error}"); self.fences.retry_pending(); }
+                }
+            }
+            LoadResult::Vehicle { built } => {
+                let Some(view) = &self.world_view else { return };
+                match open_uploader(&mut self.uploader,&self.client_root) {
+                    Ok(client) => self.vehicles.install(built,view.neighbours.window.main,&mut stage.renderer,client),
+                    Err(error) => { log::error!("client for a vehicle: {error}"); self.vehicles.retry_pending(); }
                 }
             }
             LoadResult::Failed { key, reason } => {
@@ -2504,6 +2517,7 @@ impl App {
         }
         self.items.sync(&self.world,&mut stage.renderer);
         self.fences.sync(&self.world,&mut stage.renderer);
+        self.vehicles.sync(&self.world,&mut stage.renderer);
         stage.renderer.set_lines(&crate::server_objects::lines(&self.world));
         instances.extend(self.items.instances(dt,view,&mut stage.renderer,open_uploader(&mut self.uploader,&self.client_root).ok()));
         instances.extend(self.effects.arrow_instances(&self.cache,&*view));

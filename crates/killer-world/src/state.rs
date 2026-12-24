@@ -294,9 +294,13 @@ impl Vehicle {
         self.dest = Some(Vec3::new(departure.to_x as f32, departure.to_y as f32, departure.to_z as f32));
     }
 
-    /// The rotation of the actor, in radians: the bow of the mesh is at local -Y.
+    /// The yaw of the actor, in rotation units: the bow of the mesh is at local -Y.
+    pub fn rotation(&self) -> f32 {
+        self.heading + 16384.0
+    }
+
     pub fn yaw(&self) -> f32 {
-        (self.heading + 16384.0) * ROTATION_UNIT
+        self.rotation() * ROTATION_UNIT
     }
 
     /// `PassengerShip.Tick`: it sails where the bow points while it turns to the destination of the last departure, and

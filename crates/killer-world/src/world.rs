@@ -5468,16 +5468,23 @@ mod party_and_vehicle_tests {
         world.tick(1.5);
         assert!((world.vehicles[&500].position.z - -3606.0).abs() < 0.01);
 
-        let to_the_side = VehicleDeparture { object_id: 500, move_speed: 200, rotation_speed: 1000, to_x: 0, to_y: 20000, to_z: -3610 };
-        world.apply_world(&WorldEvent::VehicleDeparture(to_the_side));
+        world.apply_world(&WorldEvent::VehicleDeparture(VehicleDeparture {
+            object_id: 500,
+            move_speed: 200,
+            rotation_speed: 1000,
+            to_x: 0,
+            to_y: 20000,
+            to_z: -3610,
+        }));
         for _ in 0..40 {
             world.tick(0.1);
         }
         let vehicle = world.vehicles[&500];
         assert!((vehicle.heading - 4000.0).abs() < 0.1, "4 seconds of 1000 units");
-        assert!(vehicle.position.x > 700.0 && vehicle.position.y < 200.0, "an arc, not the straight line: {}", vehicle.position);
+        assert!(vehicle.position.x > 700.0 && vehicle.position.y < 200.0, "an arc: {}", vehicle.position);
 
-        world.apply_world(&WorldEvent::VehicleCheckLocation(VehicleCheckLocation { values: [500, 10, 19000, -3610], heading: Some(16384) }));
+        let check = VehicleCheckLocation { values: [500, 10, 19000, -3610], heading: Some(16384) };
+        world.apply_world(&WorldEvent::VehicleCheckLocation(check));
         world.tick(0.1);
         assert!((world.vehicles[&500].position - Vec3::new(10.0, 19020.0, -3610.0)).length() < 0.5);
         for _ in 0..60 {
