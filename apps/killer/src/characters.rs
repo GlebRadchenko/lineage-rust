@@ -977,6 +977,9 @@ fn run_visual_skill_effects<'a>(
                         };
                         spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, modifiers, Some(shot));
                     }
+                    Shot::Beside(placement) => {
+                        spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, visual_modifiers(&placement), None);
+                    }
                     Shot::Landed { placement, explosion } => {
                         spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, visual_modifiers(&placement), None);
                         for (target, at) in &explosion {
@@ -1011,20 +1014,29 @@ fn spawn_visual_placement(
 ) {
     use killer_assets::skill_visual::Attach;
     match &placement.attach {
-        Attach::World => cache.world_spawns.push(WorldSpawn {
-            class: placement.class.clone(),
-            location: placement.location,
-            rotation: placement.rotation,
-            zone: zone_of(placement.location),
-            modifiers,
-            owner: None,
-            projectile,
-            trailer_physics: None,
-            cast: None,
-        }),
+        Attach::World | Attach::Trail { .. } => {
+            let trailing = match (&placement.attach, host) {
+                (Attach::Trail { same_rotation }, Some((object_id, _))) if projectile.is_none() => {
+                    let owner = OwnerSpawn { object_id, relative: false, pre_pivot: placement.pre_pivot };
+                    Some((owner, (killer_assets::client::PHYS_TRAILER, true, *same_rotation)))
+                }
+                _ => None,
+            };
+            cache.world_spawns.push(WorldSpawn {
+                class: placement.class.clone(),
+                location: placement.location,
+                rotation: placement.rotation,
+                zone: zone_of(placement.location),
+                modifiers,
+                owner: trailing.map(|(owner, _)| owner),
+                projectile,
+                trailer_physics: trailing.map(|(_, physics)| physics),
+                cast: None,
+            });
+        }
         attach => {
             let Some((object_id, key)) = host else {
-                log::debug!("skill.usk: efeito {} preso a {attach:?} sem um corpo com malha", placement.class);
+                log::debug!("skill.usk: effect {} on {attach:?} has no body with a mesh", placement.class);
                 return;
             };
             let relative = placement.relative;
@@ -1040,9 +1052,9 @@ fn spawn_visual_placement(
                     cache.spawn_skill_effect_at_alias(object_id, key, &placement.class, name, relative, modifiers);
                 }
                 Attach::Foot { left, .. } => {
-                    log::debug!("skill.usk: efeito {} no pé {} sem osso mapeado", placement.class, if *left { "esquerdo" } else { "direito" });
+                    log::debug!("skill.usk: effect {} on the {} foot has no bone", placement.class, if *left { "left" } else { "right" });
                 }
-                Attach::World => unreachable!(),
+                Attach::World | Attach::Trail { .. } => unreachable!(),
             }
         }
     }
@@ -3616,7 +3628,7 @@ mod tests {
         use super::super::*;
         use super::{empty_tables, npc_key, synthetic_character};
         use killer_assets::skill_effects::Phase;
-        use killer_assets::skill_visual::{LocateEffect, SkillActionRef, SkillVisualEffect, SkillVisualTable};
+        use killer_assets::skill_visual::{AttachOn, LocateEffect, SkillActionRef, SkillVisualEffect, SkillVisualTable};
 
         fn gremlin_kind() -> EntityKind {
             EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true }
@@ -3755,6 +3767,35 @@ mod tests {
                 assert_eq!(spawn.location, at);
                 assert!(spawn.projectile.is_none());
             }
+        }
+
+        #[test]
+        fn a_trailing_visual_effect_follows_the_pawn_it_was_placed_on() {
+            let kind = gremlin_kind();
+            let caster = demo_entity(7, kind.clone(), Vec3::ZERO, 0, 24.0);
+            let target = demo_entity(8, kind, Vec3::new(0.0, 500.0, 0.0), 0, 24.0);
+            let find = |id: i32| match id {
+                7 => Some(&caster),
+                8 => Some(&target),
+                _ => None,
+            };
+            let key = npc_key(1);
+            let mut visual = named_visual("LineageEffect.visual_cast", "LineageEffect.visual_shot", "LineageEffect.visual_boom", false, None);
+            visual.casting[0].locate_effect.attach_on = AttachOn::EAM_Trail;
+            visual.casting[0].locate_effect.use_character_rotation = true;
+            visual.shot[0].locate_effect.attach_on = AttachOn::EAM_Trail;
+            let tables = visual_tables(visual);
+            let mut cache = cache_with(&[key]);
+            for phase in [Phase::Cast, Phase::Shot] {
+                run_skill_effects(&mut cache, &find, phase, 7, key, 2, 1, 8, 1.0, &[], &|_| 0, &tables, &|_| false);
+            }
+            let spawns = cache.take_world_spawns();
+            assert_eq!(spawn_classes(&spawns), ["LineageEffect.visual_cast", "LineageEffect.visual_shot", "LineageEffect.visual_boom"]);
+            let host = |spawn: &WorldSpawn| spawn.owner.map(|owner| owner.object_id);
+            assert_eq!([host(&spawns[0]), host(&spawns[1]), host(&spawns[2])], [Some(7), Some(8), None]);
+            let physics = killer_assets::client::PHYS_TRAILER;
+            assert_eq!(spawns[0].trailer_physics, Some((physics, true, true)));
+            assert_eq!(spawns[1].trailer_physics, Some((physics, true, false)));
         }
 
         #[test]
