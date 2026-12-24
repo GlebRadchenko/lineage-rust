@@ -148,8 +148,8 @@ fn tails_do_not_replace_missing_fields_or_bypass_string_and_count_checks() {
     buy[9] = 1;
     buy.extend_from_slice(&[0xff; 3]);
     assert_eq!(packets::read_buy_list(&buy), Err(WireError::Short));
-    let invalid_utf16 = [packets::OP_TUTORIAL_SHOW_HTML, 0, 0xd8, 0, 0, 0xde, 0xad];
-    assert_eq!(packets::read_tutorial_show_html(&invalid_utf16), Err(WireError::Utf16));
+    let cut_surrogate = [packets::OP_TUTORIAL_SHOW_HTML, 0, 0xd8, 0, 0, 0xde, 0xad];
+    assert_eq!(packets::read_tutorial_show_html(&cut_surrogate).unwrap().html, "\u{FFFD}");
     let missing_terminator = [packets::OP_TUTORIAL_SHOW_HTML, b'A', 0];
     assert_eq!(packets::read_tutorial_show_html(&missing_terminator), Err(WireError::Short));
 }

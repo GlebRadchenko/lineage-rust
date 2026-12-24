@@ -4,8 +4,6 @@ use thiserror::Error;
 pub enum WireError {
     #[error("buffer curto")]
     Short,
-    #[error("string UTF-16 inválida")]
-    Utf16,
     #[error("{0} bytes sobrando")]
     Trailing(usize),
     #[error("campo maior que o buffer do engine")]
@@ -74,7 +72,7 @@ impl<'a> Reader<'a> {
             }
             units.push(unit);
         }
-        String::from_utf16(&units).map_err(|_| WireError::Utf16)
+        Ok(String::from_utf16_lossy(&units))
     }
 
     pub fn finish(&self) -> Result<()> {
@@ -169,6 +167,14 @@ mod tests {
         assert!(matches!(r.read_d(), Err(WireError::Short)));
         let mut r = Reader::new(&[b'a', 0, b'b']);
         assert!(matches!(r.read_s(), Err(WireError::Short)));
+    }
+
+    #[test]
+    fn a_text_cut_inside_a_surrogate_pair_keeps_the_rest() {
+        let bytes: Vec<u8> = [0x41, 0xd83d, 0, 7].into_iter().flat_map(u16::to_le_bytes).collect();
+        let mut r = Reader::new(&bytes);
+        assert_eq!(r.read_s().unwrap(), "A\u{FFFD}");
+        assert_eq!(r.read_h().unwrap(), 7);
     }
 
     #[test]
