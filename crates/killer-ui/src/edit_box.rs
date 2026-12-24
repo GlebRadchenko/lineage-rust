@@ -166,7 +166,17 @@ impl EditBox {
         use crate::chat::InputKey;
         let code = match key {
             InputKey::Char(c) => {
-                self.char_input(c as u32, m);
+                if u32::from(c) <= CHAR_MAX {
+                    self.char_input(u32::from(c), m);
+                } else if let Ok(unit) = u16::try_from(u32::from(c))
+                    && self.enabled
+                    && self.accepts
+                    && self.kind != KIND_NUMERIC
+                    && !c.is_control()
+                {
+                    self.insert_unit(unit, m);
+                    self.update_accepts();
+                }
                 None
             }
             InputKey::Copy => {
@@ -630,39 +640,44 @@ impl EditBox {
         {
             return true;
         }
-        if (CHAR_MIN..=CHAR_MAX).contains(&ch) {
-            self.delete_selection(m);
-            let unit = ch as u16;
-            if self.max_len != 0 && self.max_len < self.len_left() + self.len_right() + 1 {
-                return true;
-            }
-            if self.left.is_empty() {
-                self.left = vec![unit];
-                if ch == 0x22 && self.kind == KIND_NOTIFY {
-                    self.notify(NOTICE_QUOTE);
-                }
-            } else {
-                self.left.push(unit);
-            }
-            if self.kind == KIND_NUMERIC {
-                self.reformat_numeric();
-            }
-            let tail = &self.left[(self.scroll.max(0) as usize).min(self.left.len())..];
-            if self.client_width() < m.text_width(tail) {
-                let first_two: Vec<u16> = self
-                    .left
-                    .iter()
-                    .skip(self.scroll.max(0) as usize)
-                    .take(2)
-                    .copied()
-                    .collect();
-                let first = m.text_width(&first_two);
-                let added = m.text_width(&[unit]);
-                self.scroll += if added < first { 1 } else { 2 };
-                self.scroll_end = self.scroll;
-            }
+        if (CHAR_MIN..=CHAR_MAX).contains(&ch) && !self.insert_unit(ch as u16, m) {
+            return true;
         }
         self.update_accepts();
+        true
+    }
+
+    /// Puts a character at the caret; `false` when the box is full.
+    fn insert_unit(&mut self, unit: u16, m: &dyn Metrics) -> bool {
+        self.delete_selection(m);
+        if self.max_len != 0 && self.max_len < self.len_left() + self.len_right() + 1 {
+            return false;
+        }
+        if self.left.is_empty() {
+            self.left = vec![unit];
+            if unit == 0x22 && self.kind == KIND_NOTIFY {
+                self.notify(NOTICE_QUOTE);
+            }
+        } else {
+            self.left.push(unit);
+        }
+        if self.kind == KIND_NUMERIC {
+            self.reformat_numeric();
+        }
+        let tail = &self.left[(self.scroll.max(0) as usize).min(self.left.len())..];
+        if self.client_width() < m.text_width(tail) {
+            let first_two: Vec<u16> = self
+                .left
+                .iter()
+                .skip(self.scroll.max(0) as usize)
+                .take(2)
+                .copied()
+                .collect();
+            let first = m.text_width(&first_two);
+            let added = m.text_width(&[unit]);
+            self.scroll += if added < first { 1 } else { 2 };
+            self.scroll_end = self.scroll;
+        }
         true
     }
 
@@ -1100,6 +1115,21 @@ mod tests {
         edit.char_input(0x81, &Fixed);
         assert_eq!(edit.left().len(), 3);
         assert_eq!(edit.get_text().map(|t| t.chars().count()), Some(3));
+    }
+
+    #[test]
+    fn a_typed_letter_outside_ascii_goes_into_a_text_box_only() {
+        use crate::chat::InputKey;
+        let text = "caf\u{e9} \u{43f}\u{440}";
+        let mut edit = typed(0, 7, "");
+        text.chars().chain("x".chars()).for_each(|c| {
+            edit.input_key(InputKey::Char(c), &Fixed);
+        });
+        assert_eq!(edit.get_text().as_deref(), Some(text), "seven characters fill the box");
+        let mut number = typed(KIND_NUMERIC, 0, "12");
+        number.input_key(InputKey::Char('\u{e9}'), &Fixed);
+        number.input_key(InputKey::Char('\u{663}'), &Fixed);
+        assert_eq!(number.get_text().as_deref(), Some("12"));
     }
 
     #[test]

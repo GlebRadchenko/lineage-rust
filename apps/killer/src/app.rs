@@ -3415,6 +3415,13 @@ impl App {
     }
 
     fn dispatch(&mut self, event: WindowEvent) {
+        if matches!(event, WindowEvent::Focused(false)) {
+            // the keys and buttons that are down now are released in another window
+            self.moves = Movement::default();
+            self.dragging = false;
+            self.right_pressed_at = None;
+            self.click.cancel();
+        }
         if self.lobby_c4_event(&event) {
             return;
         }
@@ -5639,6 +5646,19 @@ mod tests {
             app.dispatch(WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta: MouseScrollDelta::LineDelta(0.0, -1.0), phase: TouchPhase::Moved });
             assert_eq!(app.world_view.as_ref().unwrap().camera, turned);
         }
+    }
+
+    #[test]
+    fn a_window_that_loses_the_focus_lets_go_of_keys_and_buttons() {
+        let mut app = app_in_world();
+        app.dispatch(moved(100.0, 100.0));
+        app.dispatch(mouse(ElementState::Pressed, MouseButton::Right));
+        app.moves.forward = true;
+        app.dispatch(WindowEvent::Focused(false));
+        assert_eq!(app.moves, Movement::default());
+        let camera = app.world_view.as_ref().unwrap().camera;
+        app.dispatch(moved(160.0, 130.0));
+        assert_eq!(app.world_view.as_ref().unwrap().camera, camera);
     }
 
     #[test]
