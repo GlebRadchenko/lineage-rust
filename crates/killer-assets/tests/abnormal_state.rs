@@ -2,7 +2,8 @@ use killer_assets::abnormal_effects::AbnormalEffectHost;
 use killer_assets::abnormal_state::{
     AbnormalStat, AbnormalStatHost, GROW_GROWING, GROW_HELD, GROW_IDLE, GROW_SHRINKING, GROW_TARGET, GrowDimensions,
     NpcTextureLists, STATE_BIG_HEAD, STATE_GROW, STATE_MATERIAL_SEQUENCE, STATE_BLEED, STATE_FLAME, STATE_HOLD, STATE_MUTED, STATE_OVERLAY,
-    STATE_POISON, STATE_ROOT, STATE_SLEEP, STATE_STUN, check_state, effect_class, init, reconcile, update,
+    STATE_DANCE_ROOT, STATE_FLOATING_ROOT, STATE_GHOST_STUN, STATE_POISON, STATE_ROOT, STATE_SLEEP, STATE_STUN, check_state, effect_class, init,
+    reconcile, update, with_later_holds,
 };
 use killer_assets::pawn_light::PawnLight;
 use killer_assets::texture_modifier::TextureModifyInfo;
@@ -217,6 +218,15 @@ fn the_bit_to_class_table_matches_the_init_strings_of_the_engine() {
     for bit in [0x400, 0x800, 0x1000, 0x2000, 0x8000, 0x10000, 0x20000] {
         assert_eq!(effect_class(bit), None, "{bit:#x}");
     }
+}
+
+#[test]
+fn the_holds_after_chronicle_4_are_shown_as_a_root_or_a_stun() {
+    assert_eq!(with_later_holds(STATE_FLOATING_ROOT), STATE_ROOT);
+    assert_eq!(with_later_holds(STATE_DANCE_ROOT | STATE_BLEED), STATE_STUN | STATE_BLEED);
+    assert_eq!(with_later_holds(STATE_GHOST_STUN | STATE_STUN), STATE_STUN);
+    let old = STATE_FLOATING_ROOT - 1;
+    assert_eq!(with_later_holds(old), old);
 }
 
 #[test]

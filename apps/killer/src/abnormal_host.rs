@@ -1,7 +1,7 @@
 use crate::characters::{self, CharacterCache};
 use glam::Vec3;
 use killer_assets::abnormal_effects::AbnormalEffectHost;
-use killer_assets::abnormal_state::{AbnormalStat, AbnormalStatHost, BIG_HEAD_DEFAULT_MAX, BIG_HEAD_FILE, GrowDimensions, NpcTextureLists, reconcile};
+use killer_assets::abnormal_state::{AbnormalStat, AbnormalStatHost, BIG_HEAD_DEFAULT_MAX, BIG_HEAD_FILE, GrowDimensions, NpcTextureLists, reconcile, with_later_holds};
 use killer_assets::client::Client;
 use killer_assets::texture_modifier::TextureModifyInfo;
 use killer_world::{Trigger, World};
@@ -313,12 +313,14 @@ impl AbnormalStates {
     }
 
     pub fn sync(&mut self, cache: &mut CharacterCache, world: &mut World, drawn: &HashSet<i32>, client: &mut Client, tables: &killer_assets::client::DatTables, dt: f32) {
+        let later = client.chronicle() != l2_dat::Chronicle::C4;
         let pawns: Vec<(i32, u32)> = world
             .me
             .iter()
             .chain(world.entities.values())
             .filter(|entity| characters::entity_key(entity).is_some())
             .map(|entity| (entity.object_id, entity.abnormal_effect as u32))
+            .map(|(id, mask)| (id, if later { with_later_holds(mask) } else { mask }))
             .collect();
         let present: HashSet<i32> = pawns.iter().map(|(id, _)| *id).collect();
         let gone: Vec<i32> = self.stats.keys().filter(|id| !present.contains(id)).copied().collect();
