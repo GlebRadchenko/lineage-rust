@@ -609,6 +609,7 @@ pub struct KeyWindows {
     pub skillname: HashMap<(u32, u32), l2_dat::skillname::SkillName>,
     pub skill_tips: HashMap<(u32, u32), l2_dat::skillgrp::SkillTip>,
     pub commandname: HashMap<String, u32>,
+    pub npc_names: HashMap<u32, String>,
     action_social: HashMap<i32, i32>,
     action_commands: HashMap<i32, String>,
     /// The kind of pet that the action pages were filled for.
@@ -772,6 +773,7 @@ impl KeyWindows {
             skillname: HashMap::new(),
             skill_tips: HashMap::new(),
             commandname: HashMap::new(),
+            npc_names: HashMap::new(),
             action_social: HashMap::new(),
             action_commands: HashMap::new(),
             pet_actions_of: None,
@@ -849,6 +851,7 @@ impl KeyWindows {
             .collect();
         self.skill_tips = tables.skillgrp.iter().map(|(key, skill)| (*key, skill.tip())).collect();
         self.commandname = tables.commandname.clone();
+        self.npc_names = tables.npcname.iter().map(|(&id, npc)| (id, npc.name.clone())).collect();
         let lookup = |id: u32| tables.sysstring.get(&id).cloned();
         self.shop.view.strings = killer_ui::shop::ShopStrings::with_sysstrings(lookup);
         self.private_shop.view.strings = killer_ui::shop::ShopStrings::with_sysstrings(lookup);
@@ -3348,6 +3351,18 @@ impl KeyWindows {
         self.pending.push(UiCommand::ColoredSystemMessage { id, color: CHAT_WARNING_COLOR });
     }
 
+    /// The pawn with that name. Of several npcs with one name, the nearest that is alive comes first.
+    fn pawn_named(&self, world: &World, name: &str) -> Option<i32> {
+        let distance = |entity: &killer_world::Entity| world.me.as_ref().map_or(0.0, |me| entity.position.distance_squared(me.position));
+        world
+            .me
+            .iter()
+            .chain(world.entities.values())
+            .filter(|entity| pawn_name(entity, &self.npc_names).is_some_and(|own| own.eq_ignore_ascii_case(name)))
+            .min_by(|a, b| a.dead.cmp(&b.dead).then(distance(a).total_cmp(&distance(b))))
+            .map(|entity| entity.object_id)
+    }
+
     pub fn run_macro_text_command(&mut self, world: &World, command: &str) {
         if let Some(builder) = command.trim_start().strip_prefix("//") {
             if world.builder_level != 0 && !builder.starts_with('/') && !builder.trim().is_empty() {
@@ -3370,7 +3385,7 @@ impl KeyWindows {
         };
         let args: Vec<&str> = words.collect();
         let name = || -> Option<String> {
-            let parts: Vec<String> = args.iter().filter_map(|a| resolve_macro_name_placeholder(world, a)).collect();
+            let parts: Vec<String> = args.iter().filter_map(|a| resolve_macro_name_placeholder(world, &self.npc_names, a)).collect();
             (!parts.is_empty()).then(|| parts.join(" "))
         };
         let target_name = || name().or_else(|| world.target.and_then(|id| world.entity(id)).map(|e| e.name.clone()));
@@ -3404,8 +3419,8 @@ impl KeyWindows {
             // without touching the local target (the server confirms with `MyTargetSelected`).
             0xc => {
                 if let Some(name) = name() {
-                    match world.me.iter().chain(world.entities.values()).find(|entity| entity.name.eq_ignore_ascii_case(&name)) {
-                        Some(entity) => self.action_on(world, entity.object_id),
+                    match self.pawn_named(world, &name) {
+                        Some(object_id) => self.action_on(world, object_id),
                         None => self.pending.push(UiCommand::Log(format!("macro command /target: \"{name}\" is not visible"))),
                     }
                 }
@@ -5954,21 +5969,31 @@ pub const CHAT_WARNING_COLOR: u32 = 0xFFB09B79;
 const COMMAND_TOKEN_NAMES: [&str; 11] =
     ["%target", "%self", "%pet", "%party1", "%party2", "%party3", "%party4", "%party5", "%party6", "%party7", "%party8"];
 
-pub fn expand_name_token(world: &World, token: &str) -> Option<String> {
+/// The name over the head of a pawn. The server sends none for most npcs, whose name is in `npcname-e.dat`.
+fn pawn_name<'a>(entity: &'a killer_world::Entity, npc_names: &'a HashMap<u32, String>) -> Option<&'a str> {
+    let name = match entity.kind {
+        EntityKind::Item { .. } => return None,
+        EntityKind::Npc { npc_id, .. } if entity.name.is_empty() => npc_names.get(&u32::try_from(npc_id).ok()?)?,
+        _ => &entity.name,
+    };
+    (!name.is_empty()).then_some(name)
+}
+
+pub fn expand_name_token(world: &World, npc_names: &HashMap<u32, String>, token: &str) -> Option<String> {
     let which = COMMAND_TOKEN_NAMES.iter().position(|name| name.eq_ignore_ascii_case(token))?;
     match which {
-        0 => world.target.and_then(|id| world.entity(id)).map(|e| e.name.clone()),
+        0 => world.target.and_then(|id| world.entity(id)).and_then(|e| pawn_name(e, npc_names)).map(str::to_string),
         1 => world.me.as_ref().map(|e| e.name.clone()),
         2 => world.pet.as_ref().map(|pet| pet.info.name.clone()).filter(|name| !name.is_empty()),
         _ => world.party.members.get(which - 3).map(|m| m.name.clone()),
     }
 }
 
-fn resolve_macro_name_placeholder(world: &World, arg: &str) -> Option<String> {
+fn resolve_macro_name_placeholder(world: &World, npc_names: &HashMap<u32, String>, arg: &str) -> Option<String> {
     match arg {
-        "%target" => world.target.and_then(|id| world.entity(id)).map(|e| e.name.clone()),
+        "%target" => world.target.and_then(|id| world.entity(id)).and_then(|e| pawn_name(e, npc_names)).map(str::to_string),
         "%self" => world.me.as_ref().map(|e| e.name.clone()),
-        "%pet" => world.pet.as_ref().and_then(|pet| world.entity(pet.info.object_id)).map(|e| e.name.clone()),
+        "%pet" => world.pet.as_ref().and_then(|pet| world.entity(pet.info.object_id)).and_then(|e| pawn_name(e, npc_names)).map(str::to_string),
         _ if arg.starts_with("%party") => {
             let index: usize = arg["%party".len()..].parse().ok()?;
             world.party.members.get(index.checked_sub(1)?).map(|m| m.name.clone())
@@ -6144,15 +6169,15 @@ mod tests {
         });
         world.pet = Some(killer_world::Pet { info: l2_net::game::packets::PetInfo { name: "Fido".into(), object_id: 9, ..Default::default() }, max_time: 0, remaining_time: 0 });
         let me = world.me.as_ref().unwrap().name.clone();
-        assert_eq!(expand_name_token(&world, "%TARGET").as_deref(), Some("Target"));
-        assert_eq!(expand_name_token(&world, "%Self"), Some(me));
-        assert_eq!(expand_name_token(&world, "%pet").as_deref(), Some("Fido"));
-        assert_eq!(expand_name_token(&world, "%party1").as_deref(), Some("Member"));
-        assert_eq!(expand_name_token(&world, "%party2"), None);
-        assert_eq!(expand_name_token(&world, "%party+1"), None);
-        assert_eq!(expand_name_token(&world, "%party01"), None);
-        assert_eq!(expand_name_token(&world, "%party9"), None);
-        assert_eq!(expand_name_token(&world, "target"), None);
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%TARGET").as_deref(), Some("Target"));
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%Self"), Some(me));
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%pet").as_deref(), Some("Fido"));
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%party1").as_deref(), Some("Member"));
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%party2"), None);
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%party+1"), None);
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%party01"), None);
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "%party9"), None);
+        assert_eq!(expand_name_token(&world, &HashMap::new(), "target"), None);
     }
 
     #[test]
@@ -6656,6 +6681,32 @@ mod tests {
         // `default:` of the original: becomes a user command with the raw token.
         assert_eq!(text_command(&mut keys, &world, "/loc"), vec![UiCommand::Net(NetCommand::UserCommand { command: 0 })]);
         assert_eq!(text_command(&mut keys, &world, "/time"), vec![UiCommand::Net(NetCommand::UserCommand { command: 0x4d })]);
+    }
+
+    #[test]
+    fn target_finds_an_npc_by_the_name_of_the_table() {
+        let (mut keys, _desktop, _bar, mut world) = setup();
+        keys.commandname = [("target".to_string(), 0xc)].into();
+        keys.npc_names = [(20001, "Gremlin".to_string())].into();
+        world.me = Some(crate::ui2d::tests::me());
+        let from = world.me.as_ref().unwrap().position;
+        for (object_id, distance, dead) in [(51, 900.0, false), (52, 300.0, false), (53, 100.0, true)] {
+            let kind = EntityKind::Npc { npc_id: 20001, rhand: 0, chest: 0, lhand: 0, attackable: true };
+            let gremlin = killer_world::Entity { object_id, name: String::new(), kind, dead, position: from + glam::Vec3::X * distance, ..crate::ui2d::tests::me() };
+            world.entities.insert(object_id, gremlin);
+        }
+        let target = |keys: &mut KeyWindows, world: &World| match text_command(keys, world, "/target gremlin").as_slice() {
+            [UiCommand::Net(NetCommand::Action { object_id, .. })] => Some(*object_id),
+            _ => None,
+        };
+        assert_eq!(target(&mut keys, &world), Some(52));
+        world.entities.remove(&51);
+        world.entities.remove(&52);
+        assert_eq!(target(&mut keys, &world), Some(53));
+        world.target = Some(53);
+        assert_eq!(expand_name_token(&world, &keys.npc_names, "%target").as_deref(), Some("Gremlin"));
+        world.entities.remove(&53);
+        assert_eq!(target(&mut keys, &world), None);
     }
 
     fn macro_with(commands: Vec<l2_net::game::packets::MacroCommand>) -> l2_net::game::SendMacroList {
