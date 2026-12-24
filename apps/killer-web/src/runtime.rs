@@ -216,7 +216,7 @@ impl Runtime {
             killer_world::session::SessionEvent::World(event)=>event.placed_object().and_then(|id|self.world.entity(id)).map(|entity|entity.position),
             _=>None,
         };
-        self.world.apply(event);
+        let created=crate::ground::apply_raising_new_player(&mut self.world,event);
         if let killer_world::session::SessionEvent::World(killer_world::WorldEvent::TeleportToLocation(teleport))=event
             && !self.world.teleport_announce
             && let Some(pawn)=self.world.entity_mut(teleport.target_id) {
@@ -232,7 +232,7 @@ impl Runtime {
         if matches!(event,killer_world::session::SessionEvent::UserInfo(_))
             && let Some(me)=&mut self.world.me {
             let ground=self.neighbours.ground_at(me.position,&self.ground);
-            if self.walk_state.is_swimming(me.object_id) { ground.unbury(me,0.0); } else { ground.settle(me,0.0); }
+            if created { ground.place(me); } else if self.walk_state.is_swimming(me.object_id) { ground.unbury(me,0.0); } else { ground.settle(me,0.0); }
         }
         if let killer_world::session::SessionEvent::World(event)=event {
             let carried=match event.placed_object().and_then(|id|self.world.entity(id)).map(|entity|entity.position).zip(placed_from) {
@@ -251,7 +251,8 @@ impl Runtime {
                 let ground=self.neighbours.ground_at(entity.position,&self.ground);
                 if event.is_about_a_present_object(placed_from.is_some()) {
                     if self.walk_state.is_swimming(object_id) { ground.unbury(entity,carried); } else { ground.settle(entity,carried); }
-                } else { ground.place(entity); }
+                } else if matches!(event,killer_world::WorldEvent::TeleportToLocation(_)) { ground.place(entity); }
+                else { ground.place_spawned(entity); }
             }
             let resolved=ui2d::channel_say_text(Some(&self.tables),event);
             self.ui.html_tables=Some(self.tables.clone());
