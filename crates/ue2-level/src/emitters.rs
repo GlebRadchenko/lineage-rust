@@ -394,6 +394,8 @@ pub struct Emitter {
     pub zone: Option<String>,
     pub sprites: Vec<SpriteEmitter>,
     pub skins: Vec<Option<String>>,
+    /// `Actor.LifeSpan`: the seconds the actor still lives, 0 for no limit.
+    pub life_span: f32,
     pub speed_rate: f32,
     pub rotate: bool,
     pub rotation_per_second: [i32; 3],
@@ -410,7 +412,7 @@ impl Default for Emitter {
         Self {
             tag: None, sun_affect: false,
             location: [0.0; 3], rotation: [0; 3], velocity: [0.0; 3], pre_pivot: [0.0; 3],
-            zone: None, sprites: Vec::new(), skins: Vec::new(), speed_rate: 1.0,
+            zone: None, sprites: Vec::new(), skins: Vec::new(), life_span: 0.0, speed_rate: 1.0,
             rotate: false, rotation_per_second: [0; 3], auto_destroy: false, auto_reset: false,
             disable_fogging: false, global_offset: [[0.0; 2]; 3], time_till_reset: [0.0; 2],
             l2_events: Vec::new(),
@@ -472,6 +474,7 @@ pub(crate) fn read(package: &Package, file: &[u8], properties: &[Property<'_>], 
             if index < 65536 { skins.resize(skins.len().max(index + 1), None); skins[index] = p.object(package).and_then(|o| r.object_path(o)); }
             skins
         }),
+        life_span: r.float("LifeSpan", 0.0),
         speed_rate: r.float("SpeedRate", 1.0), rotate: r.flag("bRotEmitter", false),
         rotation_per_second: r.rotator("RotPerSecond", [0; 3]), auto_destroy: r.flag("AutoDestroy", false),
         auto_reset: r.flag("AutoReset", false), disable_fogging: r.flag("DisableFogging", false),

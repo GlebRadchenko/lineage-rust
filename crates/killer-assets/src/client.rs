@@ -339,7 +339,14 @@ impl Client {
         }
         let (file, package) = self.script_packages.get(&key)?.as_ref()?;
         let export = package.exports().iter().find(|export| package.class_name(export) == "Class" && package.name(export.name).eq_ignore_ascii_case(class))?;
-        ue2_level::class_emitter(package, file, export, Some(package_name)).ok()
+        let mut emitter = ue2_level::class_emitter(package, file, export, Some(package_name)).ok()?;
+        // Projectile effects inherit theirs from `Engine.NProjectile`.
+        if let Ok(defaults) = self.class_float_defaults(path, &["LifeSpan"])
+            && let Some(&life_span) = defaults.get("LifeSpan")
+        {
+            emitter.life_span = life_span;
+        }
+        Some(emitter)
     }
 
     pub fn class_render_defaults(&mut self, path: &str) -> Result<ClassRenderDefaults, AssetError> {
@@ -866,5 +873,16 @@ mod tests {
         }
         assert_eq!(missing, [1, 2, 3, 4, 5]);
         assert_eq!(resolved, [100, 101, 102, 103, 104, 105]);
+    }
+
+    #[test]
+    #[ignore]
+    fn effect_classes_carry_their_own_or_their_inherited_life_span() {
+        let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        for (class, life_span) in [("e_u020_c", 1.0), ("e_u093_a", 30.0), ("m_u003_b", 100.0), ("c_u004", 0.0)] {
+            let emitter = client.emitter_class(&format!("LineageEffect.{class}")).unwrap();
+            assert_eq!(emitter.life_span, life_span, "{class}");
+        }
     }
 }

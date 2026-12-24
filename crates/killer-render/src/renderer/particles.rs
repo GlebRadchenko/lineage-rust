@@ -99,6 +99,7 @@ impl Renderer {
             let visible = emitter_visible(&self.tiles, actor, target);
             actor.system.random = self.corona_random;
             actor.system.seeded_random = self.particle_seeded_random;
+            actor.system.age(dt);
             actor.system.tick(dt * actor.effect.map_or(1.0, |effect| effect.speed_rate), visible, &actor.asset, &mut EmptyWorld);
             self.corona_random = actor.system.random;
             self.particle_seeded_random = actor.system.seeded_random;
@@ -325,6 +326,7 @@ impl Renderer {
             let visible = emitter_visible(&self.tiles, actor, target);
             actor.system.random = self.corona_random;
             actor.system.seeded_random = self.particle_seeded_random;
+            actor.system.age(dt);
             actor.system.tick(dt * actor.effect.map_or(1.0, |effect| effect.speed_rate), visible, &actor.asset, &mut EmptyWorld);
             for (i, draws) in actor.draws.iter_mut().enumerate() {
                 let definition = &actor.system.actor.sprites[i];

@@ -406,6 +406,15 @@ impl ParticleSystem {
         }
     }
 
+    /// `AActor::Tick` ends an actor at the end of its `LifeSpan`, whatever its emitters still do. The time is the
+    /// actor's: neither `Emitter.SpeedRate` nor the speed of a skill effect changes it.
+    pub fn age(&mut self, dt: f32) {
+        if self.actor.life_span != 0.0 {
+            self.actor.life_span -= dt;
+            self.destroyed |= self.actor.life_span <= 0.0001;
+        }
+    }
+
     pub fn tick(&mut self, dt: f32, visible: bool, asset: &EmitterAsset, world: &mut impl ParticleWorld) {
         if self.destroyed || !dt.is_finite() || dt < 0.0 { return; }
         let dt = dt * self.actor.speed_rate;
@@ -560,5 +569,26 @@ impl ParticleSystem {
                 p.flags &= !2;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_looping_emitter_ends_with_its_life_span_at_any_speed() {
+        let sprite = SpriteEmitter { class: "SpriteEmitter".into(), ..Default::default() };
+        let looping = Emitter { sprites: vec![sprite], speed_rate: 0.0, ..Default::default() };
+        let emitter = |life_span| Emitter { life_span, ..looping.clone() };
+        let mut limited = ParticleSystem::new(&emitter(1.0), 1);
+        let mut endless = ParticleSystem::new(&emitter(0.0), 1);
+        for _ in 0..9 {
+            limited.age(0.1);
+        }
+        assert!(!limited.destroyed);
+        limited.age(0.1);
+        endless.age(1000.0);
+        assert_eq!((limited.destroyed, endless.destroyed), (true, false));
     }
 }
