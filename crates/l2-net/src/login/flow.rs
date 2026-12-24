@@ -264,12 +264,14 @@ impl LoginFlow {
 impl LoginFlow {
     fn pick_server(&mut self, servers: Vec<GameServer>) -> Result<LoginStep, LoginError> {
         if servers.is_empty() {
-            return Err(LoginError::Malformed("lista de servidores vazia"));
+            return Err(LoginError::Malformed("server list is empty"));
         }
         if self.choosing {
             return Ok(LoginStep::Choose(servers));
         }
-        let server = servers.into_iter().next().ok_or(LoginError::Malformed("lista de servidores vazia"))?;
+        // With every server down the first one is asked, and the login server answers with the reason.
+        let pick = servers.iter().position(|server| server.online).unwrap_or(0);
+        let server = servers.into_iter().nth(pick).ok_or(LoginError::Malformed("server list is empty"))?;
         let reply = request_server_login(self.login_key, server.id);
         self.server = Some(server);
         self.phase = LoginPhase::PlayOk;
@@ -428,6 +430,26 @@ mod tests {
         let mut flow = LoginFlow::new("conta", "senha").unwrap();
         flow.step(&init).unwrap();
         assert!(matches!(flow.step(&[8, 3]), Err(LoginError::Refused { code: 3, .. })));
+    }
+
+    #[test]
+    fn the_first_online_server_is_picked_and_the_first_one_when_all_are_down() {
+        let picked = |online: [u8; 3]| {
+            let mut flow = LoginFlow::new("user", "password").unwrap();
+            flow.step(&[0; 9]).unwrap();
+            let mut ok = vec![OP_LOGIN_OK];
+            ok.extend_from_slice(&[0; 8]);
+            flow.step(&ok).unwrap();
+            let mut list = server_list(3, 1);
+            for (index, status) in online.into_iter().enumerate() {
+                list[3 + index * 21 + 15] = status;
+            }
+            let LoginStep::Send(play) = flow.step(&list).unwrap() else { panic!() };
+            play[9]
+        };
+        assert_eq!(picked([1, 1, 1]), 1);
+        assert_eq!(picked([0, 0, 1]), 3);
+        assert_eq!(picked([0, 0, 0]), 1);
     }
 
     #[test]
