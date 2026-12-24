@@ -549,7 +549,7 @@ pub fn build_terrain_with_states(
             }
             for (index, projection, material) in applicable {
                 let codes: Vec<_> = vertices.iter().map(|v| projection.outcode(Vec3::from(v.position))).collect();
-                let indices: Vec<_> = all_indices
+                let mut indices: Vec<_> = all_indices
                     .as_chunks::<3>().0.iter()
                     .filter(|tri| tri.iter().fold(63u8, |code, i| code & codes[*i as usize]) == 0)
                     .flatten()
@@ -560,7 +560,8 @@ pub fn build_terrain_with_states(
                 }
                 states[*index].draws.push(draws.len());
                 draws.push(MeshDraw {
-                    instances: Vec::new(), vertices: vertices.clone(),
+                    instances: Vec::new(),
+                    vertices: terrain::used_vertices(&vertices, &mut indices),
                     indices,
                     material: material.clone(),
                     mask: None,
