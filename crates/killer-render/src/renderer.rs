@@ -1222,7 +1222,7 @@ impl Renderer {
                 self.draws.push(gpu);
             }
         }
-        let sky_zone = scene.sky_bodies.first().map_or(0, |body| zone_base + u32::from(body.zone));
+        let sky_zone = scene.sky_bodies.first().map_or(zone_base, |body| zone_base + u32::from(body.zone));
         for light in &scene.coronas {
             let context = DrawContext { ambient: Default::default(), kind: DrawKind::Sprite, sun_affect: false, zone: zone_base, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None };
             let Some(material) = self.gpu_material(&light.material, context, None, None, textures, false) else { continue };
