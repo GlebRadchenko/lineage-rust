@@ -387,6 +387,8 @@ impl Default for BeamShape {
 pub struct Emitter {
     pub tag: Option<String>,
     pub sun_affect: bool,
+    /// `bUnlit`, which the class `Emitter` turns on: the lights leave the actor alone.
+    pub unlit: bool,
     pub location: [f32; 3],
     pub rotation: [i32; 3],
     pub velocity: [f32; 3],
@@ -408,7 +410,7 @@ pub struct Emitter {
 impl Default for Emitter {
     fn default() -> Self {
         Self {
-            tag: None, sun_affect: false,
+            tag: None, sun_affect: false, unlit: true,
             location: [0.0; 3], rotation: [0; 3], velocity: [0.0; 3], pre_pivot: [0.0; 3],
             zone: None, sprites: Vec::new(), skins: Vec::new(), speed_rate: 1.0,
             rotate: false, rotation_per_second: [0; 3], auto_destroy: false, auto_reset: false,
@@ -464,6 +466,7 @@ pub(crate) fn read(package: &Package, file: &[u8], properties: &[Property<'_>], 
     Ok(Emitter {
         tag: r.get("Tag").and_then(|p| p.name_value(r.package)).filter(|name| !name.eq_ignore_ascii_case("None")).map(str::to_owned),
         sun_affect: r.flag("bSunAffect", false),
+        unlit: r.flag("bUnlit", true),
         location: r.vector("Location", [0.0; 3]), rotation: r.rotator("Rotation", [0; 3]),
         velocity: r.vector("Velocity", [0.0; 3]), pre_pivot: r.vector("PrePivot", [0.0; 3]),
         zone, sprites,
