@@ -16,6 +16,19 @@ fn name_to_array_10135250_preserves_legacy_movement_tags() {
 
 #[test]
 #[ignore]
+fn the_doors_of_aden_castle_have_their_sounds() {
+    let mut client = Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("client"))).unwrap();
+    let loaded = client.load_level("24_18").unwrap();
+    let doors: Vec<_> =
+        loaded.level.actors.iter().filter_map(|a| a.mover.as_ref()).filter(|m| m.sounds != [const { None }; 4]).collect();
+    assert_eq!(doors.len(), 29);
+    for name in doors.iter().flat_map(|door| door.sounds.iter().flatten()) {
+        assert!(client.sound(name).is_some(), "{name}");
+    }
+}
+
+#[test]
+#[ignore]
 fn phys_l2_movement_10603bf0_matches_original_x86_including_random_cycles() {
     use serde_json::{Value, json};
     use std::{

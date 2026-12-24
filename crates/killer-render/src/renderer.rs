@@ -30,6 +30,7 @@ use wgpu::util::DeviceExt;
 mod particles;
 pub use particles::{EffectId, EffectPlacement, RibbonInput};
 mod movers;
+pub use movers::DoorSound;
 mod material_upload;
 mod spawned;
 use material_upload::MaterialUpload;
@@ -468,6 +469,7 @@ pub struct Renderer {
     projector_behind_view: bool,
     projector_wireframe: bool,
     door_bindings: std::collections::HashMap<i32, movers::DoorBinding>,
+    door_sounds: Vec<DoorSound>,
     particle_delta: Option<f32>,
     particle_seeded_random: u32,
     corona_random: u32,
@@ -576,6 +578,7 @@ impl Renderer {
             projector_behind_view: false,
             projector_wireframe: false,
             door_bindings: std::collections::HashMap::new(),
+            door_sounds: Vec::new(),
             particle_delta: None,
             particle_seeded_random: 1,
             corona_random: 1,
@@ -914,6 +917,7 @@ impl Renderer {
 
     pub fn clear(&mut self) {
         self.door_bindings.clear();
+        self.door_sounds.clear();
         self.l2_event_actors.clear();
         self.clear_shadow_projectors();
         self.moving_time = self.time;

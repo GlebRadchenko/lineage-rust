@@ -13,6 +13,15 @@ pub struct L2Movement {
     pub random_start: bool,
 }
 
+/// The moments at which the script of `Mover` plays a sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoverSound {
+    Opening,
+    Opened,
+    Closing,
+    Closed,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mover {
     pub base: Placement,
@@ -22,6 +31,8 @@ pub struct Mover {
     pub server_id: Option<i32>,
     pub move_time: f32,
     pub glide: bool,
+    /// By `MoverSound`.
+    pub sounds: [Option<String>; 4],
 }
 
 pub(crate) fn read_tags(package: &Package, properties: &[Property<'_>]) -> Vec<String> {
@@ -92,6 +103,12 @@ pub(crate) fn read_mover(
         server_id: get("L2ServerObjectRealID").and_then(Property::int),
         move_time: get("MoveTime").and_then(Property::float).unwrap_or(1.0),
         glide: get("MoverGlideType").and_then(Property::byte).unwrap_or(1) == 1,
+        sounds: ["OpeningSound", "OpenedSound", "ClosingSound", "ClosedSound"].map(|name| {
+            get(name)
+                .and_then(|p| p.object(package))
+                .filter(|o| *o != ObjectRef::Null)
+                .map(|o| package.object_path(o))
+        }),
     })
 }
 
@@ -261,6 +278,7 @@ mod tests {
             server_id: Some(24180029),
             move_time: 1.0,
             glide: true,
+            sounds: Default::default(),
         };
         door.key_rot[1] = [0, 19456, 0];
         door.key_pos[1] = [0.0, 0.0, -593.0];

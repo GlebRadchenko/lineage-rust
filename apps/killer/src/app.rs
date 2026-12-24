@@ -3763,6 +3763,9 @@ impl App {
         if let Some(stage) = self.stage.as_mut() {
             stage.renderer.set_movers_auto_tick(false);
             stage.renderer.tick_movers(dt);
+            for sound in stage.renderer.take_door_sounds() {
+                self.cache.push_sound_plan(sound.into());
+            }
             if let Some(view) = self.world_view.as_mut() { view.moving_trace.sync(&stage.renderer); }
         }
         let instant = 1.0 / dt;

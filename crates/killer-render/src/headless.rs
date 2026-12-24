@@ -662,12 +662,13 @@ mod tests {
 
     #[test]
     fn mover_gpu_open_reverse_damage_cache_and_neighbour_removal() {
+        use crate::renderer::DoorSound;
         use killer_assets::scene::movers::MovingAsset;
         use ue2_level::{Placement, movers::Mover};
         let Ok(mut headless) = Headless::new(64, 64) else { return };
         let mut scene = quad([0.8, 0.2, 0.2, 1.0]);
         let origin = Placement { location: [0.0; 3], rotation: [0; 3] };
-        let mut def = Mover { base: origin, key_pos: [[0.0; 3]; 8], key_rot: [[0; 3]; 8], meshes: std::array::from_fn(|_| None), server_id: Some(24180029), move_time: 1.0, glide: true };
+        let mut def = Mover { base: origin, key_pos: [[0.0; 3]; 8], key_rot: [[0; 3]; 8], meshes: std::array::from_fn(|_| None), server_id: Some(24180029), move_time: 1.0, glide: true, sounds: ["opening", "opened", "closing", "closed"].map(|name| Some(name.to_owned())) };
         def.key_pos[1] = [400.0, 0.0, 0.0];
         def.meshes[3] = Some("damaged".into());
         let mut grades = std::array::from_fn(|_| Vec::new());
@@ -687,10 +688,15 @@ mod tests {
         headless.renderer.door_info(100, 24180029);
         headless.renderer.door_status(100, false, 0, false);
         headless.renderer.tick_movers(0.5);
+        assert_eq!(headless.renderer.take_door_sounds(), [], "the first status is no change");
         let half = headless.render(&camera(), &noon()).unwrap();
         assert_ne!(half, closed);
         headless.renderer.door_status(100, true, 0, false);
-        headless.renderer.tick_movers(0.5);
+        headless.renderer.tick_movers(0.25);
+        let names = |sounds: Vec<DoorSound>| sounds.into_iter().map(|sound| (sound.object_id, sound.name)).collect::<Vec<_>>();
+        assert_eq!(names(headless.renderer.take_door_sounds()), [(100, "closing".to_owned())]);
+        headless.renderer.tick_movers(0.25);
+        assert_eq!(names(headless.renderer.take_door_sounds()), [(100, "closed".to_owned())]);
         assert_eq!(headless.render(&camera(), &noon()).unwrap(), closed);
         headless.renderer.door_status(100, true, 3, true);
         let damaged = headless.render(&camera(), &noon()).unwrap();
