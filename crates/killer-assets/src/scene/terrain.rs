@@ -332,6 +332,20 @@ pub fn light_vertices(vertices: &mut [Vertex], lights: &[PointLight]) {
     }
 }
 
+/// The vertices that the triangles use, in the order of their first use; the indices then refer to these.
+pub(super) fn used_vertices(vertices: &[Vertex], indices: &mut [u32]) -> Vec<Vertex> {
+    let mut places = vec![None; vertices.len()];
+    let mut used = Vec::new();
+    for index in indices {
+        let vertex = *index as usize;
+        *index = *places[vertex].get_or_insert_with(|| {
+            used.push(vertices[vertex]);
+            used.len() as u32 - 1
+        });
+    }
+    used
+}
+
 pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool, intensity: Option<usize>, lights: &[PointLight], seam: &TerrainSeam<'_>) -> Vec<MeshDraw> {
     let Some(grid) = seamed_grid(client, terrain, seam) else { return Vec::new() };
     if grid.width < 3 || grid.height < 3 {
@@ -373,20 +387,22 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
         let passes = sector_passes(&layers, is_all);
         let corner = |x: usize, y: usize| grid.position(sector.offset[0] as usize + x, sector.offset[1] as usize + y);
         let location = sector_location(corner(0, 0), corner(quads[0], 0), corner(0, quads[1]));
+        let mut corners = Vec::with_capacity(columns * rows);
+        for y in 0..rows {
+            for x in 0..columns {
+                let gx = sector.offset[0] as usize + x;
+                let gy = sector.offset[1] as usize + y;
+                let color = colors.get(gy * grid.width + gx).map_or([0.0, 0.0, 0.0, 1.0], |c| {
+                    [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, 1.0]
+                });
+                let (position, mask_uv) = (grid.position(gx, gy), mask_uv(gx, gy, hx, hy));
+                corners.push(Vertex { position, normal: [0.0; 3], uv: [0.0; 2], mask_uv, color });
+            }
+        }
+        let bounds = SectorBounds { location, ..sector_bounds(&corners) };
+        let lights = sector_lights(lights, Vec3::from(bounds.min), Vec3::from(bounds.max));
         for (pass_index, &layer_index) in passes.iter().enumerate() {
             let (layer, material) = layers[layer_index];
-            let mut vertices = Vec::with_capacity(columns * rows);
-            for y in 0..rows {
-                for x in 0..columns {
-                    let gx = sector.offset[0] as usize + x;
-                    let gy = sector.offset[1] as usize + y;
-                    let position = grid.position(gx, gy);
-                    let uv = layer_uv(position, layer, terrain.scale);
-                    let mask_uv = mask_uv(gx, gy, hx, hy);
-                    let color = colors.get(gy * grid.width + gx).map_or([0.0, 0.0, 0.0, 1.0], |c| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, 1.0]);
-                    vertices.push(Vertex { position, normal: [0.0; 3], uv, mask_uv, color });
-                }
-            }
             let mut indices = Vec::new();
             for y in 0..quads[1] {
                 for x in 0..quads[0] {
@@ -403,9 +419,12 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
             if indices.is_empty() {
                 continue;
             }
+            let mut vertices = used_vertices(&corners, &mut indices);
+            for vertex in &mut vertices {
+                vertex.uv = layer_uv(vertex.position, layer, terrain.scale);
+            }
             terrain_normals(&mut vertices, &indices, terrain.inverted);
-            let bounds = SectorBounds { location, ..sector_bounds(&vertices) };
-            light_vertices(&mut vertices, &sector_lights(lights, Vec3::from(bounds.min), Vec3::from(bounds.max)));
+            light_vertices(&mut vertices, &lights);
             let mut material = material.clone();
             if pass_index > 0 && let Some(pass) = material.passes.first_mut() {
                 pass.src = BlendFactor::SrcAlpha;
@@ -553,6 +572,22 @@ mod tests {
     #[test]
     fn sector_location_is_the_corner_plus_half_of_both_edges() {
         assert_eq!(sector_location([0.0, 0.0, 10.0], [2048.0, 0.0, 30.0], [0.0, 2048.0, 50.0]), [1024.0, 1024.0, 40.0]);
+    }
+
+    #[test]
+    fn a_layer_keeps_only_the_vertices_of_its_triangles() {
+        let corner = |x: f32| Vertex {
+            position: [x, 0.0, 0.0],
+            normal: [0.0; 3],
+            uv: [0.0; 2],
+            mask_uv: [0.0; 2],
+            color: [1.0; 4],
+        };
+        let corners: Vec<_> = (0..6).map(|x| corner(x as f32)).collect();
+        let mut indices = [4, 1, 5, 5, 1, 2];
+        let used = used_vertices(&corners, &mut indices);
+        assert_eq!(used, [corner(4.0), corner(1.0), corner(5.0), corner(2.0)]);
+        assert_eq!(indices, [0, 1, 2, 2, 1, 3]);
     }
 
     #[test]
