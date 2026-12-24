@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use killer_assets::client::find_file_by_name;
 use l2_uscript::vm::{ObjId, Value, Vm};
 
 use super::host_impl::{HostEvent, ScriptHost};
@@ -73,7 +74,8 @@ impl Runtime {
     pub fn load_packages(system: &Path) -> Result<Vm, String> {
         let mut packages = Vec::new();
         for name in SCRIPT_PACKAGES {
-            let path = system.join(format!("{name}.u"));
+            let file = format!("{name}.u");
+            let path = find_file_by_name(system, &file).unwrap_or_else(|| system.join(file));
             let raw = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
             let plain = l2_crypto::decrypt(&raw, &path).map_err(|error| format!("{}: {error}", path.display()))?;
             let script = l2_uscript::Script::parse(&plain).map_err(|error| format!("{}: {error}", path.display()))?;

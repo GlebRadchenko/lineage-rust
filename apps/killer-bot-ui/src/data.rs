@@ -1,4 +1,4 @@
-use killer_assets::client::{Client, DatTables};
+use killer_assets::client::{Client, DatTables, client_file};
 use killer_bot_core::names::Names;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ pub fn data_dir(config: &Path, env: impl Fn(&str) -> Option<String>) -> PathBuf 
 }
 
 pub fn has_tables(root: &Path) -> bool {
-    root.join("system").join("itemname-e.dat").exists() && root.join("systextures").join("icon.utx").exists()
+    client_file(root, "system", "itemname-e.dat").exists() && client_file(root, "systextures", "icon.utx").exists()
 }
 
 pub enum DataState {
@@ -287,7 +287,7 @@ impl GameData {
         let mut packages: Vec<String> = names.iter().filter_map(|name| name.split_once('.').map(|(package, _)| package.to_owned())).filter(|package| !package.is_empty()).collect();
         packages.sort_by_key(|package| package.to_lowercase());
         packages.dedup_by_key(|package| package.to_lowercase());
-        let present = |package: &str| ["systextures", "textures"].iter().any(|folder| [package.to_owned(), package.to_lowercase()].iter().any(|stem| root.join(folder).join(format!("{stem}.utx")).exists()));
+        let present = |package: &str| ["systextures", "textures"].iter().any(|folder| client_file(root, folder, &format!("{package}.utx")).exists());
         packages.into_iter().filter(|package| !present(package)).collect()
     }
 

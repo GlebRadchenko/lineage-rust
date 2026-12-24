@@ -864,7 +864,7 @@ impl App {
     }
 
     fn replay_dir(&self) -> PathBuf {
-        self.client_root.join("Replay")
+        killer_assets::client::client_folder(&self.client_root, "Replay")
     }
 
     fn run_replay_requests(&mut self, requests: Vec<crate::lobby_c4::ReplayRequest>) {
@@ -881,19 +881,14 @@ impl App {
                 }
                 ReplayRequest::Delete { path } => {
                     let file = path.rsplit('\\').next().unwrap_or(&path).to_string();
-                    let target = self.replay_dir().join(&file);
-                    let found = std::fs::read_dir(self.replay_dir())
-                        .ok()
-                        .and_then(|entries| entries.filter_map(|entry| entry.ok()).find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(&file)))
-                        .map(|entry| entry.path())
-                        .unwrap_or(target);
+                    let found = killer_assets::client::client_file(&self.client_root, "Replay", &file);
                     if let Err(e) = std::fs::remove_file(&found) {
                         log::warn!("replay {}: {e}", found.display());
                     }
                 }
                 ReplayRequest::Load { name, chat, .. } => self.play_replay(&name, chat),
                 ReplayRequest::PrivateStart { benchmark } => {
-                    log::warn!("replay privado ({}): o reprodutor de .rpd/.rcd não existe neste porte, voltando ao menu", if benchmark { "benchmark" } else { "resume" });
+                    log::warn!("private replay ({}): there is no .rpd/.rcd player yet, back to the menu", if benchmark { "benchmark" } else { "resume" });
                     if let Some(c4) = self.lobby_c4.as_mut() {
                         c4.replay_state = killer_world::replay_private::STATE_MENU;
                     }
@@ -1860,7 +1855,7 @@ impl App {
     }
 
     fn save_option_edits(&mut self, edits: Vec<crate::ui_option_config::ConfigEdit>) {
-        let path = self.client_root.join("system").join(OPTION_INI);
+        let path = option_ini_path(&self.client_root);
         match crate::ui_option_config::save(&path, &edits) {
             Ok(saved) => {
                 if let Some(ui) = &mut self.game_ui {
@@ -1870,14 +1865,14 @@ impl App {
                         crate::ui_options::synchronize_name_options(&mut view.display, &ui.options);
                     }
                 }
-                log::info!("opções gravadas em {}", path.display());
+                log::info!("options written to {}", path.display());
             }
-            Err(e) => log::warn!("opções: falha ao gravar {}: {e}", path.display()),
+            Err(e) => log::warn!("options: failed to write {}: {e}", path.display()),
         }
     }
 
     fn save_windows_info(&mut self) {
-        let path = self.client_root.join("system").join("WindowsInfo.ini");
+        let path = killer_assets::client::client_file(&self.client_root, "system", "WindowsInfo.ini");
         if let Some(stage) = &self.stage
             && !cfg!(any(target_os = "ios", target_os = "android"))
         {
@@ -1885,18 +1880,18 @@ impl App {
             let (section, key) = (killer_ui::ini::SCREEN_SECTION, killer_ui::ini::MAXIMIZED_KEY);
             let edit = crate::ui_option_config::ConfigEdit::new(section, key, maximized);
             if let Err(e) = crate::ui_option_config::save_or_create(&path, &[edit]) {
-                log::warn!("WindowsInfo.ini: falha ao gravar o estado da janela em {}: {e}", path.display());
+                log::warn!("WindowsInfo.ini: failed to write the window state to {}: {e}", path.display());
             }
         }
         let Some(ui) = &self.game_ui else { return };
         match crate::ui_windows_info::save(&path, ui) {
-            Ok(()) => log::info!("posições e larguras gravadas em {}", path.display()),
-            Err(e) => log::warn!("WindowsInfo.ini: falha ao gravar {}: {e}", path.display()),
+            Ok(()) => log::info!("positions and widths written to {}", path.display()),
+            Err(e) => log::warn!("WindowsInfo.ini: failed to write {}: {e}", path.display()),
         }
         if ui.shortcut.can_expand {
             let path = option_ini_path(&self.client_root);
             if let Err(e) = crate::ui_option_config::save_or_create(&path, &crate::ui2d::shortcut_rows_edits(ui.shortcut.extra_rows)) {
-                log::warn!("Option.ini: falha ao gravar as fileiras de atalhos em {}: {e}", path.display());
+                log::warn!("Option.ini: failed to write the shortcut rows to {}: {e}", path.display());
             }
         }
     }
@@ -3424,7 +3419,7 @@ impl App {
                 }
                 UiCommand::CrestFile { kind, path } => {
                     let wanted = Path::new(&path);
-                    let full = if wanted.is_absolute() { wanted.to_path_buf() } else { self.client_root.join("system").join(wanted) };
+                    let full = if wanted.is_absolute() { wanted.to_path_buf() } else { killer_assets::client::client_folder(&self.client_root, "system").join(wanted) };
                     let bytes = std::fs::read(&full).ok();
                     if let Some(ui) = &mut self.game_ui {
                         ui.keys.crest_file(kind, bytes.as_deref());
@@ -3490,7 +3485,7 @@ impl App {
                         .and_then(|client| client.read_help_text(&path).map_err(|e| e.to_string()));
                     match text {
                         Ok(text) => if let Some(ui) = &mut self.game_ui { { let tables = self.tables.clone(); ui.keys.petition.begin.set_page_with(&text, &ui.small, &|marker, id| ui2d::html_marker(tables.as_deref(), marker, id)); } },
-                        Err(error) => log::warn!("petição: {path}: {error}"),
+                        Err(error) => log::warn!("petition: {path}: {error}"),
                     }
                 }
                 UiCommand::Log(message) => log::info!("{message}"),
@@ -3871,9 +3866,9 @@ impl App {
             ui.ingest_chat(&self.chat);
             if let Some(stamp) = capture_stamp()
                 && let Some((name, bytes)) = ui.tick_text_capture(stamp)
-                && let Err(error) = killer_platform::fs::write(self.client_root.join("system").join(&name), bytes)
+                && let Err(error) = killer_platform::fs::write(killer_assets::client::client_file(&self.client_root, "system", &name), bytes)
             {
-                log::warn!("captura de texto: falha ao gravar {name}: {error}");
+                log::warn!("text capture: failed to write {name}: {error}");
             }
             ui.sync_windows(&self.world, self.tables.as_deref(), Instant::now());
             let wanted = ui.take_zone_texture_requests();
@@ -4152,9 +4147,9 @@ impl App {
                     }
                     let ping_edits = c4.take_ping_edits();
                     if !ping_edits.is_empty() {
-                        let path = self.client_root.join("system").join("s_info.ini");
+                        let path = killer_assets::client::client_file(&self.client_root, "system", "s_info.ini");
                         if let Err(e) = crate::ui_option_config::save_or_create(&path, &ping_edits) {
-                            log::warn!("s_info.ini: falha ao gravar {}: {e}", path.display());
+                            log::warn!("s_info.ini: failed to write {}: {e}", path.display());
                         }
                     }
                     let requests = c4.take_ping_requests();
@@ -4685,8 +4680,7 @@ fn open_uploader<'a>(uploader: &'a mut Option<Client>, root: &Path) -> std::io::
 }
 
 fn option_ini_path(root: &Path) -> PathBuf {
-    let system = root.join("system");
-    killer_assets::client::find_file_by_name(&system, OPTION_INI).unwrap_or_else(|| system.join(OPTION_INI))
+    killer_assets::client::client_file(root, "system", OPTION_INI)
 }
 
 fn tile_center(tile: &str) -> Option<(f32, f32)> {
@@ -5125,7 +5119,7 @@ mod tests {
         std::fs::create_dir_all(root.join("system")).unwrap();
         assert_eq!(option_ini_path(&root).file_name().unwrap(), "option.ini");
         std::fs::write(root.join("system/Option.INI"), b"[Video]\n").unwrap();
-        assert_eq!(option_ini_path(&root).file_name().unwrap(), "Option.INI");
+        assert_eq!(std::fs::read(option_ini_path(&root)).unwrap(), b"[Video]\n");
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -22,6 +22,7 @@ use state::{SourceGain, channel_gain, native_clamp, nonspatial_priority, update_
 use std::io::Cursor;
 use std::path::Path;
 
+use killer_assets::client::client_file;
 use killer_ui::option_audio::AudioChannel;
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
 
@@ -368,7 +369,7 @@ impl AudioDevice {
             return Ok(0);
         }
         let path =
-            client_root.join(if request.voice != 0 { "Voice" } else { "Music" }).join(format!("{}.ogg", request.name));
+            client_file(client_root, if request.voice != 0 { "Voice" } else { "Music" }, &format!("{}.ogg", request.name));
         let input = std::io::BufReader::new(ogg::ClientOggReader::new(std::fs::File::open(path)?)?);
         let source: Box<dyn Source<Item = f32> + Send> =
             if request.looping != 0 { Box::new(Decoder::new_looped(input)?) } else { Box::new(Decoder::new(input)?) };
@@ -399,7 +400,7 @@ impl AudioDevice {
         if self.live_volumes().ogg_voice <= 0.0 || file_name.is_empty() {
             return Ok(0);
         }
-        let path = client_root.join("Voice").join(format!("{file_name}.ogg"));
+        let path = client_file(client_root, "Voice", &format!("{file_name}.ogg"));
         let input = std::io::BufReader::new(ogg::ClientOggReader::new(std::fs::File::open(path)?)?);
         let source: Box<dyn Source<Item = f32> + Send> = Box::new(Decoder::new(input)?);
         let flags = OGG_VOICE_FLAGS;

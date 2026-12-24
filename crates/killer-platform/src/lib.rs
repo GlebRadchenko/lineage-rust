@@ -20,6 +20,13 @@ pub use std::fs;
 #[cfg(target_arch = "wasm32")]
 pub mod fs;
 
+pub fn exists(path: &std::path::Path) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    { path.exists() }
+    #[cfg(target_arch = "wasm32")]
+    { fs::exists(path) }
+}
+
 pub fn is_dir(path: &std::path::Path) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     { path.is_dir() }

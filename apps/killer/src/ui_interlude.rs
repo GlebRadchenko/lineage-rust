@@ -58,7 +58,7 @@ const NATIVE_TEXTURES: [&str; 10] = [
 ];
 
 fn own_sysstrings(client: &Client) -> HashMap<u32, String> {
-    let path = client.root().join("system").join(SYSSTRING_FILE);
+    let path = killer_assets::client::client_file(client.root(), "system", SYSSTRING_FILE);
     let Ok(raw) = std::fs::read(&path) else { return HashMap::new() };
     let Ok(body) = l2_crypto::decrypt(&raw, &path) else { return HashMap::new() };
     l2_dat::sysstring::read(&body).map(|rows| rows.into_iter().map(|row| (row.id, row.text)).collect()).unwrap_or_default()
@@ -79,7 +79,7 @@ fn font_package(client: &mut Client, bank: &mut TextureBank, probe: &str) -> &'s
 }
 
 fn own_town_maps(client: &Client, font_package: &str) -> HashMap<u32, TownMap> {
-    let path = client.root().join("system").join(ZONE_FILE);
+    let path = killer_assets::client::client_file(client.root(), "system", ZONE_FILE);
     let Ok(raw) = std::fs::read(&path) else { return HashMap::new() };
     let Ok(body) = l2_crypto::decrypt(&raw, &path) else { return HashMap::new() };
     l2_dat::zonename::read_interlude(&body)
@@ -198,7 +198,7 @@ pub enum Script {
 
 impl Script {
     pub fn detect(client: &Client) -> Script {
-        let path = client.root().join("system").join(SCRIPT_FILE);
+        let path = killer_assets::client::client_file(client.root(), "system", SCRIPT_FILE);
         match std::fs::read(&path).ok().and_then(|raw| l2_crypto::detect(&raw).ok()) {
             Some(l2_crypto::Scheme::FfEdFaCe) => Script::Silent,
             _ => Script::Stock,
@@ -324,9 +324,9 @@ pub fn register_system_packages(client: &mut Client, textures: &[String]) {
         if client.catalog().package_status(package) != l2_catalog::PackageStatus::Missing {
             continue;
         }
-        let path = client.root().join("system").join(format!("{package}.u"));
+        let path = killer_assets::client::client_file(client.root(), "system", &format!("{package}.u"));
         if path.is_file() {
-            log::info!("interface.xdat: pacote {package} registrado de system/{package}.u");
+            log::info!("interface.xdat: package {package} registered from system/{package}.u");
             client.catalog().register_package(package, &path);
         }
     }
@@ -386,7 +386,7 @@ impl InterludeUi {
             Script::Stock => None,
         };
         let sysstrings = own_sysstrings(client);
-        let mut runtime = match crate::interlude_script::runtime::Runtime::load_packages(&client.root().join("system")) {
+        let mut runtime = match crate::interlude_script::runtime::Runtime::load_packages(&killer_assets::client::client_folder(client.root(), "system")) {
             Ok(vm) => {
                 let scripted: Vec<(String, String)> = xdat
                     .windows
@@ -395,14 +395,14 @@ impl InterludeUi {
                     .map(|window| (window.base.name.clone(), window.script.clone()))
                     .collect();
                 let runtime = crate::interlude_script::runtime::Runtime::from_vm(vm, &scripted);
-                log::info!("interface.u: {} scripts instanciados pelo interpretador ({} erros)", scripted.len() - runtime.errors.len(), runtime.errors.len());
+                log::info!("interface.u: {} scripts instantiated by the interpreter ({} errors)", scripted.len() - runtime.errors.len(), runtime.errors.len());
                 for error in &runtime.errors {
                     log::warn!("interface.u: {error}");
                 }
                 runtime
             }
             Err(error) => {
-                log::warn!("interface.u: interpretador indisponível ({error}); usando os scripts portados à mão");
+                log::warn!("interface.u: the interpreter is not available ({error}); using the scripts ported by hand");
                 crate::interlude_script::runtime::Runtime::standard()
             }
         };
@@ -430,9 +430,9 @@ impl InterludeUi {
         let town_probe = own_town_maps(client, FONT_PACKAGE).values().next().map(|town| town.texture.trim_start_matches("L2Font.").to_string());
         let town_package = town_probe.map_or(FONT_PACKAGE, |probe| font_package(client, bank, &probe));
         let town_maps = own_town_maps(client, town_package);
-        log::info!("interface: mapa-múndi em {world_map_package}, mapas de cidade em {town_package}");
+        log::info!("interface: world map in {world_map_package}, town maps in {town_package}");
         let font_package = world_map_package;
-        log::info!("interface: {} sysstrings do próprio cliente", sysstrings.len());
+        log::info!("interface: {} sysstrings of the client itself", sysstrings.len());
         let mut positions = Vec::new();
         let mut layouts = Vec::new();
         let mut missing = Vec::new();
@@ -453,11 +453,11 @@ impl InterludeUi {
             .chain(nested.iter().map(|(id, window)| (*id, Some(*window), window.base.name.as_str())));
         for (id, window, name) in windows {
             let Some(window) = window else {
-                log::warn!("interface.xdat: sem a janela {name}");
+                log::warn!("interface.xdat: no window {name}");
                 continue;
             };
             if window.base.size.as_ref().is_none_or(|size| size.width <= 0 || size.height <= 0) {
-                log::info!("interface.xdat: {name} sem tamanho fixo; fica com a janela C4");
+                log::info!("interface.xdat: {name} has no fixed size; the C4 window stays");
                 continue;
             }
             let textures = textures_of(window);
@@ -465,7 +465,7 @@ impl InterludeUi {
             for file in textures {
                 bank.texture(client.catalog(), &file);
                 if bank.texture_available(&file) == Some(false) {
-                    log::warn!("interface.xdat: {name} usa a textura {file}, que não existe neste cliente");
+                    log::warn!("interface.xdat: {name} uses the texture {file}, which this client does not have");
                     missing.push(file);
                 }
             }
