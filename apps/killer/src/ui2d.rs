@@ -2610,7 +2610,9 @@ impl GameUi {
             ScriptRequest::SetCastleSiegeTime { castle_id, time_id } => NetCommand::SetCastleSiegeTime { castle_id, time: time_id },
             ScriptRequest::ClanLeave { .. } => NetCommand::WithdrawPledge,
             ScriptRequest::ClanExpelMember { name, .. } => NetCommand::OustPledgeMember { name },
-            ScriptRequest::ClanAskJoin { id, .. } => NetCommand::JoinPledge { object_id: id },
+            ScriptRequest::ClanAskJoin { id, clan_type } => {
+                NetCommand::JoinPledge { object_id: id, pledge_type: clan_type }
+            }
             ScriptRequest::ClanChangeNickName { name, nick_name } => NetCommand::GiveNickName { target: name, title: nick_name },
             ScriptRequest::SellItems { merchant, items } => NetCommand::SellItems {
                 list_id: merchant,
@@ -2621,7 +2623,22 @@ impl GameUi {
                 orders: items.into_iter().map(|(object_id, item_id, count)| l2_net::game::ItemOrder { object_id, item_id, count }).collect(),
             },
             ScriptRequest::ProcureCropList { crops } => NetCommand::ProcureCropList {
-                orders: crops.into_iter().map(|(object_id, crop_id, manor_id)| l2_net::game::CropProcure { object_id, crop_id, manor_id, count: 0 }).collect(),
+                orders: crops
+                    .into_iter()
+                    .map(|[object_id, crop_id, manor_id, count]| {
+                        l2_net::game::CropProcure { object_id, crop_id, manor_id, count }
+                    })
+                    .collect(),
+            },
+            ScriptRequest::SetSeed { manor_id, seeds } => NetCommand::SetSeed { manor_id, seeds },
+            ScriptRequest::SetCrop { manor_id, crops } => NetCommand::SetCrop {
+                manor_id,
+                crops: crops
+                    .into_iter()
+                    .map(|[crop_id, amount, price, reward]| {
+                        l2_net::game::CropSetting { crop_id, amount, price, reward: reward.clamp(0, 255) as u8 }
+                    })
+                    .collect(),
             },
             ScriptRequest::ChatLine { message, .. } => {
                 self.keys.push_command(UiCommand::ScriptChat(message));

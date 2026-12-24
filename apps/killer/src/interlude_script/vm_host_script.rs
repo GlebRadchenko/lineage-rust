@@ -28,24 +28,17 @@ pub const CONSOLE_SOUNDS: [&str; 19] = [
 
 pub const EVENT_SET_CHAT_STRING: i32 = 0x230;
 
-fn counted_pairs(param: &str, count_name: &str, first: &str, second: &str) -> Vec<(i32, i32)> {
+fn counted<const N: usize>(param: &str, count_name: &str, names: [&str; N]) -> Vec<[i32; N]> {
     let count = parse_int(param, count_name).unwrap_or(0).max(0);
-    (0..count)
-        .map(|i| (parse_int(param, &format!("{first}{i}")).unwrap_or(0), parse_int(param, &format!("{second}{i}")).unwrap_or(0)))
-        .collect()
+    (0..count).map(|i| names.map(|name| parse_int(param, &format!("{name}{i}")).unwrap_or(0))).collect()
+}
+
+fn counted_pairs(param: &str, count_name: &str, first: &str, second: &str) -> Vec<(i32, i32)> {
+    counted(param, count_name, [first, second]).into_iter().map(Into::into).collect()
 }
 
 fn counted_triples(param: &str, count_name: &str, first: &str, second: &str, third: &str) -> Vec<(i32, i32, i32)> {
-    let count = parse_int(param, count_name).unwrap_or(0).max(0);
-    (0..count)
-        .map(|i| {
-            (
-                parse_int(param, &format!("{first}{i}")).unwrap_or(0),
-                parse_int(param, &format!("{second}{i}")).unwrap_or(0),
-                parse_int(param, &format!("{third}{i}")).unwrap_or(0),
-            )
-        })
-        .collect()
+    counted(param, count_name, [first, second, third]).into_iter().map(Into::into).collect()
 }
 
 impl ScriptHost {
@@ -297,7 +290,7 @@ impl ScriptHost {
             ("RecipeAPI", "RequestRecipeShopMessageSet") => self.request(ScriptRequest::RecipeShopMessageSet { message: text(0) }),
             ("RecipeAPI", "RequestRecipeShopListSet") => {
                 let param = text(0);
-                self.request(ScriptRequest::RecipeShopListSet { items: counted_pairs(&param, "num", "ServerID_", "Price_") })
+                self.request(ScriptRequest::RecipeShopListSet { items: counted_pairs(&param, "Max", "ServerID_", "Price_") })
             }
             ("RecipeAPI", "RequestRecipeShopManageQuit") => self.request(ScriptRequest::RecipeShopManageQuit),
             ("RefineryAPI", "RequestRefine") => self.request(ScriptRequest::Refine {
@@ -347,16 +340,19 @@ impl ScriptHost {
             ("UIScript", "RequestSetSeed") => {
                 let param = text(0);
                 let manor_id = parse_int(&param, "ManorID").unwrap_or(0);
-                self.request(ScriptRequest::SetSeed { manor_id, seeds: counted_pairs(&param, "SeedCnt", "SeedID", "TomorrowSalesVolume") })
+                let seeds = counted_triples(&param, "SeedCnt", "SeedID", "TomorrowSalesVolume", "TomorrowPrice");
+                self.request(ScriptRequest::SetSeed { manor_id, seeds })
             }
             ("UIScript", "RequestSetCrop") => {
                 let param = text(0);
                 let manor_id = parse_int(&param, "ManorID").unwrap_or(0);
-                self.request(ScriptRequest::SetCrop { manor_id, crops: counted_pairs(&param, "CropCnt", "CropID", "BuyCnt") })
+                let crops = counted(&param, "CropCnt", ["CropID", "BuyCnt", "Price", "ProcureType"]);
+                self.request(ScriptRequest::SetCrop { manor_id, crops })
             }
             ("UIScript", "RequestProcureCropList") => {
                 let param = text(0);
-                self.request(ScriptRequest::ProcureCropList { crops: counted_triples(&param, "CropCnt", "CropServerID", "CropID", "ManorID") })
+                let crops = counted(&param, "CropCnt", ["CropServerID", "CropID", "ManorID", "SellCount"]);
+                self.request(ScriptRequest::ProcureCropList { crops })
             }
             ("ActionAPI", "RequestActionList") => self.request(ScriptRequest::ActionList { kind: 0 }),
             ("ActionAPI", "RequestPetActionList") => self.request(ScriptRequest::ActionList { kind: 1 }),
@@ -427,6 +423,28 @@ mod tests {
                 &ScriptRequest::BuyItems { merchant: 9, items: vec![(1835, 20)] },
                 &ScriptRequest::WarehouseWithdraw { items: vec![(268, 2)] },
                 &ScriptRequest::MultiSellChoose { shop_id: 5, item_id: 12, item_count: 1, refinery_op1: 0 },
+            ]
+        );
+    }
+
+    #[test]
+    fn list_requests_keep_every_field_the_script_adds() {
+        let mut host = host();
+        let recipes = "Max=2 ServerID_0=31 Price_0=700 ServerID_1=32 Price_1=800 ";
+        host.call_native("RecipeAPI", "RequestRecipeShopListSet", None, &mut [Value::Str(recipes.into())]).unwrap();
+        let seeds = "ManorID=3 SeedCnt=1 SeedID0=5016 TomorrowSalesVolume0=40 TomorrowPrice0=90 ";
+        host.call_native("UIScript", "RequestSetSeed", None, &mut [Value::Str(seeds.into())]).unwrap();
+        let crops = "ManorID=3 CropCnt=1 CropID0=5073 BuyCnt0=50 Price0=120 ProcureType0=2 ";
+        host.call_native("UIScript", "RequestSetCrop", None, &mut [Value::Str(crops.into())]).unwrap();
+        let sold = "CropCnt=1 CropServerID0=70 CropID0=5073 ManorID0=3 SellCount0=12 ";
+        host.call_native("UIScript", "RequestProcureCropList", None, &mut [Value::Str(sold.into())]).unwrap();
+        assert_eq!(
+            requests(&host),
+            [
+                &ScriptRequest::RecipeShopListSet { items: vec![(31, 700), (32, 800)] },
+                &ScriptRequest::SetSeed { manor_id: 3, seeds: vec![(5016, 40, 90)] },
+                &ScriptRequest::SetCrop { manor_id: 3, crops: vec![[5073, 50, 120, 2]] },
+                &ScriptRequest::ProcureCropList { crops: vec![[70, 5073, 3, 12]] },
             ]
         );
     }

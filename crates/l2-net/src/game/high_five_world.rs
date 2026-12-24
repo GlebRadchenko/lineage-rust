@@ -1693,11 +1693,11 @@ pub fn request_oust_party_member(name: &str) -> Vec<u8> {
     w.into_bytes()
 }
 
-pub fn request_join_pledge(object_id: i32) -> Vec<u8> {
+pub fn request_join_pledge(object_id: i32, pledge_type: i32) -> Vec<u8> {
     let mut w = Writer::new();
     w.write_c(OP_REQUEST_JOIN_PLEDGE);
     w.write_d(object_id);
-    w.write_d(0);
+    w.write_d(pledge_type);
     w.into_bytes()
 }
 
@@ -3627,7 +3627,7 @@ mod tests {
         assert_eq!(request_trade_done(true), ds(0x1c, &[1]));
         assert_eq!(request_withdrawal_party(), [0x44]);
         assert_eq!(request_oust_party_member("a")[0], 0x45);
-        assert_eq!(request_join_pledge(9), ds(0x26, &[9, 0]));
+        assert_eq!(request_join_pledge(9, 0), ds(0x26, &[9, 0]));
         assert_eq!(request_answer_join_pledge(true), ds(0x27, &[1]));
         assert_eq!(request_withdrawal_pledge(), [0x28]);
         assert_eq!(request_oust_pledge_member("a")[0], 0x29);

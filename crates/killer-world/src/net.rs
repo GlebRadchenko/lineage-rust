@@ -138,7 +138,8 @@ pub enum NetCommand {
     TradeDone { confirm: bool },
     SellItems { list_id: i32, orders: Vec<ItemOrder> },
     BuyItems { list_id: i32, orders: Vec<(i32, i32)> },
-    JoinPledge { object_id: i32 },
+    /// `pledge_type` is 0 for the clan itself, else its academy or one of its orders. C4 has only the clan.
+    JoinPledge { object_id: i32, pledge_type: i32 },
     WithdrawPledge,
     OustPledgeMember { name: String },
     WarehouseDeposit { orders: Vec<(i32, i32)> },
@@ -283,6 +284,19 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
             NetCommand::MultiPartyChannelMembers { leader_id } => {
                 return Some(l2_net::game::interlude::request_ex_mpcc_show_party_members_info(*leader_id));
             }
+            NetCommand::JoinPledge { object_id, pledge_type } => {
+                return Some(l2_net::game::interlude::request_join_pledge(*object_id, *pledge_type));
+            }
+            // L2J Mobius has no handler for the older 0xc3, which names the manor once for all crops.
+            NetCommand::ProcureCrop { manor_id, orders } => {
+                let crop = |order: &ItemOrder| CropProcure {
+                    object_id: order.object_id,
+                    crop_id: order.item_id,
+                    manor_id: *manor_id,
+                    count: order.count,
+                };
+                return Some(request_procure_crop_list(&orders.iter().map(crop).collect::<Vec<_>>()));
+            }
             NetCommand::JoinPartyRoom { room_id } => {
                 return Some(l2_net::game::interlude::request_join_party_room(*room_id, 0));
             }
@@ -356,7 +370,7 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
         NetCommand::AnswerJoinParty { accept } => Some(hw::request_answer_join_party(*accept)),
         NetCommand::WithdrawParty => Some(hw::request_withdrawal_party()),
         NetCommand::OustPartyMember { name } => Some(hw::request_oust_party_member(name)),
-        NetCommand::JoinPledge { object_id } => Some(hw::request_join_pledge(*object_id)),
+        NetCommand::JoinPledge { object_id, pledge_type } => Some(hw::request_join_pledge(*object_id, *pledge_type)),
         NetCommand::AnswerJoinPledge { accept } => Some(hw::request_answer_join_pledge(*accept)),
         NetCommand::WithdrawPledge => Some(hw::request_withdrawal_pledge()),
         NetCommand::OustPledgeMember { name } => Some(hw::request_oust_pledge_member(name)),
@@ -573,7 +587,7 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         NetCommand::TradeDone { confirm } => Some(request_trade_done(*confirm)),
         NetCommand::SellItems { list_id, orders } => Some(request_sell_item(*list_id, orders)),
         NetCommand::BuyItems { list_id, orders } => Some(request_buy_item(*list_id, orders)),
-        NetCommand::JoinPledge { object_id } => Some(request_join_pledge(*object_id)),
+        NetCommand::JoinPledge { object_id, .. } => Some(request_join_pledge(*object_id)),
         NetCommand::WithdrawPledge => Some(request_withdrawal_pledge()),
         NetCommand::OustPledgeMember { name } => Some(request_oust_pledge_member(name)),
         NetCommand::WarehouseDeposit { orders } => Some(send_warehouse_deposit_list(orders)),
@@ -1346,7 +1360,7 @@ mod tests {
             encode(&NetCommand::BuyItems { list_id: 9, orders: vec![(57, 1)] }),
             Some(request_buy_item(9, &[(57, 1)]))
         );
-        assert_eq!(encode(&NetCommand::JoinPledge { object_id: 7 }), Some(request_join_pledge(7)));
+        assert_eq!(encode(&NetCommand::JoinPledge { object_id: 7, pledge_type: 0 }), Some(request_join_pledge(7)));
         assert_eq!(encode(&NetCommand::WithdrawPledge), Some(request_withdrawal_pledge()));
         assert_eq!(encode(&NetCommand::OustPledgeMember { name: "L".into() }), Some(request_oust_pledge_member("L")));
         assert_eq!(
@@ -1498,6 +1512,14 @@ mod tests {
         assert_eq!(encode(&NetCommand::JoinPartyRoom { room_id: 1 }), Some(request_join_party_room(1, 0)));
         let interlude = encode_for(l2_dat::Chronicle::Interlude, &NetCommand::JoinPartyRoomAt { room_id: 1, location: 4 });
         assert_eq!(interlude, Some(vec![0x71, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        let academy = encode_for(l2_dat::Chronicle::Interlude, &NetCommand::JoinPledge { object_id: 7, pledge_type: -1 });
+        assert_eq!(academy, Some(vec![0x24, 7, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]));
+        let orders = vec![ItemOrder { object_id: 70, item_id: 5073, count: 12 }];
+        let crop = CropProcure { object_id: 70, crop_id: 5073, manor_id: 3, count: 12 };
+        assert_eq!(
+            encode_for(l2_dat::Chronicle::Interlude, &NetCommand::ProcureCrop { manor_id: 3, orders }),
+            Some(request_procure_crop_list(&[crop]))
+        );
     }
 
     #[test]

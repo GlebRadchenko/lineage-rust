@@ -4143,7 +4143,7 @@ impl KeyWindows {
     fn pledge_action(&mut self, button: PledgeButton, world: &World, desktop: &mut Desktop) {
         match button {
             PledgeButton::Invite => match player_target(world) {
-                Some(target) => self.send(NetCommand::JoinPledge { object_id: target.object_id }),
+                Some(target) => self.send(NetCommand::JoinPledge { object_id: target.object_id, pledge_type: 0 }),
                 None => self.pending.push(UiCommand::SystemMessage(INVITE_NEEDS_TARGET_SYSMSG)),
             },
             PledgeButton::Title => match player_target(world) {
@@ -8379,7 +8379,7 @@ mod tests {
         world.target = Some(9);
         assert!(keys.mouse_down(WindowId::MAIN, ix, iy, &mut desktop));
         keys.mouse_up(Some((WindowId::MAIN, ix, iy)), &mut desktop, &mut bar, &world);
-        assert_eq!(keys.take_commands(), vec![UiCommand::Net(NetCommand::JoinPledge { object_id: 9 })]);
+        assert_eq!(keys.take_commands(), vec![UiCommand::Net(NetCommand::JoinPledge { object_id: 9, pledge_type: 0 })]);
         let (dx, dy) = page(button_rect(3));
         assert!(keys.mouse_down(WindowId::MAIN, dx, dy, &mut desktop));
         keys.mouse_up(Some((WindowId::MAIN, dx, dy)), &mut desktop, &mut bar, &world);

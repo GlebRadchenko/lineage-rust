@@ -563,6 +563,13 @@ pub fn read_ex_mpcc_show_party_member_info(body: &[u8]) -> Result<Vec<MultiParty
         .collect()
 }
 
+/// C4 has no kind of pledge.
+pub fn request_join_pledge(object_id: i32, pledge_type: i32) -> Vec<u8> {
+    let mut body = c4::request_join_pledge(object_id);
+    body.extend_from_slice(&pledge_type.to_le_bytes());
+    body
+}
+
 /// Interlude sends two ints more than C4; both are 0 when a room is picked from the list.
 pub fn request_join_party_room(room_id: i32, location: i32) -> Vec<u8> {
     let mut body = c4::request_join_party_room(room_id, location);

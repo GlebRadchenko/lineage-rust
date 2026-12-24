@@ -379,7 +379,7 @@ impl BotSession {
                 if self.world().entity(object_id).is_none() {
                     return Err(Refusal::NoTarget);
                 }
-                NetCommand::JoinPledge { object_id }
+                NetCommand::JoinPledge { object_id, pledge_type: 0 }
             }
             UserCommand::FriendInvite(name) => NetCommand::FriendInvite { name },
             UserCommand::FriendList => NetCommand::FriendList,
@@ -850,7 +850,7 @@ mod tests {
                 NetCommand::OustPartyMember { name: "Tank".into() },
                 NetCommand::ChangePartyLeader { name: "Tank".into() },
                 NetCommand::DismissParty,
-                NetCommand::JoinPledge { object_id: 9 },
+                NetCommand::JoinPledge { object_id: 9, pledge_type: 0 },
                 NetCommand::FriendInvite { name: "Tank".into() },
                 NetCommand::FriendList,
                 NetCommand::FriendDel { name: "Tank".into() },
