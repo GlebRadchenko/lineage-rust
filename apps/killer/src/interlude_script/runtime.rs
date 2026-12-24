@@ -255,10 +255,9 @@ mod tests {
     use crate::interlude_script::UserInfo;
 
     fn packages_dir() -> Option<std::path::PathBuf> {
-        let dir = std::env::var_os("KILLER_USCRIPT_DIR")
+        std::env::var_os("KILLER_USCRIPT_DIR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("/private/tmp/claude-501/-Users-wender-projetos-lineage2-killer-web/e7251fea-f786-4501-b8bd-6aa35ac88ddc/scratchpad/u"));
-        dir.join("interface.u").is_file().then_some(dir)
+            .filter(|dir| dir.join("interface.u").is_file())
     }
 
     #[test]

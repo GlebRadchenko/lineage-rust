@@ -2,11 +2,8 @@ use l2_uscript::natives::ScriptResolver;
 use l2_uscript::{Expr, Kind, Natives, ObjectRef, Script};
 use std::path::PathBuf;
 
-const SCRATCH: &str = "/private/tmp/claude-501/-Users-wender-projetos-lineage2-killer-web/e7251fea-f786-4501-b8bd-6aa35ac88ddc/scratchpad/u";
-
 fn package_dir() -> Option<PathBuf> {
-    let candidates = [std::env::var("KILLER_USCRIPT_DIR").ok(), Some(SCRATCH.to_string())];
-    candidates.into_iter().flatten().map(PathBuf::from).find(|dir| dir.join("interface.u").is_file())
+    std::env::var_os("KILLER_USCRIPT_DIR").map(PathBuf::from).filter(|dir| dir.join("interface.u").is_file())
 }
 
 fn load(name: &str) -> Option<Script> {
@@ -29,6 +26,7 @@ fn script_errors(script: &Script) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn every_script_object_consumes_exactly_its_serial_size() {
     let Some(dir) = package_dir() else { return };
     for name in ["Core.u", "Engine.u", "NWindow.u", "interface.u"] {
@@ -42,6 +40,7 @@ fn every_script_object_consumes_exactly_its_serial_size() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn status_wnd_on_load_registers_the_eight_events_in_order() {
     let Some(script) = load("interface.u") else { return };
     let class = script.class("StatusWnd").expect("StatusWnd");
@@ -70,6 +69,7 @@ fn status_wnd_on_load_registers_the_eight_events_in_order() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn status_wnd_sets_the_user_name_with_type_zero_and_align_one() {
     let Some(script) = load("interface.u") else { return };
     let class = script.class("StatusWnd").expect("StatusWnd");
@@ -101,6 +101,7 @@ fn status_wnd_sets_the_user_name_with_type_zero_and_align_one() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn chat_wnd_has_the_functions_of_the_shipped_script() {
     let Some(script) = load("interface.u") else { return };
     let class = script.class("ChatWnd").expect("ChatWnd");
@@ -122,6 +123,7 @@ fn chat_wnd_has_the_functions_of_the_shipped_script() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn core_natives_carry_the_unrealscript_operators_by_index() {
     let Some(core) = load("Core.u") else { return };
     let mut natives = Natives::default();
@@ -150,6 +152,7 @@ fn core_natives_carry_the_unrealscript_operators_by_index() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn pretty_printing_resolves_natives_and_objects() {
     let (Some(core), Some(script)) = (load("Core.u"), load("interface.u")) else { return };
     let mut natives = Natives::default();

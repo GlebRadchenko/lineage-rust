@@ -3,12 +3,10 @@ use l2_uscript::{Kind, ObjectRef, Script};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-const SCRATCH: &str = "/private/tmp/claude-501/-Users-wender-projetos-lineage2-killer-web/e7251fea-f786-4501-b8bd-6aa35ac88ddc/scratchpad/u";
 const PARAM_DELIMITER: char = '\u{7f}';
 
 fn package_dir() -> Option<PathBuf> {
-    let candidates = [std::env::var("KILLER_USCRIPT_DIR").ok(), Some(SCRATCH.to_string())];
-    candidates.into_iter().flatten().map(PathBuf::from).find(|dir| dir.join("interface.u").is_file())
+    std::env::var_os("KILLER_USCRIPT_DIR").map(PathBuf::from).filter(|dir| dir.join("interface.u").is_file())
 }
 
 fn load_vm() -> Option<Vm> {
@@ -145,6 +143,7 @@ fn arg_ints(call: &Call) -> Vec<i32> {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn status_wnd_on_load_registers_the_eight_events_in_order() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();
@@ -157,6 +156,7 @@ fn status_wnd_on_load_registers_the_eight_events_in_order() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn chat_wnd_on_load_registers_events_takes_handles_and_places_the_scroll_bars() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();
@@ -186,6 +186,7 @@ fn chat_wnd_on_load_registers_events_takes_handles_and_places_the_scroll_bars() 
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn chat_message_540_is_parsed_and_added_to_the_windows_whose_filter_accepts_it() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();
@@ -224,6 +225,7 @@ fn chat_message_540_is_parsed_and_added_to_the_windows_whose_filter_accepts_it()
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn status_wnd_events_parse_the_server_values_and_drive_the_bars() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();
@@ -250,6 +252,7 @@ fn status_wnd_events_parse_the_server_values_and_drive_the_bars() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn inventory_wnd_loads_and_reacts_to_its_events_without_vm_errors() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();
@@ -266,6 +269,7 @@ fn inventory_wnd_loads_and_reacts_to_its_events_without_vm_errors() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn every_parameterless_function_of_every_interface_class_runs() {
     let Some(mut vm) = load_vm() else { return };
     assert!(vm.default_errors.is_empty(), "{:?}", &vm.default_errors[..vm.default_errors.len().min(10)]);
@@ -334,6 +338,7 @@ fn every_parameterless_function_of_every_interface_class_runs() {
 }
 
 #[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn survey_of_natives_used_by_the_interface_package() {
     let Some(vm) = load_vm() else { return };
     let interface = vm.packages.iter().position(|p| p.name == "interface").expect("interface");
