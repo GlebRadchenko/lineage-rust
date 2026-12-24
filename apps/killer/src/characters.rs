@@ -2495,13 +2495,11 @@ pub fn instances_drawn(
             continue;
         };
         if me_id != Some(entity.object_id) && !drawn.contains(&entity.object_id) {
+            entity.anim.settle();
             continue;
         }
         let npc = npc_record(tables, &entity.kind);
         let set = anim_section(&entity.kind, npc.map(|n| n.class.as_str())).and_then(|s| tables.anim_names.get(&s));
-        if !visible(entity.position, (entity.collision_radius + entity.collision_height) * BOUNDS_SCALE) {
-            continue;
-        }
         killer_world::anim::ride::sync(&mut cache.mounts, entity.object_id, entity.mount, &mut entity.anim);
         let mount_key = mount_key(entity);
         let (rider_slot, mut mount_slot) = match mount_key {
@@ -2512,7 +2510,12 @@ pub fn instances_drawn(
             _ => (cache.loaded.get_mut(&key), None),
         };
         let Some(character) = rider_slot else {
-            cache.want(key);
+            let radius = (entity.collision_radius + entity.collision_height) * BOUNDS_SCALE;
+            if visible(entity.position, radius) && !cache.failed.contains(&key) {
+                cache.want(key);
+            } else {
+                entity.anim.settle();
+            }
             continue;
         };
         if let Some(mount_key) = mount_key
@@ -2609,6 +2612,8 @@ pub fn instances_drawn(
             }
         }
         if !visible(entity.position, character.bounding_radius(entity.collision_radius, entity.collision_height)) {
+            cache.effect_targets.remove(&entity.object_id);
+            cache.hand_positions.remove(&entity.object_id);
             continue;
         }
         let keep_min_frame_rate = cache.keep_min_frame_rate;
@@ -6003,6 +6008,30 @@ mod tests {
         }
         assert_eq!(cache.take_camera_effects(), ["LineageEffect.e_u021_a"]);
         assert!(cache.take_world_spawns().is_empty());
+    }
+
+    #[test]
+    fn a_pawn_out_of_view_plays_its_queue_and_one_without_a_mesh_drops_it() {
+        use killer_world::anim::Trigger;
+        let tables = synthetic_tables();
+        let mut cache = CharacterCache::default();
+        cache.insert(npc_key(1), synthetic_character(0));
+        let mut world = World::default();
+        for npc_id in [1, 2] {
+            let kind = EntityKind::Npc { npc_id, rhand: 0, chest: 0, lhand: 0, attackable: true };
+            let mut pawn = entity(kind, Vec3::ZERO);
+            pawn.anim.push(Trigger::Die);
+            world.entities.insert(npc_id, pawn);
+        }
+        cache.effect_targets.insert(1, Vec3::ONE);
+        cache.hand_positions.insert(1, Vec3::ONE);
+        let unseen = |_: Vec3, _: f32| false;
+        let drawn = instances(&mut world, &mut cache, &tables, &frame(0.1), |_| 0, |_| Sample::default(), unseen);
+        assert!(drawn.is_empty());
+        assert!(world.entities[&1].anim.pending.is_empty());
+        assert!(world.entities[&1].anim.channel.sequence.is_some());
+        assert_eq!((cache.effect_target(1), cache.hand_position(1)), (None, None));
+        assert_eq!(world.entities[&2].anim.pending, [Trigger::ActionStop, Trigger::Spawn]);
     }
 
     #[test]
