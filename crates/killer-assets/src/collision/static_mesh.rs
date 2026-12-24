@@ -14,7 +14,7 @@ pub struct Mesh<'a> {
 
 pub(super) type Rows = [[f32;4];4];
 
-impl Mesh<'_> {
+impl<'a> Mesh<'a> {
     pub fn trace(&self, start: [f32; 3], end: [f32; 3], extent: [f32; 3]) -> Option<Hit> {
         if extent == [0.0;3] { return self.trace_line(start,end); }
         let world_to_local = self.world_to_local.to_cols_array_2d();
@@ -28,9 +28,9 @@ impl Mesh<'_> {
         let mut walk = Walk {
             mesh:self,local_to_world,flip:(determinant(local_to_world) as f32) < 0.0,start,end,extent,local_start,local_end,
             local_extent:box_extent(world_to_local,extent),delta,inverse:delta.map(|value| (1.0/f64::from(value)) as f32),
-            visited:HashSet::new(),time:1.0,normal:[0.0;3],
+            visited:HashSet::new(),hits:0,time:1.0,normal:[0.0;3],
         };
-        if !walk.node(0) { return None; }
+        if !walk.trace() { return None; }
         Some(finish(start,end,walk.time,walk.normal))
     }
 
@@ -43,43 +43,66 @@ impl Mesh<'_> {
             if value == 0.0 { (f64::from(value)+f64::from(1e-7_f32)) as f32 } else { value }
         });
         let inverse = delta.map(|value| (1.0/f64::from(value)) as f32);
-        let (time,plane) = self.line_node(0,local_start,local_end,delta,inverse)?;
+        let (time,plane) = self.line_node(local_start,local_end,delta,inverse)?;
         let rows = self.transform.to_cols_array_2d();
         let normal = std::array::from_fn(|j| (((f64::from(plane[0])*f64::from(rows[0][j])+f64::from(plane[1])*f64::from(rows[1][j]))
             +f64::from(plane[2])*f64::from(rows[2][j]))+0.0*f64::from(rows[3][j])) as f32);
         Some(finish(start,end,time,normal))
     }
 
-    fn line_node(&self, mut index: i32, start: [f32;3], end: [f32;3], delta: [f32;3], inverse: [f32;3]) -> Option<(f32,[f32;4])> {
-        while index != -1 {
-            let node = self.nodes.get(usize::try_from(index).ok()?)?;
-            let face = self.triangles.get(usize::try_from(node.indices[0]).ok()?)?;
-            if !line_box_exact(node.bounds,start,delta,inverse) { return None; }
-            let plane = face.planes[0];
-            let [px,py,pz,pw] = plane.map(f64::from);
-            let side = |point: [f32;3]| (((f64::from(point[2])*pz+f64::from(point[1])*py)+px*f64::from(point[0]))-pw) as f32;
-            let near_side = side(start);
-            let far_side = side(end);
-            let low = -0.001_f32;
-            let high = 0.001_f32;
-            if near_side > low && far_side > low { index = node.indices[3]; continue; }
-            if near_side < high && far_side < high { index = node.indices[2]; continue; }
-            let near = usize::from(near_side > low);
-            if let Some(hit) = self.line_node(node.indices[2+near],start,end,delta,inverse) { return Some(hit); }
-            if let Some(hit) = self.line_node(node.indices[1],start,end,delta,inverse) { return Some(hit); }
-            let time = (-(f64::from(near_side)/(f64::from(far_side)-f64::from(near_side)))) as f32;
-            let t = f64::from(time);
-            let point = [(f64::from((t*f64::from(delta[0])) as f32)+f64::from(start[0])) as f32,
-                (t*f64::from(delta[1])+f64::from(start[1])) as f32,(t*f64::from(delta[2])+f64::from(start[2])) as f32];
-            let inside = face.planes[1..].iter().all(|edge| {
-                let [ex,ey,ez,ew] = edge.map(f64::from);
-                (((f64::from(point[1])*ey+f64::from(point[2])*ez)+f64::from(point[0])*ex)-ew) < 0.0
-            });
-            if inside { return Some((time,plane)); }
-            index = node.indices[3-near];
+    fn line_node(
+        &self, start: [f32;3], end: [f32;3], delta: [f32;3], inverse: [f32;3],
+    ) -> Option<(f32,[f32;4])> {
+        enum Task<'a> {
+            Visit(i32),
+            Face { face: &'a CollisionTriangle, near_side: f32, far_side: f32, far: i32 },
+        }
+        let mut tasks = Vec::new();
+        let mut next = Some(Task::Visit(0));
+        while let Some(task) = next {
+            let mut index = match task {
+                Task::Visit(index) => index,
+                Task::Face { face,near_side,far_side,far } => {
+                    let time = (-(f64::from(near_side)/(f64::from(far_side)-f64::from(near_side)))) as f32;
+                    let t = f64::from(time);
+                    let point = [(f64::from((t*f64::from(delta[0])) as f32)+f64::from(start[0])) as f32,
+                        (t*f64::from(delta[1])+f64::from(start[1])) as f32,(t*f64::from(delta[2])+f64::from(start[2])) as f32];
+                    let inside = face.planes[1..].iter().all(|edge| {
+                        let [ex,ey,ez,ew] = edge.map(f64::from);
+                        (((f64::from(point[1])*ey+f64::from(point[2])*ez)+f64::from(point[0])*ex)-ew) < 0.0
+                    });
+                    if inside { return Some((time,face.planes[0])); }
+                    far
+                }
+            };
+            while let Some((node,face)) = self.node(index) {
+                if !line_box_exact(node.bounds,start,delta,inverse) { break; }
+                let near_side = plane_side(face.planes[0],start);
+                let far_side = plane_side(face.planes[0],end);
+                let low = -0.001_f32;
+                let high = 0.001_f32;
+                if near_side > low && far_side > low { index = node.indices[3]; continue; }
+                if near_side < high && far_side < high { index = node.indices[2]; continue; }
+                let near = usize::from(near_side > low);
+                tasks.push(Task::Face { face,near_side,far_side,far:node.indices[3-near] });
+                tasks.push(Task::Visit(node.indices[1]));
+                index = node.indices[2+near];
+            }
+            next = tasks.pop();
         }
         None
     }
+
+    /// A node and its triangle; `None` at the end of a branch.
+    pub(super) fn node(&self, index: i32) -> Option<(&'a CollisionNode,&'a CollisionTriangle)> {
+        let node = self.nodes.get(usize::try_from(index).ok()?)?;
+        Some((node,self.triangles.get(usize::try_from(node.indices[0]).ok()?)?))
+    }
+}
+
+fn plane_side(plane: [f32;4], point: [f32;3]) -> f32 {
+    let [px,py,pz,pw] = plane.map(f64::from);
+    (((f64::from(point[2])*pz+f64::from(point[1])*py)+px*f64::from(point[0]))-pw) as f32
 }
 
 fn finish(start: [f32;3], end: [f32;3], time: f32, normal: [f32;3]) -> Hit {
@@ -111,68 +134,124 @@ struct Walk<'a, 'b> {
     delta: [f32;3],
     inverse: [f32;3],
     visited: HashSet<usize>,
+    hits: usize,
     time: f32,
     normal: [f32;3],
 }
 
-impl Walk<'_, '_> {
-    fn node(&mut self, mut index: i32) -> bool {
-        let mut hit = false;
-        while index != -1 {
-            let Some(node) = usize::try_from(index).ok().and_then(|index| self.mesh.nodes.get(index)) else { break; };
-            let Some(face_index) = usize::try_from(node.indices[0]).ok() else { break; };
-            let Some(face) = self.mesh.triangles.get(face_index) else { break; };
+/// A node whose plane the box crosses.
+struct Crossing<'a> {
+    node: &'a CollisionNode,
+    plane: [f32;4],
+    near: usize,
+    start: f32,
+    extent: f32,
+}
+
+/// The steps of the walk still to do. `branch` and `near` are the values of `Walk::hits` when the walk entered the
+/// branch of the node and its near side: a larger value now means a hit in there.
+enum Step<'a> {
+    Enter(i32),
+    AfterNear { crossing: Crossing<'a>, branch: usize, near: usize },
+    AfterCoplanar { crossing: Crossing<'a>, branch: usize },
+}
+
+impl<'a> Walk<'a, '_> {
+    /// Near side, coplanar nodes, own triangle, far side. The steps are on the heap because a chain of coplanar nodes
+    /// is as long as the mesh makes it: 414 nodes in `interior_S_s.interior_S_009`.
+    fn trace(&mut self) -> bool {
+        let mut steps = Vec::new();
+        let mut next = Some(Step::Enter(0));
+        while let Some(step) = next {
+            let (index,branch) = match step {
+                Step::Enter(index) => (index,self.hits),
+                Step::AfterNear { crossing,branch,near } => {
+                    if self.hits > near && self.stops_before(&crossing) {
+                        (-1,branch)
+                    } else {
+                        let coplanar = crossing.node.indices[1];
+                        steps.push(Step::AfterCoplanar { crossing,branch });
+                        (coplanar,self.hits)
+                    }
+                }
+                Step::AfterCoplanar { crossing,branch } => {
+                    self.triangle(crossing.node.indices[0]);
+                    let far = self.hits == branch || self.reaches_far(&crossing);
+                    (if far { crossing.node.indices[3-crossing.near] } else { -1 },branch)
+                }
+            };
+            if let Some(crossing) = self.crossing(index) {
+                let near = crossing.node.indices[2+crossing.near];
+                steps.push(Step::AfterNear { crossing,branch,near:self.hits });
+                next = Some(Step::Enter(near));
+            } else {
+                next = steps.pop();
+            }
+        }
+        self.hits > 0
+    }
+
+    /// The first node from `index` down whose plane the box crosses.
+    fn crossing(&self, mut index: i32) -> Option<Crossing<'a>> {
+        loop {
+            let (node,face) = self.mesh.node(index)?;
             let bounds = [std::array::from_fn(|k| (f64::from(node.bounds[0][k])-f64::from(self.local_extent[k])) as f32),
                 std::array::from_fn(|k| (f64::from(node.bounds[1][k])+f64::from(self.local_extent[k])) as f32)];
-            if !line_box_exact(bounds,self.local_start,self.delta,self.inverse) { break; }
+            if !line_box_exact(bounds,self.local_start,self.delta,self.inverse) { return None; }
             let plane = face.planes[0];
-            let [px,py,pz,pw] = plane.map(f64::from);
-            let side = |point: [f32;3]| (((f64::from(point[2])*pz+f64::from(point[1])*py)+px*f64::from(point[0]))-pw) as f32;
-            let start = side(self.local_start);
-            let end = side(self.local_end);
+            let start = plane_side(plane,self.local_start);
+            let end = plane_side(plane,self.local_end);
             let projected = |value: f32| f64::from(value.abs());
             let extent = ((projected(self.local_extent[2]*plane[2])+projected(self.local_extent[1]*plane[1]))
                 +projected(plane[0]*self.local_extent[0])) as f32;
-            let negative = -extent;
-            if start <= negative && end <= negative { index = node.indices[2]; continue; }
+            if start <= -extent && end <= -extent { index = node.indices[2]; continue; }
             if start >= extent && end >= extent { index = node.indices[3]; continue; }
             let near = if start < end || start.is_nan() || end.is_nan() { 0 } else { 1 };
-            if self.node(node.indices[2+near]) {
-                hit = true;
-                let t = f64::from(self.time);
-                let x = f64::from((t*f64::from(self.delta[0])) as f32)+f64::from(self.local_start[0]);
-                let y = f64::from((t*f64::from(self.delta[1])) as f32)+f64::from(self.local_start[1]);
-                let z = t*f64::from(self.delta[2])+f64::from(self.local_start[2]);
-                let at = ((x*px+y*py)+z*pz)-pw;
-                if (near == 0 && at < f64::from(negative)) || (near == 1 && at > f64::from(extent)) { break; }
-            }
-            if self.node(node.indices[1]) { hit = true; }
-            if self.visited.insert(face_index) {
-                let vertices = face.indices[..3].iter().map(|&index| usize::try_from(index).ok()
-                    .and_then(|index| self.mesh.vertices.get(index)).copied()).collect::<Option<Vec<_>>>();
-                if let Some(vertices) = vertices {
-                    let mut check = BoxCheck::new(self.start,self.end,self.extent,self.time);
-                    if triangle_exact(&mut check,[vertices[0],vertices[1],vertices[2]],self.local_to_world,self.flip) && check.contact {
-                        self.time = check.enter;
-                        self.normal = check.normal;
-                        hit = true;
-                    }
-                }
-            }
-            let mut active = [true,true];
-            if hit {
-                let t = f64::from(self.time);
-                let x = t*f64::from(self.delta[0])+f64::from(self.local_start[0]);
-                let y = f64::from((t*f64::from(self.delta[1])) as f32)+f64::from(self.local_start[1]);
-                let z = f64::from((t*f64::from(self.delta[2])) as f32)+f64::from(self.local_start[2]);
-                let at = ((y*py+z*pz)+x*px)-pw;
-                active = [f64::from(start) <= f64::from(extent) || at <= f64::from(extent),
-                    start.partial_cmp(&negative) != Some(std::cmp::Ordering::Less) || at.partial_cmp(&f64::from(negative)) != Some(std::cmp::Ordering::Less)];
-            }
-            if !active[1-near] { break; }
-            index = node.indices[3-near];
+            return Some(Crossing { node,plane,near,start,extent });
         }
-        hit
+    }
+
+    /// Whether the box, stopped by the hit so far, does not get to the plane.
+    fn stops_before(&self, crossing: &Crossing) -> bool {
+        let [px,py,pz,pw] = crossing.plane.map(f64::from);
+        let t = f64::from(self.time);
+        let x = f64::from((t*f64::from(self.delta[0])) as f32)+f64::from(self.local_start[0]);
+        let y = f64::from((t*f64::from(self.delta[1])) as f32)+f64::from(self.local_start[1]);
+        let z = t*f64::from(self.delta[2])+f64::from(self.local_start[2]);
+        let at = ((x*px+y*py)+z*pz)-pw;
+        let extent = f64::from(crossing.extent);
+        if crossing.near == 0 { at < -extent } else { at > extent }
+    }
+
+    /// Whether the box, stopped by the hit so far, gets to the far side of the plane.
+    fn reaches_far(&self, crossing: &Crossing) -> bool {
+        let [px,py,pz,pw] = crossing.plane.map(f64::from);
+        let t = f64::from(self.time);
+        let x = t*f64::from(self.delta[0])+f64::from(self.local_start[0]);
+        let y = f64::from((t*f64::from(self.delta[1])) as f32)+f64::from(self.local_start[1]);
+        let z = f64::from((t*f64::from(self.delta[2])) as f32)+f64::from(self.local_start[2]);
+        let at = ((y*py+z*pz)+x*px)-pw;
+        let (start,extent) = (f64::from(crossing.start),f64::from(crossing.extent));
+        if crossing.near == 1 {
+            start <= extent || at <= extent
+        } else {
+            let before = |value: f64| value.partial_cmp(&-extent) == Some(std::cmp::Ordering::Less);
+            !before(start) || !before(at)
+        }
+    }
+
+    fn triangle(&mut self, index: i32) {
+        let Ok(index) = usize::try_from(index) else { return; };
+        if !self.visited.insert(index) { return; }
+        let vertices = self.mesh.triangles[index].indices.map(|index| usize::try_from(index).ok()
+            .and_then(|index| self.mesh.vertices.get(index)).copied());
+        let [Some(a),Some(b),Some(c),..] = vertices else { return; };
+        let mut check = BoxCheck::new(self.start,self.end,self.extent,self.time);
+        if triangle_exact(&mut check,[a,b,c],self.local_to_world,self.flip) && check.contact {
+            self.time = check.enter;
+            self.normal = check.normal;
+            self.hits += 1;
+        }
     }
 }
 
@@ -298,4 +377,43 @@ fn triangle_exact(state: &mut BoxCheck, vertices: [[f32;3];3], local_to_world: R
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collision::point_check::PointHit;
+
+    #[test]
+    fn the_last_node_of_a_long_coplanar_chain_is_reached() {
+        const NODES: i32 = 100_000;
+        let near = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [0.0, 50.0, 0.0]];
+        let away = near.map(|[x, y, z]| [x + 1000.0, y, z]);
+        let plane = plane_of(near[2], near[1], near[0]);
+        // With 1 every point is inside the edge, with -1 none is.
+        let edge = |inside: f32| [0.0, 0.0, 0.0, inside];
+        let triangles = [
+            CollisionTriangle { planes: [plane, edge(-1.0), edge(-1.0), edge(-1.0)], indices: [3, 4, 5, 0] },
+            CollisionTriangle { planes: [plane, edge(1.0), edge(1.0), edge(1.0)], indices: [0, 1, 2, 0] },
+        ];
+        let bounds = [[-100.0; 3], [1100.0; 3]];
+        let mut nodes: Vec<_> =
+            (1..NODES).map(|next| CollisionNode { indices: [0, next, -1, -1], bounds, valid: 1 }).collect();
+        nodes.push(CollisionNode { indices: [1, -1, -1, -1], bounds, valid: 1 });
+        let mesh = Mesh {
+            vertices: &[near, away].concat(),
+            triangles: &triangles,
+            nodes: &nodes,
+            transform: Mat4::IDENTITY,
+            world_to_local: Mat4::IDENTITY,
+        };
+        let (above, below, extent) = ([0.0, 0.0, 60.0], [0.0, 0.0, -60.0], [10.0, 10.0, 20.0]);
+        let line = mesh.trace(above, below, [0.0; 3]).unwrap();
+        assert!(line.position[2].abs() < 13.0, "{line:?}");
+        let sweep = mesh.trace(above, below, extent).unwrap();
+        assert!((20.0..33.0).contains(&sweep.position[2]), "{sweep:?}");
+        let mut hit = PointHit { location: [0.0; 3], normal: [0.0; 3], item: 0 };
+        assert!(mesh.point_check([0.0, 0.0, 10.0], extent, &mut hit));
+        assert_eq!(hit.item, 1);
+    }
 }
