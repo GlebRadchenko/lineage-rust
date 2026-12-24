@@ -3233,7 +3233,7 @@ impl GameUi {
             || visible(WindowId::PARTY_ROOM_MAKING) && keys.party_room_making.focus.is_some()
             || visible(killer_ui::command_channel::WINDOW_ID) && keys.command_channel.edit.focused
             || visible(WindowId::MACRO_INFO) && keys.macros.info.edit.focused
-            || visible(WindowId::MACRO_EDIT)
+            || visible(WindowId::MACRO_EDIT) && keys.macros.edit.has_focus()
             || visible(WindowId::MULTISELL) && keys.multisell.view.quantity.focused
             || visible(killer_ui::manor_setting::CHANGE_ID) && (manor.change.quantity.focused || manor.change.price.focused)
             || visible(killer_ui::manor_crop_setting::CHANGE_ID) && (manor.crop_change.amount.focused || manor.crop_change.price.focused)
@@ -3248,6 +3248,23 @@ impl GameUi {
             || visible(WindowId::GM_EVENT) && keys.gm_event.edits.iter().any(|edit| edit.focused)
             || visible(WindowId::CALC) && keys.calc.edit.focused
             || self.interlude.as_ref().is_some_and(|interlude| interlude.edit_focus.is_some())
+    }
+
+    /// Takes the keyboard from every field and list outside the window `under` the cursor.
+    fn blur_fields(&mut self, under: Option<WindowId>) {
+        self.blur_html_forms(under);
+        if under != Some(WindowId::SELECT_DELIVERY) {
+            self.keys.select_delivery.combo.lose_focus();
+        }
+        if under != Some(WindowId::OPTION) {
+            self.keys.option.lose_combo_focus();
+        }
+        if under != Some(WindowId::MULTISELL) {
+            self.keys.multisell.view.quantity_blur();
+        }
+        self.keys.blur_outside(under);
+        self.keys.manor_setting.blur_outside(under);
+        self.keys.hero_tower.blur_outside(under);
     }
 
     fn blur_html_forms(&mut self, except: Option<WindowId>) {
@@ -3309,7 +3326,7 @@ impl GameUi {
             match result {
                 EffectResult::FocusChat => {
                     self.chat.focused = true;
-                    self.blur_html_forms(None);
+                    self.blur_fields(None);
                 }
                 EffectResult::ChatTab(direction) => self.chat.cycle_tab(direction),
                 EffectResult::GroupCompact => {
@@ -3481,13 +3498,13 @@ impl GameUi {
             && let Some(index) = over_script_window
         {
             interlude.mouse_down_generic(index, x, y, double, &self.small);
-            if interlude.edit_focus.is_some() {
+            let field = interlude.edit_focus.is_some();
+            let pending = if interlude.enabled { interlude.runtime.drain() } else { Default::default() };
+            self.blur_fields(None);
+            if field {
                 self.chat.focused = false;
             }
-            if interlude.enabled {
-                let pending = interlude.runtime.drain();
-                self.apply_script_events(pending);
-            }
+            self.apply_script_events(pending);
             return true;
         }
         self.cursor = (x, y);
@@ -3500,24 +3517,11 @@ impl GameUi {
             self.modern_system_open=false;
             self.layout_modern_menu();
         }
-        if let Some((id, _, _)) = self.window_under(x, y) {
-            self.blur_html_forms(Some(id));
-            if id != WindowId::CHAT {
-                self.chat.focused = false;
-            }
+        let under = self.window_under(x, y).map(|(id, _, _)| id);
+        if under.is_some_and(|id| id != WindowId::CHAT) {
+            self.chat.focused = false;
         }
-        if self.window_under(x, y).map(|(id, _, _)| id) != Some(WindowId::SELECT_DELIVERY) {
-            self.keys.select_delivery.combo.lose_focus();
-        }
-        if self.window_under(x, y).map(|(id, _, _)| id) != Some(WindowId::OPTION) {
-            self.keys.option.lose_combo_focus();
-        }
-        if self.window_under(x, y).map(|(id, _, _)| id) != Some(WindowId::MULTISELL) {
-            self.keys.multisell.view.quantity_blur();
-        }
-        self.keys.blur_outside(self.window_under(x, y).map(|(id, _, _)| id));
-        self.keys.manor_setting.blur_outside(self.window_under(x, y).map(|(id, _, _)| id));
-        self.keys.hero_tower.blur_outside(self.window_under(x, y).map(|(id, _, _)| id));
+        self.blur_fields(under);
         self.keys.minimized.sync_owner(&self.desktop);
         if self.keys.minimized.mouse_down(&mut self.desktop, x, y) { return true; }
         if let Some((id, _, _)) = self.window_under(x, y)
@@ -9859,6 +9863,29 @@ pub(crate) mod tests {
         assert_eq!(ui.typed_key(InputKey::Char('\u{449}'), Some(u32::from('O'))), KeyAction::Consumed);
         assert_eq!(ui.typed_key(InputKey::Char('\u{446}'), Some(u32::from('W'))), KeyAction::Consumed);
         assert_eq!(ui.chat.input.text, "\u{449}\u{446}", "an open line takes every letter");
+    }
+
+    #[test]
+    fn a_click_on_the_world_takes_the_keyboard_from_the_macro_editor_and_a_page() {
+        let mut ui = game_ui((1280, 720));
+        ui.keys.macros.edit.set_macro(None);
+        show_window(&mut ui, WindowId::MACRO_EDIT, true);
+        let click = |ui: &mut GameUi| {
+            let (x, y) = (0..1280).step_by(20).map(|x| (x, 300)).find(|&(x, y)| ui.window_under(x, y).is_none()).unwrap();
+            ui.mouse_down(x, y);
+        };
+        ui.keys.macros.edit.focus(killer_ui::macros::EditFocus::Command(0));
+        assert!(ui.field_focused());
+        assert_eq!(ui.key(InputKey::Char('/')), KeyAction::Consumed);
+        click(&mut ui);
+        assert!(!ui.field_focused());
+        assert_eq!(ui.key(InputKey::Char('w')), KeyAction::Ignored, "the player walks beside the open editor");
+        assert_eq!(ui.keys.macros.edit.lines[0].get_text().as_deref(), Some("/"));
+        show_window(&mut ui, WindowId::BOARD, true);
+        ui.board.html_form.focus = Some(0);
+        assert!(ui.html_form_focused());
+        click(&mut ui);
+        assert!(!ui.html_form_focused());
     }
 
     #[test]

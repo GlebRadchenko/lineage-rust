@@ -4872,6 +4872,12 @@ impl KeyWindows {
         if over != Some(killer_ui::petition_chat::GM_ID) {
             self.petition.gm.edit.kill_focus();
         }
+        if over != Some(WindowId::MACRO_INFO) {
+            self.macros.info.edit.kill_focus();
+        }
+        if over != Some(WindowId::MACRO_EDIT) {
+            self.macros.edit.blur();
+        }
         if over != Some(WindowId::GM) {
             self.gm.edit.kill_focus();
         }
