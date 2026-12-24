@@ -13,7 +13,7 @@ pub struct Config {
 impl Config {
     pub fn read(ini: &IniFile) -> Result<Self, AudioError> {
         let float = |key| ini.get("ALAudio.ALAudioSubsystem",key).map(super::config::native_atof)
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData,format!("ALAudio.{key} ausente")));
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData,format!("ALAudio.{key} missing")));
         Ok(Self { rolloff:float("Rolloff")?,doppler:float("DopplerFactor")?,
             reverse:ini.bool("ALAudio.ALAudioSubsystem","ReverseStereo").unwrap_or(false),
             disable_pitch:ini.bool("ALAudio.ALAudioSubsystem","DisablePitch").unwrap_or(false) })

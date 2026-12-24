@@ -37,7 +37,7 @@ impl FrameProfile {
     }
 
     pub fn end(&mut self, now: Instant) -> Option<String> {
-        self.lap("resto", now);
+        self.lap("other", now);
         let current: Duration = self.current.iter().map(|(_, d)| *d).sum();
         let worst: Duration = self.worst.iter().map(|(_, d)| *d).sum();
         if current > worst {
@@ -54,7 +54,12 @@ impl FrameProfile {
             let _ = write!(report, " {name} {:.2}", duration.as_secs_f64() * 1000.0 / frames);
         }
         if let Some((name, slow)) = self.worst.iter().max_by_key(|(_, d)| *d) {
-            let _ = write!(report, " | pior quadro {:.1} ms (etapa {name} {:.1})", self.worst.iter().map(|(_, d)| d.as_secs_f64()).sum::<f64>() * 1000.0, slow.as_secs_f64() * 1000.0);
+            let _ = write!(
+                report,
+                " | worst frame {:.1} ms (stage {name} {:.1})",
+                self.worst.iter().map(|(_, d)| d.as_secs_f64()).sum::<f64>() * 1000.0,
+                slow.as_secs_f64() * 1000.0
+            );
         }
         self.frames = 0;
         self.stages.clear();
@@ -83,7 +88,7 @@ mod tests {
             report = profile.end(now);
         }
         let report = report.unwrap();
-        assert_eq!(report, "6.0 ms/frame: tick 2.00 render 3.00 resto 1.00 | pior quadro 6.0 ms (etapa render 3.0)");
+        assert_eq!(report, "6.0 ms/frame: tick 2.00 render 3.00 other 1.00 | worst frame 6.0 ms (stage render 3.0)");
         assert!(profile.end(now).is_none());
     }
 }

@@ -69,7 +69,7 @@ impl MusicOut for WorldMusicOut<'_> {
     fn play_music(&mut self, name: &str, volume: f32) -> i32 {
         let request = LobbyMusicRequest { name, fade: 0.0, looping: 0, voice: 0, volume, force: 0 };
         self.device.play_music(self.root, &request, NATIVE_GATE, self.frame).unwrap_or_else(|error| {
-            log::warn!("áudio: música {name}: {error}");
+            log::warn!("audio: music {name}: {error}");
             0
         })
     }
@@ -83,12 +83,12 @@ impl MusicOut for WorldMusicOut<'_> {
         if !ogg {
             let Some(encoded) = self.wav_voices.get(name) else { return 0 };
             return self.device.play_wav_voice(encoded.clone(), self.frame).unwrap_or_else(|error| {
-                log::warn!("áudio: voz {name}: {error}");
+                log::warn!("audio: voice {name}: {error}");
                 0
             });
         }
         self.device.play_ogg_voice(self.root, &format!("{name}{}", self.voice_suffix), self.frame).unwrap_or_else(|error| {
-            log::warn!("áudio: voz {name}: {error}");
+            log::warn!("audio: voice {name}: {error}");
             0
         })
     }
@@ -130,7 +130,11 @@ impl AudioHost {
         if self.frame.is_none() { return Ok(0); }
         let Some((format, encoded)) = client.sound(name) else { return Ok(0) };
         if !format.eq_ignore_ascii_case("WAV") {
-            return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, format!("USound {name}: formato {format}")).into());
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                format!("USound {name}: unsupported format {format}"),
+            )
+            .into());
         }
         device.play_interface_sound_10476e70(encoded, self.frame)
     }
@@ -139,7 +143,11 @@ impl AudioHost {
         if self.device.is_none() { return Ok(()) }
         let Some((format, encoded)) = client.sound(name) else { return Ok(()) };
         if !format.eq_ignore_ascii_case("WAV") {
-            return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, format!("USound {name}: formato {format}")).into());
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                format!("USound {name}: unsupported format {format}"),
+            )
+            .into());
         }
         self.wav_voices.insert(name.to_owned(), encoded);
         self.zone.request_server_voice(name, 0.0, false);
@@ -150,7 +158,11 @@ impl AudioHost {
         let Some(device) = self.device.as_mut() else { return Ok(0) };
         let Some((format, encoded)) = client.sound(name) else { return Ok(0) };
         if !format.eq_ignore_ascii_case("WAV") {
-            return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, format!("USound {name}: formato {format}")).into());
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                format!("USound {name}: unsupported format {format}"),
+            )
+            .into());
         }
         device.play_wav_voice(encoded, self.frame)
     }
@@ -163,25 +175,29 @@ impl AudioHost {
         let frame = self.frame;
         let mut music = self.device.as_mut().map(|device| DeviceMusic { device, root, frame });
         if let Err(error) = self.console.set_state(state, music.as_mut()) {
-            log::warn!("áudio: música do lobby: {error}");
+            log::warn!("audio: lobby music: {error}");
         }
-        log::info!("áudio: estado do console {state}, música {:?} handle {}", usize::try_from(self.console.selected_48).ok().map(|i| &self.console.names[i]), self.console.handle_40);
+        log::info!(
+            "audio: console state {state}, music {:?} handle {}",
+            usize::try_from(self.console.selected_48).ok().map(|i| &self.console.names[i]),
+            self.console.handle_40
+        );
     }
 
     pub fn play_intro_music(&mut self, root: &Path) {
         let frame = self.frame;
         let mut music = self.device.as_mut().map(|device| DeviceMusic { device, root, frame });
         if let Err(error) = self.console.play_intro_music(music.as_mut()) {
-            log::warn!("áudio: PlayIntroMusic: {error}");
+            log::warn!("audio: PlayIntroMusic: {error}");
         }
-        log::info!("áudio: PlayIntroMusic handle {}", self.console.handle_40);
+        log::info!("audio: PlayIntroMusic handle {}", self.console.handle_40);
     }
 
     pub fn set_credits(&mut self, root: &Path, visible: bool, roll: u32) {
         let frame = self.frame;
         let mut music = self.device.as_mut().map(|device| DeviceMusic { device, root, frame });
         if let Err(error) = self.console.set_credits(visible, roll, music.as_mut()) {
-            log::warn!("áudio: música dos créditos: {error}");
+            log::warn!("audio: credits music: {error}");
         }
     }
 
@@ -189,7 +205,7 @@ impl AudioHost {
         let frame = self.frame;
         let mut music = self.device.as_mut().map(|device| DeviceMusic { device, root, frame });
         if let Err(error) = self.console.set_current_making_race(race, music.as_mut()) {
-            log::warn!("áudio: SetCurrentMakingRace: {error}");
+            log::warn!("audio: SetCurrentMakingRace: {error}");
         }
     }
 
@@ -236,14 +252,14 @@ impl AudioApplyBackend for AudioApplyHost<'_> {
         if let Err(error) = restore_lobby_music(console.state_38, console.selected_48, &names, &mut console.handle_40, |request| {
             device.play_music(root, &request, NATIVE_GATE, frame)
         }) {
-            log::warn!("áudio: RestoreLobbyMusic: {error}");
+            log::warn!("audio: RestoreLobbyMusic: {error}");
         }
     }
     fn write_volume(&mut self, file: &str, section: &str, key: &str, value: f32) {
         if file.eq_ignore_ascii_case("Option.ini") {
             self.edits.push(ConfigEdit::new(section, key, format!("{value:.6}")));
         } else {
-            log::error!("áudio: gravação em arquivo inesperado {file}");
+            log::error!("audio: unexpected write to file {file}");
         }
     }
 }
@@ -351,7 +367,7 @@ WavVoiceVolume=0.5
         host.device.as_mut().unwrap().set_volume(AudioChannel::Music, 1.0);
         host.play_intro_music(&root);
         let login = host.console.handle_40;
-        assert!(login > 0, "PlayMusic devolveu {login}");
+        assert!(login > 0, "PlayMusic returned {login}");
         host.set_console_state(&root, 4);
         assert!(host.console.handle_40 > 0);
         assert_eq!(host.console.selected_48, 1);
@@ -360,7 +376,7 @@ WavVoiceVolume=0.5
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let gain = host.device.as_ref().unwrap().source_gain(host.console.handle_40).unwrap();
-        assert!(gain > 0.9, "ganho após o fade de 1,5 s: {gain}");
+        assert!(gain > 0.9, "gain after the fade of 1.5 s: {gain}");
         let mut edits = Vec::new();
         let mut page = killer_ui::option_audio::AudioPage::new(|_| None);
         page.fill(host.volumes(), |_| None);
@@ -370,7 +386,7 @@ WavVoiceVolume=0.5
         assert!(edits.iter().any(|edit| edit.key == "MusicVolume" && edit.value == "0.000000"));
         page.combos[1].selected = 0;
         page.apply(&mut AudioApplyHost { host: &mut host, root: &root, controller_present: false, edits: &mut edits });
-        assert!(host.console.handle_40 > 0, "RestoreLobbyMusic deveria voltar a tocar no lobby");
+        assert!(host.console.handle_40 > 0, "RestoreLobbyMusic plays again in the lobby");
     }
 
     #[test]
@@ -401,7 +417,9 @@ WavVoiceVolume=0.5
         fn play_music(&mut self, request: LobbyMusicRequest<'_>) -> Result<i32, AudioError> {
             assert_eq!((request.fade, request.looping, request.voice, request.volume, request.force), (1.5, 1, 0, 1.0, 0));
             self.events.push(format!("play {}", request.name));
-            if self.fail { return Err(std::io::Error::other("sem arquivo").into()); }
+            if self.fail {
+                return Err(std::io::Error::other("no file").into());
+            }
             self.next += 1;
             Ok(self.next)
         }

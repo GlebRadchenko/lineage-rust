@@ -238,7 +238,7 @@ mod tests {
         for (case, (bytes, expected)) in cases.into_iter().zip(lines).enumerate() {
             let mut actual = Vec::new();
             ClientOggReader::new(Cursor::new(bytes)).unwrap().read_to_end(&mut actual).unwrap();
-            assert_eq!(hex(&actual), expected, "caso{case}");
+            assert_eq!(hex(&actual), expected, "case{case}");
         }
     }
 }

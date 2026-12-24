@@ -122,7 +122,7 @@ fn status_line(ui: &mut Ui, status: &str) {
 }
 
 pub fn version_tag(ctx: &Context, version: &str) {
-    Area::new(Id::new("versão"))
+    Area::new(Id::new("version"))
         .order(Order::Background)
         .anchor(Align2::RIGHT_BOTTOM, vec2(-10.0, -6.0))
         .interactable(false)
@@ -204,7 +204,7 @@ pub fn login(ctx: &Context, form: &mut LoginForm) -> Option<LoginAction> {
                     if form.ready() {
                         action = Some(LoginAction::Connect);
                     } else {
-                        form.status = "informe a conta e a senha".to_string();
+                        form.status = "Enter account and password".to_string();
                     }
                 }
                 ui.add_space(10.0);
@@ -225,7 +225,7 @@ pub fn login(ctx: &Context, form: &mut LoginForm) -> Option<LoginAction> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn settings_gear(ctx: &Context, form: &mut LoginForm) {
-    Area::new(Id::new("engrenagem")).order(Order::Foreground).anchor(Align2::LEFT_BOTTOM, vec2(10.0, -8.0)).show(
+    Area::new(Id::new("gear")).order(Order::Foreground).anchor(Align2::LEFT_BOTTOM, vec2(10.0, -8.0)).show(
         ctx,
         |ui| {
             let gear = Button::new(RichText::new("⚙").size(18.0).color(if form.settings_open { GOLD } else { MUTED }))
@@ -238,11 +238,11 @@ fn settings_gear(ctx: &Context, form: &mut LoginForm) {
     if !form.settings_open {
         return;
     }
-    panel("servidor", Align2::LEFT_BOTTOM, vec2(10.0, -40.0)).show(ctx, |ui| {
+    panel("server", Align2::LEFT_BOTTOM, vec2(10.0, -40.0)).show(ctx, |ui| {
         ui.set_width(260.0);
         small_caps(ui, "Login Server", CAPS_SIZE, GOLD);
         ui.add_space(8.0);
-        egui::Grid::new("servidor-campos").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+        egui::Grid::new("server-fields").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             ui.label(RichText::new("Host").size(12.0).color(MUTED));
             field(ui, &mut form.host, "server.l2killer.com", false, 180.0);
             ui.end_row();
@@ -268,7 +268,7 @@ fn settings_gear(ctx: &Context, form: &mut LoginForm) {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(format!(
-                        "salvo em {}",
+                        "saved to {}",
                         ServerConfig::path().map(|p| p.display().to_string()).unwrap_or_default()
                     ))
                     .size(11.0)
@@ -277,7 +277,7 @@ fn settings_gear(ctx: &Context, form: &mut LoginForm) {
             }
             Some(Err(e)) => {
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("não salvou: {e}")).size(11.0).color(ERROR));
+                ui.label(RichText::new(format!("Failed to save: {e}")).size(11.0).color(ERROR));
             }
             None => {}
         }
@@ -301,7 +301,7 @@ pub enum ServersAction {
 
 pub fn servers(ctx: &Context, rows: &[ServerRow], status: &str) -> Option<ServersAction> {
     let mut action = None;
-    panel("servidores", Align2::CENTER_CENTER, vec2(0.0, LOGIN_OFFSET_Y)).show(ctx, |ui| {
+    panel("servers", Align2::CENTER_CENTER, vec2(0.0, LOGIN_OFFSET_Y)).show(ctx, |ui| {
         ui.set_width(LOGIN_WIDTH - 36.0);
         ui.vertical_centered(|ui| small_caps(ui, "Select Server", 15.0, GOLD));
         ui.add_space(14.0);
@@ -340,7 +340,7 @@ pub fn servers(ctx: &Context, rows: &[ServerRow], status: &str) -> Option<Server
             ui.add_space(4.0);
         }
         if rows.is_empty() {
-            ui.label(RichText::new("aguardando a lista de servidores…").size(12.0).color(MUTED));
+            ui.label(RichText::new("Waiting for the server list…").size(12.0).color(MUTED));
         }
         ui.add_space(14.0);
         if gold_button(ui, "Back", WIDE_BUTTON, true) {
@@ -380,7 +380,7 @@ pub fn characters(
     let mut action = None;
     for (index, slot) in slots.iter().enumerate() {
         if let Some([x, y]) = slot.label {
-            Area::new(Id::new(("rótulo", index)))
+            Area::new(Id::new(("label", index)))
                 .order(Order::Background)
                 .fixed_pos(pos2(x, y))
                 .pivot(Align2::CENTER_BOTTOM)
@@ -391,18 +391,18 @@ pub fn characters(
         }
     }
     if let Some(slot) = selected.and_then(|i| slots.get(i)) {
-        panel("cartão", Align2::CENTER_CENTER, vec2(190.0, -110.0)).show(ctx, |ui| {
+        panel("card", Align2::CENTER_CENTER, vec2(190.0, -110.0)).show(ctx, |ui| {
             ui.set_width(130.0);
             small_caps(ui, &slot.name, CAPS_SIZE, GOLD);
             ui.add_space(4.0);
             ui.label(RichText::new(&slot.class_name).size(12.0).color(MUTED));
             ui.label(RichText::new(format!("Level {}", slot.level)).size(12.0).color(MUTED));
             if slot.deleting {
-                ui.label(RichText::new("exclusão pendente").size(11.0).color(ERROR));
+                ui.label(RichText::new("Pending deletion").size(11.0).color(ERROR));
             }
         });
     }
-    Area::new(Id::new("entrar")).order(Order::Foreground).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -76.0)).show(
+    Area::new(Id::new("enter")).order(Order::Foreground).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -76.0)).show(
         ctx,
         |ui| {
             if gold_button(ui, "Enter World", vec2(160.0, 28.0), selected.is_some() && !busy) {
@@ -467,7 +467,7 @@ pub fn characters(
             });
         },
     );
-    Area::new(Id::new("voltar")).order(Order::Foreground).anchor(Align2::LEFT_BOTTOM, vec2(16.0, -20.0)).show(
+    Area::new(Id::new("back")).order(Order::Foreground).anchor(Align2::LEFT_BOTTOM, vec2(16.0, -20.0)).show(
         ctx,
         |ui| {
             if gold_button(ui, "Back", vec2(72.0, 22.0), !busy) {
@@ -475,7 +475,7 @@ pub fn characters(
             }
         },
     );
-    Area::new(Id::new("excluir")).order(Order::Foreground).anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -20.0)).show(
+    Area::new(Id::new("delete")).order(Order::Foreground).anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -20.0)).show(
         ctx,
         |ui| {
             if gold_button(ui, "Delete", vec2(72.0, 22.0), selected.is_some() && !busy) {
@@ -484,7 +484,7 @@ pub fn characters(
         },
     );
     if !status.is_empty() {
-        Area::new(Id::new("estado"))
+        Area::new(Id::new("status"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, 16.0))
             .interactable(false)
@@ -694,13 +694,15 @@ pub fn create(ctx: &Context, form: &mut CreateForm, description: &str) -> Option
 }
 
 pub fn loading_world(ctx: &Context, tile: &str) {
-    Area::new(Id::new("carregando")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        Frame::popup(ui.style()).show(ui, |ui| { ui.heading(format!("carregando {tile}…")); });
+    Area::new(Id::new("loading")).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        Frame::popup(ui.style()).show(ui, |ui| {
+            ui.heading(format!("Loading {tile}…"));
+        });
     });
 }
 
 pub fn loading(ctx: &Context, text: &str) {
-    Area::new(Id::new("carregando-lobby")).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -40.0)).interactable(false).show(
+    Area::new(Id::new("loading-lobby")).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -40.0)).interactable(false).show(
         ctx,
         |ui| {
             Frame::new()
@@ -753,11 +755,11 @@ pub mod tests {
     }
 
     pub fn rect_of(ctx: &Context, id: &'static str) -> Rect {
-        ctx.memory(|m| m.area_rect(Id::new(id))).unwrap_or_else(|| panic!("área {id} não pintada"))
+        ctx.memory(|m| m.area_rect(Id::new(id))).unwrap_or_else(|| panic!("area {id} not painted"))
     }
 
     fn form() -> LoginForm {
-        LoginForm::new("conta".into(), "senha".into(), &ServerConfig::default())
+        LoginForm::new("account".into(), "password".into(), &ServerConfig::default())
     }
 
     #[test]
@@ -784,10 +786,10 @@ pub mod tests {
         assert!(!form.ready());
         let none = click_on(&ctx, log_in, |ctx| login(ctx, &mut form));
         assert_eq!(none, None);
-        assert_eq!(form.status, "informe a conta e a senha");
+        assert_eq!(form.status, "Enter account and password");
         assert!(!pass(&ctx, Vec::new(), |ctx| {
             login(ctx, &mut form);
-            ctx.memory(|m| m.area_rect(Id::new("servidor"))).is_some()
+            ctx.memory(|m| m.area_rect(Id::new("server"))).is_some()
         }));
     }
 
@@ -819,12 +821,12 @@ pub mod tests {
         let ctx = Context::default();
         let mut form = form();
         settle(&ctx, |ctx| login(ctx, &mut form));
-        let gear = rect_of(&ctx, "engrenagem").center();
+        let gear = rect_of(&ctx, "gear").center();
         click_on(&ctx, gear, |ctx| login(ctx, &mut form));
         assert!(form.settings_open);
         assert!(pass(&ctx, Vec::new(), |ctx| {
             login(ctx, &mut form);
-            ctx.memory(|m| m.area_rect(Id::new("servidor"))).is_some()
+            ctx.memory(|m| m.area_rect(Id::new("server"))).is_some()
         }));
         form.port = "abc".into();
         assert_eq!(form.config(), None);
@@ -843,7 +845,7 @@ pub mod tests {
             ServerRow { id: 2, name: "Honor 25x".into(), players: 0, max_players: 500, online: false },
         ];
         settle(&ctx, |ctx| servers(ctx, &rows, ""));
-        let rect = rect_of(&ctx, "servidores");
+        let rect = rect_of(&ctx, "servers");
         let first = pos2(rect.center().x, rect.top() + 18.0 + 15.0 + 14.0 + 14.0);
         let second = pos2(first.x, first.y + 52.0);
         let back = pos2(rect.center().x, rect.bottom() - 18.0 - WIDE_BUTTON.y / 2.0);
@@ -853,7 +855,7 @@ pub mod tests {
     }
 
     fn slots() -> Vec<CharacterSlot> {
-        ["Canastra", "Sombra", "Noite"]
+        ["Canastra", "Shadow", "Night"]
             .iter()
             .enumerate()
             .map(|(i, name)| CharacterSlot {
@@ -882,32 +884,32 @@ pub mod tests {
             click_on(&ctx, slot_center(3.0), |ctx| characters(ctx, &slots, Some(0), "", false)),
             Some(CharactersAction::Create)
         );
-        let enter = rect_of(&ctx, "entrar").center();
+        let enter = rect_of(&ctx, "enter").center();
         assert_eq!(
             click_on(&ctx, enter, |ctx| characters(ctx, &slots, Some(0), "", false)),
             Some(CharactersAction::Enter)
         );
         assert_eq!(click_on(&ctx, enter, |ctx| characters(ctx, &slots, None, "", false)), None);
         assert_eq!(click_on(&ctx, enter, |ctx| characters(ctx, &slots, Some(0), "", true)), None);
-        let back = rect_of(&ctx, "voltar").center();
+        let back = rect_of(&ctx, "back").center();
         assert_eq!(
             click_on(&ctx, back, |ctx| characters(ctx, &slots, Some(0), "", false)),
             Some(CharactersAction::Back)
         );
-        let delete = rect_of(&ctx, "excluir").center();
+        let delete = rect_of(&ctx, "delete").center();
         assert_eq!(
             click_on(&ctx, delete, |ctx| characters(ctx, &slots, Some(2), "", false)),
             Some(CharactersAction::Delete)
         );
-        assert!(ctx.memory(|m| m.area_rect(Id::new("cartão"))).is_some());
-        let label = ctx.memory(|m| m.area_rect(Id::new(("rótulo", 1usize)))).unwrap();
+        assert!(ctx.memory(|m| m.area_rect(Id::new("card"))).is_some());
+        let label = ctx.memory(|m| m.area_rect(Id::new(("label", 1usize)))).unwrap();
         assert!((label.center().x - 500.0).abs() < 1.0 && (label.bottom() - 280.0).abs() < 1.0, "{label:?}");
     }
 
     #[test]
     fn the_create_form_maps_race_and_class_to_the_base_class_id_and_gates_create() {
         let mut form = CreateForm {
-            name: "Nova".into(),
+            name: "Alice".into(),
             race: Some(1),
             class: Some(1),
             female: Some(true),
@@ -934,7 +936,7 @@ pub mod tests {
         form.female = Some(true);
         settle(&ctx, |ctx| create(ctx, &mut form, ""));
         assert_eq!(form.hair_style, 6);
-        form.name = "Nova".into();
+        form.name = "Alice".into();
         form.race = Some(0);
         form.class = Some(0);
         form.female = Some(false);

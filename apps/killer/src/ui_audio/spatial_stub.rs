@@ -19,13 +19,13 @@ pub struct Spatial;
 
 impl Spatial {
     pub fn open(_: Config) -> Result<Self, AudioError> {
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,"OpenAL indisponível no iOS").into())
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "OpenAL unavailable on iOS").into())
     }
 
     pub fn listener(&self, _: Vec3, _: Mat4) -> Result<(), AudioError> { Ok(()) }
 
     #[allow(clippy::too_many_arguments)]
     pub fn voice(&mut self, _: &str, _: &[u8], _: Vec3, _: f32, _: f32, _: f32, _: bool) -> Result<Voice, AudioError> {
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported,"OpenAL indisponível no iOS").into())
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "OpenAL unavailable on iOS").into())
     }
 }

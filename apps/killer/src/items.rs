@@ -222,7 +222,7 @@ impl Items {
         asset.pending = false;
         match result {
             Ok(mut loaded) => {
-                for path in &loaded.missing { log::warn!("drop {item_id}: recurso original não carregado: {path}"); }
+                for path in &loaded.missing { log::warn!("drop {item_id}: original asset not loaded: {path}"); }
                 let mut source = BankSource { bank:&mut loaded.bank,catalog:client.catalog() };
                 asset.meshes = loaded.pieces.into_iter().map(|piece| Mesh {
                     id:renderer.upload_character(&piece.mesh,&mut source),mesh:piece.mesh,shape:piece.shape,

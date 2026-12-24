@@ -207,7 +207,7 @@ impl H5Lobby {
         drop(layouts);
         self.paint_combo_text(list, select, font);
         if select.dialog.is_some() {
-            self.report("diálogo de confirmação do lobby (sem janela no xdat)");
+            self.report("confirmation dialog of the lobby (no window in the xdat)");
         }
         self.note_missing(missing);
     }
@@ -215,13 +215,13 @@ impl H5Lobby {
     pub fn report(&self, what: &str) {
         let mut seen = self.reported.borrow_mut();
         if !seen.iter().any(|item| item == what) {
-            log::warn!("janela {what} do H5 sem definição no xdat/ainda não portada");
+            log::warn!("H5 window {what} without a definition in the xdat, or not ported yet");
             seen.push(what.to_string());
         }
     }
 
     fn paint_combo_text(&self, list: &mut DrawList, select: &SelectScreen, font: &BitmapFont) {
-        self.report("moldura do ComboBox cbCharacterName (o xdat só traz o controle)");
+        self.report("frame of the ComboBox cbCharacterName (the xdat has only the control)");
         let rect = select.combo.rect;
         let line = font.line_height as i32;
         if let Some(text) = select.combo.selected_text() {
@@ -257,8 +257,8 @@ impl H5Lobby {
             missing.extend(xdat_window::paint_layout(layout, &paint, list));
         }
         drop(layouts);
-        self.report("EditBox ebName e ComboBox cb* de CharacterCreateSetupWnd (o xdat só traz os controles)");
-        self.report("lógica de criação (seletores, câmera, envio) ligada às janelas CharacterCreate* do xdat");
+        self.report("EditBox ebName and ComboBox cb* of CharacterCreateSetupWnd (the xdat has only the controls)");
+        self.report("creation logic (selectors, camera, request) bound to the CharacterCreate* windows of the xdat");
         self.note_missing(missing);
     }
 
@@ -266,7 +266,7 @@ impl H5Lobby {
         let mut seen = self.missing.borrow_mut();
         for name in names {
             if !seen.contains(&name) {
-                log::warn!("lobby H5: textura do xdat ausente no catálogo: {name}");
+                log::warn!("lobby H5: texture of the xdat missing in the catalog: {name}");
                 seen.push(name);
             }
         }

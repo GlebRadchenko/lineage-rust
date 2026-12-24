@@ -1034,19 +1034,21 @@ mod tests {
         let (mut c4, mut lobby, _tables) = host();
         let font = font();
         c4.update(&mut lobby, 16);
-        type_text(&mut c4, &mut lobby, &font, "conta");
+        type_text(&mut c4, &mut lobby, &font, "account");
         c4.key(InputKey::Char('\t'), false, &mut lobby, &font);
-        type_text(&mut c4, &mut lobby, &font, "senha");
+        type_text(&mut c4, &mut lobby, &font, "password");
         c4.key(InputKey::Enter, false, &mut lobby, &font);
         let commands = c4.take_commands();
-        assert!(matches!(commands.as_slice(), [LobbyCommand::Connect { account, password, .. }] if account == "conta" && password == "senha"));
+        assert!(
+            matches!(commands.as_slice(), [LobbyCommand::Connect { account, password, .. }] if account == "account" && password == "password")
+        );
         assert!(lobby.login.connecting);
     }
 
     fn host_with_notices(warning: bool) -> (LobbyC4, Lobby, DatTables) {
         let tables = DatTables {
-            eula: Some(l2_dat::eula::Eula { eula: "termos".into(), test_server: String::new() }),
-            warning_notice: warning.then(|| "aviso".to_string()),
+            eula: Some(l2_dat::eula::Eula { eula: "terms".into(), test_server: String::new() }),
+            warning_notice: warning.then(|| "notice".to_string()),
             ..Default::default()
         };
         let c4 = LobbyC4::new((1024, 768), &tables, &[]);
@@ -1156,24 +1158,24 @@ mod tests {
         let (mut c4, mut lobby, _) = host();
         let font = font();
         let list = c4.frame(&lobby, &font, &[]);
-        let button = *list.buttons.first().expect("o login pinta botões");
+        let button = *list.buttons.first().expect("the login paints buttons");
         c4.mouse_down(button.x + 1, button.y + 1, &mut lobby, &font);
         assert_eq!(c4.sounds, vec!["InterfaceSound.click_01"]);
     }
 
     #[test]
     fn the_auto_log_on_credentials_fill_the_login_once_and_focus_the_ok_button() {
-        let auto = killer_assets::login_ini::AutoLogOn { id: "conta".into(), password: "senha".into() };
+        let auto = killer_assets::login_ini::AutoLogOn { id: "account".into(), password: "password".into() };
         let tables = DatTables { login_ini: killer_assets::login_ini::LoginIni { use_key_crypt: false, replay_mode: false, test_server: false, debug_log: false, auto_logon: Some(auto) }, ..Default::default() };
         let config = crate::lobby::config::ServerConfig { host: "127.0.0.1".into(), port: 2106 };
         let mut lobby = Lobby::new(config);
         let mut c4 = LobbyC4::new((1024, 768), &tables, &[]);
         c4.update(&mut lobby, 16);
-        assert_eq!(c4.login.id.text, "conta");
-        assert_eq!(c4.login.password.text, "senha");
+        assert_eq!(c4.login.id.text, "account");
+        assert_eq!(c4.login.password.text, "password");
         assert_eq!(c4.login.focus, killer_ui::lobby_login::Field::Login);
         assert!(c4.auto_logon.is_none());
-        assert!(c4.select.locked, "AutoLog trava Criar e o botão +0xE8 do lobby");
+        assert!(c4.select.locked, "AutoLog locks Create and the button +0xE8 of the lobby");
     }
 
     #[test]
@@ -1290,7 +1292,7 @@ mod tests {
         c4.login_action(LoginAction::Credits, &mut lobby);
         assert!(c4.credits_visible());
         assert_eq!(c4.take_credit_request().as_deref(), Some("..\\L2Text\\c0.htm"));
-        c4.set_credit_html("<html><body>Produção</body></html>", &font, &|_, _| None);
+        c4.set_credit_html("<html><body>Production</body></html>", &font, &|_, _| None);
         let list = c4.frame(&lobby, &font, &[]);
         assert!(list.quads.iter().any(|quad| quad.texture == "L2UI_CH3.credit" && quad.w == 1024.0));
         c4.update(&mut lobby, 10_100);
@@ -1380,12 +1382,12 @@ mod tests {
         c4.create.choose_race(0);
         c4.create.choose_class(0);
         c4.create.choose_sex(0);
-        type_text(&mut c4, &mut lobby, &font, "Novo");
+        type_text(&mut c4, &mut lobby, &font, "Alice");
         let (fx, fy) = c4.create.function_origin();
         let button = killer_ui::lobby_create::CREATE_RECT;
         click(&mut c4, &mut lobby, &font, fx + button.x + 2, fy + button.y + 2);
         let commands = c4.take_commands();
-        assert!(matches!(commands.as_slice(), [LobbyCommand::Create(character)] if character.name == "Novo" && character.class_id == 0
+        assert!(matches!(commands.as_slice(), [LobbyCommand::Create(character)] if character.name == "Alice" && character.class_id == 0
             && [character.int_, character.str_, character.con, character.men, character.dex, character.wit] == [21, 40, 43, 25, 30, 11]));
     }
 
@@ -1398,7 +1400,7 @@ mod tests {
         assert!(rules.refuses("xBADx"));
         assert!(rules.refuses("GATEKEEPER"));
         assert!(!rules.refuses("Gatekeepers"));
-        assert!(!rules.refuses("Novo"));
+        assert!(!rules.refuses("Alice"));
     }
 
     #[test]
@@ -1425,11 +1427,15 @@ mod tests {
                 extra: ServerExtra { age: 15, pvp: u8::from(id == 2), status: u8::from(id != 3), flags: 0, brackets: 0, last: id == 2 },
             })
             .collect();
-        let tags = vec![NameTag { x: 300, y: 300, name: "Heroi".into(), color: karma_color(0), second_line: None }];
+        let tags = vec![NameTag { x: 300, y: 300, name: "Hero".into(), color: karma_color(0), second_line: None }];
         for (name, screen) in [("login", LobbyScreen::Login), ("servers", LobbyScreen::Servers), ("select", LobbyScreen::Characters), ("create", LobbyScreen::Create)] {
             match screen {
                 LobbyScreen::Servers => lobby.set_servers(&servers),
-                LobbyScreen::Characters => lobby.set_characters(vec![entry("Heroi", 0, 20, 0, true), entry("Mago", 10, 40, 7200, false), entry("Morto", 0, 5, -1, false)]),
+                LobbyScreen::Characters => lobby.set_characters(vec![
+                    entry("Hero", 0, 20, 0, true),
+                    entry("Mage", 10, 40, 7200, false),
+                    entry("Dead", 0, 5, -1, false),
+                ]),
                 other => lobby.enter(other),
             }
             c4.update(&mut lobby, 16);
@@ -1445,8 +1451,8 @@ mod tests {
                 c4.create.choose_sex(0);
             }
             if screen == LobbyScreen::Login {
-                c4.login.id.text = "conta".into();
-                c4.login.password.text = "segredo".into();
+                c4.login.id.text = "account".into();
+                c4.login.password.text = "secret".into();
                 c4.login.set_message("Hello");
             }
             let list = c4.frame(&lobby, &ui.small, &tags);

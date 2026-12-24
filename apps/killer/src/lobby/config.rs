@@ -76,7 +76,7 @@ impl ServerConfig {
 
     pub fn save(&self) -> std::io::Result<()> {
         let path = Self::path()
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "sem pasta de configuração"))?;
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "config directory unavailable"))?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -90,11 +90,11 @@ mod tests {
 
     #[test]
     fn parses_host_and_port_and_falls_back_to_the_defaults() {
-        let parsed = ServerConfig::parse("# comentário\n[login]\nhost = \"127.0.0.1\"\nport = 2107\n");
+        let parsed = ServerConfig::parse("# comment\n[login]\nhost = \"127.0.0.1\"\nport = 2107\n");
         assert_eq!(parsed, ServerConfig { host: "127.0.0.1".into(), port: 2107 });
         assert_eq!(ServerConfig::parse(""), ServerConfig::default());
         assert_eq!(ServerConfig::parse("[login]\nport = abc\nhost = \"\"\n"), ServerConfig::default());
-        assert_eq!(ServerConfig::parse("[outra]\nhost = \"x\"\n"), ServerConfig::default());
+        assert_eq!(ServerConfig::parse("[other]\nhost = \"x\"\n"), ServerConfig::default());
         assert_eq!(ServerConfig::parse("host = y\nport=1\n"), ServerConfig { host: "y".into(), port: 1 });
     }
 
