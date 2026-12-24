@@ -422,7 +422,7 @@ mod tests {
 
     fn view() -> TradeView {
         let mut view = TradeView::with_sysstrings(|id| Some(format!("s{id}")));
-        view.my_name = "Luzal".into();
+        view.my_name = "Alice".into();
         view.partner_name = "Kerchief".into();
         view.set_lists(vec![entry(1, 1, 0, "a"), entry(2, 30, 1, "b")], vec![entry(3, 1, 0, "c")], vec![entry(4, 2, 1, "d")]);
         view

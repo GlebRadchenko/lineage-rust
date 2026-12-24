@@ -513,12 +513,12 @@ mod tests {
     #[test]
     fn set_html_10042450_joins_list_parts_only_after_the_third() {
         let mut pages = BoardPages::default();
-        assert_eq!(pages.receive("101\u{8}<html>um "), None);
-        assert_eq!(pages.receive("102\u{8}dois "), None);
-        assert_eq!(pages.receive("103\u{8}"), Some(BoardHtml { text: "<html>um dois ".into(), form: None }));
+        assert_eq!(pages.receive("101\u{8}<html>one "), None);
+        assert_eq!(pages.receive("102\u{8}two "), None);
+        assert_eq!(pages.receive("103\u{8}"), Some(BoardHtml { text: "<html>one two ".into(), form: None }));
         assert_eq!(pages, BoardPages::default());
         assert_eq!(pages.receive("<html>x</html>").map(|h| h.text), Some("<html>x</html>".into()));
-        assert_eq!(pages.receive("999\u{8}lixo"), None);
+        assert_eq!(pages.receive("999\u{8}junk"), None);
         assert_eq!(pages.receive(""), None);
     }
 
@@ -541,10 +541,10 @@ mod tests {
     fn set_html_form_mode_keeps_writer_title_and_content_for_the_edit_boxes() {
         let mut pages = BoardPages::default();
         pages.receive("1001\u{8}<html><!--BID--> <!--TITLE--></html>");
-        let values = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Autor", " ", "Texto"].join("\u{8}");
+        let values = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Writer", " ", "Text"].join("\u{8}");
         let shown = pages.receive(&format!("1002\u{8}{values}")).unwrap();
         assert_eq!(shown.text, "<html>3 <!--TITLE--></html>");
-        assert_eq!(shown.form, Some(FormFields { writer: "Autor".into(), title: String::new(), content: "Texto".into() }));
+        assert_eq!(shown.form, Some(FormFields { writer: "Writer".into(), title: String::new(), content: "Text".into() }));
         assert_eq!(pages.form_count, 0);
     }
 

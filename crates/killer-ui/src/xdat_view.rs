@@ -1615,7 +1615,7 @@ mod tests {
                 (5, 10, -30)
             }
             fn lines(&self, _: &str) -> Vec<(Argb, String)> {
-                (0..12).map(|i| (Argb(0xFFFFFFFF), format!("linha {i}"))).collect()
+                (0..12).map(|i| (Argb(0xFFFFFFFF), format!("line {i}"))).collect()
             }
         }
         let chat = |name: &str| Node {

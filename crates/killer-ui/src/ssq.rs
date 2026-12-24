@@ -1397,7 +1397,7 @@ mod tests {
                 view.select_tab(tab);
                 let mut list = DrawList::default();
                 view.paint(&mut list, 0, 0, &font);
-                assert!(!list.quads.is_empty(), "{name} aba {tab}");
+                assert!(!list.quads.is_empty(), "{name} tab {tab}");
                 checked += 1;
             }
         }

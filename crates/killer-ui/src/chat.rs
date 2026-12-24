@@ -18,20 +18,19 @@ pub fn initial_position(viewport: (i32, i32)) -> crate::initial_position::Initia
     }
 }
 
-/// Canal do sussurro — o único que leva destinatário.
+/// Whisper channel, the only one with a recipient.
 pub const CHAT_TELL: i32 = 2;
 
-/// Canal de cada aba quando a linha digitada não tem prefixo. O original decide pelo índice da
-/// aba ativa (campo `+0x1d0` da `NCChatWnd`) num `switch` dentro de `FUN_10058330`
+/// Channel of each tab when the typed line has no prefix. The original decides by the index of the active tab
+/// (field `+0x1d0` of `NCChatWnd`) in a `switch` inside `FUN_10058330`
 /// (`nwindow.dll`, `docs/evidence/decompiled/ui/FUN_10058330.c`): All→0, Trade→8, Party→3,
-/// Clan→4, Alliance→9. Os números são os mesmos canais do protocolo (`CHAT_*` do `l2-net`).
+/// Clan→4, Alliance→9. The numbers are the channels of the protocol (`CHAT_*` of `l2-net`).
 pub const TAB_CHANNELS: [i32; 5] = [0, 8, 3, 4, 9];
 
-/// Prefixo que troca o canal da linha, com as variantes de largura dupla que o cliente também
-/// aceita. Sai da tabela de ponteiros em `0x1023fbd0` (`nwindow.dll`), que aponta para os
-/// caracteres em `0x1019f300`..`0x1019f348`; o canal de cada um vem da cadeia de `if/else` em
-/// `FUN_10058330`. O `~` volta pro canal geral, e o prefixo reconhecido é removido do texto
-/// antes do envio.
+/// Prefix that changes the channel of the line, with the double-width variants that the client also accepts.
+/// From the pointer table at `0x1023fbd0` (`nwindow.dll`), which points to the characters at
+/// `0x1019f300`..`0x1019f348`; the channel of each comes from the `if/else` chain in `FUN_10058330`. `~`
+/// returns to the general channel, and a recognised prefix is removed from the text before it is sent.
 pub const CHAT_PREFIXES: &[(char, i32)] = &[
     ('!', 1),
     ('！', 1),
@@ -56,12 +55,11 @@ pub const CHAT_PREFIXES: &[(char, i32)] = &[
     ('＾', 0),
 ];
 
-/// Separadores que fecham o nome do destinatário no sussurro: espaço comum e o espaço largo
-/// (`U+3000`), os dois testados pelo original.
+/// Separators that end the recipient's name in a whisper: the common space and the wide one (`U+3000`), both
+/// tested by the original.
 const TELL_SEPARATORS: [char; 2] = [' ', '\u{3000}'];
 
-/// Linha de chat pronta pra virar pacote: canal, destinatário (só no sussurro) e o texto já sem
-/// o prefixo.
+/// Chat line ready to become a packet: channel, recipient (whisper only) and the text without the prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatMessage {
     pub kind: i32,
@@ -69,11 +67,10 @@ pub struct ChatMessage {
     pub text: String,
 }
 
-/// Decide canal, destinatário e texto de uma linha digitada, seguindo `FUN_10058330`: o canal
-/// começa pelo da aba ativa, o primeiro caractere pode trocá-lo, e o prefixo reconhecido sai do
-/// texto enviado. No sussurro o destinatário é o que vem entre o prefixo e o primeiro espaço —
-/// se não sobrar mensagem depois do nome, o original não manda nada. Linha que fica vazia
-/// depois de tirar o prefixo também não vai.
+/// Channel, recipient and text of a typed line, after `FUN_10058330`: the channel starts as that of the active
+/// tab, the first character can change it, and a recognised prefix leaves the sent text. In a whisper the
+/// recipient is what stands between the prefix and the first space; if no message is left after the name the
+/// original sends nothing. A line that is empty without its prefix is not sent either.
 pub fn chat_message(typed: &str, tab: usize) -> Option<ChatMessage> {
     let first = typed.chars().next()?;
     let prefix = CHAT_PREFIXES.iter().find(|(c, _)| *c == first);
@@ -88,8 +85,8 @@ pub fn chat_message(typed: &str, tab: usize) -> Option<ChatMessage> {
     if kind != CHAT_TELL {
         return message(String::new(), rest);
     }
-    // Sussurro sem nome (a linha começa por espaço logo depois do prefixo): o original manda a
-    // linha inteira, prefixo incluído, e sem destinatário.
+    // Whisper without a name (the line starts with a space right after the prefix): the original sends the whole
+    // line, prefix included, and no recipient.
     match rest.split_once(TELL_SEPARATORS) {
         Some((name, text)) if !name.is_empty() => message(name.to_string(), text),
         _ => message(String::new(), typed),
@@ -201,7 +198,7 @@ pub const FILTER_SYSTEM_CHILDREN: [usize; 2] = [1, 10];
 pub const FILTER_CHAT_CHILDREN: [usize; 8] = [3, 4, 5, 6, 7, 8, 9, 11];
 pub const FILTER_TAB_LOCK: [Option<usize>; 5] = [None, Some(7), Some(6), Some(5), Some(9)];
 
-/// O que o clique acertou no painel de filtro.
+/// What a click hit in the filter panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterHit {
     Row(usize),
@@ -687,8 +684,8 @@ impl ChatView {
         TAB_X.iter().position(|tab_x| x >= *tab_x && x < tab_x + TAB_SIZE.0)
     }
 
-    /// Retângulo do botão do martelo, relativo ao canto de cima da janela: `x = 5` e
-    /// `y = altura - 20` (`0x1005b3a3`).
+    /// Rectangle of the hammer button, relative to the top corner of the window: `x = 5` and
+    /// `y = height - 20` (`0x1005b3a3`).
     pub fn option_rect(&self) -> Rect {
         button_rects(interlude_chat(), self.height).0
     }
@@ -784,14 +781,14 @@ impl ChatView {
         MESSENGER_RECT.offset(0, self.height)
     }
 
-    /// Canto de cima do painel de filtro, relativo à janela de chat: ele fica acima dela
-    /// (`SetPosSize(0, -191, 256, 191)` em `NCChatWnd::OnCreate`).
+    /// Top corner of the filter panel, relative to the chat window: it is above the window
+    /// (`SetPosSize(0, -191, 256, 191)` in `NCChatWnd::OnCreate`).
     pub fn filter_origin(&self) -> (i32, i32) {
         FILTER_PANEL_POS
     }
 
-    /// O martelo: fechado, recarrega os filtros da aba ativa e abre; aberto, só fecha. É o que
-    /// `FUN_10057630` faz, com o `LoadChatFilter` antes de mostrar.
+    /// The hammer: when closed it reloads the filters of the active tab and opens, when open it only closes.
+    /// `FUN_10057630` does this, with `LoadChatFilter` before it shows the panel.
     pub fn toggle_filter(&mut self) {
         self.filter_open = !self.filter_open;
         if self.filter_open {
@@ -806,8 +803,8 @@ impl ChatView {
         }
     }
 
-    /// Uma linha só aceita clique quando a caixa que manda nela está marcada, e a linha do canal
-    /// da própria aba fica travada (`FUN_10055170`, `0x100553a2` em diante).
+    /// A row takes a click only when the box that controls it is checked, and the row of the tab's own channel is
+    /// locked (`FUN_10055170`, from `0x100553a2` on).
     pub fn filter_enabled(&self, row: usize) -> bool {
         if FILTER_SYSTEM_CHILDREN.contains(&row) {
             return self.filter_edit[FILTER_SYSTEM];
@@ -834,9 +831,9 @@ impl ChatView {
         FILTER_ROWS.iter().position(|(_, _, _, rect)| rect.contains(x, y)).map(FilterHit::Row)
     }
 
-    /// Clique no painel. `Ok` grava os doze valores na aba ativa e fecha; `Cancel` e o martelo
-    /// fecham sem gravar. Devolve o nome da aba quando houve gravação, pro chamador salvar o
-    /// `chatfilter.ini` como o original faz em `0x100555a0`.
+    /// Click in the panel. `Ok` saves the twelve values in the active tab and closes; `Cancel` and the hammer
+    /// close without saving. Returns the name of the tab when something was saved, so that the caller writes
+    /// `chatfilter.ini` as the original does at `0x100555a0`.
     pub fn filter_click(&mut self, hit: FilterHit) -> Option<&'static str> {
         match hit {
             FilterHit::Row(row) if self.filter_enabled(row) => {
@@ -876,7 +873,7 @@ impl ChatView {
         })
     }
 
-    /// Desenhado fora do `paint` porque o painel sai da janela e precisa ficar acima das outras.
+    /// Drawn outside `paint` because the panel leaves the window and has to be above the others.
     pub fn paint_filter(&self, list: &mut DrawList, x: i32, y: i32, font: &BitmapFont) {
         if !self.filter_open {
             return;
@@ -1052,7 +1049,7 @@ mod tests {
         chat_message(typed, tab).map(|m| (m.kind, m.target, m.text))
     }
 
-    /// Sem prefixo, o canal é o da aba ativa — o `switch` sobre `+0x1d0` em `FUN_10058330`.
+    /// Without a prefix the channel is that of the active tab: the `switch` on `+0x1d0` in `FUN_10058330`.
     #[test]
     fn resize_10054da0_quantizes_by_fifteen_and_keeps_the_native_limits() {
         let mut view = view();
@@ -1073,43 +1070,43 @@ mod tests {
 
     #[test]
     fn a_line_without_prefix_goes_to_the_channel_of_the_active_tab() {
-        assert_eq!(sent("oi", 0), Some((0, String::new(), "oi".into())), "All");
-        assert_eq!(sent("oi", 1), Some((8, String::new(), "oi".into())), "+Trade");
-        assert_eq!(sent("oi", 2), Some((3, String::new(), "oi".into())), "#Party");
-        assert_eq!(sent("oi", 3), Some((4, String::new(), "oi".into())), "@Clan");
-        assert_eq!(sent("oi", 4), Some((9, String::new(), "oi".into())), "$Alliance");
+        assert_eq!(sent("hi", 0), Some((0, String::new(), "hi".into())), "All");
+        assert_eq!(sent("hi", 1), Some((8, String::new(), "hi".into())), "+Trade");
+        assert_eq!(sent("hi", 2), Some((3, String::new(), "hi".into())), "#Party");
+        assert_eq!(sent("hi", 3), Some((4, String::new(), "hi".into())), "@Clan");
+        assert_eq!(sent("hi", 4), Some((9, String::new(), "hi".into())), "$Alliance");
     }
 
-    /// O prefixo troca o canal e sai do texto; vale também na variante de largura dupla.
+    /// The prefix changes the channel and leaves the text, in the double-width variant too.
     #[test]
     fn a_prefix_changes_the_channel_and_is_stripped_from_the_text() {
-        assert_eq!(sent("!grito", 0), Some((1, String::new(), "grito".into())));
-        assert_eq!(sent("#grupo", 0), Some((3, String::new(), "grupo".into())));
-        assert_eq!(sent("@cla", 0), Some((4, String::new(), "cla".into())));
+        assert_eq!(sent("!shout", 0), Some((1, String::new(), "shout".into())));
+        assert_eq!(sent("#party", 0), Some((3, String::new(), "party".into())));
+        assert_eq!(sent("@clan", 0), Some((4, String::new(), "clan".into())));
         assert_eq!(sent("&pet", 0), Some((6, String::new(), "pet".into())));
         assert_eq!(sent("*gm", 0), Some((7, String::new(), "gm".into())));
-        assert_eq!(sent("+venda", 0), Some((8, String::new(), "venda".into())));
-        assert_eq!(sent("$ali", 0), Some((9, String::new(), "ali".into())));
-        assert_eq!(sent("＃largura dupla", 0), Some((3, String::new(), "largura dupla".into())));
-        // o prefixo vence a aba
-        assert_eq!(sent("!grito", 2), Some((1, String::new(), "grito".into())));
-        assert_eq!(sent("%heroi", 0), Some((17, String::new(), "heroi".into())));
-        // e o `~` volta pro canal geral mesmo numa aba de outro canal
-        assert_eq!(sent("~geral", 3), Some((0, String::new(), "geral".into())));
+        assert_eq!(sent("+sale", 0), Some((8, String::new(), "sale".into())));
+        assert_eq!(sent("$ally", 0), Some((9, String::new(), "ally".into())));
+        assert_eq!(sent("\u{ff03}double width", 0), Some((3, String::new(), "double width".into())));
+        // the prefix wins over the tab
+        assert_eq!(sent("!shout", 2), Some((1, String::new(), "shout".into())));
+        assert_eq!(sent("%hero", 0), Some((17, String::new(), "hero".into())));
+        // and `~` returns to the general channel also in the tab of another channel
+        assert_eq!(sent("~general", 3), Some((0, String::new(), "general".into())));
     }
 
-    /// Sussurro: o nome vai do prefixo até o primeiro espaço, e o resto é a mensagem.
+    /// Whisper: the name goes from the prefix to the first space, the rest is the message.
     #[test]
     fn a_whisper_takes_the_name_up_to_the_first_space() {
-        assert_eq!(sent("\"Fulano oi tudo bem", 0), Some((CHAT_TELL, "Fulano".into(), "oi tudo bem".into())));
-        // espaço largo também fecha o nome
-        assert_eq!(sent("\"Fulano\u{3000}oi", 0), Some((CHAT_TELL, "Fulano".into(), "oi".into())));
-        // sem mensagem depois do nome o original não manda nada
-        assert_eq!(sent("\"Fulano ", 0), None);
-        assert_eq!(sent("\"Fulano", 0), Some((CHAT_TELL, String::new(), "\"Fulano".into())), "sem espaço não há nome");
+        assert_eq!(sent("\"Somebody hi there", 0), Some((CHAT_TELL, "Somebody".into(), "hi there".into())));
+        // a wide space ends the name too
+        assert_eq!(sent("\"Somebody\u{3000}hi", 0), Some((CHAT_TELL, "Somebody".into(), "hi".into())));
+        // without a message after the name the original sends nothing
+        assert_eq!(sent("\"Somebody ", 0), None);
+        assert_eq!(sent("\"Somebody", 0), Some((CHAT_TELL, String::new(), "\"Somebody".into())), "without a space there is no name");
     }
 
-    /// Linha vazia, ou que só tem o prefixo, não vira pacote.
+    /// A line that is empty or has only the prefix does not become a packet.
     #[test]
     fn an_empty_line_is_not_sent() {
         assert_eq!(sent("", 0), None);
@@ -1117,7 +1114,7 @@ mod tests {
         assert_eq!(sent("!", 2), None);
     }
 
-    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-chat.txt");
+    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-chat.txt");
     const CHAT_FILTER: &str = include_str!("../tests/fixtures/chatfilter.ini");
 
     fn font() -> BitmapFont {
@@ -1134,14 +1131,14 @@ mod tests {
         let first = view.cached_rows(&lines, &font);
         assert_eq!(*first, view.rows(&lines, &font));
         assert!(std::sync::Arc::ptr_eq(&first, &view.cached_rows(&lines, &font)));
-        lines.push(entry(0, "Novo", "uma mensagem que ainda não existia"));
+        lines.push(entry(0, "New", "a message that was not there yet"));
         let second = view.cached_rows(&lines, &font);
         assert!(!std::sync::Arc::ptr_eq(&first, &second));
         assert_eq!(*second, view.rows(&lines, &font));
         view.active_tab = 4;
         let other_tab = view.cached_rows(&lines, &font);
         assert_eq!(*other_tab, view.rows(&lines, &font));
-        let other_font = BitmapFont::new("outra".into(), font.glyphs.clone());
+        let other_font = BitmapFont::new("other".into(), font.glyphs.clone());
         assert!(!std::sync::Arc::ptr_eq(&other_tab, &view.cached_rows(&lines, &other_font)));
     }
 
@@ -1170,16 +1167,16 @@ mod tests {
     #[test]
     fn incremental_wrap_matches_the_remeasuring_wrap_on_every_shape_of_text() {
         let font = font();
-        let long = "palavra ".repeat(60);
+        let long = "example ".repeat(60);
         let samples = [
             "",
             "x",
             "a b c d e f g h i j k l m n o p q r s t u v w x y z",
-            "semespacoalgumqueprecisaquebrarnomeiodapalavramuitolongaqueexcedeaslinhas",
-            "linha um\nlinha dois muito comprida que passa do limite da largura configurada\nfim",
-            "com retorno\r\ne outra linha",
-            "tabs\te acentos \u{e9}\u{e3}\u{fc} fora do atlas \u{4e2d}\u{6587} no meio",
-            "  espacos  duplos   e finais   ",
+            "nospaceatallsoithastobreakinthemiddleofaverylongwordthatexceedsthelines",
+            "line one\nline two is very long and goes past the limit of the configured width\nend",
+            "with a return\r\nand another line",
+            "tabs\tand accents \u{e9}\u{e3}\u{fc} outside the atlas \u{4e2d}\u{6587} in the middle",
+            "  double  spaces   and trailing   ",
             "\n\n\n",
             "a\n",
             long.as_str(),
@@ -1202,7 +1199,7 @@ mod tests {
     }
 
     fn lines() -> Vec<ChatEntry> {
-        vec![entry(0, "Killer", "ola"), entry(1, "Luzal", "wtb sls"), entry(2, "Bob", "psiu")]
+        vec![entry(0, "Killer", "hey"), entry(1, "Alice", "wtb sls"), entry(2, "Bob", "psst")]
     }
 
     fn with_texture<'a>(quads: &'a [Quad], texture: &str) -> Vec<&'a Quad> {
@@ -1310,11 +1307,11 @@ mod tests {
         view().paint(&mut list, 10, 20, &lines(), &font, 1.0);
         let row = |i: usize| text_at(&list.quads, &font, 20.0 + LINE_TEXT_Y as f32 + 15.0 * i as f32);
         let first = row(0);
-        assert_eq!(first.len(), "Killer: ola".len() - 1);
+        assert_eq!(first.len(), "Killer: hey".len() - 1);
         assert_eq!(first[0].x, 10.0 + LINE_TEXT_X as f32);
         assert!(first.iter().all(|q| q.color == chat_color(0).rgba()));
         assert!(row(1).iter().all(|q| q.color == chat_color(1).rgba()));
-        assert_eq!(row(1).len(), "Luzal: wtb sls".len() - 2);
+        assert_eq!(row(1).len(), "Alice: wtb sls".len() - 2);
         assert!(row(2).iter().all(|q| q.color == chat_color(2).rgba()));
         assert!(row(3).is_empty());
     }
@@ -1515,7 +1512,7 @@ mod tests {
         assert_eq!(input.key(InputKey::Enter), None);
         input.key(InputKey::Char('é'));
         input.key(InputKey::Char('\u{8}'));
-        assert_eq!(input.before_cursor(), "é");
+        assert_eq!(input.before_cursor(), "\u{e9}");
         assert_eq!(input.key(InputKey::Escape), None);
         assert_eq!(input.text, "");
     }
@@ -1561,8 +1558,7 @@ mod tests {
         assert!(view.shows(&with_group(2)));
     }
 
-    /// O martelo fica em `x = 5`, `altura - 20`, 15x15 (`0x1005b3a3`), e troca de arte quando o
-    /// painel está aberto.
+    /// The hammer is at `x = 5`, `height - 20`, 15x15 (`0x1005b3a3`), and changes its art when the panel is open.
     #[test]
     fn the_hammer_sits_at_the_left_of_the_input_line_and_opens_the_filter_panel() {
         let quads = painted(&view(), &[], 0.5);
@@ -1584,7 +1580,7 @@ mod tests {
         assert!(with_texture(&painted(&view, &[], 1.0), CHATTING_BACK5).is_empty());
     }
 
-    /// `FUN_10053cd0` (Alt+PageUp = 0, Alt+PageDown = 1): `NCTabCtrl::SelectTab` da aba vizinha, com volta de 0 a 4.
+    /// `FUN_10053cd0` (Alt+PageUp = 0, Alt+PageDown = 1): `NCTabCtrl::SelectTab` of the next tab, wrapping 0 to 4.
     #[test]
     fn alt_pageup_and_pagedown_cycle_the_five_chat_tabs() {
         let mut view = view();
@@ -1605,7 +1601,7 @@ mod tests {
         assert_eq!(view.active_tab, 1);
     }
 
-    /// Abrir carrega os doze valores da aba ativa, e cada caixa fica no lugar do original.
+    /// Opening loads the twelve values of the active tab, and every box is where the original has it.
     #[test]
     fn the_panel_shows_the_twelve_filters_of_the_active_tab_at_the_original_coordinates() {
         let font = font();
@@ -1613,7 +1609,7 @@ mod tests {
         view.toggle_filter();
         let expected: Vec<bool> = FILTER_ROWS.iter().map(|(_, key, _, _)| view.filter.tabs[0].shows(key)).collect();
         assert_eq!(view.filter_edit.to_vec(), expected);
-        assert!(view.filter_edit.iter().all(|on| *on), "entire_tab liga tudo");
+        assert!(view.filter_edit.iter().all(|on| *on), "entire_tab turns everything on");
         let mut list = DrawList::default();
         view.paint(&mut list, 10, 20, &[], &font, 1.0);
         view.paint_filter(&mut list, 10, 20, &font);
@@ -1634,8 +1630,8 @@ mod tests {
         assert_eq!(buttons[1].x, 141.0);
     }
 
-    /// System manda em Damage e Consumables; Chat manda nas outras oito, menos a do canal da
-    /// própria aba, que fica travada.
+    /// System controls Damage and Consumables; Chat controls the other eight, except the one of the tab's own
+    /// channel, which is locked.
     #[test]
     fn the_parent_boxes_turn_the_children_off_and_the_tab_channel_stays_locked() {
         let mut view = view();
@@ -1645,22 +1641,22 @@ mod tests {
         assert!(!view.filter_edit[FILTER_SYSTEM]);
         assert!(!view.filter_enabled(1) && !view.filter_enabled(10));
         view.filter_click(FilterHit::Row(1));
-        assert!(view.filter_edit[1], "caixa desligada não muda de valor");
+        assert!(view.filter_edit[1], "a disabled box does not change its value");
         view.filter_click(FilterHit::Row(FILTER_CHAT));
         assert!(FILTER_CHAT_CHILDREN.iter().all(|row| !view.filter_enabled(*row)));
         view.filter_click(FilterHit::Row(FILTER_CHAT));
-        assert!(FILTER_CHAT_CHILDREN.iter().all(|row| view.filter_enabled(*row)), "aba All não trava nada");
+        assert!(FILTER_CHAT_CHILDREN.iter().all(|row| view.filter_enabled(*row)), "the All tab locks nothing");
         for (tab, locked) in [(1usize, 7usize), (2, 6), (3, 5), (4, 9)] {
             let mut other = ChatView::new(187, view.filter.clone());
             other.active_tab = tab;
             other.toggle_filter();
             other.filter_edit[FILTER_CHAT] = true;
-            assert!(!other.filter_enabled(locked), "aba {tab} trava a linha {locked}");
-            assert!(other.filter_enabled(4), "as outras seguem livres");
+            assert!(!other.filter_enabled(locked), "tab {tab} locks row {locked}");
+            assert!(other.filter_enabled(4), "the others stay free");
         }
     }
 
-    /// `Ok` grava na aba ativa e fecha; `Cancel` e o martelo fecham sem gravar.
+    /// `Ok` saves in the active tab and closes; `Cancel` and the hammer close without saving.
     #[test]
     fn ok_writes_the_filters_of_the_tab_and_cancel_throws_them_away() {
         let mut view = view();
@@ -1670,18 +1666,18 @@ mod tests {
         assert_eq!(view.filter_hit(60, -191 + 170), Some(FilterHit::Ok));
         assert_eq!(view.filter_hit(140, -191 + 170), Some(FilterHit::Cancel));
         assert_eq!(view.filter_hit(1, -191 + 1), None);
-        assert_eq!(view.filter_hit(17, 17), None, "o painel fica acima da janela");
+        assert_eq!(view.filter_hit(17, 17), None, "the panel is above the window");
         view.filter_click(FilterHit::Row(4));
         assert_eq!(view.filter_click(FilterHit::Cancel), None);
         assert!(!view.filter_open);
-        assert!(view.filter.tabs[0].shows("shout"), "cancel não grava");
+        assert!(view.filter.tabs[0].shows("shout"), "cancel does not save");
         view.toggle_filter();
-        assert!(view.filter_edit[4], "reabrir recarrega do filtro salvo");
+        assert!(view.filter_edit[4], "opening again reloads the saved filter");
         view.filter_click(FilterHit::Row(4));
         assert_eq!(view.filter_click(FilterHit::Ok), Some("entire"));
         assert!(!view.filter_open);
         assert!(!view.filter.tabs[0].shows("shout"));
-        assert!(!view.shows(&entry(1, "a", "grito")));
+        assert!(!view.shows(&entry(1, "a", "shout")));
         assert!(view.shows(&entry(0, "a", "normal")));
         let mut market = view.clone();
         market.active_tab = 1;
@@ -1689,21 +1685,21 @@ mod tests {
         market.filter_click(FilterHit::Row(FILTER_SYSTEM));
         assert_eq!(market.filter_click(FilterHit::Ok), Some("market"));
         assert!(market.filter.tabs[1].shows("system"));
-        assert!(market.filter.tabs[1].shows("shout"), "só a aba ativa muda");
+        assert!(market.filter.tabs[1].shows("shout"), "only the active tab changes");
         assert!(!market.filter.tabs[0].shows("shout"));
-        assert_eq!(view.filter_hit(60, -191 + 170), None, "painel fechado não recebe clique");
+        assert_eq!(view.filter_hit(60, -191 + 170), None, "a closed panel takes no click");
     }
 
-    /// As doze linhas do painel são as mesmas chaves, na mesma ordem, que o `chatfilter.ini`
-    /// do cliente traz em cada seção.
+    /// The twelve rows of the panel are the keys that the client's `chatfilter.ini` has in every section, in the
+    /// same order.
     #[test]
     fn the_panel_rows_are_the_twelve_keys_of_the_ini_in_the_order_of_the_file() {
         let keys: Vec<&str> = FILTER_ROWS.iter().map(|(_, key, _, _)| *key).collect();
         assert_eq!(keys, crate::ini::CHAT_FILTER_KEYS);
         let channels = [CHAT_SYSTEM, 0, 1, 2, 3, 4, 8, 9, 17];
         for kind in channels {
-            let name = filter_name(kind).expect("canal com filtro");
-            assert!(keys.contains(&name), "canal {kind} usa a chave {name}");
+            let name = filter_name(kind).expect("channel with a filter");
+            assert!(keys.contains(&name), "channel {kind} uses the key {name}");
         }
         assert_eq!(FILTER_ROWS[FILTER_SYSTEM].1, "system");
         assert_eq!(FILTER_ROWS[FILTER_CHAT].1, "chat");
@@ -1730,7 +1726,7 @@ mod tests {
         view.paint(&mut list, 0, 0, &lines(), &font, 1.0);
         view.paint_filter(&mut list, 0, 0, &font);
         for texture in list.quads.iter().map(|q| q.texture.as_str()).filter(|t| *t != font.atlas && *t != MESSENGER_NORMAL) {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
     }
 

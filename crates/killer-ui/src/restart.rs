@@ -89,7 +89,7 @@ mod tests {
     use crate::draw::Quad;
     use crate::font::{Glyphs, gly};
 
-    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-restart.txt");
+    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-restart.txt");
 
     fn font() -> BitmapFont {
         let glyphs: Vec<[i32; 4]> = (0..95).map(|i| [i * 7, 6, 0, 13]).collect();
@@ -169,7 +169,7 @@ mod tests {
     fn every_texture_exists_in_the_client_list() {
         let known: Vec<String> = TEXTURES.lines().map(|l| l.trim().to_lowercase()).collect();
         for texture in painted(&view(), Some(0)).iter().map(|q| q.texture.as_str()).filter(|t| *t != "f") {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
     }
 }

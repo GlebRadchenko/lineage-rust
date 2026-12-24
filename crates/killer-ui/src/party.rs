@@ -285,7 +285,7 @@ mod tests {
     use crate::draw::Quad;
     use crate::font::{Glyphs, gly};
 
-    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-party.txt");
+    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-party.txt");
 
     fn font() -> BitmapFont {
         let glyphs: Vec<[i32; 4]> = (0..95).map(|i| [i * 7, 6, 0, 13]).collect();
@@ -451,7 +451,7 @@ mod tests {
             .map(|q| q.texture.as_str())
             .filter(|t| !t.starts_with("Icon.") && *t != "L2Font-e.SmallFont-e")
         {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
         assert!(known.contains(&STYLE_ICON.to_lowercase()));
     }
@@ -514,7 +514,7 @@ mod tests {
         cases.push((0x6f, u32_at(offset(function).unwrap() + p + 6) as i32));
         for id in 0..400 {
             let original = cases.iter().find(|(case, _)| *case == id).map_or(id, |(_, group)| *group);
-            assert_eq!(class_group(id), original, "classe {id}");
+            assert_eq!(class_group(id), original, "class {id}");
         }
     }
 }

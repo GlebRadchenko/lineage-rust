@@ -166,7 +166,7 @@ mod tests {
     use crate::font::{Glyphs, gly};
     use crate::ini::parse_ini;
 
-    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-sysmsg.txt");
+    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-sysmsg.txt");
     const OPTION: &str = include_str!("../tests/fixtures/option.ini");
 
     fn font() -> BitmapFont {
@@ -263,7 +263,7 @@ mod tests {
         let mut list = DrawList::default();
         SystemMsgView::new(SystemMsgOptions::default()).paint(&mut list, 0, 0, &[], &font(), 1.0);
         for texture in list.quads.iter().map(|q| q.texture.as_str()) {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
     }
 }

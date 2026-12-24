@@ -176,13 +176,13 @@ impl Options {
 
 pub const CHAT_TABS: [&str; 5] = ["entire", "market", "party", "pledge", "ally"];
 
-/// Ordem das chaves dentro de cada seção do `chatfilter.ini`, a mesma em que o
-/// `LoadChatFilter @ 0x100558d0` as lê e a mesma do arquivo que vem com o cliente.
+/// Order of the keys in every section of `chatfilter.ini`: the order in which `LoadChatFilter @ 0x100558d0`
+/// reads them and that of the file that ships with the client.
 pub const CHAT_FILTER_KEYS: [&str; 12] = [
     "system", "damage", "chat", "normal", "shout", "pledge", "party", "market", "tell", "ally", "useitems", "hero",
 ];
 
-/// Ordem das seções no arquivo do cliente.
+/// Order of the sections in the client's file.
 pub const CHAT_FILTER_SECTIONS: [&str; 5] = ["entire", "pledge", "ally", "party", "market"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,8 +237,8 @@ impl ChatFilter {
         }
     }
 
-    /// Texto do `chatfilter.ini` como o cliente o escreve: seções na ordem do arquivo original,
-    /// as doze chaves na ordem do `LoadChatFilter`, `True`/`False` e fim de linha do Windows.
+    /// Text of `chatfilter.ini` as the client writes it: sections in the order of the original file, the twelve
+    /// keys in the order of `LoadChatFilter`, `True`/`False` and Windows line ends.
     pub fn to_ini(&self) -> String {
         let mut text = String::new();
         for section in CHAT_FILTER_SECTIONS {
@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn parses_sections_and_keys_case_insensitively() {
         let ini = parse_ini(
-            "; comentário\r\n[Game]\r\nTransparencyMode = True\r\n\r\n[44]\r\nposX=0\r\nposY=746\r\nHeight=187\r\n",
+            "; comment\r\n[Game]\r\nTransparencyMode = True\r\n\r\n[44]\r\nposX=0\r\nposY=746\r\nHeight=187\r\n",
         );
         assert_eq!(ini.get("game", "transparencymode"), Some("True"));
         assert_eq!(ini.get("GAME", "TRANSPARENCYMODE"), Some("True"));
@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(options.viewport, Some((1558, 933)));
         assert!(options.system_msg.shown && options.system_msg.damage && options.system_msg.expendable_items);
         assert!(options.show_zone_title);
-        assert_eq!(frame_alpha(&options), 1.0, "alpha legado não representa o estado dinâmico de NCGDevice");
+        assert_eq!(frame_alpha(&options), 1.0, "the old alpha is not the dynamic state of NCGDevice");
     }
 
     #[test]
@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(frame_alpha(&Options::from_ini(&parse_ini(""))), 1.0);
         let on = Options::from_ini(&parse_ini("[Game]\nTransparencyMode=True\n"));
         assert!(on.transparency);
-        assert_eq!(frame_alpha(&on), 1.0, "estado dinâmico de transparência pertence ao dispositivo");
+        assert_eq!(frame_alpha(&on), 1.0, "the dynamic transparency state belongs to the device");
     }
 
     #[test]

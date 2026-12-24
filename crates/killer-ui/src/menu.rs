@@ -98,7 +98,7 @@ mod tests {
     use crate::draw::Quad;
     use crate::font::{Glyphs, gly};
 
-    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-menu.txt");
+    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-menu.txt");
 
     fn font() -> BitmapFont {
         let glyphs: Vec<[i32; 4]> = (0..95).map(|i| [i * 7, 6, 0, 13]).collect();
@@ -181,7 +181,7 @@ mod tests {
         quads.extend(painted(Some(MenuButton::Map)));
         quads.extend(painted(Some(MenuButton::System)));
         for texture in quads.iter().map(|q| q.texture.as_str()) {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
     }
 }

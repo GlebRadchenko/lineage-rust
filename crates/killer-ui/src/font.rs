@@ -27,9 +27,9 @@ pub enum FontError {
 impl fmt::Display for FontError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Truncated => write!(f, ".gly truncado"),
-            Self::NegativeMetric => write!(f, ".gly com métrica negativa"),
-            Self::InvalidChar(c) => write!(f, ".gly com caractere inválido {c:#x}"),
+            Self::Truncated => write!(f, "truncated .gly"),
+            Self::NegativeMetric => write!(f, ".gly with a negative metric"),
+            Self::InvalidChar(c) => write!(f, ".gly with the invalid character {c:#x}"),
         }
     }
 }

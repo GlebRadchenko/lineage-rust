@@ -46,7 +46,7 @@ mod tests {
         assert_eq!(coded_name("A"), "180");
         assert_eq!(file_name("A"), "180_1.dat");
         assert_eq!(coded_name(""), "");
-        assert_eq!(ansi_name("Ação"), vec![0x41, 0xE7, 0xE3, 0x6F]);
+        assert_eq!(ansi_name("A\u{e7}\u{e3}o"), vec![0x41, 0xE7, 0xE3, 0x6F]);
     }
 
     #[test]

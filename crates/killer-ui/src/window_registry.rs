@@ -28,7 +28,7 @@ pub enum RegistryError {
 
 impl std::fmt::Display for RegistryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "registro da interface: {self:?}")
+        write!(f, "interface registry: {self:?}")
     }
 }
 

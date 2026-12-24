@@ -91,7 +91,7 @@ mod tests {
     }
 
     fn dialog() -> KeyCryptWarning {
-        KeyCryptWarning::new((1024, 768), "aviso do modulo de teclado".into(), "OK".into())
+        KeyCryptWarning::new((1024, 768), "notice of the keyboard module".into(), "OK".into())
     }
 
     #[test]

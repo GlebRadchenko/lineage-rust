@@ -174,8 +174,8 @@ mod tests {
         assert!(!text.is_empty());
         assert!(text.iter().all(|q| q.x >= 0.0 && q.x + q.w <= 20.0 && q.y >= 0.0 && q.y + q.h <= 23.0));
     }
-    /// `NCCheckBox::OnPaint @ 0x10005450`: arte de 12x12 em `(0, 0)` e o rótulo quatro pixels
-    /// depois dela, em `0xFFDCDCDC` quando ligada e `0xFF808080` quando não.
+    /// `NCCheckBox::OnPaint @ 0x10005450`: 12x12 art at `(0, 0)` and the label four pixels after it, in
+    /// `0xFFDCDCDC` when on and `0xFF808080` when off.
     #[test]
     fn the_check_box_art_matches_the_state_and_the_label_follows_it() {
         let font = font();

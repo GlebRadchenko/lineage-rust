@@ -1161,12 +1161,12 @@ mod tests {
         assert!(at(11.0, 218.0), "s139 em (11, 198)");
         let total = thousands(4 * 30);
         let tw = font.measure(&total) as i32;
-        assert!(at((247 - tw) as f32, 351.0), "total à direita de 247 em y 331");
+        assert!(at((247 - tw) as f32, 351.0), "total right-aligned to 247 at y 331");
         let adena = thousands(152_340);
         let aw = font.measure(&adena) as i32;
-        assert!(at((247 - aw) as f32, 370.0), "adena à direita de 247 em y 350");
+        assert!(at((247 - aw) as f32, 370.0), "adena right-aligned to 247 at y 350");
         let label_w = font.measure("s142") as i32;
-        assert!(at((156 - label_w) as f32, 351.0), "Price à direita de 156");
+        assert!(at((156 - label_w) as f32, 351.0), "Price right-aligned to 156");
         let b = list.quads.iter().find(|q| q.texture == "b").unwrap();
         assert_eq!((b.x, b.y), (9.0 + 1.0 + 37.0, 20.0 + 48.0 + 1.0));
         let chosen = list.quads.iter().filter(|q| q.texture == "b").nth(1).unwrap();
@@ -1174,7 +1174,7 @@ mod tests {
         assert!(list.quads.iter().any(|q| q.texture == UP_BUTTON && q.x == 112.0 && q.y == 214.0));
         assert!(list.quads.iter().any(|q| q.texture == BTN_NORMAL && q.x == 131.0 && q.y == 392.0));
         let red = list.quads.iter().filter(|q| q.color == crate::item_grid::COUNT_COLOR.rgba()).count();
-        assert_eq!(red, 1, "só a grade de cima da compra mostra o estoque (5)");
+        assert_eq!(red, 1, "only the upper grid of the purchase shows the stock (5)");
         view.open(ShopMode::Sell, 1, 0, vec![entry(10, 5, 9, 9, 1, 1, "s")]);
         let mut list = DrawList::default();
         view.paint(&mut list, 0, 0, &font, 1.0);
@@ -1203,7 +1203,7 @@ mod tests {
         assert_eq!(manage.private_hit(200, 380), Some(ShopHit::Ok));
         assert_eq!(manage.private_hit(20, 355), Some(ShopHit::Package));
         let buy = private_view(PrivateWindow::Buy, true);
-        assert_eq!(buy.private_hit(20, 355), Some(ShopHit::Body), "a janela de compra não tem a caixa de venda em pacote");
+        assert_eq!(buy.private_hit(20, 355), Some(ShopHit::Body), "the buy window has no package sale box");
         let visit = private_view(PrivateWindow::Shop, false);
         assert_eq!(visit.private_hit(100, 380), Some(ShopHit::Body));
         assert_eq!(visit.private_hit(20, 380), Some(ShopHit::Body));
@@ -1218,21 +1218,21 @@ mod tests {
         shop_manage.adena = 1234;
         let texts = private_texts(&shop_manage);
         for expected in ["s138", "s137", "s143", "s134", "s428", "s384", "s385", "s1198", "(0/5)", "1,234"] {
-            assert!(texts.iter().any(|text| text == expected), "{expected} em {texts:?}");
+            assert!(texts.iter().any(|text| text == expected), "{expected} in {texts:?}");
         }
         let shop_visit = private_texts(&private_view(PrivateWindow::Shop, false));
         for expected in ["s137", "s139", "s142", "s140"] {
-            assert!(shop_visit.iter().any(|text| text == expected), "{expected} em {shop_visit:?}");
+            assert!(shop_visit.iter().any(|text| text == expected), "{expected} in {shop_visit:?}");
         }
         assert!(["s384", "s385", "s1198"].iter().all(|hidden| !shop_visit.iter().any(|text| text == hidden)));
         let buy_manage = private_texts(&private_view(PrivateWindow::Buy, true));
         for expected in ["s138", "s502", "s142", "s428", "s384", "s385", "(0/0)"] {
-            assert!(buy_manage.iter().any(|text| text == expected), "{expected} em {buy_manage:?}");
+            assert!(buy_manage.iter().any(|text| text == expected), "{expected} in {buy_manage:?}");
         }
         assert!(!buy_manage.iter().any(|text| text == "s1198"));
         let buy_visit = private_texts(&private_view(PrivateWindow::Buy, false));
         for expected in ["s503", "s137", "s143", "s140"] {
-            assert!(buy_visit.iter().any(|text| text == expected), "{expected} em {buy_visit:?}");
+            assert!(buy_visit.iter().any(|text| text == expected), "{expected} in {buy_visit:?}");
         }
         assert!(!buy_visit.iter().any(|text| text.starts_with('(')));
     }
@@ -1249,8 +1249,8 @@ mod tests {
         let mut buy = private_view(PrivateWindow::Buy, true);
         assert_eq!(buy.interlude_private_title(), "s498(s1434)");
         buy.private_manage = false;
-        buy.merchant_name = "Luzal".into();
-        assert_eq!(buy.interlude_private_title(), "s498(s1434) - Luzal");
+        buy.merchant_name = "Alice".into();
+        assert_eq!(buy.interlude_private_title(), "s498(s1434) - Alice");
         assert_eq!(INTERLUDE_PRIVATE_SIZE, (256, 401));
     }
 
@@ -1264,7 +1264,7 @@ mod tests {
         view.set_flag_title();
         assert_eq!(view.private_title(), "s498 - s1198");
         view.private_manage = true;
-        assert_eq!(view.private_title(), "s498 - s1198", "o modo 1 não troca o título");
+        assert_eq!(view.private_title(), "s498 - s1198", "mode 1 does not change the title");
         view.private_window = PrivateWindow::Buy;
         assert_eq!(view.private_title(), "");
     }

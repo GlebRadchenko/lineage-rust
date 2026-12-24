@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn the_reader_stripes_the_odd_window_rows_with_a_scrolling_text_and_a_pixel_scroll_bar() {
         let mut notice = eula();
-        notice.set_text(&"palavra ".repeat(900));
+        notice.set_text(&"example ".repeat(900));
         notice.prepare(&font());
         assert!(notice.scroll.minimum < 0);
         notice.wheel(-120);
@@ -270,9 +270,9 @@ mod tests {
     #[test]
     fn the_scroll_bar_buttons_move_the_text_and_an_empty_text_leaves_the_old_one() {
         let mut notice = eula();
-        notice.set_text(&"palavra ".repeat(900));
+        notice.set_text(&"example ".repeat(900));
         notice.set_text("");
-        assert!(notice.text.starts_with("palavra"));
+        assert!(notice.text.starts_with("example"));
         notice.prepare(&font());
         let (ox, oy) = notice.origin();
         let down = crate::scroll::scroll_rects(READER_RECT.w, READER_RECT.h).down;
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn the_announce_paints_its_own_back_without_the_reader_and_ok_answers_as_the_announce() {
         let mut announce = Notice::new((1024, 768), Kind::Announce, NoticeLabels::from_sysstrings(|id| Some(format!("s{id}"))));
-        announce.set_text(&"palavra ".repeat(900));
+        announce.set_text(&"example ".repeat(900));
         let mut list = DrawList { capture_text: true, ..Default::default() };
         announce.paint(&mut list, &font());
         assert!(list.quads.iter().any(|quad| quad.texture == ANNOUNCE_BACK));

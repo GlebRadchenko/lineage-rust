@@ -472,7 +472,7 @@ mod tests {
                 .collect();
         let view = OptionView::new(|id| texts.get(&id).cloned());
         assert_eq!(view.game_page.checks.len(), 17);
-        // Transparent (id 0xf0f01475) existe e casa com a sysstring 927
+        // Transparent (id 0xf0f01475) exists and matches the sysstring 927
         assert!(view.game_page.checks.iter().any(|c| c.id == 0xf0f01475 && c.sysstring == 927));
         assert_eq!(view.title, "Options");
     }

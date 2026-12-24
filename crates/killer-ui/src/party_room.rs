@@ -1380,10 +1380,10 @@ mod tests {
         assert!(view.key(crate::chat::InputKey::Char('a'), &font).is_none());
         view.mouse_down(10, 380, &font);
         assert!(view.edit.focused);
-        for c in "oi".chars() {
+        for c in "hi".chars() {
             view.key(crate::chat::InputKey::Char(c), &font);
         }
-        assert_eq!(view.key(crate::chat::InputKey::Enter, &font), Some(vec![RoomAction::Say { text: "oi".into() }]));
+        assert_eq!(view.key(crate::chat::InputKey::Enter, &font), Some(vec![RoomAction::Say { text: "hi".into() }]));
         assert_eq!(view.edit.get_text(), None);
         view.edit.set_text("//admin");
         assert_eq!(view.enter(), vec![RoomAction::Bypass("admin".into())]);

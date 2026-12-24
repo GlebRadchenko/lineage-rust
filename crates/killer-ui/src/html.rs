@@ -1105,7 +1105,7 @@ mod tests {
             bypass_command("bypass -h  npc_1_SevenSigns 11 -80157 111344").as_deref(),
             Some("npc_1_SevenSigns 11 -80157 111344")
         );
-        assert_eq!(bypass_command("bypass"), None, "NConsoleWnd::RunHtmlCommand 0x10072560: sem token nada é enviado");
+        assert_eq!(bypass_command("bypass"), None, "NConsoleWnd::RunHtmlCommand 0x10072560: nothing is sent without a token");
         assert_eq!(bypass_command("bypass -h").as_deref(), Some(""));
         assert_eq!(bypass_command("bypass -h -h x").as_deref(), Some("-h x"));
         assert_eq!(bypass_command("link merchant/7829.htm"), None);
@@ -1176,7 +1176,7 @@ mod tests {
         assert!(lines.len() > 1);
         for line in &lines {
             let end = line.spans.iter().map(|s| s.x + font.measure(&s.text) as i32).max().unwrap();
-            assert!(end <= 120, "linha ultrapassa a largura: {end}");
+            assert!(end <= 120, "the line exceeds the width: {end}");
         }
         assert_eq!(lines[1].y, 19);
         let words: Vec<&str> = lines.iter().flat_map(|l| l.spans.iter().flat_map(|s| s.text.split(' '))).collect();

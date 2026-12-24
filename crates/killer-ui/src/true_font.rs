@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(font_type_for_usage("BenchMark"), 5);
         assert_eq!(font_type_for_usage("broadcast1"), 6);
         assert_eq!(font_type_for_usage("broadcast2"), 7);
-        assert_eq!(font_type_for_usage("outro"), 4);
+        assert_eq!(font_type_for_usage("other"), 4);
     }
 
     #[test]

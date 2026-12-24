@@ -15,7 +15,7 @@ fn main() {
     for name in ["EquipItem_Chest", "EquipItem_Underwear", "EquipItem_Head", "InventoryItem", "QuestItem", "InventoryTab", "AdenaText", "InvenWeight"] {
         match layout.find(name) {
             Some(item) => println!("{name}: rect={:?} kind={}", item.rect, item.control.kind),
-            None => println!("{name}: não encontrado no layout"),
+            None => println!("{name}: not found in the layout"),
         }
     }
 }

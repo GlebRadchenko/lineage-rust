@@ -221,16 +221,16 @@ fn compare(cases: &[String], width: i32) -> usize {
         if expected != actual {
             failures += 1;
             let at = expected.iter().zip(&actual).position(|(a, b)| a != b).unwrap_or(expected.len().min(actual.len()));
-            eprintln!("--- ARVORE {}\n primeira diferenca na linha {at} (original {} linhas, porte {}):\n original: {}\n porte:    {}", &case[..case.len().min(120)].replace('\n', " "), expected.len(), actual.len(), expected.get(at).cloned().unwrap_or_default(), actual.get(at).cloned().unwrap_or_default());
+            eprintln!("--- TREE {}\n first difference at line {at} (original {} lines, port {}):\n original: {}\n port:     {}", &case[..case.len().min(120)].replace('\n', " "), expected.len(), actual.len(), expected.get(at).cloned().unwrap_or_default(), actual.get(at).cloned().unwrap_or_default());
         } else if paint_expected != paint_actual {
             failures += 1;
             let at = paint_expected.iter().zip(&paint_actual).position(|(a, b)| a != b).unwrap_or(paint_expected.len().min(paint_actual.len()));
             let show = |list: &Vec<String>| list.get(at).map(|line| line.chars().take(600).collect::<String>()).unwrap_or_default();
-            eprintln!("--- PINTURA {}\n primeira diferenca no item {at} (original {} itens, porte {}):\n original: {}\n porte:    {}", &case[..case.len().min(120)].replace('\n', " "), paint_expected.len(), paint_actual.len(), show(&paint_expected), show(&paint_actual));
+            eprintln!("--- PAINT {}\n first difference at item {at} (original {} items, port {}):\n original: {}\n port:     {}", &case[..case.len().min(120)].replace('\n', " "), paint_expected.len(), paint_actual.len(), show(&paint_expected), show(&paint_actual));
         }
     }
     if skipped > 0 {
-        eprintln!("{skipped} casos estreitos ignorados");
+        eprintln!("{skipped} narrow cases skipped");
     }
     failures
 }
@@ -391,7 +391,7 @@ fn single_case_from_file() {
     let requests = vec![json!({"html": html_text, "width": 296, "height": 4000, "widths": widths(&font)})];
     let Some(results) = oracle(&requests) else { return };
     let (expected, actual) = (original_tree(&results[0]), native_tree(&html_text, 296, &font));
-    eprintln!("ORIGINAL:\n{}\nPORTE:\n{}", expected.join("\n"), actual.join("\n"));
+    eprintln!("ORIGINAL:\n{}\nPORT:\n{}", expected.join("\n"), actual.join("\n"));
     let (pe, pa) = (original_paint(&results[0]), native_paint(&html_text, 296, &font));
-    eprintln!("PINTURA ORIGINAL:\n{}\nPINTURA PORTE:\n{}", pe.join("\n"), pa.join("\n"));
+    eprintln!("ORIGINAL PAINT:\n{}\nPORT PAINT:\n{}", pe.join("\n"), pa.join("\n"));
 }

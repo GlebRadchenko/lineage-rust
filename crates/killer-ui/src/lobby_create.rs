@@ -645,18 +645,18 @@ mod tests {
     #[test]
     fn a_description_with_line_breaks_draws_each_line_on_its_own_row() {
         let mut screen = screen();
-        screen.description = "primeira\nsegunda\n\nquarta".into();
+        screen.description = "first\nsecond\n\nfourth".into();
         let mut list = DrawList { capture_text: true, ..Default::default() };
         screen.paint_info(&mut list, &font());
         let texts: Vec<&str> = list.text_runs.iter().map(|run| run.text.as_str()).collect();
-        assert_eq!(texts, ["primeira", "segunda", "quarta"]);
+        assert_eq!(texts, ["first", "second", "fourth"]);
         let ys: Vec<f32> = list.text_runs.iter().map(|run| run.rect[1]).collect();
         assert!(ys[1] > ys[0] && ys[2] > ys[1] + font().line_height as f32);
         assert!(list.text_runs.iter().all(|run| !run.text.contains('\n')));
     }
 
     fn screen() -> CreateScreen {
-        let info: Vec<String> = (0..10).map(|i| format!("classe {i}")).collect();
+        let info: Vec<String> = (0..10).map(|i| format!("class {i}")).collect();
         CreateScreen::new((1024, 768), CreateTexts::from_tables(|id| Some(format!("s{id}")), info))
     }
 
@@ -712,7 +712,7 @@ mod tests {
         assert_eq!(screen.controls.iter().filter(|c| c.enabled).count(), 2);
         press(&mut screen, 1, true);
         assert_eq!(screen.controls.iter().filter(|c| c.enabled).count(), 3);
-        assert_eq!(screen.description, "classe 1");
+        assert_eq!(screen.description, "class 1");
         press(&mut screen, 2, true);
         assert_eq!(screen.controls.iter().filter(|c| c.enabled).count(), 6);
         assert!(screen.rotate_visible);
@@ -735,7 +735,7 @@ mod tests {
         assert_eq!((screen.controls[3].index, screen.controls[4].index, screen.controls[5].index), (Some(0), Some(0), Some(0)));
         screen.choose_sex(1);
         assert_eq!(screen.controls[3].items.len(), 7);
-        assert_eq!(screen.description, "classe 9");
+        assert_eq!(screen.description, "class 9");
     }
 
     #[test]
@@ -821,7 +821,7 @@ mod tests {
     #[test]
     fn creation_failures_map_to_the_messages_of_10065a50_and_clear_what_the_original_clears() {
         let mut screen = screen();
-        for c in "Nome".chars() {
+        for c in "Name".chars() {
             screen.key(InputKey::Char(c));
         }
         screen.choose_race(0);

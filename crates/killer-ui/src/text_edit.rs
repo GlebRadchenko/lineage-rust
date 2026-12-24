@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(word_at(&text, 9), (9, 10));
         assert_eq!(word_at(&text, 3), (0, 3));
         assert_eq!(word_at(&text, 14), (11, 14));
-        assert_eq!(word_at(&chars("Привет мир"), 2), (0, 6));
+        assert_eq!(word_at(&chars("\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{43c}\u{438}\u{440}"), 2), (0, 6));
         assert_eq!(word_at(&[], 0), (0, 0));
     }
 

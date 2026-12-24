@@ -133,13 +133,13 @@ mod tests {
         capture.message("ignored", true);
         capture.exec("TextCapture ON");
         capture.update(STAMP);
-        capture.message("Bob: oi", true);
+        capture.message("Bob: hi", true);
         capture.message("hidden", false);
         let (name, bytes) = capture.take_write().unwrap();
         assert_eq!(name, "L2_03_09_07_05.log");
         assert_eq!(&bytes[..2], &[0xFF, 0xFE]);
         let text: Vec<u16> = bytes[2..].chunks(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
-        assert_eq!(String::from_utf16(&text).unwrap(), "[ L2 Text Capture] [ 03/09 07:05:02 ]\r\nBob: oi\r\n");
+        assert_eq!(String::from_utf16(&text).unwrap(), "[ L2 Text Capture] [ 03/09 07:05:02 ]\r\nBob: hi\r\n");
         assert!(capture.take_write().is_none());
     }
 }

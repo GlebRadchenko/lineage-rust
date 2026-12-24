@@ -697,7 +697,7 @@ mod tests {
     fn the_help_viewer_lays_out_html_scrolls_inside_its_rect_and_reports_clicked_links() {
         let mut screen = ServerSelect::new((1024, 768), ServerLabels::default());
         let font = font();
-        let rows: String = (0..40).map(|i| format!("linha {i}<br>")).collect();
+        let rows: String = (0..40).map(|i| format!("line {i}<br>")).collect();
         screen.set_help(&format!("<html><body><a link=\"..\\L2text\\server_help_5.htm\">Relax</a><br>{rows}</body></html>"), &font);
         assert!(screen.help_height > HELP_RECT.h);
         let (ox, oy) = screen.origin();

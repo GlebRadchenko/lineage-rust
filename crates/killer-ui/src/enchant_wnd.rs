@@ -27,16 +27,15 @@ pub const LABEL_POS: (i32, i32) = (11, 32);
 pub const BTN_NORMAL: &str = "L2UI_ch3.button.btn1_normal";
 pub const BTN_DOWN: &str = "L2UI_ch3.button.btn1_normalon";
 
-/// Rótulo dentro da janela, desenhado pelo `NCItemEnchantWnd::OnPaint @ 0x10095cd0` a partir de
-/// `GL2GameData + 0x9c058`.
+/// Label inside the window, drawn by `NCItemEnchantWnd::OnPaint @ 0x10095cd0` from `GL2GameData + 0x9c058`.
 pub const LABEL_SYSSTRING: u32 = 0x4c5;
-/// Primeira parte do título, que o abridor (`0x100666c0`) junta com o nome do pergaminho pelo
-/// formato `"%s(%s)"` de `0x101b0b28`, usando a string de `GL2GameData + 0x9c04c`.
+/// First part of the title, which the opener (`0x100666c0`) joins with the name of the scroll by the format
+/// `"%s(%s)"` of `0x101b0b28`, with the string of `GL2GameData + 0x9c04c`.
 pub const TITLE_SYSSTRING: u32 = 0x4c4;
 pub const OK_SYSSTRING: u32 = 0x8c;
 pub const CANCEL_SYSSTRING: u32 = 0x8d;
 
-/// Valor que o `Cancel` manda no lugar do id do item (`pushl $-1` em `0x100940cb`).
+/// Value that `Cancel` sends in place of the item id (`pushl $-1` at `0x100940cb`).
 pub const CANCEL_OBJECT_ID: i32 = -1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,11 +47,10 @@ pub enum EnchantHit {
     Cancel,
 }
 
-/// Janela de escolha do item a encantar (`NCItemEnchantWnd`). O servidor manda
-/// `ChooseInventoryItem` com o id do pergaminho; o cliente mostra a janela, copia **todos** os
-/// itens do inventário pra grade (o filtro de `0x10099432` testa `+0x1b14` contra 0, 1 e 2, e
-/// esse campo nunca recebe valor diferente de zero em nenhuma DLL do cliente) e põe no título o
-/// nome do pergaminho.
+/// Window that chooses the item to enchant (`NCItemEnchantWnd`). The server sends `ChooseInventoryItem` with
+/// the id of the scroll; the client shows the window, copies **all** items of the inventory to the grid (the
+/// filter of `0x10099432` tests `+0x1b14` against 0, 1 and 2, and no DLL of the client ever gives that field a
+/// value other than zero) and puts the name of the scroll in the title.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnchantView {
     pub title: String,
@@ -83,8 +81,8 @@ impl EnchantView {
         }
     }
 
-    /// Título do original: a string `0x4c4` e, entre parênteses, o nome do pergaminho
-    /// (`appSprintf(buf, "%s(%s)", …)` em `0x10066735`). Sem nome, fica só a primeira parte.
+    /// Title of the original: the string `0x4c4` and the name of the scroll in parentheses
+    /// (`appSprintf(buf, "%s(%s)", …)` at `0x10066735`). Without a name only the first part is left.
     pub fn set_scroll(&mut self, base: &str, scroll_name: &str) {
         self.title = match scroll_name.is_empty() {
             true => base.to_string(),
@@ -153,11 +151,10 @@ mod tests {
         GridEntry { object_id, item_id: 100, count: 1, icon: "icon.x".into(), ..Default::default() }
     }
 
-    /// Geometria e ids conferidos contra `NCItemEnchantWnd::OnCreate @ 0x1009a3c0`: barra de
-    /// título `(0, 0, 256, 20)`, grade `(9, 48, 240, 318)` de `FUN_1009a2e0(6, 9, …)`, `OK`
-    /// `0xf0f012` em `(51, 372, 76, 23)` com a sysstring `0x8c` e `Cancel` `0xf0f013` em
-    /// `(131, 372)` com a `0x8d`; fundo `itemenchant_back` em `(0, 20, 256, 381)` e rótulo
-    /// `0x4c5` em `(11, 32)` pelo `OnPaint @ 0x10095cd0`.
+    /// Geometry and ids checked against `NCItemEnchantWnd::OnCreate @ 0x1009a3c0`: title bar `(0, 0, 256, 20)`,
+    /// grid `(9, 48, 240, 318)` of `FUN_1009a2e0(6, 9, …)`, `OK` `0xf0f012` at `(51, 372, 76, 23)` with the
+    /// sysstring `0x8c` and `Cancel` `0xf0f013` at `(131, 372)` with `0x8d`; back `itemenchant_back` at
+    /// `(0, 20, 256, 381)` and label `0x4c5` at `(11, 32)` by `OnPaint @ 0x10095cd0`.
     #[test]
     fn the_window_follows_the_original_geometry_and_sysstrings() {
         let texts: HashMap<u32, String> = [(0x4c4, "Enchant"), (0x4c5, "Select an item"), (0x8c, "OK"), (0x8d, "Cancel")]
@@ -174,26 +171,26 @@ mod tests {
         view.set_scroll("Enchant", "Scroll: Enchant Weapon");
         assert_eq!(view.title, "Enchant(Scroll: Enchant Weapon)");
         view.set_scroll("Enchant", "");
-        assert_eq!(view.title, "Enchant", "sem nome fica só a primeira parte");
+        assert_eq!(view.title, "Enchant", "without a name only the first part is left");
 
         let quads = {
             let mut list = DrawList::default();
             view.paint(&mut list, 10, 20, &font(), 1.0);
             list.quads
         };
-        let back = quads.iter().find(|q| q.texture == BACK).expect("fundo desenhado");
+        let back = quads.iter().find(|q| q.texture == BACK).expect("back drawn");
         assert_eq!((back.x, back.y, back.w, back.h), (10.0, 40.0, 256.0, 381.0));
         assert_eq!(quads.iter().filter(|q| q.texture == BTN_NORMAL).count(), 2);
     }
 
-    /// O clique acerta as células, a rolagem e os dois botões; célula sem item não responde.
+    /// A click hits the cells, the scroll bar and the two buttons; a cell without an item does not answer.
     #[test]
     fn the_hit_test_covers_slots_scroll_and_both_buttons() {
         let mut view = EnchantView::new(|_| None);
         view.set_entries(vec![entry(1), entry(2)]);
         assert_eq!(view.hit(GRID_RECT.x + 1, GRID_RECT.y + 1), Some(EnchantHit::Slot(0)));
         assert_eq!(view.hit(GRID_RECT.x + 1 + 37, GRID_RECT.y + 1), Some(EnchantHit::Slot(1)));
-        assert_eq!(view.hit(GRID_RECT.x + 1 + 37 * 2, GRID_RECT.y + 1), None, "célula vazia não responde");
+        assert_eq!(view.hit(GRID_RECT.x + 1 + 37 * 2, GRID_RECT.y + 1), None, "an empty cell does not answer");
         assert_eq!(view.hit(OK_RECT.x + 2, OK_RECT.y + 2), Some(EnchantHit::Ok));
         assert_eq!(view.hit(CANCEL_RECT.x + 2, CANCEL_RECT.y + 2), Some(EnchantHit::Cancel));
         assert_eq!(view.hit(SIZE.0 - crate::frame::CLOSE_INSET, crate::frame::BUTTON_Y), Some(EnchantHit::Close));

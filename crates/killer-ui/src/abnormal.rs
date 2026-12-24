@@ -291,7 +291,7 @@ mod tests {
     use crate::draw::{DIGIT_TEXTURE, Quad, XLARGE_DIGIT_TEXTURE};
     use crate::font::{Glyphs, gly};
 
-    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-abnormal.txt");
+    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-abnormal.txt");
 
     fn font() -> BitmapFont {
         let glyphs: Vec<[i32; 4]> = (0..95).map(|i| [i * 7, 6, 0, 13]).collect();
@@ -485,10 +485,10 @@ mod tests {
             etc_skills: Vec::new(),
         };
         for texture in painted(&view).iter().map(|q| q.texture.as_str()).filter(|t| !t.starts_with("Icon.")) {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
         for texture in [TOOLTIP_MINI, TOOLTIP_TOOL[0], TOOLTIP_TOOL[1], TOOLTIP_TOOL[2]] {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
     }
 

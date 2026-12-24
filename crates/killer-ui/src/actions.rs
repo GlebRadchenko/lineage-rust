@@ -230,9 +230,9 @@ mod tests {
 
     #[test]
     fn the_tooltip_is_the_name_with_the_description_of_the_action_table() {
-        let entry = ActionEntry { desc: "texto".into(), ..action(3, 1) };
+        let entry = ActionEntry { desc: "text".into(), ..action(3, 1) };
         let tooltip = entry.tooltip();
-        assert_eq!((tooltip.name.as_str(), tooltip.description.as_str()), ("a3", "texto"));
+        assert_eq!((tooltip.name.as_str(), tooltip.description.as_str()), ("a3", "text"));
         assert!(tooltip.lines.is_empty() && tooltip.level.is_none());
     }
 }

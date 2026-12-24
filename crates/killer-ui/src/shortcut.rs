@@ -726,8 +726,8 @@ impl ShortcutView {
         }
     }
 
-    /// Descarta o arrasto sem gerar evento: usado quando o slot foi solto numa janela que o
-    /// consome, como a linha de comando do editor de macro.
+    /// Drops the drag without an event: used when the slot is released over a window that takes it, such as the
+    /// command line of the macro editor.
     pub fn cancel_drag(&mut self) {
         self.pressed = None;
         self.dragging = false;
@@ -1415,7 +1415,7 @@ mod tests {
         assert_eq!((down[0].x, down[0].y), (69.0, 6.0));
         let toggle = with_texture(&quads, TOGGLE_EFFECT);
         assert_eq!((toggle[0].x, toggle[0].y), (70.0, 7.0));
-        assert!(with_texture(&quads, RECIPE_ICON).is_empty(), "a barra horizontal não desenha o ícone de receita");
+        assert!(with_texture(&quads, RECIPE_ICON).is_empty(), "the horizontal bar does not draw the recipe icon");
         assert!(with_texture(&quads, BLACK_TEXTURE).len() == 1);
         let letters: Vec<(f32, f32)> =
             quads.iter().filter(|q| q.texture == "L2Font-e.SmallFont-e").map(|q| (q.x, q.y)).collect();
@@ -1492,7 +1492,7 @@ mod tests {
         assert!(!view.key_down(VK_F2));
         view.take_events();
         view.tick(5000);
-        assert!(view.key_down(VK_F2), "item comum só volta com a tecla solta");
+        assert!(view.key_down(VK_F2), "a common item is used again only after the key is released");
         view.key_up(VK_F2);
         assert!(!view.key_down(VK_F2));
         view.take_events();
@@ -1500,7 +1500,7 @@ mod tests {
         view.take_events();
         view.slots[2].cool = Some(CoolFrame::Running(10));
         view.tick(5000);
-        assert!(view.key_down(VK_F3), "skill espera o fim do cooltime");
+        assert!(view.key_down(VK_F3), "a skill waits for the end of its cooltime");
         view.slots[2].cool = None;
         view.tick(1);
         assert!(!view.key_down(VK_F3));

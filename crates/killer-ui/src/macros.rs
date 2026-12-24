@@ -51,15 +51,15 @@ pub const EDIT: &str = "L2UI_CH3.macrownd.macro_edit";
 pub const EDIT_DRAG: &str = "L2UI_CH3.macrownd.macro_edit_Drag";
 pub const TRASH: &str = "L2UI_CH3.InventoryWnd.Inventory_trash";
 pub const TRASH_DRAG: &str = "L2UI_CH3.InventoryWnd.Inventory_trash_drag";
-/// Ícones de soltar da janela de lista, com as posições e o tamanho do
-/// `NCMacroListWnd::OnCreate @ 0x100ad500` (`+0x10c`/`+0x110` e `+0xfc`/`+0x100`, os dois com
-/// `+0x104`..`+0x118` = 34.0). A dica de cada um é `0x290` e `0x37c` (`FUN_100324c0`).
+/// Drop icons of the list window, with the positions and the size of `NCMacroListWnd::OnCreate @ 0x100ad500`
+/// (`+0x10c`/`+0x110` and `+0xfc`/`+0x100`, both with `+0x104`..`+0x118` = 34.0). Their tooltips are `0x290` and
+/// `0x37c` (`FUN_100324c0`).
 pub const EDIT_ICON_RECT: Rect = Rect::new(169, 347, 34, 34);
 pub const TRASH_ICON_RECT: Rect = Rect::new(208, 347, 34, 34);
 pub const EDIT_ICON_SYSSTRING: u32 = 0x290;
 pub const TRASH_ICON_SYSSTRING: u32 = 0x37c;
-/// Teto de macros do cliente: o `OnPaint` escreve `(n/24)` com o 24 fixo (`0x100a8f9f`), e o
-/// botão de adicionar recusa a partir do 24º (`cmpl $0x18` em `0x100a90b1`).
+/// Limit of macros in the client: `OnPaint` writes `(n/24)` with a fixed 24 (`0x100a8f9f`), and the add button
+/// refuses from the 24th on (`cmpl $0x18` at `0x100a90b1`).
 pub const MACROS_MAX: usize = 24;
 pub const ARRAY_RECT: Rect = Rect::new(6, 45, 244, 285);
 pub const COLS: usize = 6;
@@ -75,9 +75,8 @@ fn inclusive_box(rect: Rect, x: i32, y: i32) -> bool {
 pub const ICON_SIZE: i32 = 32;
 pub const ADD_RECT: Rect = Rect::new(11, 347, 76, 23);
 pub const HELP_RECT: Rect = Rect::new(11, 372, 76, 23);
-/// Caixa de texto da janela de descrição, id `0x1514` em `(9, 48, 238, 77)`
-/// (`NCMacroInfoWnd::OnCreate @ 0x100abe30`). É o único conteúdo da janela: nome e lista de
-/// comandos ali dentro eram invenção nossa.
+/// Text box of the description window, id `0x1514` at `(9, 48, 238, 77)`
+/// (`NCMacroInfoWnd::OnCreate @ 0x100abe30`). It is the only content of the window.
 pub const INFO_TEXT_RECT: Rect = Rect::new(9, 48, 238, 77);
 pub const INFO_LINE_STEP: i32 = 13;
 pub const INFO_OK_RECT: Rect = Rect::new(51, 132, 76, 23);
@@ -91,32 +90,31 @@ pub const EDIT_NEXT_RECT: Rect = layout::RECT_100;
 pub const EDIT_COMMAND_LIST_RECT: Rect = layout::RECT_EC;
 pub const EDIT_COMMAND_ROWS: usize = 9;
 pub const MACRO_COMMANDS_MAX: usize = 12;
-/// Texto de comando que o original recusa acima de 32 caracteres (`cmpl $0x20` em `0x100ae20b`).
+/// The original refuses a command text above 32 characters (`cmpl $0x20` at `0x100ae20b`).
 pub const MACRO_COMMAND_MAX_CHARS: usize = 0x20;
 pub const EDIT_COMMAND_STEP: i32 = 26;
-/// Caixas de texto das linhas, criadas por `NCMacroEditList::OnCreate @ 0x100ab6a0` em
-/// `(20, 7 + 26·i, 202, 17)`, ids `0x1506 + i`, doze linhas com as três últimas escondidas.
+/// Text boxes of the lines, created by `NCMacroEditList::OnCreate @ 0x100ab6a0` at `(20, 7 + 26·i, 202, 17)`,
+/// ids `0x1506 + i`, twelve lines with the last three hidden.
 pub const EDIT_LINE_BOX: Rect = Rect::new(20, 7, 202, 17);
-/// Número da linha (`"0%d"`/`"%d"`) de `NCMacroEditList::OnPaint @ 0x100ab830` em `(2, 11 + 26·i)`.
+/// Line number (`"0%d"`/`"%d"`) of `NCMacroEditList::OnPaint @ 0x100ab830` at `(2, 11 + 26·i)`.
 pub const EDIT_NUMBER_X: i32 = 2;
 pub const EDIT_NUMBER_Y: i32 = 11;
 pub const EDIT_HELP_RECT: Rect = layout::RECT_118;
 pub const EDIT_SAVE_RECT: Rect = layout::RECT_114;
 pub const EDIT_CANCEL_RECT: Rect = layout::RECT_11C;
 
-/// Um comando de macro como ele viaja nos dois sentidos: o `MacroListPacket` e o
-/// `RequestMakeMacro` levam `ccdcS` por comando (`docs/evidence/ui/packet-formats.txt`), ou seja
-/// índice, tipo, skill, atalho e texto. A janela de edição só mexe no texto, mas precisa
-/// devolver os outros três iguais — um comando de skill (`kind = 1`) não tem texto nenhum, e
-/// zerar o tipo apaga o comando no servidor.
+/// A macro command as it travels both ways: `MacroListPacket` and `RequestMakeMacro` carry `ccdcS` per command
+/// (`docs/evidence/ui/packet-formats.txt`), that is index, type, skill, shortcut and text. The edit window only
+/// changes the text but has to return the other three as they were: a skill command (`kind = 1`) has no text,
+/// and a zero type deletes the command on the server.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MacroCommandView {
     pub kind: u8,
     pub skill_id: i32,
     pub shortcut_id: u8,
     pub command: String,
-    /// Linha que a janela mostra. Só o comando de texto livre (`kind == 3`) é mostrado como
-    /// veio; os outros o original remonta a partir dos campos numéricos (ver `macro_line`).
+    /// Line that the window shows. Only the free text command (`kind == 3`) is shown as it came; the original
+    /// builds the others from the numeric fields (see `macro_line`).
     pub label: String,
 }
 
@@ -126,10 +124,10 @@ pub struct MacroView { pub id: i32, pub name: String, pub description: String, p
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MacroHit { Macro(usize), CommandLine(usize), Add, EditIcon, Trash, Close, InfoOk, InfoCancel, MoreInfo, Help, Prev, Next }
 
-/// Campo de texto com o foco no editor. As doze linhas de comando são caixas de texto da mesma
-/// classe do nome e da sigla (`NCMacroEditList::OnCreate @ 0x100ab6a0` chama
-/// `StaticAllocateObject(&DAT_102bdca0, …)` e `FUN_10011420(0, 0, 1, 0x108, 0)`, os mesmos do
-/// `NCMacroEditWnd::OnCreate`), com o limite de 32 caracteres de `FUN_1000b790(0x20)`.
+/// Text field with the focus in the editor. The twelve command lines are text boxes of the same class as the
+/// name and the acronym (`NCMacroEditList::OnCreate @ 0x100ab6a0` calls
+/// `StaticAllocateObject(&DAT_102bdca0, …)` and `FUN_10011420(0, 0, 1, 0x108, 0)`, as
+/// `NCMacroEditWnd::OnCreate` does), with the limit of 32 characters of `FUN_1000b790(0x20)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditFocus { Name, Acronym, Command(usize) }
 
@@ -145,21 +143,19 @@ pub struct MacroListView {
     pub help: TextButton,
     pub frame: FrameCtrl,
     pub dragging: Option<usize>,
-    /// Ícone sob o cursor enquanto um macro está sendo arrastado — é o que troca a arte pro
-    /// `_Drag` (`+0x11c`/`+0x120` no `NCMacroListWnd::OnPaint @ 0x100a8dd0`).
+    /// Icon under the cursor while a macro is dragged. It changes the art to `_Drag` (`+0x11c`/`+0x120` in
+    /// `NCMacroListWnd::OnPaint @ 0x100a8dd0`).
     pub hover: Option<MacroHit>,
 }
 
 impl MacroListView {
-    /// Título e rótulos conferidos contra o original: `NCMacroListWnd::OnPaint @ 0x100a8dd0`
-    /// desenha o título de `GL2GameData + 0x9a5d0`, que é a sysstring `0x28f` ("Macro List") —
-    /// a tabela de strings da `FL2GameData` é um array de `FString` de 12 bytes começando em
-    /// `+0x9871c`, então `id = (offset - 0x9871c) / 12` (fórmula conferida com os rótulos
-    /// "Name"=`0x32` e "Acronym"=`0x28d` da janela de edição).
+    /// Title and labels checked against the original: `NCMacroListWnd::OnPaint @ 0x100a8dd0` draws the title of
+    /// `GL2GameData + 0x9a5d0`, which is the sysstring `0x28f` ("Macro List"): the string table of `FL2GameData` is
+    /// an array of 12-byte `FString`s that starts at `+0x9871c`, so `id = (offset - 0x9871c) / 12` (checked with
+    /// the labels "Name"=`0x32` and "Acronym"=`0x28d` of the edit window).
     ///
-    /// A janela tem dois botões de texto — `0x100f` em `(11, 347)` com a sysstring `0x28e`
-    /// ("Add") e `0x100c` em `(11, 372)` com a `0x91` ("Help") — e dois ícones de soltar, o de
-    /// edição e a lixeira.
+    /// The window has two text buttons, `0x100f` at `(11, 347)` with the sysstring `0x28e` ("Add") and `0x100c` at
+    /// `(11, 372)` with `0x91` ("Help"), and two drop icons, edit and trash.
     pub fn new(lookup: impl Fn(u32) -> Option<String>) -> Self {
         let title = lookup(0x28f).unwrap_or_else(|| "Macro List".into());
         let add_label = lookup(0x28e).unwrap_or_else(|| "Add".into());
@@ -205,8 +201,8 @@ impl MacroListView {
         self.frame.paint(list, x, y, LIST_SIZE.0, LIST_SIZE.1, font, alpha);
         list.draw_texture(x, y + 20, 256, 381, 0, 0, 256, 381, LIST_BACK, alpha);
         list.draw_text(x + 11, y + 32, Argb(0xffdcdcdc), &self.title, font);
-        // `(0%d/%d)` abaixo de dez, `(%d/%d)` daí pra cima, e o segundo número é sempre o teto
-        // do cliente — `appSprintf(…, +0x130, 0x18)` em `0x100a8f9f`.
+        // `(0%d/%d)` below ten, `(%d/%d)` from there on, and the second number is always the limit of the client:
+        // `appSprintf(…, +0x130, 0x18)` at `0x100a8f9f`.
         let counter = if self.count < 10 {
             format!("(0{}/{})", self.count, MACROS_MAX)
         } else {
@@ -404,10 +400,9 @@ impl MacroEditView {
         (row < EDIT_COMMAND_ROWS as i32 && line < MACRO_COMMANDS_MAX).then_some(line)
     }
 
-    /// Rola a lista de comandos. O original cria a lista com `FUN_100acb00(9, 0xc)` no
-    /// `NCMacroEditWnd::OnCreate @ 0x100acc50`: nove linhas visíveis de doze, e a `NCMacroEditList`
-    /// tem os slots de rolagem `0x12c`/`0x130`/`0x134` mais a roda em `0x124`. Sem isso as três
-    /// últimas linhas ficam inalcançáveis.
+    /// Scrolls the command list. The original creates it with `FUN_100acb00(9, 0xc)` in
+    /// `NCMacroEditWnd::OnCreate @ 0x100acc50`: nine visible lines of twelve, and `NCMacroEditList` has the scroll
+    /// slots `0x12c`/`0x130`/`0x134` and the wheel at `0x124`. Without it the last three lines are out of reach.
     pub fn scroll_commands(&mut self, lines: i32) {
         let last = MACRO_COMMANDS_MAX - EDIT_COMMAND_ROWS;
         let next = self.command_scroll as i32 - lines;
@@ -417,9 +412,8 @@ impl MacroEditView {
         self.settle_scroll();
     }
 
-    /// Põe um comando na linha, como `0x100ae210`..`0x100ae23f` faz: limpa a linha e escreve o
-    /// texto. Linhas que ainda não existem são preenchidas com comandos vazios, porque a lista do
-    /// original tem sempre as doze.
+    /// Puts a command in the line, as `0x100ae210`..`0x100ae23f` does: clears the line and writes the text. Lines
+    /// that do not exist yet are filled with empty commands, because the original's list always has twelve.
     pub fn set_command(&mut self, line: usize, command: MacroCommandView) -> bool {
         if line >= MACRO_COMMANDS_MAX || command.label.chars().count() > MACRO_COMMAND_MAX_CHARS {
             return false;
@@ -429,14 +423,12 @@ impl MacroEditView {
         self.scope(|view, m| fill_box(&mut view.lines[line], &label, m));
         true
     }
-    /// Ids conferidos um a um contra `NCMacroEditWnd::OnCreate @ 0x100acc50`, que chama
-    /// `FUN_100014a0(<sysstring>)` logo depois de criar cada botão, e contra
-    /// `NCMacroEditWnd::OnPaint @ 0x100aa400` para o título e os dois rótulos cinzas:
-    /// botão em x=11 -> `0x91` "Help", x=91 -> `0x292` "Save", x=171 -> `0x8d` "Cancel",
-    /// o botãozinho em (177, 82) -> `0x291` "More Info.", título -> `0x290` "Macro Edit",
-    /// rótulos -> `0x32` "Name" e `0x28d` "Acronym". A versão anterior tinha três deles
-    /// trocados (`0x91` usado como "salvar" e `0x90`, que é "All", como "ajuda"), o que fazia a
-    /// janela aparecer com "All | Help | Cancel" em vez de "Help | Save | Cancel".
+    /// Ids checked one by one against `NCMacroEditWnd::OnCreate @ 0x100acc50`, which calls
+    /// `FUN_100014a0(<sysstring>)` right after it creates each button, and against
+    /// `NCMacroEditWnd::OnPaint @ 0x100aa400` for the title and the two gray labels:
+    /// button at x=11 -> `0x91` "Help", x=91 -> `0x292` "Save", x=171 -> `0x8d` "Cancel",
+    /// the small button at (177, 82) -> `0x291` "More Info.", title -> `0x290` "Macro Edit",
+    /// labels -> `0x32` "Name" and `0x28d` "Acronym".
     pub fn new(lookup: impl Fn(u32) -> Option<String>) -> Self {
         let title = lookup(0x290).unwrap_or_else(|| "Macro Edit".into());
         let save = lookup(0x292).unwrap_or_else(|| "Save".into());
@@ -717,9 +709,9 @@ impl MacroEditView {
 }
 
 impl MacroInfoView {
-    /// `NCMacroInfoWnd::OnPaint @ 0x100aafe0` tira o título de `GL2GameData + 0x989c8`, que pela
-    /// mesma conta dos outros é a sysstring `0x39` ("Description"); os dois botões vêm de
-    /// `NCMacroInfoWnd::OnCreate @ 0x100abe30` (`0x8c` "OK" e `0x8d` "Cancel").
+    /// `NCMacroInfoWnd::OnPaint @ 0x100aafe0` takes the title from `GL2GameData + 0x989c8`, by the same formula
+    /// the sysstring `0x39` ("Description"); the two buttons come from `NCMacroInfoWnd::OnCreate @ 0x100abe30`
+    /// (`0x8c` "OK" and `0x8d` "Cancel").
     pub fn new(lookup: impl Fn(u32) -> Option<String>) -> Self {
         let title = lookup(0x39).unwrap_or_else(|| "Description".into());
         let ok = lookup(0x8c).unwrap_or_else(|| "OK".into());
@@ -814,11 +806,9 @@ impl MacroInfoView {
     }
 }
 
-/// Textura do ícone de um macro, do jeito que a lista e o cursor de arrasto usam.
-/// Desenha a sigla por cima do ícone do jeito do original: um caractere por vez, dois por
-/// linha, descendo 13 pixels a cada par (`NCMacroArrayWnd::OnPaint @ 0x100a93d0` a partir de
-/// `(célula + 4, célula + 4)`, e `NCMacroEditWnd::OnPaint @ 0x100aa400` a partir de `(21, 59)`).
-/// A cor é `0xffdcdcdc` nos dois.
+/// Draws the acronym over the icon as the original does: one character at a time, two per row, 13 pixels down
+/// after each pair (`NCMacroArrayWnd::OnPaint @ 0x100a93d0` from `(cell + 4, cell + 4)` and
+/// `NCMacroEditWnd::OnPaint @ 0x100aa400` from `(21, 59)`). The color is `0xffdcdcdc` in both.
 pub fn paint_acronym(list: &mut DrawList, x: i32, y: i32, acronym: &str, font: &BitmapFont) {
     let (mut cx, mut cy) = (x, y);
     for (index, letter) in acronym.chars().enumerate() {
@@ -832,9 +822,9 @@ pub fn paint_acronym(list: &mut DrawList, x: i32, y: i32, acronym: &str, font: &
     }
 }
 
-/// Passo entre as letras da sigla, nos dois eixos (`0xd` em `0x100a93d0` e `0x100aa400`).
+/// Step between the letters of the acronym, on both axes (`0xd` at `0x100a93d0` and `0x100aa400`).
 pub const ACRONYM_STEP: i32 = 13;
-/// Canto da sigla desenhada sobre o ícone do editor (`iVar8 = 0x15`, `iVar7 = 0x3b`).
+/// Corner of the acronym drawn over the icon of the editor (`iVar8 = 0x15`, `iVar7 = 0x3b`).
 pub const EDIT_ACRONYM_OVER_ICON: (i32, i32) = (21, 59);
 
 pub fn macro_icon(macro_entry: &MacroView) -> String { format!("{ICON_PREFIX}{}", macro_entry.icon.clamp(1, 7)) }
@@ -933,15 +923,15 @@ mod tests {
         assert_eq!(view.hit(10, 49), Some(MacroHit::Macro(0)));
         assert_eq!(view.hit(11, 347), Some(MacroHit::Add));
         assert_eq!(view.hit(11, 372), Some(MacroHit::Help));
-        // os dois ícones de soltar do original: edição em (169, 347) e lixeira em (208, 347)
+        // the two drop icons of the original: edit at (169, 347) and trash at (208, 347)
         assert_eq!(view.hit(170, 348), Some(MacroHit::EditIcon));
         assert_eq!(view.hit(209, 348), Some(MacroHit::Trash));
-        assert_eq!(view.hit(205, 348), None, "sobra entre os dois ícones");
+        assert_eq!(view.hit(205, 348), None, "gap between the two icons");
         assert_eq!((view.count, view.total), (1, 19));
     }
 
-    /// Enquanto um macro está sendo arrastado, o ícone sob o cursor troca pra arte `_Drag`
-    /// (`+0x11c`/`+0x120` no `NCMacroListWnd::OnPaint @ 0x100a8dd0`).
+    /// While a macro is dragged, the icon under the cursor changes to the `_Drag` art (`+0x11c`/`+0x120` in
+    /// `NCMacroListWnd::OnPaint @ 0x100a8dd0`).
     #[test]
     fn the_drop_icons_switch_to_the_drag_art_while_a_macro_is_dragged() {
         let font = font();
@@ -954,26 +944,25 @@ mod tests {
         };
         let quads = painted(&view);
         let icon = |quads: &[Quad], texture: &str| quads.iter().find(|q| q.texture == texture).cloned();
-        let edit = icon(&quads, EDIT).expect("ícone de edição desenhado");
+        let edit = icon(&quads, EDIT).expect("edit icon drawn");
         assert_eq!((edit.x, edit.y, edit.w, edit.h), (169.0, 347.0, 34.0, 34.0));
-        let trash = icon(&quads, TRASH).expect("lixeira desenhada");
+        let trash = icon(&quads, TRASH).expect("trash icon drawn");
         assert_eq!((trash.x, trash.y, trash.w, trash.h), (208.0, 347.0, 34.0, 34.0));
         assert!(icon(&quads, EDIT_DRAG).is_none() && icon(&quads, TRASH_DRAG).is_none());
         view.dragging = Some(0);
         view.hover = Some(MacroHit::EditIcon);
         let quads = painted(&view);
         assert!(icon(&quads, EDIT_DRAG).is_some() && icon(&quads, EDIT).is_none());
-        assert!(icon(&quads, TRASH).is_some(), "a lixeira segue normal");
+        assert!(icon(&quads, TRASH).is_some(), "the trash icon stays normal");
         view.hover = Some(MacroHit::Trash);
         let quads = painted(&view);
         assert!(icon(&quads, TRASH_DRAG).is_some() && icon(&quads, EDIT).is_some());
         view.dragging = None;
-        assert!(icon(&painted(&view), TRASH_DRAG).is_none(), "sem arrasto, arte normal");
+        assert!(icon(&painted(&view), TRASH_DRAG).is_none(), "no drag, normal art");
     }
 
-    /// A janela de descrição do original tem uma caixa de texto só, em `(9, 48, 238, 77)`
-    /// (`NCMacroInfoWnd::OnCreate @ 0x100abe30`, id `0x1514`), mais os botões de OK e Cancel.
-    /// Nome em dourado e lista de comandos ali dentro eram invenção nossa.
+    /// The description window of the original has one text box, at `(9, 48, 238, 77)`
+    /// (`NCMacroInfoWnd::OnCreate @ 0x100abe30`, id `0x1514`), and the OK and Cancel buttons.
     #[test]
     fn the_description_window_shows_only_the_description_in_the_original_box() {
         let font = font();
@@ -982,41 +971,41 @@ mod tests {
         view.set_description(&"x ".repeat(60));
         let mut list = DrawList::default();
         view.paint(&mut list, 0, 0, &font, 1.0);
-        // só o texto da caixa: abaixo dela ficam os rótulos dos dois botões, também em fonte
+        // only the text of the box: below it are the labels of the two buttons, in the font too
         let text: Vec<&Quad> =
             list.quads.iter().filter(|q| q.texture == font.atlas && q.y >= 48.0 && q.y < INFO_OK_RECT.y as f32).collect();
         assert!(!text.is_empty());
-        assert!(text.iter().all(|q| q.x >= 9.0 && q.x < (9 + 238) as f32), "o texto fica na caixa");
-        assert!(text.iter().all(|q| q.y < (48 + 77) as f32), "e não passa da altura dela");
+        assert!(text.iter().all(|q| q.x >= 9.0 && q.x < (9 + 238) as f32), "the text stays in the box");
+        assert!(text.iter().all(|q| q.y < (48 + 77) as f32), "and does not exceed its height");
         let names: Vec<&Quad> = list.quads.iter().filter(|q| q.color == crate::color::GOLD.rgba()).collect();
-        assert!(names.is_empty(), "o nome do macro não vai na janela de descrição");
+        assert!(names.is_empty(), "the macro name does not belong in the description window");
         assert_eq!(INFO_OK_RECT, Rect::new(51, 132, 76, 23));
         assert_eq!(INFO_CANCEL_RECT, Rect::new(131, 132, 76, 23));
     }
 
-    /// `NCMacroInfoWnd::OnOK` (`NCMacroInfoWnd.cpp`): a descrição vem de uma caixa de várias linhas
-    /// (`NCMultiEdit`, id `0x1514`); acima de 32 caracteres é recusada (mensagem `0x345`), senão
-    /// fica guardada e o `ShowWindow` a põe de volta na caixa.
+    /// `NCMacroInfoWnd::OnOK` (`NCMacroInfoWnd.cpp`): the description comes from a box of several lines
+    /// (`NCMultiEdit`, id `0x1514`); above 32 characters it is refused (message `0x345`), otherwise it is kept and
+    /// `ShowWindow` puts it back in the box.
     #[test]
     fn the_description_is_typed_in_the_box_kept_by_ok_and_refused_above_32_characters() {
         let font = font();
         let mut view = MacroInfoView::new(|_| None);
         view.set_font(&font);
-        view.set_description("antiga");
+        view.set_description("old");
         assert!(view.mouse_down_edit(20, 60));
-        for c in "nova".chars() {
+        for c in "new".chars() {
             assert!(view.key(InputKey::Char(c)));
         }
-        assert_eq!(view.edit.get_text().as_deref(), Some("antiganova"));
+        assert_eq!(view.edit.get_text().as_deref(), Some("oldnew"));
         assert!(view.accept());
-        assert_eq!(view.stored, "antiganova");
+        assert_eq!(view.stored, "oldnew");
         view.set_description("");
         assert_eq!(view.edit.get_text(), None);
         view.open();
-        assert_eq!(view.edit.get_text().as_deref(), Some("antiganova"));
+        assert_eq!(view.edit.get_text().as_deref(), Some("oldnew"));
         view.set_description(&"y".repeat(INFO_DESCRIPTION_MAX_CHARS + 1));
         assert!(!view.accept());
-        assert_eq!(view.stored, "antiganova");
+        assert_eq!(view.stored, "oldnew");
         view.set_description("");
         assert!(view.accept());
         assert_eq!(view.stored, "");
@@ -1024,18 +1013,18 @@ mod tests {
         assert!(!view.key(InputKey::Char('z')));
     }
 
-    /// A lista de comandos do editor mostra nove das doze linhas e rola
-    /// (`FUN_100acb00(9, 0xc)` em `NCMacroEditWnd::OnCreate @ 0x100acc50`).
+    /// The command list of the editor shows nine of the twelve lines and scrolls (`FUN_100acb00(9, 0xc)` in
+    /// `NCMacroEditWnd::OnCreate @ 0x100acc50`).
     #[test]
     fn the_command_list_shows_nine_of_twelve_lines_and_scrolls() {
         let font = font();
         let mut view = MacroEditView::new(|_| None);
         assert_eq!((EDIT_COMMAND_ROWS, MACRO_COMMANDS_MAX), (9, 12));
         for line in 0..MACRO_COMMANDS_MAX {
-            let command = MacroCommandView { label: format!("linha{line}"), ..Default::default() };
-            assert!(view.set_command(line, command), "linha {line} aceita comando");
+            let command = MacroCommandView { label: format!("line{line}"), ..Default::default() };
+            assert!(view.set_command(line, command), "line {line} takes a command");
         }
-        assert!(!view.set_command(MACRO_COMMANDS_MAX, MacroCommandView::default()), "a décima terceira não");
+        assert!(!view.set_command(MACRO_COMMANDS_MAX, MacroCommandView::default()), "the thirteenth does not");
         let shown = |view: &MacroEditView| {
             let mut list = DrawList::default();
             view.paint(&mut list, 0, 0, &font, 1.0);
@@ -1045,19 +1034,18 @@ mod tests {
         view.scroll_commands(-1);
         assert_eq!(view.command_scroll, 1);
         view.scroll_commands(-5);
-        assert_eq!(view.command_scroll, 3, "para na última página");
-        assert_ne!(shown(&view), first, "a lista rolou de verdade");
+        assert_eq!(view.command_scroll, 3, "stops at the last page");
+        assert_ne!(shown(&view), first, "the list did scroll");
         view.scroll_commands(9);
-        assert_eq!(view.command_scroll, 0, "e volta ao topo");
-        // o texto acima de 32 caracteres é recusado, como em 0x100ae20b
+        assert_eq!(view.command_scroll, 0, "and returns to the top");
+        // a text above 32 characters is refused, as at 0x100ae20b
         let long = MacroCommandView { label: "x".repeat(MACRO_COMMAND_MAX_CHARS + 1), ..Default::default() };
         assert!(!view.set_command(0, long));
     }
 
-    /// A sigla é desenhada por cima do ícone, um caractere por vez, dois por linha, descendo 13
-    /// pixels a cada par — na célula da lista a partir de `(x + 4, y + 4)`
-    /// (`NCMacroArrayWnd::OnPaint @ 0x100a93d0`) e no editor a partir de `(21, 59)`
-    /// (`NCMacroEditWnd::OnPaint @ 0x100aa400`). Cor `0xffdcdcdc` nos dois.
+    /// The acronym is drawn over the icon, one character at a time, two per row, 13 pixels down after each pair: in
+    /// the cell of the list from `(x + 4, y + 4)` (`NCMacroArrayWnd::OnPaint @ 0x100a93d0`) and in the editor from
+    /// `(21, 59)` (`NCMacroEditWnd::OnPaint @ 0x100aa400`). Color `0xffdcdcdc` in both.
     #[test]
     fn the_acronym_is_drawn_over_the_icon_two_letters_per_row() {
         let font = font();
@@ -1068,7 +1056,7 @@ mod tests {
         assert!(list.quads.iter().all(|q| q.color == Argb(0xffdcdcdc).rgba()));
         assert_eq!(ACRONYM_STEP, 13);
 
-        // na célula da lista: canto da célula mais quatro
+        // in the cell of the list: corner of the cell plus four
         let mut view = MacroListView::new(|_| None);
         view.set_macros(vec![MacroView { acronym: "MM".into(), ..entry(7) }], 1);
         let mut list = DrawList::default();
@@ -1082,7 +1070,7 @@ mod tests {
         let (cx, cy) = ((ARRAY_RECT.x + 4 + 4) as f32, (ARRAY_RECT.y + 4 + 4) as f32);
         assert_eq!(letters, [(cx, cy), (cx + 13.0, cy)]);
 
-        // no editor: sobre o ícone, em (21, 59)
+        // in the editor: over the icon, at (21, 59)
         let mut edit = MacroEditView::new(|_| None);
         edit.acronym.set_text("AB");
         let mut list = DrawList::default();
@@ -1093,7 +1081,7 @@ mod tests {
             .filter(|q| q.texture == font.atlas && q.color == Argb(0xffdcdcdc).rgba() && q.y < 70.0)
             .map(|q| (q.x, q.y))
             .collect();
-        assert!(over.contains(&(21.0, 59.0)) && over.contains(&(34.0, 59.0)), "saiu {over:?}");
+        assert!(over.contains(&(21.0, 59.0)) && over.contains(&(34.0, 59.0)), "got {over:?}");
     }
 
     #[test]
@@ -1105,10 +1093,9 @@ mod tests {
         assert_eq!(view.selected, Some(0));
     }
 
-    /// Trava os ids de sysstring de cada texto das três janelas de macro contra o que o original
-    /// usa (ver os comentários de cada `new`): `NCMacroEditWnd::OnCreate` chama
-    /// `FUN_100014a0(<id>)` por botão, e os títulos/rótulos saem de `GL2GameData + offset`, que
-    /// vira id por `(offset - 0x9871c) / 12`. Já foram trocados uma vez — daí o teste.
+    /// Pins the sysstring id of every text of the three macro windows to what the original uses (see the comments of
+    /// each `new`): `NCMacroEditWnd::OnCreate` calls `FUN_100014a0(<id>)` per button, and the titles and labels come
+    /// from `GL2GameData + offset`, whose id is `(offset - 0x9871c) / 12`.
     #[test]
     fn the_three_macro_windows_use_the_sysstring_ids_of_the_original() {
         let texts: HashMap<u32, String> = [
@@ -1134,7 +1121,7 @@ mod tests {
         let edit = MacroEditView::new(lookup);
         assert_eq!(edit.title, "Macro Edit");
         assert_eq!((edit.name_label.as_str(), edit.acronym_label.as_str()), ("Name", "Acronym"));
-        // ordem na tela, da esquerda pra direita: Help (x=11), Save (x=91), Cancel (x=171)
+        // order on screen from left to right: Help (x=11), Save (x=91), Cancel (x=171)
         assert_eq!(edit.help.label, "Help");
         assert_eq!(edit.save.label, "Save");
         assert_eq!(edit.cancel.label, "Cancel");
@@ -1215,14 +1202,14 @@ mod tests {
         view.focus(EditFocus::Command(5));
         assert_eq!(view.command_scroll, 0);
         view.scroll_commands(-3);
-        assert_eq!(view.command_scroll, 3, "first <= idx: a linha continua visível, nada a corrigir");
+        assert_eq!(view.command_scroll, 3, "first <= idx: the line is still visible, nothing to correct");
         view.focus(EditFocus::Command(0));
         view.scroll_commands(-3);
-        assert_eq!(view.command_scroll, 0, "first > idx volta para idx");
+        assert_eq!(view.command_scroll, 0, "first > idx goes back to idx");
         view.focus(EditFocus::Command(11));
         assert_eq!(view.command_scroll, 3, "first < idx - 8");
         view.scroll_commands(3);
-        assert_eq!(view.command_scroll, 3, "a roda não afasta a linha com foco");
+        assert_eq!(view.command_scroll, 3, "the wheel does not move the focused line away");
         view.focus(EditFocus::Name);
         view.scroll_commands(3);
         assert_eq!(view.command_scroll, 0);

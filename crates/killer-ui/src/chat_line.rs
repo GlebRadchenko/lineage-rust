@@ -466,7 +466,7 @@ mod tests {
                 break;
             }
         }
-        let (_, messages) = blocked.expect("limite alcançado");
+        let (_, messages) = blocked.expect("limit reached");
         assert_eq!(messages, vec![964, 1078]);
         assert!(limiter.limited);
         let mut seconds = 0;

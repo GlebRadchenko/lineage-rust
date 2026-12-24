@@ -75,10 +75,10 @@ pub const HENNA_ICON_SIZE: i32 = 24;
 pub const HENNA_EMPTY_X: i32 = 217;
 pub const HENNA_SLOTS_MAX: usize = 3;
 
-/// Quantos espaços de símbolo a classe tem, pelo `0x10074500`: a tabela de bytes de `0x10074550`
-/// indexada pela classe (`jogador->+0x210`) escolhe entre os três retornos de `0x10074544`
-/// (`1`, `2` e `3`); as classes de `0x58` a `0x76` têm três; fora disso a função devolve `-1` e o
-/// laço do `NCEquipItemWnd::OnPaint` não desenha moldura nenhuma.
+/// How many symbol slots the class has, after `0x10074500`: the byte table of `0x10074550`, indexed by the
+/// class (`player->+0x210`), chooses one of the three returns of `0x10074544` (`1`, `2` and `3`); the classes
+/// from `0x58` to `0x76` have three; otherwise the function returns `-1` and the loop of
+/// `NCEquipItemWnd::OnPaint` draws no frame.
 const HENNA_SLOTS_BY_CLASS: [u8; 58] = [
     0, 1, 2, 2, 1, 2, 2, 1, 2, 2, 0, 1, 2, 2, 2, 1, 2, 2, 0, 1, 2, 2, 1, 2, 2, 0, 1, 2, 2, 1, 2, 0,
     1, 2, 2, 1, 2, 2, 0, 1, 2, 2, 1, 2, 0, 1, 2, 1, 2, 0, 1, 2, 2, 0, 1, 2, 1, 2,
@@ -93,9 +93,8 @@ pub fn henna_slots(class_id: i32) -> Option<usize> {
     (0x58..=0x76).contains(&class_id).then_some(HENNA_SLOTS_MAX)
 }
 
-/// Uma entrada da lista de símbolos do `NCEquipItemWnd` (`0x10098880`): o ícone vem do
-/// `symbol_icon` do `hennagrp`, e o `dye_item_id` em zero faz o original tapar o ícone com o
-/// `NWindow.ChatBack`.
+/// One entry of the symbol list of `NCEquipItemWnd` (`0x10098880`): the icon comes from `symbol_icon` of
+/// `hennagrp`, and with `dye_item_id` zero the original covers it with `NWindow.ChatBack`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HennaMark {
     pub symbol_id: i32,
@@ -629,11 +628,11 @@ impl InventoryView {
         slot_frame(list, x, y, selected);
     }
 
-    /// A coluna de símbolos à direita do painel de equipamento, pelo fim do
-    /// `NCEquipItemWnd::OnPaint @ 0x10094100`: uma moldura por espaço de símbolo da classe, o ícone
-    /// do símbolo quando existe, e o `NWindow.ChatBack` por cima quando o `dye_item_id` é zero.
-    /// Qual moldura de símbolo está sob o ponto, na janela. As molduras ficam em
-    /// `(215, 8 + 27i, 26, 26)` dentro do painel de equipamento.
+    /// The symbol column to the right of the equipment panel, after the end of
+    /// `NCEquipItemWnd::OnPaint @ 0x10094100`: one frame per symbol slot of the class, the icon of the symbol if
+    /// there is one, and `NWindow.ChatBack` over it when `dye_item_id` is zero.
+    /// Returns the symbol frame under the point, in the window. The frames are at `(215, 8 + 27i, 26, 26)` in the
+    /// equipment panel.
     pub fn henna_at(&self, x: i32, y: i32) -> Option<usize> {
         let (x, y) = (x - PAPERDOLL_RECT.x, y - PAPERDOLL_RECT.y);
         if !(HENNA_MARK_X..HENNA_MARK_X + HENNA_MARK_SIZE).contains(&x) {
@@ -889,7 +888,7 @@ mod tests {
         assert_eq!(paperdoll_slot_pos(14), (169, 83));
         assert_eq!(paperdoll_slot_at(8 + 7, 31 + 7), Some(0));
         assert_eq!(paperdoll_slot_at(8 + 46 + 31, 31 + 45 + 31), Some(6));
-        assert_eq!(paperdoll_slot_at(8 + 46 + 32, 31 + 45), Some(6), "PtInRect inclui a borda");
+        assert_eq!(paperdoll_slot_at(8 + 46 + 32, 31 + 45), Some(6), "PtInRect includes the border");
         assert_eq!(paperdoll_slot_at(8 + 46 + 33, 31 + 45), None);
         assert_eq!(paperdoll_slot_at(8 + 169, 31 + 83), Some(14));
         assert_eq!(paperdoll_slot_at(0, 0), None);
@@ -937,11 +936,10 @@ mod tests {
         assert_eq!(dwarf.hit(215, 360), Some(InventoryHit::Recipe));
     }
 
-    /// A coluna de símbolos do painel de equipamento, pelo fim do
-    /// `NCEquipItemWnd::OnPaint @ 0x10094100`: uma moldura `Inventory_Mark` de 26 × 26 por espaço
-    /// de símbolo da classe em `(215, 8 + 27i)`, o ícone de 24 × 24 em `(216, 9 + 27i)` e o
-    /// `NWindow.ChatBack` por cima só quando o `dye_item_id` é zero. As coordenadas são relativas
-    /// ao painel, que fica em `(8, 31)` na janela.
+    /// The symbol column of the equipment panel, after the end of `NCEquipItemWnd::OnPaint @ 0x10094100`: one
+    /// `Inventory_Mark` frame of 26 × 26 per symbol slot of the class at `(215, 8 + 27i)`, the icon of 24 × 24 at
+    /// `(216, 9 + 27i)` and `NWindow.ChatBack` over it only when `dye_item_id` is zero. The coordinates are relative
+    /// to the panel, which is at `(8, 31)` in the window.
     #[test]
     fn the_paperdoll_draws_one_henna_mark_per_class_slot() {
         let mut view = view();
@@ -961,14 +959,14 @@ mod tests {
             (0..3).map(|i| (px + 215.0, py + 8.0 + 27.0 * i as f32, 26.0)).collect::<Vec<_>>()
         );
         assert_eq!(at("icon.sym_a"), [(px + 216.0, py + 9.0, 24.0)]);
-        let icon = list.quads.iter().find(|q| q.texture == "icon.sym_a").expect("ícone");
-        assert_eq!((icon.uw, icon.vh), (SLOT as f32, SLOT as f32), "o ícone de 32 é esticado pra 24, não cortado");
+        let icon = list.quads.iter().find(|q| q.texture == "icon.sym_a").expect("icon");
+        assert_eq!((icon.uw, icon.vh), (SLOT as f32, SLOT as f32), "the icon of 32 is scaled to 24, not cut");
         assert_eq!(at("icon.sym_b"), [(px + 216.0, py + 36.0, 24.0)]);
-        assert_eq!(at(HENNA_EMPTY), [(px + 217.0, py + 36.0, 24.0)], "só o de dye_item_id zero é tapado");
+        assert_eq!(at(HENNA_EMPTY), [(px + 217.0, py + 36.0, 24.0)], "only the one with dye_item_id zero is covered");
 
         assert_eq!(view.hit(PAPERDOLL_RECT.x + 215, PAPERDOLL_RECT.y + 8), Some(InventoryHit::Henna(0)));
         assert_eq!(view.hit(PAPERDOLL_RECT.x + 240, PAPERDOLL_RECT.y + 33), Some(InventoryHit::Henna(0)));
-        assert!(!matches!(view.hit(PAPERDOLL_RECT.x + 215, PAPERDOLL_RECT.y + 34), Some(InventoryHit::Henna(_))), "o vão entre as molduras");
+        assert!(!matches!(view.hit(PAPERDOLL_RECT.x + 215, PAPERDOLL_RECT.y + 34), Some(InventoryHit::Henna(_))), "the gap between the frames");
         assert_eq!(view.hit(PAPERDOLL_RECT.x + 215, PAPERDOLL_RECT.y + 35), Some(InventoryHit::Henna(1)));
         assert!(!matches!(view.hit(PAPERDOLL_RECT.x + 214, PAPERDOLL_RECT.y + 8), Some(InventoryHit::Henna(_))));
         assert_eq!(view.henna_mark(1).map(|m| m.symbol_id), Some(146));
@@ -977,20 +975,20 @@ mod tests {
         view.henna_slots = 0;
         let mut list = DrawList::default();
         view.paint(&mut list, 0, 0, &font(), 1.0);
-        assert!(list.quads.iter().all(|q| q.texture != HENNA_MARK), "sem espaços não há moldura");
-        assert!(!matches!(view.hit(PAPERDOLL_RECT.x + 215, PAPERDOLL_RECT.y + 8), Some(InventoryHit::Henna(_))), "sem espaços não há acerto");
+        assert!(list.quads.iter().all(|q| q.texture != HENNA_MARK), "no slots, no frame");
+        assert!(!matches!(view.hit(PAPERDOLL_RECT.x + 215, PAPERDOLL_RECT.y + 8), Some(InventoryHit::Henna(_))), "no slots, no hit");
     }
 
-    /// Os espaços por classe saem da tabela de bytes de `0x10074550` (1, 2 ou 3) e do intervalo
-    /// `0x58..=0x76`; fora disso o `0x10074500` devolve `-1`.
+    /// The slots per class come from the byte table of `0x10074550` (1, 2 or 3) and from the range `0x58..=0x76`;
+    /// otherwise `0x10074500` returns `-1`.
     #[test]
     fn henna_slots_follow_the_class_table_of_10074500() {
-        assert_eq!(henna_slots(0), Some(1), "Human Fighter sem profissão");
-        assert_eq!(henna_slots(1), Some(2), "primeira profissão");
-        assert_eq!(henna_slots(2), Some(3), "segunda profissão");
-        assert_eq!(henna_slots(10), Some(1), "Human Mage sem profissão");
-        assert_eq!(henna_slots(57), Some(3), "última linha da tabela (0x39)");
-        assert_eq!(henna_slots(58), None, "0x3a fica fora da tabela e abaixo de 0x58");
+        assert_eq!(henna_slots(0), Some(1), "Human Fighter without a profession");
+        assert_eq!(henna_slots(1), Some(2), "first profession");
+        assert_eq!(henna_slots(2), Some(3), "second profession");
+        assert_eq!(henna_slots(10), Some(1), "Human Mage without a profession");
+        assert_eq!(henna_slots(57), Some(3), "last row of the table (0x39)");
+        assert_eq!(henna_slots(58), None, "0x3a is outside the table and below 0x58");
         assert_eq!(henna_slots(0x58), Some(3));
         assert_eq!(henna_slots(0x76), Some(3));
         assert_eq!(henna_slots(0x77), None);

@@ -588,8 +588,8 @@ mod tests {
         assert_eq!(form.value("Title", &font), Err(Some(INVALID_LENGTH_SYSMSG)));
         typed(&mut form, "Name", "\u{7f}");
         assert_eq!(form.value("Name", &font), Err(Some(REJECTED_CHARACTER_SYSMSG)));
-        typed(&mut form, "Content", "é ok");
-        assert_eq!(form.value("Content", &font), Ok("é ok".into()));
+        typed(&mut form, "Content", "\u{e9} ok");
+        assert_eq!(form.value("Content", &font), Ok("\u{e9} ok".into()));
         assert_eq!(form.value("title", &font), Err(None));
     }
 
@@ -597,14 +597,14 @@ mod tests {
     fn write_1005cc20_builds_the_six_fields_like_the_probe() {
         let mut form = form();
         let font = font();
-        typed(&mut form, "Title", "Ola");
-        typed(&mut form, "Content", "Texto");
+        typed(&mut form, "Title", "Hello");
+        typed(&mut form, "Content", "Text");
         let fields = |action: &str| write_fields(action, &form, &font);
         assert_eq!(fields("bypass _bbshome"), None);
-        assert_eq!(fields("Write Notice Set _ Title Content Content"), Some(Ok(Box::new(["Notice", "Set", "_", "Ola", "Texto", "Texto"].map(String::from)))));
-        assert_eq!(fields("write 4 1 2 Title Content Content"), Some(Ok(Box::new(["4", "1", "2", "Ola", "-", "-"].map(String::from)))));
-        assert_eq!(fields("Write 7 1 2 Title"), Some(Ok(Box::new(["7", "1", "2", "Ola", "-", "-"].map(String::from)))));
-        assert_eq!(fields("Write 1 2 3 Title Content"), Some(Ok(Box::new(["1", "2", "3", "Ola", "Texto", ""].map(String::from)))));
+        assert_eq!(fields("Write Notice Set _ Title Content Content"), Some(Ok(Box::new(["Notice", "Set", "_", "Hello", "Text", "Text"].map(String::from)))));
+        assert_eq!(fields("write 4 1 2 Title Content Content"), Some(Ok(Box::new(["4", "1", "2", "Hello", "-", "-"].map(String::from)))));
+        assert_eq!(fields("Write 7 1 2 Title"), Some(Ok(Box::new(["7", "1", "2", "Hello", "-", "-"].map(String::from)))));
+        assert_eq!(fields("Write 1 2 3 Title Content"), Some(Ok(Box::new(["1", "2", "3", "Hello", "Text", ""].map(String::from)))));
         assert_eq!(fields("Write 1 2 3 Name Content Content"), Some(Err(Some(EMPTY_EDIT_SYSMSG))));
         assert_eq!(fields("Write 1 2"), Some(Err(None)));
     }
@@ -612,11 +612,11 @@ mod tests {
     #[test]
     fn mode_3_fill_10041de0_puts_writer_title_and_content_in_order() {
         let mut form = form();
-        form.fill("Autor", "Titulo", "Corpo");
-        assert_eq!(form.fields.iter().map(|f| f.text()).collect::<Vec<_>>(), ["Autor", "Titulo", "Corpo"]);
+        form.fill("Writer", "Heading", "Body");
+        assert_eq!(form.fields.iter().map(|f| f.text()).collect::<Vec<_>>(), ["Writer", "Heading", "Body"]);
         let mut only_title = super::HtmlForm::from_document(&html::parse("<edit var=\"Title\" width=10 height=10>"));
-        only_title.fill("", "Titulo", "");
-        assert_eq!(only_title.fields[0].text(), "Titulo");
+        only_title.fill("", "Heading", "");
+        assert_eq!(only_title.fields[0].text(), "Heading");
     }
 
     #[test]

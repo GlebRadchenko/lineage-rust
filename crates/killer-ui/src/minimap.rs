@@ -1609,6 +1609,6 @@ mod tests {
         view.player = Some((100 + 8, 150));
         let (x, y) = at(8, 50);
         view.mouse_move(x, y);
-        assert!(!view.player_hover, "a marca fora de 12 px da borda não tem dica");
+        assert!(!view.player_hover, "a mark not within 12 px of the border has no tooltip");
     }
 }

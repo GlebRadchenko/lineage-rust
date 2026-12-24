@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(actual.quads, expected.quads);
         assert_eq!(base.grip(&view, (10, 30)), Rect::new(14, 37, 256, 20));
         for (title, expected) in [(FrameTitle::None, ""), (FrameTitle::Literal("title"), "title")] {
-            assert_eq!(FrameContract { title, ..base }.build(|_| panic!("lookup não deveria ser chamada")).title, expected);
+            assert_eq!(FrameContract { title, ..base }.build(|_| panic!("lookup must not be called")).title, expected);
         }
     }
 
