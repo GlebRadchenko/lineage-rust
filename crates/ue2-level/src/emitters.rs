@@ -439,9 +439,12 @@ pub(crate) fn read(package: &Package, file: &[u8], properties: &[Property<'_>], 
         let source = Read { package, properties: &properties, package_name };
         let mut emitter = sprite(&source);
         emitter.class = package.class_name(export).to_owned();
+        if ["MeshEmitter", "VertMeshEmitter", "RibbonEmitter"].iter().any(|class| emitter.class.eq_ignore_ascii_case(class)) {
+            emitter.start_size = source.ranges("StartSizeRange", [[1.0; 2]; 3]);
+        }
         if emitter.class.eq_ignore_ascii_case("MeshEmitter") {
             emitter.mesh = Some(MeshShape {
-                mesh: source.path("StaticMesh"), own_blend: source.flag("UseMeshBlendMode", false),
+                mesh: source.path("StaticMesh"), own_blend: source.flag("UseMeshBlendMode", true),
                 two_sided: source.flag("RenderTwoSided", false), use_particle_color: source.flag("UseParticleColor", false),
             });
         } else if emitter.class.eq_ignore_ascii_case("VertMeshEmitter") {
@@ -455,7 +458,6 @@ pub(crate) fn read(package: &Package, file: &[u8], properties: &[Property<'_>], 
             emitter.automatic_initial_spawning = source.flag("AutomaticInitialSpawning", false);
             emitter.initial_particles_per_second = source.float("InitialParticlesPerSecond", 10000.0);
             emitter.use_regular_size_scale = source.flag("UseRegularSizeScale", false);
-            emitter.start_size = source.ranges("StartSizeRange", [[1.0; 2]; 3]);
         } else if emitter.class.eq_ignore_ascii_case("BeamEmitter") {
             emitter.beam = Some(beam(&source));
         }
@@ -705,4 +707,68 @@ pub(crate) fn range_of(package: &Package, range: &Property<'_>) -> Range {
 pub(crate) fn range_vector(package: &Package, ranges: &Property<'_>) -> [Range; 3] {
     let fields = ranges.fields(package).unwrap_or_default();
     ["X", "Y", "Z"].map(|axis| find(&fields, axis).map_or([0.0; 2], |range| range_of(package, range)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAMES: [&str; 8] =
+        ["None", "Emitters", "SpriteEmitter", "BeamEmitter", "MeshEmitter", "VertMeshEmitter", "RibbonEmitter", "Object"];
+    const CLASSES: [u8; 5] = [2, 3, 4, 5, 6];
+
+    /// An actor whose `Emitters` holds one object of every class in `CLASSES`, none of them with a stored property.
+    fn emitters_without_properties() -> Vec<u8> {
+        let mut file = vec![0; 36];
+        let name_offset = file.len();
+        for name in NAMES {
+            file.push(name.len() as u8 + 1);
+            file.extend(name.as_bytes());
+            file.extend([0; 5]);
+        }
+        let import_offset = file.len();
+        for class in CLASSES {
+            file.extend([0, 0, 0, 0, 0, 0, class]);
+        }
+        // The actor: one array property of references to exports 2 to 6.
+        let actor = file.len();
+        file.extend([1, 9 | 5 << 4, 6, 5, 2, 3, 4, 5, 6, 0]);
+        let actor_size = file.len() - actor;
+        let empty = file.len() - 1;
+        let export_offset = file.len();
+        let compact = |value: usize| [(value & 0x3F) as u8 | 0x40, (value >> 6) as u8];
+        for (class, offset, size) in std::iter::once((0x81, actor, actor_size)).chain((0x81..=0x85).map(|class| (class, empty, 1))) {
+            file.extend([class, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0]);
+            file.extend(compact(size));
+            file.extend(compact(offset));
+        }
+        let header = [0x9E2A_83C1, 123, 0, NAMES.len(), name_offset, CLASSES.len() + 1, export_offset, CLASSES.len(), import_offset];
+        file.splice(0..36, header.into_iter().flat_map(|value| (value as u32).to_le_bytes()));
+        file
+    }
+
+    #[test]
+    fn emitters_without_stored_properties_have_their_class_defaults() {
+        let file = emitters_without_properties();
+        let package = Package::parse(&file).unwrap();
+        let properties = object_properties(&package, &file[..], &package.exports()[0]).unwrap();
+        let emitter = read(&package, &file, &properties, None, None).unwrap();
+        let sizes: Vec<_> = emitter.sprites.iter().map(|sprite| (sprite.class.as_str(), sprite.start_size[0][0])).collect();
+        assert_eq!(
+            sizes,
+            [
+                ("SpriteEmitter", 100.0),
+                ("BeamEmitter", 100.0),
+                ("MeshEmitter", 1.0),
+                ("VertMeshEmitter", 1.0),
+                ("RibbonEmitter", 1.0)
+            ]
+        );
+        let shape = |own_blend, two_sided| MeshShape { mesh: None, own_blend, two_sided, use_particle_color: false };
+        assert_eq!(emitter.sprites[2].mesh, Some(shape(true, false)));
+        assert_eq!(emitter.sprites[3].vertex_mesh, Some(shape(true, true)));
+        let ribbon = &emitter.sprites[4];
+        assert_eq!((ribbon.max_particles, ribbon.initial_particles_per_second), (1, 10000.0));
+        assert!(!ribbon.automatic_initial_spawning && !ribbon.use_regular_size_scale);
+    }
 }
