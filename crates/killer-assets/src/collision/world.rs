@@ -1,4 +1,4 @@
-use super::{point_check::PointHit,model::{Hit,Model},resources::{ClassCollision,PhysicsProps,Primitive,Resources,Tile},static_mesh::Mesh,terrain::{Quad,QuadTrace,Vertices}};
+use super::{point_check::PointHit,model::{Hit,Model},resources::{ClassCollision,MusicProps,PhysicsProps,Placed,Primitive,Resources,Tile,VolumeActor},static_mesh::Mesh,terrain::{Quad,QuadTrace,Vertices}};
 use crate::{client::Client,tiles::TileId,pickup::{TraceHit,TraceQuery},scene::terrain::{edge_turned,quad_visible}};
 use glam::{Mat4,Vec3};
 use rustc_hash::FxHashMap;
@@ -404,6 +404,32 @@ pub fn default_physics_props() -> PhysicsProps {
     }
 }
 
+/// Whether the segment meets the brush of a volume. The placement of a volume without a pose is kept in `placed`.
+fn crosses_volume<P>(
+    client: &mut Client, resources: &mut Resources, view: &View, volume: &VolumeActor<P>, from: Vec3, to: Vec3,
+) -> Result<bool,String> {
+    let actor = &view.level.actors[volume.index];
+    let pose = view.poses.get(&actor.name);
+    if pose.is_some_and(|pose| pose.disabled) { return Ok(false); }
+    let cached = if pose.is_none() { volume.placed.get().copied() } else { None };
+    let placed = match cached {
+        Some(placed) => placed,
+        None => {
+            let placement = pose.map_or(actor.placement,|pose| pose.placement);
+            let transform = super::transform::actor(placement,actor.scale,volume.pre_pivot);
+            let corners = Some(world_box(resources.model(client,&volume.brush)?.bounding_box,transform));
+            let placed = Placed { transform,corners };
+            if pose.is_none() { let _ = volume.placed.set(placed); }
+            placed
+        }
+    };
+    if let Some((lo,hi)) = placed.corners && !touches(lo,hi,from,to,Vec3::ZERO) { return Ok(false); }
+    let data = resources.model(client,&volume.brush)?;
+    let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
+    let model = Model { tree:&data.tree,data:&data.render,transform:Some(placed.transform),unscaled };
+    Ok(model.trace_line(from.to_array(),to.to_array(),0).is_some())
+}
+
 pub fn physics_volume_at(client: &mut Client, resources: &mut Resources, views: &[View], point: Vec3) -> Result<PhysicsProps,String> {
     let mut best = None::<PhysicsProps>;
     for view in views {
@@ -413,16 +439,7 @@ pub fn physics_volume_at(client: &mut Client, resources: &mut Resources, views: 
         }
         for volume in &tile.volumes {
             if best.is_some_and(|best| best.priority >= volume.props.priority) { continue; }
-            let actor = &view.level.actors[volume.index];
-            let pose = view.poses.get(&actor.name);
-            if pose.is_some_and(|pose| pose.disabled) { continue; }
-            let placement = pose.map_or(actor.placement,|pose| pose.placement);
-            let data = resources.model(client,&volume.brush)?;
-            let transform = super::transform::actor(placement,actor.scale,volume.pre_pivot);
-            let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
-            let inside = Model { tree:&data.tree,data:&data.render,transform:Some(transform),unscaled }
-                .trace_line(point.to_array(),(point+Vec3::Z*0.01).to_array(),0).is_some();
-            if inside { best = Some(volume.props); }
+            if crosses_volume(client,resources,view,volume,point,point+Vec3::Z*0.01)? { best = Some(volume.props); }
         }
     }
     Ok(best.unwrap_or_else(default_physics_props))
@@ -433,16 +450,10 @@ pub fn music_volume_at(client: &mut Client, resources: &mut Resources, views: &[
     for view in views {
         let tile = resources.tile(client,&view.name,&view.level)?;
         for volume in &tile.music_volumes {
-            let actor = &view.level.actors[volume.index];
-            let pose = view.poses.get(&actor.name);
-            if pose.is_some_and(|pose| pose.disabled) { continue; }
-            let placement = pose.map_or(actor.placement,|pose| pose.placement);
-            let data = resources.model(client,&volume.brush)?;
-            let transform = super::transform::actor(placement,actor.scale,volume.pre_pivot);
-            let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
-            let inside = Model { tree:&data.tree,data:&data.render,transform:Some(transform),unscaled }
-                .trace_line(point.to_array(),(point+Vec3::Z*0.01).to_array(),0).is_some();
-            if inside { found = Some(MusicZone { tile: view.name.clone(),index: volume.index,music_id: volume.music_id,force_play: volume.force_play,looped: volume.looped }); }
+            if crosses_volume(client,resources,view,volume,point,point+Vec3::Z*0.01)? {
+                let MusicProps { music_id,force_play,looped } = volume.props;
+                found = Some(MusicZone { tile: view.name.clone(),index: volume.index,music_id,force_play,looped });
+            }
         }
     }
     Ok(found)
@@ -461,15 +472,7 @@ pub fn water_surface_crossed(client: &mut Client, resources: &mut Resources, vie
     for view in views {
         let tile = resources.tile(client,&view.name,&view.level)?;
         for volume in tile.volumes.iter().filter(|volume| volume.props.l2_water) {
-            let actor = &view.level.actors[volume.index];
-            let pose = view.poses.get(&actor.name);
-            if pose.is_some_and(|pose| pose.disabled) { continue; }
-            let placement = pose.map_or(actor.placement,|pose| pose.placement);
-            let data = resources.model(client,&volume.brush)?;
-            let transform = super::transform::actor(placement,actor.scale,volume.pre_pivot);
-            let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
-            let model = Model { tree:&data.tree,data:&data.render,transform:Some(transform),unscaled };
-            if model.trace_line(from.to_array(),to.to_array(),0).is_some() { return Ok(true); }
+            if crosses_volume(client,resources,view,volume,from,to)? { return Ok(true); }
         }
     }
     Ok(false)

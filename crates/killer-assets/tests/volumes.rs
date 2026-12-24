@@ -1,6 +1,8 @@
 use glam::Vec3;
 use killer_assets::client::Client;
-use killer_assets::collision::{resources::Resources, transform, world::{View, music_volume_at, physics_volume_at}};
+use killer_assets::collision::model::Model;
+use killer_assets::collision::world::{DEFAULT_VOLUME_PRIORITY, View, default_physics_props, music_volume_at, physics_volume_at};
+use killer_assets::collision::{resources::Resources, transform};
 use std::{path::PathBuf, sync::Arc};
 
 #[test]
@@ -110,9 +112,9 @@ fn music_volumes_of_the_143_tiles_resolve_to_their_own_music_at_the_center() {
             let tile = resources.tile(&mut client, &name, &level).unwrap();
             for volume in &tile.music_volumes {
                 volumes += 1;
-                ids.insert(volume.music_id);
-                forced += usize::from(volume.force_play);
-                looped += usize::from(volume.looped);
+                ids.insert(volume.props.music_id);
+                forced += usize::from(volume.props.force_play);
+                looped += usize::from(volume.props.looped);
                 let actor = &level.actors[volume.index];
                 let data = resources.model(&mut client, &volume.brush).unwrap();
                 let [lo, hi] = data.bounding_box;
@@ -174,4 +176,63 @@ fn interlude_water_volumes_are_placed_around_their_pre_pivot() {
     };
     assert!(water(&mut client, &mut resources, Vec3::new(-59000.0, 126700.0, -3679.0)));
     assert!(!water(&mut client, &mut resources, Vec3::new(-75392.0, 143104.0, -2900.0)));
+}
+
+/// Points in and around every volume of three tiles, against the brush of every volume without its bounds.
+#[test]
+#[ignore]
+fn volume_lookups_match_a_scan_of_every_brush() {
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+    let mut client = Client::open(&root).unwrap();
+    let mut resources = Resources::default();
+    let (mut in_physics, mut in_music) = (0, 0);
+    for name in ["18_21", "22_22", "24_20"] {
+        let level = Arc::new(client.load_level(name).unwrap().level);
+        let views = [View { name: name.into(), level: level.clone(), poses: Default::default() }];
+        let tile = resources.tile(&mut client, name, &level).unwrap();
+        let physics = tile.volumes.iter().map(|volume| (volume.index, &volume.brush, volume.pre_pivot));
+        let music = tile.music_volumes.iter().map(|volume| (volume.index, &volume.brush, volume.pre_pivot));
+        let brushes: Vec<_> = physics
+            .chain(music)
+            .map(|(index, brush, pre_pivot)| {
+                let actor = &level.actors[index];
+                let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0; 3];
+                let model = resources.model(&mut client, brush).unwrap();
+                (model, transform::actor(actor.placement, actor.scale, pre_pivot), unscaled)
+            })
+            .collect();
+        let contains = |at: usize, point: Vec3| {
+            let (data, transform, unscaled) = &brushes[at];
+            Model { tree: &data.tree, data: &data.render, transform: Some(*transform), unscaled: *unscaled }
+                .trace_line(point.to_array(), (point + Vec3::Z * 0.01).to_array(), 0)
+                .is_some()
+        };
+        let points: Vec<_> = brushes
+            .iter()
+            .flat_map(|(data, transform, _)| {
+                let [lo, hi] = data.bounding_box.map(Vec3::from);
+                (0..343).map(move |i| {
+                    let step = Vec3::new((i % 7) as f32, (i / 7 % 7) as f32, (i / 49) as f32);
+                    transform.transform_point3(lo + (hi - lo) * (step * 0.2 - 0.1))
+                })
+            })
+            .collect();
+        for point in points {
+            let mut expected = tile.default_volume.unwrap_or_else(default_physics_props);
+            expected.priority = DEFAULT_VOLUME_PRIORITY;
+            for (at, volume) in tile.volumes.iter().enumerate() {
+                if volume.props.priority > expected.priority && contains(at, point) {
+                    expected = volume.props;
+                }
+            }
+            let last = (0..tile.music_volumes.len()).rfind(|at| contains(tile.volumes.len() + at, point));
+            let found = physics_volume_at(&mut client, &mut resources, &views, point).unwrap();
+            let zone = music_volume_at(&mut client, &mut resources, &views, point).unwrap();
+            assert_eq!(found, expected, "{name} {point}");
+            assert_eq!(zone.as_ref().map(|zone| zone.index), last.map(|at| tile.music_volumes[at].index), "{name} {point}");
+            in_physics += usize::from(expected.priority != DEFAULT_VOLUME_PRIORITY);
+            in_music += usize::from(zone.is_some());
+        }
+    }
+    assert!(in_physics > 0 && in_music > 0, "{in_physics} {in_music}");
 }
