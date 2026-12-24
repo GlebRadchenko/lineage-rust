@@ -1,5 +1,5 @@
-# Windows on ARM (Snapdragon X): afina o código para os núcleos Oryon (LSE, dotprod, i8mm, bf16, fp16...).
-# O binário resultante exige Snapdragon X ou mais novo; para distribuir a ARMs antigos, remova esta linha.
+# Windows on ARM (Snapdragon X): tunes the code for the Oryon cores (LSE, dotprod, i8mm, bf16, fp16...).
+# The resulting binary needs a Snapdragon X or newer; remove this line to ship to older ARMs.
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-cpu=oryon-1"]
 

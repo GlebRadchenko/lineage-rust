@@ -29,7 +29,7 @@ def aws(args, endpoint):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Gera o manifesto do cliente e envia para um bucket R2.")
+    parser = argparse.ArgumentParser(description="Writes the manifest of the client and uploads it to an R2 bucket.")
     parser.add_argument("--client", default=os.environ.get("KILLER_CLIENT_DIR"))
     parser.add_argument("--bucket", default=os.environ.get("R2_BUCKET"))
     parser.add_argument("--account", default=os.environ.get("R2_ACCOUNT_ID"))
@@ -43,16 +43,16 @@ def main():
     destination = f"s3://{args.bucket}/{args.prefix.strip('/')}".rstrip("/")
     manifest = build(root)
     total = sum(f["size"] for f in manifest["files"])
-    print(f"{len(manifest['files'])} arquivos, {total / 2**30:.2f} GB")
+    print(f"{len(manifest['files'])} files, {total / 2**30:.2f} GB")
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "manifest.json"
         target.write_text(json.dumps(manifest, separators=(",", ":")))
         if args.manifest_only:
-            print("manifesto gerado, nada enviado")
+            print("manifest written, nothing uploaded")
             return
         aws(["s3", "sync", str(root), destination, "--exclude", ".*", "--exclude", "*/.*", "--only-show-errors"], endpoint)
         aws(["s3", "cp", str(target), f"{destination}/manifest.json", "--content-type", "application/json", "--only-show-errors"], endpoint)
-    print("envio concluído")
+    print("upload finished")
 
 
 main()

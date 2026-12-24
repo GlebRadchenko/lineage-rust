@@ -13,7 +13,7 @@ jobs:
       - name: Rust
         run: rustup target add aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
-      - name: Pacote
+      - name: Package
         env:
           KILLER_CLIENT_URL: ${{ vars.KILLER_CLIENT_URL }}
           KILLER_CLIENT_TOKEN: ${{ secrets.KILLER_CLIENT_TOKEN }}

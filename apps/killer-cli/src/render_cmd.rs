@@ -49,17 +49,17 @@ pub struct Args {
 fn parse_vec3(text: &str) -> Result<Vec3, Box<dyn Error>> {
     let parts: Vec<f32> = text.split(',').map(|p| p.trim().parse::<f32>()).collect::<Result<_, _>>()?;
     if parts.len() != 3 {
-        return Err(format!("esperava x,y,z: {text}").into());
+        return Err(format!("expected x,y,z: {text}").into());
     }
     Ok(vec3(parts[0], parts[1], parts[2]))
 }
 
 fn parse_size(text: &str) -> Result<(u32, u32), Box<dyn Error>> {
-    let (w, h) = text.split_once('x').ok_or("esperava LARGURAxALTURA")?;
+    let (w, h) = text.split_once('x').ok_or("expected WIDTHxHEIGHT")?;
     let width: u32 = w.parse()?;
     let height: u32 = h.parse()?;
     if width == 0 || height == 0 {
-        return Err(format!("--size não pode ter dimensão zero: {text}").into());
+        return Err(format!("--size cannot have a zero dimension: {text}").into());
     }
     Ok((width, height))
 }
@@ -75,7 +75,7 @@ fn volume_veil(client: &mut Client, tile: &str, eye: Vec3) -> Option<killer_rend
     match killer_assets::collision::world::physics_volume_at(client, &mut resources, &views, eye) {
         Ok(props) => props.veil.map(killer_render::veil::from_bytes),
         Err(error) => {
-            println!("véu do volume: {error}");
+            println!("veil of the volume: {error}");
             None
         }
     }
@@ -85,7 +85,7 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let started = Instant::now();
     let mut client = Client::open(&client_dir(args.client))?;
     let loaded = client.load_level(&args.tile)?;
-    println!("mapa {} lido em {:.1?}", loaded.name, started.elapsed());
+    println!("map {} read in {:.1?}", loaded.name, started.elapsed());
     let mut weather = Weather::load(&mut client)?;
     weather.change_env(args.env, true, 0.02, 0.02, 1.0, args.hour)?;
     weather.state.update(args.hour);
@@ -97,10 +97,10 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     if args.without_emitters { scene.emitters.clear(); }
     let sky = options.shared_sky.then(|| sky::load_shared(&mut client, &options)).flatten();
     if let Some(sky) = &sky {
-        println!("céu compartilhado (skylevel.unr): {} draws, {} astros, {} lens flares", sky.draws.len(), sky.sky_bodies.len(), sky.flares.len());
+        println!("shared sky (skylevel.unr): {} draws, {} sun and moon actors, {} lens flares", sky.draws.len(), sky.sky_bodies.len(), sky.flares.len());
     }
     let triangles: usize = scene.draws.iter().map(|d| d.world_index_count() / 3).sum();
-    println!("cena: {} draws, {} triângulos, limites {:?}..{:?} em {:.1?}", scene.draws.len(), triangles, scene.bounds_min, scene.bounds_max, started.elapsed());
+    println!("scene: {} draws, {} triangles, bounds {:?}..{:?} in {:.1?}", scene.draws.len(), triangles, scene.bounds_min, scene.bounds_max, started.elapsed());
     let (width, height) = parse_size(&args.size)?;
     let mut headless = Headless::new(width, height)?;
     let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
@@ -111,12 +111,12 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     if let Some(sky) = &sky {
         headless.renderer_mut().add_tile("sky", sky, &mut source);
     }
-    println!("GPU pronta em {:.1?}", started.elapsed());
+    println!("GPU ready in {:.1?}", started.elapsed());
     let camera = Camera { eye: parse_vec3(&args.eye)?, target: parse_vec3(&args.target)?, fov_x_deg: args.fov_x, near: args.near, far: 60000.0 };
     let env = Environment::from_weather(&weather, args.hour);
-    println!("hora {:.2}: sol {:?} × {:.3} dir {:?}, ambiente static mesh {:?}; tempo dos materiais {:.2} s", args.hour, env.sun_color, env.sun_brightness, env.sun_dir, env.static_mesh_ambient, args.time);
+    println!("hour {:.2}: sun {:?} × {:.3} dir {:?}, static mesh ambient {:?}; material time {:.2} s", args.hour, env.sun_color, env.sun_brightness, env.sun_dir, env.static_mesh_ambient, args.time);
     let animated = scene.draws.iter().filter(|draw| draw.material.animated()).count();
-    println!("materiais animados: {animated} draws");
+    println!("animated materials: {animated} draws");
     let zone = loaded.level.bsp_tree.zone_at(camera.eye.to_array());
     headless.renderer_mut().set_particle_delta(Some(0.0));
     let ticks = (args.time.max(0.0) * 30.0).floor() as u32;
@@ -129,9 +129,9 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     headless.render(&camera, &env)?;
     let rgba = headless.render(&camera, &env)?;
     if let Some(fog) = headless.renderer_mut().fog() {
-        println!("névoa: zona {zone}, {} {:.0}..{:.0} cor {:?}{}", if fog.enabled { "ligada" } else { "desligada" }, fog.values.start, fog.values.end, fog.values.color.map(|c| (c * 255.0).round() as u8), if fog.sky.is_some() { " (L2FogInfo)" } else { "" });
+        println!("fog: zone {zone}, {} {:.0}..{:.0} color {:?}{}", if fog.enabled { "on" } else { "off" }, fog.values.start, fog.values.end, fog.values.color.map(|c| (c * 255.0).round() as u8), if fog.sky.is_some() { " (L2FogInfo)" } else { "" });
     }
     write_png(&args.out, width, height, &rgba)?;
-    println!("{} escrito em {:.1?}", args.out.display(), started.elapsed());
+    println!("{} written in {:.1?}", args.out.display(), started.elapsed());
     Ok(())
 }

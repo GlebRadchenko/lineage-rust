@@ -36,7 +36,7 @@ pub struct TextureArgs {
 
 pub fn texture(args: TextureArgs) -> Result<(), Box<dyn Error>> {
     let mut client = Client::open(&client_dir(args.client))?;
-    let image = client.catalog().texture(&args.path).ok_or_else(|| format!("textura não encontrada: {}", args.path))?;
+    let image = client.catalog().texture(&args.path).ok_or_else(|| format!("texture not found: {}", args.path))?;
     write_png(&args.out, image.width, image.height, &image.rgba)?;
     println!("{} → {} ({}x{})", args.path, args.out.display(), image.width, image.height);
     Ok(())
@@ -66,7 +66,7 @@ pub fn level(args: LevelArgs) -> Result<(), Box<dyn Error>> {
         *classes.entry(actor.class.as_str()).or_insert(0usize) += 1;
     }
     let meshes: std::collections::BTreeSet<_> = level.actors.iter().filter_map(|a| a.static_mesh.as_deref()).collect();
-    println!("{}: {} actors, {} static meshes distintos, {} polígonos BSP, {} terrenos", loaded.name, level.actors.len(), meshes.len(), level.bsp.len(), level.terrains.len());
+    println!("{}: {} actors, {} distinct static meshes, {} BSP polygons, {} terrains", loaded.name, level.actors.len(), meshes.len(), level.bsp.len(), level.terrains.len());
     for (class, n) in classes {
         println!("{n:6}  {class}");
     }
@@ -85,7 +85,7 @@ pub fn level(args: LevelArgs) -> Result<(), Box<dyn Error>> {
             if location.distance(center) <= args.radius && actor.static_mesh.is_some() {
                 let zone = level.bsp_tree.zone_at(actor.placement.location);
                 println!(
-                    "{:<24} {:<40} {:?} rot {:?} escala {:?} skins {:?} zona {} sol {} cores {} unlit {}",
+                    "{:<24} {:<40} {:?} rot {:?} scale {:?} skins {:?} zone {} sun {} colors {} unlit {}",
                     actor.name,
                     actor.static_mesh.as_deref().unwrap_or(""),
                     actor.placement.location,
@@ -107,9 +107,9 @@ pub fn level(args: LevelArgs) -> Result<(), Box<dyn Error>> {
         print_scenes(level);
     }
     for terrain in &level.terrains {
-        println!("terreno {} em {:?} escala {:?}, {} camadas", terrain.heightmap, terrain.location, terrain.scale, terrain.layers.len());
+        println!("terrain {} at {:?} scale {:?}, {} layers", terrain.heightmap, terrain.location, terrain.scale, terrain.layers.len());
         for layer in &terrain.layers {
-            println!("   camada {} máscara {:?} escala {:?}", layer.material, layer.alpha_map, layer.scale);
+            println!("   layer {} mask {:?} scale {:?}", layer.material, layer.alpha_map, layer.scale);
         }
     }
     Ok(())
@@ -125,7 +125,7 @@ fn print_draws(client: &mut Client, loaded: &killer_assets::client::LoadedLevel,
         entry.1 += draw.world_index_count() / 3;
     }
     for (key, (draws, triangles)) in &passes {
-        println!("{draws:6} draws {triangles:9} triângulos  {key}");
+        println!("{draws:6} draws {triangles:9} triangles  {key}");
     }
     let mut translucent: Vec<(&killer_assets::scene::MeshDraw, glam::Vec3, glam::Vec3)> = scene
         .draws
@@ -147,7 +147,7 @@ fn print_draws(client: &mut Client, loaded: &killer_assets::client::LoadedLevel,
     });
     for (draw, lo, hi) in translucent.iter().take(20) {
         println!(
-            "translúcido {:?} {:<44} máscara {:?} {:5} triângulos x {:.0}..{:.0} y {:.0}..{:.0} z {:.0}..{:.0} zona {} {}",
+            "translucent {:?} {:<44} mask {:?} {:5} triangles x {:.0}..{:.0} y {:.0}..{:.0} z {:.0}..{:.0} zone {} {}",
             draw.kind,
             killer_assets::scene::first_texture_path(&draw.material),
             draw.mask,
@@ -185,7 +185,7 @@ pub fn object(args: ObjectArgs) -> Result<(), Box<dyn Error>> {
         println!("{index} {} {} ({} bytes)", package.class_name(export), package.object_path(ObjectRef::Export(index)), export.serial_size);
         let class = package.class_name(export);
         if ["Class", "Struct", "State", "Function", "Enum", "Const"].iter().any(|kind| class.eq_ignore_ascii_case(kind)) {
-            println!("   (UStruct: o serial começa pelo cabeçalho de classe/função e não por uma lista de propriedades)");
+            println!("   (UStruct: the serial data starts with the header of the class or function, not with a property list)");
             continue;
         }
         let properties = object_properties(&package, &file, export).map_err(|e| format!("{e:?}"))?;
@@ -195,15 +195,15 @@ pub fn object(args: ObjectArgs) -> Result<(), Box<dyn Error>> {
         if package.class_name(export).eq_ignore_ascii_case("Texture") {
             let texture = read_texture(&package, &file, export).map_err(|e| format!("{e:?}"))?;
             let mips: Vec<String> = texture.mips.iter().map(|mip| format!("{}x{}", mip.width, mip.height)).collect();
-            println!("   formato {:?}, paleta {:?}, mips {}", texture.format, texture.palette, mips.join(" "));
+            println!("   format {:?}, palette {:?}, mips {}", texture.format, texture.palette, mips.join(" "));
         }
         if package.class_name(export).eq_ignore_ascii_case("SkeletalMesh") {
             let mesh = read_skeletal_mesh(&package, &file, export).map_err(|e| format!("{e:?}"))?;
-            println!("   escala {:?} origem {:?} rotação {:?}", mesh.scale, mesh.origin, mesh.rotation);
-            println!("   tipo de cabelo {} apelidos {:?}", mesh.hair_kind, mesh.aliases);
-            println!("   ossos {}", mesh.bones.len());
+            println!("   scale {:?} origin {:?} rotation {:?}", mesh.scale, mesh.origin, mesh.rotation);
+            println!("   hair type {} aliases {:?}", mesh.hair_kind, mesh.aliases);
+            println!("   bones {}", mesh.bones.len());
             for (index, bone) in mesh.bones.iter().enumerate() {
-                println!("     {index} {} (pai {}) pos {:?} rot {:?}", bone.name, bone.parent, bone.position, bone.rotation);
+                println!("     {index} {} (parent {}) pos {:?} rot {:?}", bone.name, bone.parent, bone.position, bone.rotation);
             }
             let mut weighted: Vec<usize> = mesh
                 .vertices
@@ -212,23 +212,23 @@ pub fn object(args: ObjectArgs) -> Result<(), Box<dyn Error>> {
                 .collect();
             weighted.sort_unstable();
             weighted.dedup();
-            println!("   ossos com peso {:?}", weighted);
+            println!("   weighted bones {:?}", weighted);
             if let Some((low, high)) = vertex_bounds(mesh.vertices.iter().map(|v| v.position)) {
-                println!("   vértices {} de {low:?} a {high:?}", mesh.vertices.len());
+                println!("   vertices {} from {low:?} to {high:?}", mesh.vertices.len());
             }
             for (section, material) in mesh.sections.iter().zip(&mesh.materials) {
-                println!("   seção @{} {} primitivas{} material {}", section.first_index, section.primitives, if section.strip { " (strip)" } else { "" }, package.object_path(*material));
+                println!("   section @{} {} primitives{} material {}", section.first_index, section.primitives, if section.strip { " (strip)" } else { "" }, package.object_path(*material));
             }
         }
         if package.class_name(export).eq_ignore_ascii_case("StaticMesh") {
             let mesh = read_static_mesh(&package, &file, export).map_err(|e| format!("{e:?}"))?;
             for (section, material) in mesh.sections.iter().zip(&mesh.materials) {
-                println!("   seção @{} {} primitivas{} material {}", section.first_index, section.primitives, if section.strip { " (strip)" } else { "" }, package.object_path(*material));
+                println!("   section @{} {} primitives{} material {}", section.first_index, section.primitives, if section.strip { " (strip)" } else { "" }, package.object_path(*material));
             }
         }
     }
     if !any {
-        return Err(format!("objeto não encontrado: {}", args.name).into());
+        return Err(format!("object not found: {}", args.name).into());
     }
     Ok(())
 }
@@ -239,15 +239,15 @@ fn print_scenes(level: &ue2_level::Level) {
     }
     for (tag, shots) in &level.shots {
         let warp =
-            level.warps.get(tag).map(|w| format!(" warp zona {:?} névoa {:?}", w.zone, w.fog)).unwrap_or_default();
-        println!("cena {tag}: {} tomadas{warp}", shots.len());
+            level.warps.get(tag).map(|w| format!(" warp zone {:?} fog {:?}", w.zone, w.fog)).unwrap_or_default();
+        println!("scene {tag}: {} shots{warp}", shots.len());
         for shot in shots {
             println!(
-                "   {:?} rot {:?} {:.2} s {} alças {:?}",
+                "   {:?} rot {:?} {:.2} s {} handles {:?}",
                 shot.placement.location,
                 shot.placement.rotation,
                 shot.seconds,
-                if shot.curved { "bezier" } else { "reta" },
+                if shot.curved { "bezier" } else { "line" },
                 shot.handles
             );
         }

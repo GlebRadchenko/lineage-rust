@@ -12,14 +12,14 @@ PACKAGE = ["killer_web.js", "killer_web_bg.wasm"]
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Monta dist/web com os arquivos de produção do cliente web")
-    parser.add_argument("--client-url", required=True, help="base do bucket com manifest.json")
-    parser.add_argument("--gateway", required=True, help="endereço wss:// do gateway, sem barra final")
+    parser = argparse.ArgumentParser(description="Builds dist/web with the production files of the web client")
+    parser.add_argument("--client-url", required=True, help="base of the bucket with manifest.json")
+    parser.add_argument("--gateway", required=True, help="wss:// address of the gateway, without a trailing slash")
     parser.add_argument("--editable-gateway", action="store_true")
-    parser.add_argument("--background-mb", type=int, default=3000, help="limite do download em segundo plano")
+    parser.add_argument("--background-mb", type=int, default=3000, help="limit of the background download")
     args = parser.parse_args()
     if not re.fullmatch(r"wss?://[^\s'\"\\]+", args.gateway) or not re.fullmatch(r"https?://[^\s'\"\\]+", args.client_url):
-        raise SystemExit("endereços inválidos")
+        raise SystemExit("invalid addresses")
     web = ROOT / "web"
     out = ROOT / "dist" / "web"
     if out.exists():
@@ -39,7 +39,7 @@ def main():
     (out / "config.mjs").write_text(
         f"export const config={{\n    clientUrl:'{args.client_url.rstrip('/')}',\n    gateway:'{args.gateway.rstrip('/')}',\n    gatewayEditable:{editable},\n    build:'{build}',\n    backgroundMB:{max(0, args.background_mb)},\n}};\n")
     (out / ".assetsignore").write_text("")
-    print(f"{out} pronto")
+    print(f"{out} is ready")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ mod web_cmd;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "killer-cli", about = "Ferramentas do cliente Killer")]
+#[command(name = "killer-cli", about = "Tools of the Killer client")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -43,7 +43,7 @@ fn main() {
         Command::WebExport(args) => web_cmd::run(args),
     };
     if let Err(err) = result {
-        eprintln!("erro: {err}");
+        eprintln!("error: {err}");
         std::process::exit(1);
     }
 }

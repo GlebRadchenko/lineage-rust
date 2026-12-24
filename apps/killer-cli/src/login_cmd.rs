@@ -20,14 +20,14 @@ pub struct Args {
 pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let mut password = match std::env::var("KILLER_PASSWORD") {
         Ok(p) if !p.is_empty() => p,
-        _ => rpassword::prompt_password("senha: ")?,
+        _ => rpassword::prompt_password("password: ")?,
     };
     let timeout = Duration::from_secs(10);
     let auth = authenticate(&args.host, args.port, &args.account, &password, timeout)?;
     password.clear();
     password.shrink_to_fit();
     println!(
-        "servidor {} em {} ({} jogadores, {})",
+        "server {} at {} ({} players, {})",
         auth.server.id,
         auth.server.address(),
         auth.server.players,
@@ -38,7 +38,7 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     game.send(protocol_version())?;
     let key_packet = game.receive()?;
     if key_packet.first() != Some(&OP_KEY_PACKET) {
-        return Err(format!("esperava KeyPacket, veio 0x{:02x}", key_packet.first().copied().unwrap_or(0)).into());
+        return Err(format!("expected KeyPacket, got 0x{:02x}", key_packet.first().copied().unwrap_or(0)).into());
     }
     game.enable_crypt(GameCrypt::from_key_packet(&key_packet)?);
     game.send(auth_login(&args.account, &auth))?;
@@ -50,8 +50,8 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
                 print_characters(&read_char_select_info(&body)?);
                 return Ok(());
             }
-            Some(OP_AUTH_LOGIN_FAIL) => return Err("game server recusou o AuthLogin".into()),
-            Some(op) => println!("pacote 0x{op:02x} com {} bytes ignorado", body.len()),
+            Some(OP_AUTH_LOGIN_FAIL) => return Err("the game server refused AuthLogin".into()),
+            Some(op) => println!("packet 0x{op:02x} of {} bytes ignored", body.len()),
             None => {}
         }
     }
@@ -59,10 +59,10 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
 
 fn print_characters(chars: &[l2_net::game::CharSelectEntry]) {
     if chars.is_empty() {
-        println!("nenhum personagem na conta");
+        println!("no character on the account");
         return;
     }
-    println!("{:<4} {:<18} {:>5} {:>6} {:>9} {:>9}  posição", "slot", "nome", "nível", "classe", "hp", "mp");
+    println!("{:<4} {:<18} {:>5} {:>6} {:>9} {:>9}  position", "slot", "name", "level", "class", "hp", "mp");
     for (slot, c) in chars.iter().enumerate() {
         println!(
             "{slot:<4} {:<18} {:>5} {:>6} {:>4.0}/{:<4.0} {:>4.0}/{:<4.0}  {} {} {}",

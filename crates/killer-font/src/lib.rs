@@ -15,7 +15,7 @@ pub enum FontError {
 impl std::fmt::Display for FontError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Parse(why) => write!(f, "fonte TrueType inválida: {why}"),
+            Self::Parse(why) => write!(f, "invalid TrueType font: {why}"),
         }
     }
 }
@@ -226,6 +226,6 @@ mod tests {
         let name = texture_name(2, "Lv85 \u{d55c}\u{ae00} \u{1f600}");
         assert_eq!(parse_texture_name(&name), Some((2, "Lv85 \u{d55c}\u{ae00} \u{1f600}".to_string())));
         assert_eq!(name, name.to_lowercase());
-        assert_eq!(parse_texture_name("outra"), None);
+        assert_eq!(parse_texture_name("other"), None);
     }
 }

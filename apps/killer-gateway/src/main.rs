@@ -50,7 +50,7 @@ impl Trace {
 }
 
 fn reject() -> ErrorResponse {
-    let mut response=ErrorResponse::new(Some("origem ou rota recusada".into()));
+    let mut response=ErrorResponse::new(Some("origin or route refused".into()));
     *response.status_mut()=tokio_tungstenite::tungstenite::http::StatusCode::FORBIDDEN;
     response
 }
@@ -87,16 +87,16 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
     let upstream=async move {
         let reason=loop {
             match ws_in.next().await {
-                None=>break "navegador fechou o transporte sem Close".to_string(),
-                Some(Err(error))=>break format!("erro do WebSocket do navegador: {error}"),
+                None=>break "the browser closed the transport without Close".to_string(),
+                Some(Err(error))=>break format!("WebSocket error of the browser: {error}"),
                 Some(Ok(Message::Binary(bytes)))=>{
                     sent_up.fetch_add(bytes.len() as u64,Ordering::Relaxed);
                     if let Ok(mut trace)=up_trace.lock() {trace.0.feed("C->S",started.elapsed().as_secs_f32(),&bytes);}
-                    if let Err(error)=tcp_out.write_all(&bytes).await {break format!("erro ao escrever no servidor: {error}");}
+                    if let Err(error)=tcp_out.write_all(&bytes).await {break format!("error writing to the server: {error}");}
                 }
-                Some(Ok(Message::Close(frame)))=>break format!("navegador enviou Close {frame:?}"),
+                Some(Ok(Message::Close(frame)))=>break format!("the browser sent Close {frame:?}"),
                 Some(Ok(Message::Ping(_) | Message::Pong(_)))=>{}
-                Some(Ok(_))=>break "navegador enviou frame que não é binário".to_string(),
+                Some(Ok(_))=>break "the browser sent a frame that is not binary".to_string(),
             }
         };
         let _=tcp_out.shutdown().await;
@@ -106,18 +106,18 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
         let mut bytes=vec![0;32768];
         loop {
             match tcp_in.read(&mut bytes).await {
-                Ok(0)=>{let _=ws_out.close().await;break "servidor L2 fechou a conexão (EOF)".to_string();}
+                Ok(0)=>{let _=ws_out.close().await;break "the L2 server closed the connection (EOF)".to_string();}
                 Ok(count)=>{
                     received_down.fetch_add(count as u64,Ordering::Relaxed);
                     if let Ok(mut trace)=down_trace.lock() {trace.1.feed("S->C",started.elapsed().as_secs_f32(),&bytes[..count]);}
-                    if let Err(error)=ws_out.send(Message::Binary(bytes[..count].to_vec().into())).await {break format!("erro ao enviar ao navegador: {error}");}
+                    if let Err(error)=ws_out.send(Message::Binary(bytes[..count].to_vec().into())).await {break format!("error sending to the browser: {error}");}
                 }
-                Err(error)=>break format!("erro de leitura do servidor L2: {error}"),
+                Err(error)=>break format!("error reading from the L2 server: {error}"),
             }
         }
     };
     let reason=tokio::select! {reason=upstream=>reason,reason=downstream=>reason};
-    eprintln!("[{route}] encerrada após {:.1}s, navegador→servidor {} bytes, servidor→navegador {} bytes: {reason}",started.elapsed().as_secs_f32(),sent.load(Ordering::Relaxed),received.load(Ordering::Relaxed));
+    eprintln!("[{route}] closed after {:.1}s, browser→server {} bytes, server→browser {} bytes: {reason}",started.elapsed().as_secs_f32(),sent.load(Ordering::Relaxed),received.load(Ordering::Relaxed));
     if route=="/game"
         && let Ok(trace)=trace_view.lock()
     {
@@ -131,17 +131,17 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
 #[tokio::main(flavor="current_thread")]
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let args=Arc::new(Args::parse());
-    if args.max_connections==0 {return Err("--max-connections deve ser positivo".into());}
+    if args.max_connections==0 {return Err("--max-connections has to be positive".into());}
     let listener=TcpListener::bind(&args.bind).await?;
     let limit=Arc::new(Semaphore::new(args.max_connections));
-    println!("Gateway em {}",listener.local_addr()?);
+    println!("Gateway at {}",listener.local_addr()?);
     loop {
         let (socket,_)=listener.accept().await?;
         let Ok(permit)=limit.clone().try_acquire_owned() else {drop(socket);continue;};
         let args=args.clone();
         tokio::spawn(async move {
             let _permit=permit;
-            if relay(socket,&args).await.is_err() {eprintln!("conexão encerrada ou recusada");}
+            if relay(socket,&args).await.is_err() {eprintln!("connection closed or refused");}
         });
     }
 }
