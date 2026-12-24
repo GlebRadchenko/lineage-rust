@@ -50,5 +50,5 @@ fn terrain_quad_matches_original_for_diagonals_holes_inversion_and_extents() {
             }
         }
     }
-    eprintln!("{} colisões de quad comparadas com engine.dll",cases.len());
+    eprintln!("{} quad collisions compared with engine.dll",cases.len());
 }

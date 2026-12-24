@@ -23,12 +23,12 @@ fn main() {
                 let rgba = ue2_assets::decode_rgba(raw.format, &ue2_assets::Mip { width: mip.width, height: mip.height, data: &mip.data }, raw.palette.as_deref()).unwrap();
                 let alpha_sum: u64 = rgba.chunks(4).map(|p| p[3] as u64).sum();
                 let pixel_count = (mip.width * mip.height) as u64;
-                println!("  alpha médio: {:.1} / 255 ({} px)", alpha_sum as f64 / pixel_count as f64, pixel_count);
+                println!("  mean alpha: {:.1} / 255 ({} px)", alpha_sum as f64 / pixel_count as f64, pixel_count);
                 let out = format!("{out_dir}/{}.png", name.replace('.', "_"));
                 write_png(Path::new(&out), mip.width, mip.height, &rgba).unwrap();
-                println!("  salvo em {out}");
+                println!("  saved to {out}");
             }
-            Err(why) => println!("{name}: ERRO {why}"),
+            Err(why) => println!("{name}: ERROR {why}"),
         }
     }
 }

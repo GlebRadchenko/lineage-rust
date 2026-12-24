@@ -11,14 +11,14 @@ fn dump_physics_classes() {
     let file = l2_crypto::decrypt(&raw, &path).unwrap().into_owned();
     let package = Package::parse(&file).unwrap();
     for class in ["ZoneInfo", "LevelInfo", "Pawn", "PhysicsVolume", "Actor"] {
-        let Some(export) = package.exports().iter().find(|e| package.class_name(e) == "Class" && package.name(e.name) == class) else { eprintln!("sem {class}"); continue };
+        let Some(export) = package.exports().iter().find(|e| package.class_name(e) == "Class" && package.name(e.name) == class) else { eprintln!("no {class}"); continue };
         let properties = class_default_properties(&package, &file, export).unwrap();
         eprintln!("== {class} super={}", package.object_path(export.super_class));
         for property in &properties {
             eprintln!("  default {} [{}] f={:?} i={:?} b={:?} v={:?}", property.name, property.index, property.float(), property.int(), property.bool(), property.vector());
         }
         let fields: Vec<_> = package.exports().iter().filter(|f| package.object_path(f.outer) == class && package.class_name(f).ends_with("Property")).map(|f| format!("{}:{}", package.name(f.name), package.class_name(f))).collect();
-        eprintln!("  campos: {fields:?}");
+        eprintln!("  fields: {fields:?}");
     }
 }
 
@@ -71,7 +71,7 @@ fn ledge_names_in_script_text() {
         for needle in ["bCanWalkOffLedges", "bAvoidLedges", "bStopAtLedges"] {
             let bytes = needle.as_bytes();
             let count = file.windows(bytes.len()).filter(|w| *w == bytes).count();
-            if count > 0 { eprintln!("TEXTO {} {needle}: {count}", path.file_name().unwrap().to_string_lossy()); }
+            if count > 0 { eprintln!("TEXT {} {needle}: {count}", path.file_name().unwrap().to_string_lossy()); }
         }
     }
 }
@@ -105,7 +105,7 @@ fn step_up_defaults_across_packages() {
         let Ok(file) = l2_crypto::decrypt(&raw, &path).map(|c| c.into_owned()) else { continue };
         let Ok(package) = Package::parse(&file) else { continue };
         for export in package.exports().iter().filter(|e| package.class_name(e) == "Class") {
-            let Ok(properties) = class_default_properties(&package, &file, export) else { eprintln!("FALHA {} {}", path.file_name().unwrap().to_string_lossy(), package.name(export.name)); continue };
+            let Ok(properties) = class_default_properties(&package, &file, export) else { eprintln!("FAILED {} {}", path.file_name().unwrap().to_string_lossy(), package.name(export.name)); continue };
             for property in &properties {
                 if wanted.contains(&property.name) {
                     eprintln!("STEPUP {} {} super={} {} = b{:?} f{:?}", path.file_name().unwrap().to_string_lossy(), package.name(export.name), package.object_path(export.super_class), property.name, property.bool(), property.float());

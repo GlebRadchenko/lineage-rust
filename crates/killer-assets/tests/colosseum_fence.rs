@@ -44,7 +44,7 @@ fn spawned_fence_pieces_block_sweeps_as_immediately_stop_static_mesh_actors() {
     let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
     let mut client = Client::open(&root).unwrap();
     let mut resources = Resources::default();
-    let shape = resources.class_collision(&mut client, "Engine.SpawnableStaticMeshActor").unwrap().expect("SpawnableStaticMeshActor fora do hash");
+    let shape = resources.class_collision(&mut client, "Engine.SpawnableStaticMeshActor").unwrap().expect("SpawnableStaticMeshActor outside the hash");
     assert_eq!(shape.trace_flags, 0x80);
     assert_eq!(shape.cylinder, None);
     assert!(shape.static_mesh_actor && shape.immediately_stop && shape.unscaled());
@@ -61,15 +61,15 @@ fn spawned_fence_pieces_block_sweeps_as_immediately_stop_static_mesh_actors() {
         let query = TraceQuery { start: center - across * 300.0, end: center + across * 300.0, extent: Vec3::new(10.0, 10.0, 10.0), flags: 0x86 };
         let level = trace_selection(&mut client, &mut resources, &views, query).unwrap().map(|selection| selection.hit.time);
         let piece = Spawned { class: "Engine.SpawnableStaticMeshActor".into(), mesh: mesh.into(), placement: ue2_level::Placement { location: location.to_array(), rotation }, object_id: None };
-        let hit = trace_spawned(&mut client, &mut resources, &views, query, &[], std::slice::from_ref(&piece)).unwrap().unwrap_or_else(|| panic!("{mesh} {rotation:?} não bloqueia"));
+        let hit = trace_spawned(&mut client, &mut resources, &views, query, &[], std::slice::from_ref(&piece)).unwrap().unwrap_or_else(|| panic!("{mesh} {rotation:?} does not block"));
         assert!(hit.immediately_stop, "{mesh}");
         assert_eq!(hit.surface, Some(Surface::StaticMeshActor));
-        assert!(hit.hit.time > 0.0 && hit.hit.time < 0.5 && hit.hit.time < level.unwrap_or(1.0), "{mesh}: {:?} nível {level:?}", hit.hit);
+        assert!(hit.hit.time > 0.0 && hit.hit.time < 0.5 && hit.hit.time < level.unwrap_or(1.0), "{mesh}: {:?} level {level:?}", hit.hit);
         let click = TraceQuery { extent: Vec3::splat(0.1), flags: 0x200bf, ..query };
-        let picked = trace_targets(&mut client, &mut resources, &views, click, &[], std::slice::from_ref(&piece)).unwrap().unwrap_or_else(|| panic!("{mesh} fora do clique"));
+        let picked = trace_targets(&mut client, &mut resources, &views, click, &[], std::slice::from_ref(&piece)).unwrap().unwrap_or_else(|| panic!("{mesh} not clickable"));
         assert!(picked.target.is_none() && picked.surface == Some(Surface::StaticMeshActor), "{mesh}: {picked:?}");
         let camera = TraceQuery { extent: Vec3::splat(0.1), ..query };
-        let viewed = trace_spawned(&mut client, &mut resources, &views, camera, &[], std::slice::from_ref(&piece)).unwrap().unwrap_or_else(|| panic!("{mesh} fora da câmera"));
+        let viewed = trace_spawned(&mut client, &mut resources, &views, camera, &[], std::slice::from_ref(&piece)).unwrap().unwrap_or_else(|| panic!("{mesh} not seen by the camera"));
         assert_eq!(viewed.surface, Some(Surface::StaticMeshActor), "{mesh}");
         let elsewhere = Spawned { placement: ue2_level::Placement { location: (location + Vec3::Z * 2000.0).to_array(), rotation }, ..piece };
         assert_eq!(trace_spawned(&mut client, &mut resources, &views, query, &[], &[elsewhere]).unwrap().map(|selection| selection.hit.time), level, "{mesh}");

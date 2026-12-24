@@ -40,7 +40,7 @@ fn read_system_file_decrypts() {
     let Some(mut client) = test_client() else { return };
     let body = client.read_system_file("npcname-e.dat").unwrap();
     assert_eq!(body[..4], [0xd9, 0x18, 0, 0]);
-    assert!(matches!(client.read_system_file("nao-existe.dat"), Err(killer_assets::client::AssetError::NotFound(_))));
+    assert!(matches!(client.read_system_file("not-there.dat"), Err(killer_assets::client::AssetError::NotFound(_))));
 }
 
 #[test]

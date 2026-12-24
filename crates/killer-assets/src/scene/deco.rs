@@ -428,8 +428,8 @@ mod tests {
     }
 
     fn same_geometry(expected: &(Vec<Vertex>, Vec<u32>), actual: &(Vec<Vertex>, Vec<u32>)) {
-        assert!(bytemuck::cast_slice::<Vertex, u8>(&expected.0) == bytemuck::cast_slice::<Vertex, u8>(&actual.0), "bytes dos vértices alterados");
-        assert!(expected.1 == actual.1, "índices alterados");
+        assert!(bytemuck::cast_slice::<Vertex, u8>(&expected.0) == bytemuck::cast_slice::<Vertex, u8>(&actual.0), "vertex bytes changed");
+        assert!(expected.1 == actual.1, "indices changed");
         assert_eq!(actual.0.capacity(), actual.0.len());
         assert_eq!(actual.1.capacity(), actual.1.len());
     }
@@ -498,11 +498,11 @@ mod tests {
                 let Some(grid) = seamed_grid(&mut client, terrain, &TerrainSeam::NONE) else { continue };
                 for layer in &terrain.deco_layers {
                     let Some(mesh) = client.catalog().static_mesh(&layer.static_mesh) else {
-                        unavailable.push(format!("{tile}: malha {}", layer.static_mesh));
+                        unavailable.push(format!("{tile}: mesh {}", layer.static_mesh));
                         continue;
                     };
                     let Some(density) = density_map(&mut client, &layer.density_map) else {
-                        unavailable.push(format!("{tile}: densidade {}", layer.density_map));
+                        unavailable.push(format!("{tile}: density {}", layer.density_map));
                         continue;
                     };
                     let scale_map = layer.scale_map.as_deref().and_then(|path| color_map(&mut client, path));
@@ -535,12 +535,12 @@ mod tests {
             }
             eprintln!("{tile}: compact geometry {compact_bytes} bytes");
             total_vertices += vertices;
-            eprintln!("{tile}: {count} instâncias×seções; {vertices} vértices/{indices} índices idênticos; capacidade {old_bytes}→{new_bytes} bytes; montagem {:?}→{:?}", old_time, new_time);
+            eprintln!("{tile}: {count} instances×sections; {vertices} vertices/{indices} indices identical; capacity {old_bytes}→{new_bytes} bytes; build {:?}→{:?}", old_time, new_time);
         }
         assert_eq!(checked_tiles, expected_tiles);
         assert!(total_vertices > 0);
-        eprintln!("{checked_tiles} mapas, {total_vertices} vértices conferidos; recursos indisponíveis: {unavailable:?}");
-        assert!(unavailable.is_empty(), "cobertura incompleta: {unavailable:?}");
+        eprintln!("{checked_tiles} maps, {total_vertices} vertices checked; resources not available: {unavailable:?}");
+        assert!(unavailable.is_empty(), "incomplete coverage: {unavailable:?}");
     }
 
     #[test]

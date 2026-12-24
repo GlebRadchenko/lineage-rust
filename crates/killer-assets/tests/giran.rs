@@ -90,7 +90,7 @@ fn giran_lighting_has_sun_and_ambient() {
     let Some(mut client) = test_client() else { return };
     let loaded = client.load_level("22_22").unwrap();
     println!(
-        "luz: sol {:.4} dir {:?} ambiente {:.4}",
+        "light: sun {:.4} dir {:?} ambient {:.4}",
         loaded.lighting.sun_brightness, loaded.lighting.sun_dir, loaded.lighting.ambient
     );
     assert!((loaded.lighting.ambient - 50.0 / 255.0).abs() < 1e-3, "{}", loaded.lighting.ambient);
@@ -126,7 +126,7 @@ fn giran_zones() {
     let hall = level.bsp_tree.zone_at(start.placement.location);
     let plaza = level.bsp_tree.zone_at([83400.0, 148000.0, -3400.0]);
     println!(
-        "PlayerStart5 {:?} -> zona {hall} {:?}; praça -> zona {plaza} {:?}",
+        "PlayerStart5 {:?} -> zone {hall} {:?}; square -> zone {plaza} {:?}",
         start.placement.location,
         level.zones[usize::from(hall)].actor,
         level.zones[usize::from(plaza)].actor
@@ -154,17 +154,17 @@ fn giran_scene_zones() {
     assert!(terrain.sun_affect);
     assert_eq!(terrain.ambient_brightness, 50);
     assert!(!scene.zones[0].is_sky && scene.zones[0].fog.is_none());
-    assert!(scene.draws.iter().all(|d| d.zone != sky), "com SharedSky o céu do tile não é desenhado");
+    assert!(scene.draws.iter().all(|d| d.zone != sky), "with SharedSky the sky of the tile is not drawn");
     let own_sky = killer_assets::scene::build_scene_with(&mut client, &loaded.level, &killer_assets::options::ClientOptions { shared_sky: false, ..killer_assets::options::ClientOptions::default() }, killer_assets::scene::Neighbours::default());
     let sky_draws: Vec<_> = own_sky.draws.iter().filter(|d| d.zone == sky).collect();
     assert!(!sky_draws.is_empty());
     assert_eq!(own_sky.sky_bodies.len(), 2);
     let vertices: usize = sky_draws.iter().map(|d| d.vertices.len()).sum();
     let outside = sky_draws.iter().flat_map(|d| &d.vertices).filter(|v| v.position[0] < 65536.0 || v.position[0] > 98304.0).count();
-    println!("céu: zona {sky}, {} draws, {vertices} vértices, {outside} fora do tile em X", sky_draws.len());
+    println!("sky: zone {sky}, {} draws, {vertices} vertices, {outside} outside the tile in X", sky_draws.len());
     assert_eq!(outside, vertices);
     let world_zones: std::collections::BTreeSet<u8> = scene.draws.iter().filter(|d| d.zone != sky).map(|d| d.zone).collect();
-    println!("zonas com draws: {world_zones:?}");
+    println!("zones with draws: {world_zones:?}");
     assert!(world_zones.len() > 1, "{world_zones:?}");
     let terrain_draws = scene.draws.iter().filter(|d| d.mask.is_some() || matches!(d.pass, killer_assets::scene::Pass::Layer(_))).count();
     assert!(terrain_draws > 0);

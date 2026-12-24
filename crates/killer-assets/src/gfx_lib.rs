@@ -19,7 +19,7 @@ impl<R: Read + Seek> DecryptReader<R> {
     pub fn new(mut inner: R, path: &Path) -> Result<Self, AssetError> {
         let mut head = [0u8; 64];
         let read = inner.read(&mut head)?;
-        let window = Window::of(&head[..read], path).map_err(|e| AssetError::Crypto(format!("{e:?}")))?.ok_or_else(|| AssetError::Crypto("esquema sem leitura por faixa".into()))?;
+        let window = Window::of(&head[..read], path).map_err(|e| AssetError::Crypto(format!("{e:?}")))?.ok_or_else(|| AssetError::Crypto("scheme without ranged reads".into()))?;
         let length = window.payload_len(&mut inner)?;
         Ok(Self { inner, window, position: 0, length })
     }
@@ -71,9 +71,9 @@ pub fn read_export(path: &Path, export: &str) -> Result<Vec<u8>, AssetError> {
     reader.seek(SeekFrom::Start(entry.serial_offset as u64))?;
     let mut serial = vec![0u8; entry.serial_size];
     reader.read_exact(&mut serial)?;
-    let (kind, start) = payload_start(&serial).ok_or_else(|| AssetError::Package(format!("{export}: serial do GFxFlash inválido")))?;
+    let (kind, start) = payload_start(&serial).ok_or_else(|| AssetError::Package(format!("{export}: invalid GFxFlash serial data")))?;
     if kind != KIND_GFX {
-        return Err(AssetError::Package(format!("{export}: o export é do tipo {kind}, não um GFX")));
+        return Err(AssetError::Package(format!("{export}: the export is of type {kind}, not a GFX")));
     }
     Ok(serial.split_off(start))
 }

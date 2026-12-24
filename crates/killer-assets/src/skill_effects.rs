@@ -300,10 +300,10 @@ fn evaluate_site_in(nodes: &[Node], site: &Site, context: &Context) -> Option<Si
     }
 }
 
-/// `AActor::SpawnSkillEffect` (0x104ca880), bloco que só roda no modo relativo (`flags[0] != 0`) com pai não nulo:
-/// `TrailerPrePivot.z` vem do modo (1: negativo, 3: positivo) e da escala da malha do pai, ou da altura de colisão
-/// quando o pai não tem malha esquelética; `x`/`y` recebem o vetor apenas se `x` e `y` forem não nulos, e `z` do vetor
-/// é somado em `y`.
+/// `AActor::SpawnSkillEffect` (0x104ca880), the block that runs only in relative mode (`flags[0] != 0`) with a parent:
+/// `TrailerPrePivot.z` comes from the mode (1: negative, 3: positive) and the mesh scale of the parent, or from its
+/// collision height when the parent has no skeletal mesh; `x`/`y` take the vector only if `x` and `y` are not zero, and
+/// the `z` of the vector is added to `y`.
 pub fn pre_pivot(mode: i32, vector: Vec3, parent: &Actor) -> Vec3 {
     let mut pivot = Vec3::ZERO;
     let base = match parent.mesh_origin_z {
@@ -608,15 +608,15 @@ mod tests {
         for skill in 0..0x1400 {
             let Some(light) = crate::pawn_light::cast_phase_light(skill) else { continue };
             for env in [0, SELF_TARGET, NPC, SELF_TARGET | NPC] {
-                let planned = plan_spawn(Phase::Cast, steps(Phase::Cast, skill, env), light.spawn, &context(20.0)).expect("ator");
+                let planned = plan_spawn(Phase::Cast, steps(Phase::Cast, skill, env), light.spawn, &context(20.0)).expect("actor");
                 assert_eq!(planned.relative, light.spawn == 0, "{skill:#x}");
                 assert_eq!(planned.owner, Party::Caster, "{skill:#x}");
             }
         }
         for skill in [0x1d, 0x5f, 0x117, 0x4f0, 0x4f1] {
-            let light = crate::pawn_light::shot_phase_light(skill, true).expect("luz");
+            let light = crate::pawn_light::shot_phase_light(skill, true).expect("light");
             for env in [SHOT_STAGE_TWO, SHOT_STAGE_TWO | SELF_TARGET] {
-                let planned = plan_spawn(Phase::Shot, steps(Phase::Shot, skill, env), light.spawn, &context(20.0)).expect("ator");
+                let planned = plan_spawn(Phase::Shot, steps(Phase::Shot, skill, env), light.spawn, &context(20.0)).expect("actor");
                 assert!(planned.relative && planned.owner == Party::Target, "{skill:#x}");
             }
         }
@@ -705,23 +705,23 @@ mod tests {
     #[test]
     fn pre_pivot_equals_the_value_spawn_skill_effect_writes_in_the_engine() {
         let cases: serde_json::Value = serde_json::from_str(include_str!("../tests/data/spawn_pivot_oracle.json")).expect("fixture");
-        for (index, case) in cases.as_array().expect("casos").iter().enumerate() {
+        for (index, case) in cases.as_array().expect("cases").iter().enumerate() {
             if !case["relative"].as_bool().expect("relative") {
                 continue;
             }
-            let number = |value: &serde_json::Value| value.as_f64().expect("número") as f32;
-            let vector = case["vector"].as_array().expect("vetor");
+            let number = |value: &serde_json::Value| value.as_f64().expect("number") as f32;
+            let vector = case["vector"].as_array().expect("vector");
             let vector = Vec3::new(number(&vector[0]), number(&vector[1]), number(&vector[2]));
             let parent = Actor {
                 height: number(&case["height"]),
                 draw_scale: number(&case["draw_scale"]),
-                mesh_origin_z: case["has_mesh"].as_bool().expect("malha").then(|| number(&case["origin_z"])),
+                mesh_origin_z: case["has_mesh"].as_bool().expect("mesh").then(|| number(&case["origin_z"])),
                 ..actor(20.0)
             };
-            let pivot = pre_pivot(case["mode"].as_i64().expect("modo") as i32, vector, &parent);
-            let want = case["pivot"].as_array().expect("pivô");
+            let pivot = pre_pivot(case["mode"].as_i64().expect("mode") as i32, vector, &parent);
+            let want = case["pivot"].as_array().expect("pivot");
             for axis in 0..3 {
-                assert_eq!(pivot[axis].to_bits(), number(&want[axis]).to_bits(), "caso {index}: eixo {axis}: {pivot:?} != {want:?}");
+                assert_eq!(pivot[axis].to_bits(), number(&want[axis]).to_bits(), "case {index}: axis {axis}: {pivot:?} != {want:?}");
             }
         }
     }

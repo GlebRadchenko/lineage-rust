@@ -110,7 +110,7 @@ mod tests {
         assert_eq!((scalers.0[2].bone, scalers.0[2].name.as_deref(), scalers.0[2].scale), (-1, None, 1.5));
         assert!(scalers.set(0, 1.2, None, true, lookup));
         assert_eq!(scalers.0[0], BoneScaler { bone: 0, name: Some(ALL_BONES_NAME.into()), scale: 1.2 });
-        assert!(scalers.set(0, 1.2, Some("ausente"), false, lookup));
+        assert!(scalers.set(0, 1.2, Some("missing"), false, lookup));
         assert_eq!(scalers.0[0].bone, 0);
         assert!(scalers.set(0, 2.0, None, false, lookup));
         assert_eq!(scalers.0[0].bone, -1);

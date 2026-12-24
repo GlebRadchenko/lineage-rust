@@ -15,7 +15,7 @@ fn giran_pickup_queries_use_original_world_geometry_with_bounded_mesh_cache() {
         for y in -2..=2 {
             let start = Vec3::new(83400.0+x as f32*32.0,148000.0+y as f32*32.0,-3300.0);
             let query = TraceQuery { start,end:start-Vec3::Z*500.0,extent:Vec3::new(5.0,5.0,10.0),flags:0x86 };
-            let hit = trace(&mut client,&mut resources,&views,query).unwrap().unwrap_or_else(|| panic!("sem chão em {start:?}"));
+            let hit = trace(&mut client,&mut resources,&views,query).unwrap().unwrap_or_else(|| panic!("no floor at {start:?}"));
             assert!(hit.position.is_finite() && hit.normal.is_finite());
             assert!((0.0..=1.0).contains(&hit.time));
             assert!(hit.position.z <= start.z && hit.position.z >= query.end.z);
@@ -23,7 +23,7 @@ fn giran_pickup_queries_use_original_world_geometry_with_bounded_mesh_cache() {
         }
     }
     assert!(resources.cached_bytes() <= 64*1024*1024);
-    eprintln!("cache de meshes de colisão: {} bytes",resources.cached_bytes());
+    eprintln!("collision mesh cache: {} bytes",resources.cached_bytes());
 }
 
 #[test]
@@ -51,14 +51,14 @@ fn pickup_single_line_check_gives_level_bsp_the_item_extent() {
                 assert!(hit.time <= bsp.time,"{start:?} {height}: {hit:?} {bsp:?}");
                 if !hit.non_level_actor {
                     assert_eq!(hit.position.to_array(),bsp.position,"{start:?} {height}");
-                    assert!(hit.position.z > line.position[2]+height-0.6,"{start:?} {height}: {hit:?} vs linha {line:?}");
+                    assert!(hit.position.z > line.position[2]+height-0.6,"{start:?} {height}: {hit:?} vs line {line:?}");
                     floors += 1;
                 }
             }
         }
     }
     assert!(floors > 0);
-    eprintln!("{floors} colocações no BSP com extensão");
+    eprintln!("{floors} placements on the BSP with an extent");
 }
 
 struct NativeBsp {
@@ -105,7 +105,7 @@ impl NativeBsp {
         writeln!(self.child.stdin.as_mut().unwrap(),"{request}").unwrap();
         let mut line = String::new();
         self.output.read_line(&mut line).unwrap();
-        let expected: Vec<Value> = serde_json::from_str(&line).unwrap_or_else(|error| panic!("{tile}: oráculo falhou: {error}"));
+        let expected: Vec<Value> = serde_json::from_str(&line).unwrap_or_else(|error| panic!("{tile}: the oracle failed: {error}"));
         assert_eq!(expected.len(),queries.len(),"{tile}");
         let model = Model { tree,data:render,transform:owner.as_ref().map(|(_,matrix)| *matrix),unscaled:owner.as_ref().is_none_or(|(actor,_)| actor["draw_scale"] == 1.0 && actor["scale"] == serde_json::json!([1.0,1.0,1.0])) };
         let mut hits = 0;
@@ -116,8 +116,8 @@ impl NativeBsp {
                 hits += 1;
                 let position: [f32;3] = serde_json::from_value(native["position"].clone()).unwrap();
                 let normal: [f32;3] = serde_json::from_value(native["normal"].clone()).unwrap();
-                assert_eq!(hit.position.map(f32::to_bits),position.map(f32::to_bits),"{tile} {index}: nativo {native} nosso {hit:?} bits {:x?} vs {:x?} start {start:?} end {end:?} extent {extent:?}",position.map(f32::to_bits),hit.position.map(f32::to_bits));
-                assert_eq!(hit.normal.map(f32::to_bits),normal.map(f32::to_bits),"{tile} {index}: nativo {native} nosso {hit:?}");
+                assert_eq!(hit.position.map(f32::to_bits),position.map(f32::to_bits),"{tile} {index}: native {native} ours {hit:?} bits {:x?} vs {:x?} start {start:?} end {end:?} extent {extent:?}",position.map(f32::to_bits),hit.position.map(f32::to_bits));
+                assert_eq!(hit.normal.map(f32::to_bits),normal.map(f32::to_bits),"{tile} {index}: native {native} ours {hit:?}");
                 assert_eq!(hit.time.to_bits(),(native["time"].as_f64().unwrap() as f32).to_bits(),"{tile} {index}: {start:?} {end:?} {extent:?} {native} {hit:?}");
             }
         }
@@ -151,7 +151,7 @@ fn giran_level_bsp_box_check_matches_native_model_line_check() {
     }
     let hits = NativeBsp::open(&root).compare("22_22",&level,&queries);
     assert!(hits > 0);
-    eprintln!("{} traços no BSP real de Giran comparados ao UModel::LineCheck nativo, {hits} acertos",queries.len());
+    eprintln!("{} traces in the real BSP of Giran compared with the native UModel::LineCheck, {hits} hits",queries.len());
 }
 
 fn level_floor_queries(tile: &str, level: &ue2_level::Level) -> Vec<([f32;3],[f32;3],[f32;3])> {
@@ -223,7 +223,7 @@ fn all_143_tiles_level_bsp_box_check_matches_native_model_line_check() {
     }
     assert_eq!(tiles,143);
     assert!(hits > 0);
-    eprintln!("{tiles} tiles, {traces} traços de colocação no BSP comparados ao UModel::LineCheck nativo, {hits} acertos; sem piso BSP: {empty:?}");
+    eprintln!("{tiles} tiles, {traces} placement traces in the BSP compared with the native UModel::LineCheck, {hits} hits; without a BSP floor: {empty:?}");
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn giran_actor_collision_defaults_and_overrides_come_from_original_classes() {
             let properties = ue2_assets::object_properties(package,file,export).ok()?;
             let values: Vec<_> = names.iter().map(|name| ue2_assets::find(&properties,name).and_then(ue2_assets::Property::bool)).collect();
             Some((class,values))
-        }).unwrap_or_else(|| panic!("ator {path}"));
+        }).unwrap_or_else(|| panic!("actor {path}"));
         if !classes.contains_key(&class) {
             classes.insert(class.clone(),client.class_boolean_defaults(&class,&names).unwrap_or_else(|e| panic!("{class}: {e}")));
         }
@@ -283,7 +283,7 @@ fn giran_actor_collision_defaults_and_overrides_come_from_original_classes() {
         if values[0] && values[3] && values[4] { total += 1; }
     }
     for (class,defaults) in classes { eprintln!("{class}: {defaults:?}"); }
-    eprintln!("{total} atores estáticos com geometria do mundo e extensão não zero");
+    eprintln!("{total} static actors with world geometry and an extent that is not zero");
     assert!(total > 0);
 }
 
@@ -306,7 +306,7 @@ fn all_tiles_collision_flags_preserve_class_defaults_and_instance_overrides() {
                 let (class,properties) = client.catalog().inspect_object(&path,"",|package,file,export| {
                     let properties = ue2_assets::object_properties(package,file,export).ok()?;
                     Some((package.object_path(export.class),names.map(|name| ue2_assets::find(&properties,name).and_then(ue2_assets::Property::bool))))
-                }).unwrap_or_else(|| panic!("ator {path}"));
+                }).unwrap_or_else(|| panic!("actor {path}"));
                 if !classes.contains_key(&class) {
                     classes.insert(class.clone(),client.class_boolean_defaults(&class,&names).unwrap_or_else(|e| panic!("{class}: {e}")));
                 }
@@ -320,7 +320,7 @@ fn all_tiles_collision_flags_preserve_class_defaults_and_instance_overrides() {
         }
     }
     assert_eq!(tiles,143);
-    for (class,count) in counts { eprintln!("{class}: {} atores, {} elegíveis, {} cilindros",count[0],count[1],count[2]); }
+    for (class,count) in counts { eprintln!("{class}: {} actors, {} eligible, {} cylinders",count[0],count[1],count[2]); }
 }
 
 #[test]
@@ -332,16 +332,16 @@ fn giran_collision_meshes_and_simple_models_are_read_without_visual_buffers() {
     let meshes: BTreeSet<_> = loaded.level.actors.iter().filter_map(|actor| actor.static_mesh.as_deref()).collect();
     let mut models = 0;
     for path in &meshes {
-        let mesh = client.catalog().static_mesh_collision(path).unwrap_or_else(|| panic!("colisão: {path}"));
+        let mesh = client.catalog().static_mesh_collision(path).unwrap_or_else(|| panic!("collision: {path}"));
         if let Some(path) = mesh.model {
             let model = client.catalog().inspect_object(&path,"Model",|package,file,export| ue2_level::read_model(package,file,export).ok().flatten())
-                .unwrap_or_else(|| panic!("modelo simples: {path}"));
+                .unwrap_or_else(|| panic!("simple model: {path}"));
             assert!(model.render.complete,"{path}");
             models += 1;
         }
     }
     assert_eq!(meshes.len(),288);
-    eprintln!("{} meshes de colisão e {models} modelos simples",meshes.len());
+    eprintln!("{} collision meshes and {models} simple models",meshes.len());
 }
 
 #[test]
@@ -353,11 +353,11 @@ fn giran_preserves_all_mesh_references_and_geometry_difference_is_minimum_frame_
     let meshes: BTreeSet<_> = loaded.level.actors.iter().filter_map(|actor| actor.static_mesh.as_deref()).collect();
     assert_eq!(meshes.len(), 288);
     for path in &meshes {
-        let mesh = client.catalog().static_mesh(path).unwrap_or_else(|| panic!("mesh perdido: {path}"));
+        let mesh = client.catalog().static_mesh(path).unwrap_or_else(|| panic!("mesh lost: {path}"));
         assert!(!mesh.mesh.collision.triangles.is_empty());
         assert!(!mesh.mesh.collision.nodes.is_empty());
         for lod in mesh.lod_meshes.iter().flatten() {
-            assert!(client.catalog().static_mesh(lod).is_some(), "LOD perdido: {lod}");
+            assert!(client.catalog().static_mesh(lod).is_some(), "LOD lost: {lod}");
         }
     }
     let zones = scene::zone_lighting(&loaded.level);
@@ -368,7 +368,7 @@ fn giran_preserves_all_mesh_references_and_geometry_difference_is_minimum_frame_
     let triangles: usize = decoration.iter().map(|draw| draw.world_index_count()/3).sum();
     assert_eq!(decoration.len(), 10354 - 9610);
     assert_eq!(triangles, 13109969 - 928980);
-    eprintln!("{} meshes e LODs preservados; diferença: {} draws / {triangles} triângulos de decoração", meshes.len(), decoration.len());
+    eprintln!("{} meshes and LODs kept; difference: {} draws / {triangles} triangles of decoration", meshes.len(), decoration.len());
 }
 
 
@@ -392,7 +392,7 @@ impl NativeTerrain {
         writeln!(self.child.stdin.as_mut().unwrap(),"{request}").unwrap();
         let mut line = String::new();
         self.output.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap_or_else(|error| panic!("oráculo de terreno falhou: {error}"))
+        serde_json::from_str(&line).unwrap_or_else(|error| panic!("the terrain oracle failed: {error}"))
     }
 }
 
@@ -426,7 +426,7 @@ fn all_143_tiles_terrain_collision_matches_native_vertices_visit_and_quads() {
                     let properties = ue2_assets::object_properties(package,file,export).ok()?;
                     Some(ue2_assets::find(&properties,"Owner").is_some())
                 }).unwrap();
-                assert!(!owner,"{tile}.{}: Owner presente",terrain.name);
+                assert!(!owner,"{tile}.{}: Owner present",terrain.name);
                 let heightmap = client.catalog().heightmap_with_base(&terrain.heightmap,terrain.base_height).unwrap();
                 let size = [heightmap.width,heightmap.height];
                 let vertices = Vertices::new(terrain,size,&heightmap.samples).unwrap();
@@ -508,7 +508,7 @@ fn all_143_tiles_terrain_collision_matches_native_vertices_visit_and_quads() {
     }
     assert_eq!(tiles,143);
     assert!(hits > 0);
-    eprintln!("{tiles} tiles, {terrains} terrenos ({serialized} com vértices serializados), {points} vértices, {visits} travessias, {quads} quads, {hits} contatos comparados ao engine.dll");
+    eprintln!("{tiles} tiles, {terrains} terrains ({serialized} with serialized vertices), {points} vertices, {visits} walks, {quads} quads, {hits} contacts compared with engine.dll");
 }
 
 #[test]
@@ -547,7 +547,7 @@ fn all_143_tiles_build_collision_with_original_primitives() {
     assert_eq!(tiles,143);
     unresolved.sort();
     unresolved.dedup();
-    eprintln!("{meshes} malhas ({simple} com modelo simples), {models} brushes, {cylinders} cilindros; StaticMesh sem resolução: {unresolved:?}");
+    eprintln!("{meshes} meshes ({simple} with a simple model), {models} brushes, {cylinders} cylinders; StaticMesh not resolved: {unresolved:?}");
 }
 
 #[test]
@@ -600,7 +600,7 @@ fn all_143_tiles_actor_matrices_match_native_local_and_world() {
         assert_eq!(local,native_local,"{index} LocalToWorld {placement:?} {draw_scale} {scale3d:?} {pivot:?}\n{local:?}\n{native_local:?}");
         assert_eq!(world,native_world,"{index} WorldToLocal {placement:?} {draw_scale} {scale3d:?} {pivot:?}\n{world:?}\n{native_world:?}");
     }
-    eprintln!("{} atores distintos: LocalToWorld e WorldToLocal idênticas ao engine.dll",actors.len());
+    eprintln!("{} distinct actors: LocalToWorld and WorldToLocal identical to engine.dll",actors.len());
 }
 
 struct NativeMesh {
@@ -623,7 +623,7 @@ impl NativeMesh {
         writeln!(self.child.stdin.as_mut().unwrap(),"{request}").unwrap();
         let mut line = String::new();
         self.output.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap_or_else(|error| panic!("oráculo de malha falhou: {error}"))
+        serde_json::from_str(&line).unwrap_or_else(|error| panic!("the mesh oracle failed: {error}"))
     }
 }
 
@@ -700,14 +700,14 @@ fn all_143_tiles_static_mesh_line_check_matches_native_wrapper() {
                         traces += 1;
                         let ours = shape.trace(start,end,extent);
                         let native_hit = native["hit"].as_bool().unwrap();
-                        assert_eq!(ours.is_some(),native_hit,"{tile} {path}: {start:?} {end:?} {extent:?} nativo {native} nosso {ours:?}");
+                        assert_eq!(ours.is_some(),native_hit,"{tile} {path}: {start:?} {end:?} {extent:?} native {native} ours {ours:?}");
                         if let Some(hit) = ours {
                             hits += 1;
                             let normal: [u32;3] = serde_json::from_value(native["normal"].clone()).unwrap();
                             let position: [u32;3] = serde_json::from_value(native["position"].clone()).unwrap();
                             let time = native["time"].as_u64().unwrap() as u32;
                             assert_eq!((hit.time.to_bits(),hit.normal.map(f32::to_bits),hit.position.map(f32::to_bits)),(time,normal,position),
-                                "{tile} {path}: {start:?} {end:?} {extent:?} nativo t={} n={:?} p={:?} nosso {hit:?}",f32::from_bits(time),normal.map(f32::from_bits),position.map(f32::from_bits));
+                                "{tile} {path}: {start:?} {end:?} {extent:?} native t={} n={:?} p={:?} ours {hit:?}",f32::from_bits(time),normal.map(f32::from_bits),position.map(f32::from_bits));
                         }
                     }
                 }
@@ -716,8 +716,8 @@ fn all_143_tiles_static_mesh_line_check_matches_native_wrapper() {
         }
     }
     assert!(tiles > 0 && hits > 0);
-    assert_eq!(unreadable.into_iter().collect::<Vec<_>>(),["field_deco_s.diongiranstone.dgstone09: colisão ausente: field_deco_s.diongiranstone.dgstone09"]);
-    eprintln!("{tiles} tiles, {meshes} malhas, {traces} traços, {hits} contatos idênticos ao UStaticMesh::LineCheck");
+    assert_eq!(unreadable.into_iter().collect::<Vec<_>>(),["field_deco_s.diongiranstone.dgstone09: collision missing: field_deco_s.diongiranstone.dgstone09"]);
+    eprintln!("{tiles} tiles, {meshes} meshes, {traces} traces, {hits} contacts identical to UStaticMesh::LineCheck");
 }
 
 
@@ -776,5 +776,5 @@ fn all_143_tiles_blocking_volumes_match_native_model_line_check_with_owner() {
         }
     }
     assert!(volumes > 0);
-    eprintln!("{volumes} BlockingVolume, {traces} traços, {hits} acertos idênticos ao UModel::LineCheck com Owner");
+    eprintln!("{volumes} BlockingVolume, {traces} traces, {hits} hits identical to UModel::LineCheck with an Owner");
 }

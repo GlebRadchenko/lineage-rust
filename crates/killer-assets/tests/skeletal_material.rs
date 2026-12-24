@@ -54,5 +54,5 @@ fn find_base_texture_and_get_sub_skin_match_original_all_routes() {
     for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(*actual, expected, "{}", cases[index]);
     }
-    eprintln!("{} cadeias comparadas com função original, IsA fornecido pelo harness", cases.len());
+    eprintln!("{} chains compared with the original function, IsA supplied by the harness", cases.len());
 }

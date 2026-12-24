@@ -100,5 +100,5 @@ fn set_texes_105e5fc0_matches_all_slots_resource_states_and_array_updates() {
     for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(*actual, expected, "{}", cases[index]);
     }
-    eprintln!("{} transações SetTexes comparadas com o corpo original", cases.len());
+    eprintln!("{} SetTexes transactions compared with the original body", cases.len());
 }

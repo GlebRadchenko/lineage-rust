@@ -51,7 +51,7 @@ fn items_meshes_and_icons_that_depend_on_the_cafef00d_packages_are_listed_and_sk
                 .iter()
                 .chain(&row.ex_meshes)
                 .any(|m| !m.is_empty() && !m.eq_ignore_ascii_case("None") && references(m).is_empty());
-            assert!(!(textures && meshes_outside), "item {id}: textura do pacote protegido em malha de pacote legível");
+            assert!(!(textures && meshes_outside), "item {id}: texture of the protected package on a mesh of a readable package");
         }
     }
     let mut lines = Vec::new();
@@ -74,7 +74,7 @@ fn items_meshes_and_icons_that_depend_on_the_cafef00d_packages_are_listed_and_sk
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/preparation-validation/cafef00d-dependents.tsv");
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
     std::fs::write(&out, lines.join("\n")).unwrap();
-    eprintln!("{} entradas, {} referências únicas, {skipped} puladas; {}", lines.len(), every.len(), out.display());
+    eprintln!("{} entries, {} unique references, {skipped} skipped; {}", lines.len(), every.len(), out.display());
 }
 
 #[test]

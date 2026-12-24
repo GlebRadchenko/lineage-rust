@@ -64,5 +64,5 @@ fn box_check_matches_original_state_and_short_circuit_for_planes_and_bounds() {
             }
         }
     }
-    eprintln!("{} estados de BoxCheck comparados com engine.dll", cases.len());
+    eprintln!("{} BoxCheck states compared with engine.dll", cases.len());
 }

@@ -84,5 +84,5 @@ fn render_1069a520_projected_factor_matches_original_arithmetic() {
             assert_eq!(actual.to_bits(), native, "{input:?}");
         }
     }
-    eprintln!("{} fatores comparados com engine.dll", inputs.len());
+    eprintln!("{} factors compared with engine.dll", inputs.len());
 }

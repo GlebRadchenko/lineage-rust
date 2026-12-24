@@ -18,7 +18,7 @@ fn bone_index(mesh: &killer_assets::characters::CharacterMesh, name: &str) -> us
 #[test]
 #[ignore]
 fn every_chargrp_base_part_preserves_pose_contract_across_all_lods() {
-    let mut client = test_client().expect("KILLER_CLIENT_DIR obrigatório");
+    let mut client = test_client().expect("KILLER_CLIENT_DIR is required");
     let tables = client.tables().unwrap();
     assert!(tables.chargrp.len() >= 14);
     let mut parts = 0;
@@ -73,13 +73,13 @@ fn every_chargrp_base_part_preserves_pose_contract_across_all_lods() {
         client.catalog().release_files();
     }
     assert!(parts >= tables.chargrp.len());
-    eprintln!("{} linhas chargrp, {parts} partes básicas, {levels} LODs; {changed_sections} com contagem de seções diferente", tables.chargrp.len());
+    eprintln!("{} chargrp rows, {parts} basic parts, {levels} LODs; {changed_sections} with a different section count", tables.chargrp.len());
 }
 
 #[test]
 #[ignore]
 fn render_1069a520_selected_lod_keeps_character_placement_and_bind_pose() {
-    let mut client = test_client().expect("KILLER_CLIENT_DIR obrigatório");
+    let mut client = test_client().expect("KILLER_CLIENT_DIR is required");
     let part = Part::new("Fighter.MFighter_m000_u", vec!["MFighter.MFighter_m000_t1000_u".into()]);
     let original = load_part(&mut client, &part).unwrap();
     let original_lod = original.lod.as_ref().unwrap();
@@ -122,7 +122,7 @@ fn render_1069a520_selected_lod_keeps_character_placement_and_bind_pose() {
 #[test]
 #[ignore]
 fn get_render_bounding_box_1066fb50_entire_chargrp() {
-    let mut client = test_client().expect("KILLER_CLIENT_DIR obrigatório");
+    let mut client = test_client().expect("KILLER_CLIENT_DIR is required");
     let tables = client.tables().unwrap();
     assert!(tables.chargrp.len() >= 14);
     let mut checked = 0;
@@ -147,7 +147,7 @@ fn get_render_bounding_box_1066fb50_entire_chargrp() {
         }
     }
     assert!(checked >= 14);
-    eprintln!("{} registros de chargrp; {checked} partes com FBox e FSphere serializadas preservadas e oito cantos transformados", tables.chargrp.len());
+    eprintln!("{} chargrp records; {checked} parts keep the serialized FBox and FSphere and have their eight corners transformed", tables.chargrp.len());
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn npc_part_without_textures_uses_the_mesh_materials() {
     let mesh = load_part(&mut client, &part).unwrap();
     assert!(!mesh.sections.is_empty());
     assert!(mesh.sections.iter().all(|s| !s.texture().is_empty()));
-    assert!(load_part(&mut client, &Part::new("Nao.Existe", vec![])).is_none());
+    assert!(load_part(&mut client, &Part::new("Not.There", vec![])).is_none());
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn fighter_hair_meshes_and_textures_exist_for_styles_zero_to_four() {
         }
     }
     assert_eq!(checked, 27);
-    assert!(missing.is_empty(), "faltam no catálogo: {missing:?}");
+    assert!(missing.is_empty(), "missing from the catalog: {missing:?}");
     let a = player(&tables, 0, 1, 1, Equipped::default()).set_pawn_resource();
     assert_eq!(a.parts.len(), 7);
     assert_eq!(a.parts[4].mesh, "Fighter.MFighter_m001_m00_bh");
@@ -360,7 +360,7 @@ fn c5_dwarf_set_and_shining_bow_keep_z_alpha_test_and_specular() {
         for (index, section) in mesh.sections.iter().enumerate() {
             let material = &section.material;
             if bindings.section(index, &lod.section_material_slots, &lod.material_texture_indices).unwrap().is_none() {
-                assert_eq!(material, &default_material, "{} seção {index}", part.mesh);
+                assert_eq!(material, &default_material, "{} section {index}", part.mesh);
                 default_sections += 1;
                 continue;
             }
@@ -428,12 +428,12 @@ fn every_item_material_keeps_its_opacity_alpha_in_the_first_pass() {
             wrong_alpha.push(path.clone());
         }
     }
-    eprintln!("{} materiais de itens: {} não resolvem, {} com Opacity + SpecularityMask em passe próprio", paths.len(), unresolved.len(), with_opacity_and_mask);
+    eprintln!("{} item materials: {} do not resolve, {} with Opacity + SpecularityMask in a pass of their own", paths.len(), unresolved.len(), with_opacity_and_mask);
     for (shape, count) in &shapes {
         eprintln!("{count:6}  {shape}");
     }
-    eprintln!("não resolvidos: {unresolved:?}");
-    assert!(wrong_alpha.is_empty(), "alfa do passe 0 vindo do _sp: {wrong_alpha:?}");
+    eprintln!("not resolved: {unresolved:?}");
+    assert!(wrong_alpha.is_empty(), "alpha of pass 0 taken from the _sp: {wrong_alpha:?}");
     assert!(unresolved.len() < paths.len() / 100, "{unresolved:?}");
 }
 

@@ -39,13 +39,13 @@ pub struct ClassRenderDefaults {
 pub enum AssetError {
     #[error(transparent)]
     Io(#[from] io::Error),
-    #[error("decifra falhou: {0}")]
+    #[error("decryption failed: {0}")]
     Crypto(String),
-    #[error("pacote inválido: {0}")]
+    #[error("invalid package: {0}")]
     Package(String),
-    #[error("não encontrado: {0}")]
+    #[error("not found: {0}")]
     NotFound(String),
-    #[error("tabela {0}: {1}")]
+    #[error("table {0}: {1}")]
     Table(String, l2_dat::Error),
 }
 
@@ -357,11 +357,11 @@ impl Client {
         let mut result = ClassRenderDefaults::default();
         loop {
             if !visited.insert(current.to_ascii_lowercase()) {
-                return Err(AssetError::Package(format!("herança cíclica: {current}")));
+                return Err(AssetError::Package(format!("cyclic inheritance: {current}")));
             }
             let (package_name, class) = current.split_once('.')
                 .filter(|(package, class)| !package.is_empty() && !class.is_empty())
-                .ok_or_else(|| AssetError::Package(format!("classe sem pacote: {current}")))?;
+                .ok_or_else(|| AssetError::Package(format!("class without a package: {current}")))?;
             let key = package_name.to_ascii_lowercase();
             if !matches!(self.script_packages.get(&key), Some(Some(_))) {
                 let file = self.read_system_file(&format!("{package_name}.u"))?;
@@ -378,12 +378,12 @@ impl Client {
                 .map_err(|error| AssetError::Package(format!("{current}: {error:?}")))?;
             for (name, target) in [("LODBias", &mut result.lod_bias), ("DrawScale", &mut result.draw_scale)] {
                 if let Some(property) = ue2_assets::find(&properties, name) {
-                    let value = property.float().ok_or_else(|| AssetError::Package(format!("{current}.{name}: float inválido")))?;
+                    let value = property.float().ok_or_else(|| AssetError::Package(format!("{current}.{name}: invalid float")))?;
                     target.get_or_insert(value);
                 }
             }
             if let Some(property) = ue2_assets::find(&properties, "DrawScale3D") {
-                let value = property.vector().ok_or_else(|| AssetError::Package(format!("{current}.DrawScale3D: vetor inválido")))?;
+                let value = property.vector().ok_or_else(|| AssetError::Package(format!("{current}.DrawScale3D: invalid vector")))?;
                 result.draw_scale_3d.get_or_insert(value);
             }
             current = match export.super_class {
@@ -426,9 +426,9 @@ impl Client {
         self.class_property_defaults(path,names,|property,_| property.byte())
     }
 
-    /// Propriedades de `AActor::physTrailer` (0x105fe4c0) lidas dos padrões da classe: `Physics` (10 = trailer, o ramo
-    /// `cmp cl, 0xa`) e os bits `bTrailerPrePivot` (0x40000), `bTrailerSameRotation` (0x20000), `bRelativeTrail`
-    /// (0x100000) e `bTrailerNoOwnerDestroy` (0x80000) testados nesse ramo.
+    /// Properties of `AActor::physTrailer` (0x105fe4c0) from the class defaults: `Physics` (10 = trailer, the branch
+    /// `cmp cl, 0xa`) and the bits `bTrailerPrePivot` (0x40000), `bTrailerSameRotation` (0x20000), `bRelativeTrail`
+    /// (0x100000) and `bTrailerNoOwnerDestroy` (0x80000) that this branch tests.
     pub fn trailer_class(&mut self, path: &str) -> Result<TrailerClass,AssetError> {
         let flags = self.class_boolean_defaults(path,&["bTrailerPrePivot","bTrailerSameRotation","bRelativeTrail","bTrailerNoOwnerDestroy"])?;
         let physics = self.class_byte_defaults(path,&["Physics"])?;
@@ -517,11 +517,11 @@ impl Client {
         let mut result = HashMap::new();
         loop {
             if !visited.insert(current.to_ascii_lowercase()) {
-                return Err(AssetError::Package(format!("herança cíclica: {current}")));
+                return Err(AssetError::Package(format!("cyclic inheritance: {current}")));
             }
             let (package_name,class) = current.split_once('.')
                 .filter(|(package,class)| !package.is_empty() && !class.is_empty())
-                .ok_or_else(|| AssetError::Package(format!("classe sem pacote: {current}")))?;
+                .ok_or_else(|| AssetError::Package(format!("class without a package: {current}")))?;
             let key = package_name.to_ascii_lowercase();
             if !matches!(self.script_packages.get(&key),Some(Some(_))) {
                 let file = self.read_system_file(&format!("{package_name}.u"))?;
@@ -536,7 +536,7 @@ impl Client {
                 .map_err(|e| AssetError::Package(format!("{current}: {e:?}")))?;
             for &name in names {
                 if let Some(property) = ue2_assets::find(&properties,name) {
-                    let value = read(property,package).ok_or_else(|| AssetError::Package(format!("{current}.{name}: tipo inválido")))?;
+                    let value = read(property,package).ok_or_else(|| AssetError::Package(format!("{current}.{name}: invalid type")))?;
                     result.entry(name.to_owned()).or_insert(value);
                 }
             }
@@ -554,11 +554,11 @@ impl Client {
         loop {
             if current.eq_ignore_ascii_case(base) { return Ok(true); }
             if !visited.insert(current.to_ascii_lowercase()) {
-                return Err(AssetError::Package(format!("herança cíclica: {current}")));
+                return Err(AssetError::Package(format!("cyclic inheritance: {current}")));
             }
             let (package_name,class) = current.split_once('.')
                 .filter(|(package,class)| !package.is_empty() && !class.is_empty())
-                .ok_or_else(|| AssetError::Package(format!("classe sem pacote: {current}")))?;
+                .ok_or_else(|| AssetError::Package(format!("class without a package: {current}")))?;
             let key = package_name.to_ascii_lowercase();
             if !matches!(self.script_packages.get(&key),Some(Some(_))) {
                 let file = self.read_system_file(&format!("{package_name}.u"))?;
@@ -884,12 +884,12 @@ mod tests {
             let expected = read(&original, chronicle).unwrap();
             assert_eq!(records.len(), expected.len(), "{name}");
             for (index, (actual, expected)) in records.iter().zip(&expected).enumerate() {
-                assert!(actual == expected, "{name}: registro {index}");
+                assert!(actual == expected, "{name}: record {index}");
             }
             let expected_icons = itemicons::read_as(&original, kind, chronicle).unwrap();
             assert_eq!(icons.len(), expected_icons.len(), "{name}");
             for (index, (actual, expected)) in icons.iter().zip(&expected_icons).enumerate() {
-                assert!(actual == expected, "{name}: ícone {index}");
+                assert!(actual == expected, "{name}: icon {index}");
             }
         }
         let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));

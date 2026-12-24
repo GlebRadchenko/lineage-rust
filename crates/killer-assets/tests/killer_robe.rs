@@ -30,7 +30,7 @@ fn killer_robe_all_rows_resolve_meshes_and_materials() {
                     Some(material) => for texture in material.texture_paths() {
                         if let Err(reason) = client.catalog().try_texture_raw(texture) {unavailable.insert(format!("{path}: {texture}: {reason:?}"));}
                     },
-                    None => {unavailable.insert(format!("{path}: material não resolvido"));}
+                    None => {unavailable.insert(format!("{path}: material not resolved"));}
                 }
             }
             for path in resources.meshes.iter().filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("None")) {
@@ -54,6 +54,6 @@ fn killer_robe_all_rows_resolve_meshes_and_materials() {
     let dir=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/preparation-validation");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("killer-robe.txt"),report.join("\n")).unwrap();
-    assert!(unavailable.is_empty(),"Recursos indisponíveis: {unavailable:?}");
+    assert!(unavailable.is_empty(),"Resources not available: {unavailable:?}");
     assert!(failures.is_empty(),"{failures:?}");
 }

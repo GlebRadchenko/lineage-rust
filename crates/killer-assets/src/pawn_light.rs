@@ -671,7 +671,7 @@ mod tests {
         }
         assert_eq!(hardware_lights(&list, None, 4).count(), 4);
         assert_eq!(hardware_lights(&list, None, 0).count(), 6);
-        let light = hardware_lights(&list, None, 0).next().expect("luz");
+        let light = hardware_lights(&list, None, 0).next().expect("light");
         assert_eq!((light.radius, light.effect, light.color), (775.0, EFFECT_SPOTLIGHT, [1.0, 1.0, 1.0]));
     }
 }

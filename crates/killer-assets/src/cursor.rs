@@ -188,7 +188,7 @@ mod tests {
                 unsupported += 1;
             }
         }
-        println!("Ícones: {} únicos; {} DXT1/DXT3; {} formatos não aceitos pelo original; {} ausentes: {:?}", paths.len(), supported, unsupported, missing.len(), missing);
+        println!("Icons: {} unique; {} DXT1/DXT3; {} in formats that the original does not accept; {} missing: {:?}", paths.len(), supported, unsupported, missing.len(), missing);
         assert!(supported > 0);
         assert_eq!(paths.len(), supported + unsupported + missing.len());
     }

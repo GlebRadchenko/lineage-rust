@@ -57,7 +57,7 @@ fn compare_rotation(native_table: bool) {
     assert!(output.status.success());
     let mut native: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let native_table: Vec<u32> = serde_json::from_value(native["table"].take()).unwrap();
-    assert_eq!(native_table, table.map(f32::to_bits).to_vec(), "tabela inteira");
+    assert_eq!(native_table, table.map(f32::to_bits).to_vec(), "whole table");
     let native_views: Vec<[u32; 16]> = serde_json::from_value(native["views"].take()).unwrap();
     assert_eq!(native_views.len(), expected_views.len());
     for (index, (expected, native)) in expected_views.iter().zip(native_views).enumerate() {
@@ -71,5 +71,5 @@ fn compare_rotation(native_table: bool) {
         let bits: Vec<_> = actual.into_iter().flatten().map(f32::to_bits).collect();
         assert_eq!(bits, expected, "{rotation:?}");
     }
-    eprintln!("{} rotações e {} entradas da tabela comparadas", rotations.len(), native_table.len());
+    eprintln!("{} rotations and {} table entries compared", rotations.len(), native_table.len());
 }

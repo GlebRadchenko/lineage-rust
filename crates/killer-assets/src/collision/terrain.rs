@@ -14,8 +14,8 @@ impl Vertices {
         if terrain.native.vertices.len() >= count {
             return Ok(Self { size,points:terrain.native.vertices[..count].to_vec() });
         }
-        let coords = terrain.native.to_world.ok_or_else(|| format!("ToWorld ausente: {}",terrain.name))?;
-        if samples.len() < count { return Err(format!("heightmap incompleto: {}",terrain.name)); }
+        let coords = terrain.native.to_world.ok_or_else(|| format!("ToWorld missing: {}",terrain.name))?;
+        if samples.len() < count { return Err(format!("heightmap is incomplete: {}",terrain.name)); }
         let points = (0..count).map(|index| transform_point_by(coords,[(index%size[0]) as f32,(index/size[0]) as f32,f32::from(samples[index])])).collect();
         Ok(Self { size,points })
     }

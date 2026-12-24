@@ -94,6 +94,6 @@ fn weapon_curvature_follows_get_anim_type_for_every_bow_and_thrown_weapon() {
             _ => {}
         }
     }
-    eprintln!("curvature por tipo: {seen:?}");
+    eprintln!("curvature by type: {seen:?}");
     assert!(!seen.is_empty());
 }

@@ -10,12 +10,12 @@ fn number(value: &Value, key: &str, default: f64) -> f64 {
 }
 
 fn triple(value: &Value) -> [f64; 3] {
-    let array = value.as_array().expect("vetor");
-    [0, 1, 2].map(|axis| array[axis].as_f64().expect("número"))
+    let array = value.as_array().expect("vector");
+    [0, 1, 2].map(|axis| array[axis].as_f64().expect("number"))
 }
 
 fn round2(value: f64) -> f64 {
-    format!("{value:.2}").parse().expect("número")
+    format!("{value:.2}").parse().expect("number")
 }
 
 fn vec3(values: [f64; 3]) -> Vec3 {
@@ -77,13 +77,13 @@ fn case(geometry: &Value, bits: u8) -> (Context, Option<Actor>) {
 #[test]
 fn every_explosion_site_equals_the_arguments_the_engine_passed_in_the_oracle() {
     let fixture: Value = serde_json::from_str(FIXTURE).expect("fixture");
-    let geometries = fixture["geometries"].as_array().expect("geometrias");
+    let geometries = fixture["geometries"].as_array().expect("geometries");
     let mut checked = 0;
     let mut worst = 0.0_f32;
-    for (key, per_geometry) in fixture["records"].as_object().expect("registros") {
+    for (key, per_geometry) in fixture["records"].as_object().expect("records") {
         let parts: Vec<&str> = key.split('/').collect();
         let skill = i32::from_str_radix(parts[1].trim_start_matches("0x"), 16).expect("skill");
-        let bits: u8 = parts[2].parse().expect("ambiente");
+        let bits: u8 = parts[2].parse().expect("environment");
         let list = steps(bits, skill);
         for (index, geometry) in geometries.iter().enumerate() {
             let Some(expected) = per_geometry.get(index.to_string()).and_then(Value::as_array) else { continue };
@@ -98,25 +98,25 @@ fn every_explosion_site_equals_the_arguments_the_engine_passed_in_the_oracle() {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(sites.len(), expected.len(), "{key} geometria {index}: quantidade de chamadas");
+            assert_eq!(sites.len(), expected.len(), "{key} geometry {index}: number of calls");
             for ((call, site), want) in sites.iter().zip(expected) {
-                let want_call = want[0].as_str().expect("chamada");
-                assert!(*call == want_call || (*call == "spawn" && want_call == "spawn_actor"), "{key} geometria {index}: {call} != {want_call}");
-                let values = evaluate_site(&SITES[usize::from(*site)], &context).unwrap_or_else(|| panic!("{key} geometria {index}: avaliação falhou"));
+                let want_call = want[0].as_str().expect("call");
+                assert!(*call == want_call || (*call == "spawn" && want_call == "spawn_actor"), "{key} geometry {index}: {call} != {want_call}");
+                let values = evaluate_site(&SITES[usize::from(*site)], &context).unwrap_or_else(|| panic!("{key} geometry {index}: the evaluation failed"));
                 let want_vector = vec3(triple(&want[3]));
                 let error = (values.vector - want_vector).abs().max_element();
                 worst = worst.max(error);
-                assert!(error < 0.001, "{key} geometria {index}: {:?} != {want_vector:?}", values.vector);
-                let rotator: Vec<i64> = want[4].as_array().expect("rotator").iter().map(|v| v.as_i64().expect("inteiro")).collect();
+                assert!(error < 0.001, "{key} geometry {index}: {:?} != {want_vector:?}", values.vector);
+                let rotator: Vec<i64> = want[4].as_array().expect("rotator").iter().map(|v| v.as_i64().expect("integer")).collect();
                 for axis in 0..3 {
-                    assert_eq!(i64::from(values.rotator[axis]), rotator[axis], "{key} geometria {index}: rotação {:?} != {rotator:?}", values.rotator);
+                    assert_eq!(i64::from(values.rotator[axis]), rotator[axis], "{key} geometry {index}: rotation {:?} != {rotator:?}", values.rotator);
                 }
                 checked += 1;
             }
             let planned = plan(list, &base, area.as_slice());
-            assert_eq!(planned.spawns.len() + planned.lights.len(), expected.len(), "{key} geometria {index}: plano");
+            assert_eq!(planned.spawns.len() + planned.lights.len(), expected.len(), "{key} geometry {index}: plan");
         }
     }
-    eprintln!("{checked} conferidos, pior erro {worst}");
-    assert!(checked > 14000, "poucos casos conferidos: {checked}");
+    eprintln!("{checked} checked, worst error {worst}");
+    assert!(checked > 14000, "few cases checked: {checked}");
 }

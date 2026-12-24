@@ -27,7 +27,7 @@ fn every_projectile_the_skill_table_launches_is_an_nprojectile_with_an_accelerat
     for class in launched {
         let flying = client.class_is_a(class, "Engine.NProjectile").unwrap_or(false);
         let acceleration = client.class_float_defaults(class, &["AccSpeed"]).unwrap().get("AccSpeed").copied();
-        println!("{class}: projétil={flying} AccSpeed={acceleration:?}");
+        println!("{class}: projectile={flying} AccSpeed={acceleration:?}");
         if flying {
             assert!(acceleration.is_some_and(|value| value > 0.0), "{class}");
         }
@@ -40,7 +40,7 @@ fn the_default_arrow_mesh_loads_with_its_sections_and_the_arrow_class_has_the_bo
     let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
     let mut client = Client::open(std::path::Path::new(&root)).unwrap();
     let part = killer_assets::pawn::Part::new("LineageWeapons.wooden_arrow_m00_et", Vec::new());
-    let mesh = killer_assets::characters::load_part(&mut client, &part).expect("malha da flecha");
+    let mesh = killer_assets::characters::load_part(&mut client, &part).expect("arrow mesh");
     assert!(!mesh.sections.is_empty() && !mesh.vertices.is_empty());
     let defaults = client.class_float_defaults("LineageEffect.NArrow", &["AccSpeed", "Speed"]).unwrap();
     assert_eq!((defaults["AccSpeed"], defaults["Speed"]), (3000.0, 1500.0));

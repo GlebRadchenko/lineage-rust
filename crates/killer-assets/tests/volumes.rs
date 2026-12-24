@@ -23,7 +23,7 @@ fn physics_volumes_of_the_143_tiles_encompass_their_own_centers() {
             let tile = resources.tile(&mut client, &name, &level).unwrap();
             defaults += usize::from(tile.default_volume.is_some());
             let in_actors = tile.actors.iter().filter(|shape| level.actors[shape.index].class.ends_with("WaterVolume")).count();
-            if in_actors > 0 { eprintln!("WV {name}: {in_actors} WaterVolume entre os atores de colisão"); }
+            if in_actors > 0 { eprintln!("WV {name}: {in_actors} WaterVolume among the collision actors"); }
             for volume in &tile.volumes {
                 volumes += 1;
                 let entry = by_class.entry(level.actors[volume.index].class.clone()).or_default();
@@ -40,7 +40,7 @@ fn physics_volumes_of_the_143_tiles_encompass_their_own_centers() {
         }
     }
     eprintln!("CLASSES {by_class:?}");
-    eprintln!("VOLUMES {tiles} tiles, {volumes} volumes, {inside} contêm o próprio centro (prioridade >=), {wrong_priority} não, {water} de água achados, {defaults} tiles com DefaultPhysicsVolume");
+    eprintln!("VOLUMES {tiles} tiles, {volumes} volumes, {inside} contain their own center (priority >=), {wrong_priority} do not, {water} water volumes found, {defaults} tiles with a DefaultPhysicsVolume");
     assert_eq!(tiles, 143);
 }
 
@@ -67,7 +67,7 @@ fn immediately_stop_and_pushable_decorations_over_the_143_tiles() {
             }
         }
     }
-    eprintln!("PARADA {tiles} tiles, {shapes} atores de colisão; por classe [bImmediatelyStop, Decoration bPushable]: {by_class:?}");
+    eprintln!("STOP {tiles} tiles, {shapes} collision actors; by class [bImmediatelyStop, Decoration bPushable]: {by_class:?}");
     assert_eq!(tiles, 143);
 }
 
@@ -90,7 +90,7 @@ fn deco_layer_instances_feed_the_grass_field() {
             if near > 0 { with_grass += 1; }
         }
     }
-    eprintln!("GRAMA {tiles} tiles, {with_grass} com instâncias de deco");
+    eprintln!("GRASS {tiles} tiles, {with_grass} with deco instances");
     assert!(with_grass > 0);
 }
 
@@ -125,7 +125,7 @@ fn music_volumes_of_the_143_tiles_resolve_to_their_own_music_at_the_center() {
             }
         }
     }
-    eprintln!("MUSICA {tiles} tiles, {volumes} MusicVolume, {found_own} achados no próprio centro, {forced} com bForcePlayMusic, {looped} com bLoopMusic, ids {ids:?}");
+    eprintln!("MUSIC {tiles} tiles, {volumes} MusicVolume, {found_own} found at their own center, {forced} with bForcePlayMusic, {looped} with bLoopMusic, ids {ids:?}");
     assert_eq!(tiles, 143);
     assert!(volumes > 0);
     assert!(found_own > 0);

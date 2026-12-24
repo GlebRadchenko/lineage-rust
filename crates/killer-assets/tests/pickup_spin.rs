@@ -39,5 +39,5 @@ fn pickup_rotation_and_completion_match_native_tick() {
             assert_eq!(finished,native["finished"].as_bool().unwrap(),"case {index}, frame {frame}");
         }
     }
-    eprintln!("{} giros comparados com engine.dll",cases.len());
+    eprintln!("{} spins compared with engine.dll",cases.len());
 }

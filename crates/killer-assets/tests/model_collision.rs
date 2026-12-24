@@ -69,5 +69,5 @@ fn model_box_check_matches_native_solid_leaf_hulls() {
         }
     }
     assert!(wrapper_hits > 40,"{wrapper_hits}");
-    eprintln!("{} traços BSP comparados com engine.dll, {wrapper_hits} acertos com extensão no LineCheck inteiro",cases.len());
+    eprintln!("{} BSP traces compared with engine.dll, {wrapper_hits} hits with an extent in the whole LineCheck",cases.len());
 }

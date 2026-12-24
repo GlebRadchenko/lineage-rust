@@ -353,7 +353,7 @@ impl<'a> Neighbours<'a> {
 
 pub fn build_scene(client: &mut Client, level: &Level) -> Scene {
     let options = ClientOptions::load(client).unwrap_or_else(|why| {
-        log::warn!("opções do cliente: {why}; valores padrão do engine");
+        log::warn!("client options: {why}; engine defaults used");
         ClientOptions::default()
     });
     build_scene_with(client, level, &options, Neighbours::default())

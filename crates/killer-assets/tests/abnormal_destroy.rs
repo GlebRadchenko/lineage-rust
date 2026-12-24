@@ -212,5 +212,5 @@ fn abnormal_destructor_104924d0_matches_original_calls_and_writes() {
     for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(*actual, expected, "{}", cases[index]);
     }
-    eprintln!("{} destruições comparadas com a DLL original", cases.len());
+    eprintln!("{} destructions compared with the original DLL", cases.len());
 }

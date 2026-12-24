@@ -300,7 +300,7 @@ fn every_npc_class_resolves_a_rotation_rate_from_the_script_packages() {
     for rate in rates.npcs.values() {
         *seen.entry(*rate).or_insert(0) += 1;
     }
-    println!("{} jogadores, {} npcs em {:?}: {seen:?}", rates.players.len(), rates.npcs.len(), started.elapsed());
+    println!("{} players, {} npcs in {:?}: {seen:?}", rates.players.len(), rates.npcs.len(), started.elapsed());
     assert_eq!(rates.players.len(), 14);
     assert!(rates.players.values().all(|rate| *rate == 65000));
     assert!(rates.npcs.len() * 10 > tables.npcgrp.len() * 9, "{} de {}", rates.npcs.len(), tables.npcgrp.len());

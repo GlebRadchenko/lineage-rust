@@ -6,9 +6,9 @@ macro_rules! probe {
         let outcome = match $client.read_system_file($name) {
             Ok(body) => match $read(&body) {
                 Ok(_) => "ok".to_string(),
-                Err(error) => format!("FALHA: {error}"),
+                Err(error) => format!("FAILED: {error}"),
             },
-            Err(error) => format!("ausente: {error}"),
+            Err(error) => format!("missing: {error}"),
         };
         $report.push(format!("{:28} {outcome}", $name));
     }};
@@ -20,7 +20,7 @@ fn every_dat_table_reads_on_the_client_in_client_dir() {
     let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
     let mut client = Client::open(&root).unwrap();
     let chronicle = client.chronicle();
-    eprintln!("crônica: {}", chronicle.name());
+    eprintln!("chronicle: {}", chronicle.name());
     let mut report = Vec::new();
     probe!(client, report, "weapongrp.dat", |body: &[u8]| l2_dat::weapongrp::read_as(body, chronicle));
     probe!(client, report, "armorgrp.dat", |body: &[u8]| l2_dat::armorgrp::read_as(body, chronicle));

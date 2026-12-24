@@ -99,6 +99,6 @@ fn get_new_ribbon_point_10655150_matches_native_for_every_branch() {
     }
     drop(input);
     assert!(child.wait().unwrap().success());
-    eprintln!("{cases} casos");
+    eprintln!("{cases} cases");
     assert!(cases > 500);
 }

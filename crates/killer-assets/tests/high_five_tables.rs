@@ -7,10 +7,10 @@ const FOOTER_LEN: usize = 13;
 fn exact<T>(client: &mut Client, name: &str, read: impl Fn(&[u8]) -> Result<Vec<T>, l2_dat::Error>, rows: usize) {
     let body = client.read_system_file(name).unwrap();
     let tail = &body[body.len() - FOOTER_LEN..];
-    assert_eq!(tail, b"\x0cSafePackage\x00", "{name}: rodapé");
+    assert_eq!(tail, b"\x0cSafePackage\x00", "{name}: footer");
     let parsed = read(&body[..body.len() - FOOTER_LEN]).unwrap_or_else(|error| panic!("{name}: {error}"));
-    assert_eq!(parsed.len(), rows, "{name}: linhas");
-    assert!(read(&body[..body.len() - FOOTER_LEN - 1]).is_err(), "{name}: sobra antes do rodapé");
+    assert_eq!(parsed.len(), rows, "{name}: rows");
+    assert!(read(&body[..body.len() - FOOTER_LEN - 1]).is_err(), "{name}: data left before the footer");
 }
 
 #[test]

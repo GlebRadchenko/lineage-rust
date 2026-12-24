@@ -91,5 +91,5 @@ fn pickup_mover_matches_original_integration_and_waypoint_completion() {
             }
         }
     }
-    eprintln!("{} trajetórias comparadas com engine.dll", cases.len());
+    eprintln!("{} trajectories compared with engine.dll", cases.len());
 }

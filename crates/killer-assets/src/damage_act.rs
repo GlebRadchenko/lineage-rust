@@ -138,7 +138,7 @@ mod tests {
             let divided = coords_div_rotator(&coords, [0, yaw, 0]);
             let after = Mat3::from_quat(local[1].0);
             for (row, axis) in [divided.x, divided.y, divided.z].into_iter().enumerate() {
-                assert!((after.row(row) - Vec3::from(axis)).length() < 1e-5, "yaw {yaw}, linha {row}");
+                assert!((after.row(row) - Vec3::from(axis)).length() < 1e-5, "yaw {yaw}, row {row}");
             }
             assert_eq!(local[1].1, Vec3::new(1.0, 2.0, 3.0));
             assert_eq!(local[0].0, Quat::IDENTITY);

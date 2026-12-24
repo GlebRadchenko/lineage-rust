@@ -5,7 +5,7 @@ use ue2_level::movers::{MovementState, MoverState};
 #[test]
 #[ignore]
 fn name_to_array_10135250_preserves_legacy_movement_tags() {
-    let mut client = Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("cliente"))).unwrap();
+    let mut client = Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("client"))).unwrap();
     let loaded = client.load_level("17_20").unwrap();
     let actor = loaded.level.actors.iter().find(|a| a.name == "MovableStaticMeshActor20").unwrap();
     assert_eq!(actor.movement_tags, ["BlueEmitor101"]);
@@ -93,7 +93,7 @@ fn phys_l2_movement_10603bf0_matches_original_x86_including_random_cycles() {
 #[test]
 #[ignore]
 fn phys_l2_movement_and_mover_parity_across_all_143_tiles() {
-    let mut client = Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("cliente"))).unwrap();
+    let mut client = Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("client"))).unwrap();
     let options = ClientOptions::load(&mut client).unwrap();
     let mut maps = 0;
     let mut counts = [0; 6];
@@ -108,7 +108,7 @@ fn phys_l2_movement_and_mover_parity_across_all_143_tiles() {
                 continue;
             }
             maps += 1;
-            eprintln!("mapa {maps}: {tile}");
+            eprintln!("map {maps}: {tile}");
             let loaded = client.load_level(&tile).unwrap();
             for parent in &loaded.level.actors {
                 tagged += usize::from(!parent.movement_tags.is_empty());
@@ -160,7 +160,7 @@ fn phys_l2_movement_and_mover_parity_across_all_143_tiles() {
             for asset in &assets {
                 let source = loaded.level.actors.iter().find(|a| a.name == asset.name).unwrap();
                 if source.static_mesh.is_some() && !source.hidden {
-                    assert!(!asset.draws.is_empty(), "{tile}: {} {:?} sem desenho", asset.name, source.static_mesh);
+                    assert!(!asset.draws.is_empty(), "{tile}: {} {:?} is not drawn", asset.name, source.static_mesh);
                 }
                 for child in &asset.attached {
                     assert!(child.emitter.is_some_and(|i| i < loaded.level.emitters.len()));
@@ -168,7 +168,7 @@ fn phys_l2_movement_and_mover_parity_across_all_143_tiles() {
                 for draw in asset.draws.iter().chain(asset.grades.iter().flatten()) {
                     for path in draw.material.texture_paths() {
                         if !path.is_empty() && textures.insert(path.to_owned()) {
-                            assert!(client.catalog().texture_raw(path).is_some(), "textura ausente: {path}");
+                            assert!(client.catalog().texture_raw(path).is_some(), "texture missing: {path}");
                         }
                     }
                 }
@@ -193,9 +193,9 @@ fn phys_l2_movement_and_mover_parity_across_all_143_tiles() {
             client.catalog().release_files();
         }
     }
-    eprintln!("{maps} mapas; contagens {counts:?}; pais com tags: {tagged}");
-    eprintln!("vínculos: {attachments:?}");
-    eprintln!("texturas resolvidas: {}", textures.len());
+    eprintln!("{maps} maps; counts {counts:?}; parents with tags: {tagged}");
+    eprintln!("attachments: {attachments:?}");
+    eprintln!("textures resolved: {}", textures.len());
     assert_eq!(maps, 143);
     assert_eq!(counts, [711, 240, 115, 122, 74, 235]);
     assert_eq!(rates[&[0, 0, 1224]], 220);

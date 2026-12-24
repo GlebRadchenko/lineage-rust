@@ -299,5 +299,5 @@ fn compare(cases: Vec<Value>, expected: Vec<Value>) {
     for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(*actual, expected, "{}", cases[index]);
     }
-    eprintln!("{} resoluções comparadas: retorno, mutações e contagem de chamadas", cases.len());
+    eprintln!("{} resolutions compared: result, mutations and call counts", cases.len());
 }

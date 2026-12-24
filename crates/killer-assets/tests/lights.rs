@@ -8,7 +8,7 @@ use std::path::PathBuf;
 #[test]
 #[ignore]
 fn update_render_data_104ffae0_all_zones_and_lobby_spots() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"));
     let mut client = Client::open(&root).unwrap();
     let mut maps = vec!["lobby".to_owned()];
     for x in 15..=26 {
@@ -69,7 +69,7 @@ fn update_render_data_104ffae0_all_zones_and_lobby_spots() {
             let mut vector = Vec3::ZERO;
             let mut sun = false;
             for leaf in leaves {
-                let leaf = level.bsp_render.leaves.get(leaf).expect("índice de folha válido");
+                let leaf = level.bsp_render.leaves.get(leaf).expect("valid leaf index");
                 let zone = &zones[leaf.zone as usize];
                 vector = vector.max(Vec3::from(zone.ambient_vector.unwrap_or([0.0; 3])));
                 sun |= zone.sun_affect;
@@ -81,14 +81,14 @@ fn update_render_data_104ffae0_all_zones_and_lobby_spots() {
         }
         client.catalog().release_files();
     }
-    eprintln!("{} mapas; {checked_zones} zonas × 255 valores constantes de AmbientGlow; {checked_positions} posições incluindo os 26 spots do lobby; {checked_meshes} static meshes com FBox serializada", maps.len());
-    for (mesh, reason) in &missing_meshes { eprintln!("malha não verificada: {mesh} ({reason})"); }
+    eprintln!("{} maps; {checked_zones} zones × 255 constant values of AmbientGlow; {checked_positions} positions with the 26 spots of the lobby; {checked_meshes} static meshes with a serialized FBox", maps.len());
+    for (mesh, reason) in &missing_meshes { eprintln!("mesh not checked: {mesh} ({reason})"); }
 }
 
 #[test]
 #[ignore]
 fn inspect_character_lights_in_giran_and_lobby() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"));
     let mut client = Client::open(&root).unwrap();
     let table = client.logongrp().unwrap();
     let center = Vec3::new(table.center.x, table.center.y, table.center.z);
@@ -99,10 +99,10 @@ fn inspect_character_lights_in_giran_and_lobby() {
         let candidates = leaf_candidates(level, &lights, position, 64.0);
         let selected = select(&candidates, position, 64.0, false, 4, false);
         let unfiltered = select(&lights, position, 64.0, false, 4, false);
-        eprintln!("{tile} {position:?} zona {}: {} candidatas, {} selecionadas, {} sem folhas", level.bsp_tree.zone_at(position.to_array()), candidates.len(), selected.len(), unfiltered.len());
+        eprintln!("{tile} {position:?} zone {}: {} candidates, {} selected, {} without leaves", level.bsp_tree.zone_at(position.to_array()), candidates.len(), selected.len(), unfiltered.len());
         for light in &unfiltered {
             let source = &level.lights[light.source];
-            eprintln!("{}: tipo {} efeito {} special {} brilho {} posição {:?} R {} dir {:?} cor {:?} folha {}", source.name, source.light_type, source.effect, source.special_lit, source.brightness, source.location, source.radius, source.direction, light.color, candidates.contains(light));
+            eprintln!("{}: type {} effect {} special {} brightness {} position {:?} R {} dir {:?} color {:?} leaf {}", source.name, source.light_type, source.effect, source.special_lit, source.brightness, source.location, source.radius, source.direction, light.color, candidates.contains(light));
         }
         assert!(!unfiltered.is_empty());
     }
@@ -111,7 +111,7 @@ fn inspect_character_lights_in_giran_and_lobby() {
 #[test]
 #[ignore]
 fn fun_10649da0_and_fun_10648630_all_client_tiles() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"));
     let mut client = Client::open(&root).unwrap();
     let (mut tiles, mut lights, mut coronas, mut meshes, mut changed) = (0, 0, 0, 0, 0);
     let mut missing = 0;
@@ -121,12 +121,12 @@ fn fun_10649da0_and_fun_10648630_all_client_tiles() {
             if client.level_path(&tile).is_err() { continue; }
             let loaded = client.load_level(&tile).unwrap();
             let level = &loaded.level;
-            assert!(level.bsp_render.complete, "{tile}: Model incompleto");
+            assert!(level.bsp_render.complete, "{tile}: Model is incomplete");
             let point = point_lights(&level.lights);
             for leaf in &level.bsp_render.leaves {
                 if let Ok(start) = usize::try_from(leaf.permeating) {
                     assert!(start < level.bsp_render.lights.len(), "{tile}: iPermeating");
-                    assert!(level.bsp_render.lights[start..].iter().any(Option::is_none), "{tile}: run sem terminador");
+                    assert!(level.bsp_render.lights[start..].iter().any(Option::is_none), "{tile}: run without a terminator");
                 }
             }
             let mut spheres = HashMap::new();
@@ -162,7 +162,7 @@ fn fun_10649da0_and_fun_10648630_all_client_tiles() {
             client.catalog().release_files();
         }
     }
-    eprintln!("{tiles} tiles; {lights} luzes; {coronas} coronas; {meshes} meshes sem ColorStream; {missing} malhas não resolvidas; {changed} conjuntos diferentes da seleção antiga usando esfera serializada");
+    eprintln!("{tiles} tiles; {lights} lights; {coronas} coronas; {meshes} meshes without a ColorStream; {missing} meshes not resolved; {changed} sets differ from the old selection by the serialized sphere");
     assert_eq!(tiles, 143);
     assert!(coronas > 0);
     assert!(changed > 0);
@@ -171,7 +171,7 @@ fn fun_10649da0_and_fun_10648630_all_client_tiles() {
 #[test]
 #[ignore]
 fn a_box_collects_only_leaf_lights_its_circumscribed_sphere_also_collects() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"));
     let mut client = Client::open(&root).unwrap();
     let loaded = client.load_level("22_22").unwrap();
     let level = &loaded.level;
@@ -188,5 +188,5 @@ fn a_box_collects_only_leaf_lights_its_circumscribed_sphere_also_collects() {
         }
     }
     assert!(box_total <= sphere_total);
-    eprintln!("caixa {box_total} esfera {sphere_total}");
+    eprintln!("box {box_total} sphere {sphere_total}");
 }

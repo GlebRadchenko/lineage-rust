@@ -2,7 +2,7 @@ use killer_assets::client::Client;
 use std::path::PathBuf;
 
 fn client() -> Client {
-    Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"))).unwrap()
+    Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"))).unwrap()
 }
 
 #[test]
@@ -22,7 +22,7 @@ fn wettexture_postload_preserves_palette_resizes_source_and_reads_all_drops() {
     }
     let material = catalog.material(wet).unwrap();
     assert_eq!(material.root_class, "wettexture");
-    let l2_catalog::StageSource::Texture(texture) = &material.stages[0].source else { panic!("bitmap esperado") };
+    let l2_catalog::StageSource::Texture(texture) = &material.stages[0].source else { panic!("expected bitmap") };
     assert_eq!(texture.clamp, [true; 2]);
     assert_eq!(texture.size, [128.0; 2]);
     let parent = catalog.material("speaking2F_t.Effect.2f_water_pro3").unwrap();
@@ -78,6 +78,6 @@ fn all_original_wettextures_match_fire_dll_for_120_ticks() {
                 assert_eq!(json!(state.pixels),frame["pixels"],"pixels {name} step {step}");
             }
         }
-        eprintln!("{name}: 120 ticks contra instruções nativas");
+        eprintln!("{name}: 120 ticks against native instructions");
     }
 }

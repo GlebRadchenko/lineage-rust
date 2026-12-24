@@ -16,7 +16,7 @@ fn item_ids_of_the_c4_server_client_against_the_interlude_client() {
     let only_c4 = names_c4.keys().filter(|id| !names_il.contains_key(id)).count();
     let same = names_c4.iter().filter(|(id, name)| names_il.get(id) == Some(name)).count();
     let different: Vec<_> = names_c4.iter().filter(|(id, name)| names_il.get(id).is_some_and(|other| other != *name)).collect();
-    eprintln!("itens C4 {} Interlude {}: só no C4 {only_c4}, mesmo nome {same}, mesmo id com nome diferente {}", names_c4.len(), names_il.len(), different.len());
+    eprintln!("items C4 {} Interlude {}: only in C4 {only_c4}, same name {same}, same id with another name {}", names_c4.len(), names_il.len(), different.len());
     let mut sample: Vec<_> = different.into_iter().collect();
     sample.sort();
     for (id, name) in sample.iter().take(8) {
@@ -25,6 +25,6 @@ fn item_ids_of_the_c4_server_client_against_the_interlude_client() {
     let mut missing: Vec<_> = names_c4.iter().filter(|(id, _)| !names_il.contains_key(id)).collect();
     missing.sort();
     for (id, name) in missing.iter().take(8) {
-        eprintln!("  só no C4: {id} {name:?}");
+        eprintln!("  only in C4: {id} {name:?}");
     }
 }

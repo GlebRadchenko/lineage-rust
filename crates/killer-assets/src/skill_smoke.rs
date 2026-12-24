@@ -166,7 +166,7 @@ mod tests {
     }
 
     fn bits(smoke: ShotSmoke) -> [u32; 3] {
-        let SmokeAt::Point(point) = smoke.at else { panic!("ponto") };
+        let SmokeAt::Point(point) = smoke.at else { panic!("point") };
         [point.x.to_bits(), point.y.to_bits(), point.z.to_bits()]
     }
 
@@ -214,7 +214,7 @@ mod tests {
         let behind = smoke_shake(0x100b, origin, 0.25).expect("0x100b");
         assert_eq!((behind.frequency, behind.intensity, behind.range, behind.second), (14000.0, 280.0, 3000.0, [0.0, 560.0, 0.0]));
         for skill in [0x1010, 0x1011] {
-            let hand = smoke_shake(skill, origin, 0.75).expect("mão");
+            let hand = smoke_shake(skill, origin, 0.75).expect("hand");
             assert_eq!((hand.kind, hand.frequency, hand.intensity, hand.range, hand.count), (0, 14000.0, 280.0, 2000.0, 120.0));
         }
         let fixed = smoke_shake(0x100e, origin, 0.9).expect("0x100e");

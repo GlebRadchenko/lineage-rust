@@ -255,7 +255,7 @@ fn compare(label: &str, host: &Host, fields: [u32; 8], expected: &Value, events:
     for (field, (actual, wanted)) in fields.iter().zip(expected["stat"].as_array().unwrap()).enumerate() {
         let wanted = wanted.as_u64().unwrap();
         let exact = field == 0 || field == 4;
-        assert!(if exact { u64::from(*actual) == wanted } else { same(*actual, wanted) }, "{label}: campo {field} do stat {actual:#x} != {wanted:#x}");
+        assert!(if exact { u64::from(*actual) == wanted } else { same(*actual, wanted) }, "{label}: field {field} of the stat {actual:#x} != {wanted:#x}");
     }
     for pawn in 0..2 {
         for (field, wanted) in expected["pawns"][pawn].as_array().unwrap().iter().enumerate() {
@@ -264,12 +264,12 @@ fn compare(label: &str, host: &Host, fields: [u32; 8], expected: &Value, events:
         }
     }
     let wanted_events: Vec<Value> = expected["events"].as_array().unwrap().clone();
-    assert_eq!(events.len(), wanted_events.len(), "{label}: eventos {events:?} != {wanted_events:?}");
+    assert_eq!(events.len(), wanted_events.len(), "{label}: events {events:?} != {wanted_events:?}");
     for (actual, wanted) in events.iter().zip(&wanted_events) {
         if actual[0] == "bone_scale" {
             let (actual, wanted) = (actual.as_array().unwrap(), wanted.as_array().unwrap());
             assert_eq!(actual[..3], wanted[..3], "{label}");
-            assert!(same(actual[3].as_u64().unwrap() as u32, wanted[3].as_u64().unwrap()), "{label}: escala {actual:?} != {wanted:?}");
+            assert!(same(actual[3].as_u64().unwrap() as u32, wanted[3].as_u64().unwrap()), "{label}: scale {actual:?} != {wanted:?}");
             assert_eq!(actual[4..], wanted[4..], "{label}");
         } else {
             assert_eq!(actual, wanted, "{label}");
@@ -280,7 +280,7 @@ fn compare(label: &str, host: &Host, fields: [u32; 8], expected: &Value, events:
             let sequence = host.sequences[&name.parse::<u32>().unwrap()];
             let actual = [u32::from(sequence.trigger_action), sequence.flags, sequence.current_time.to_bits(), sequence.last_time.to_bits()];
             let wanted: [u32; 4] = serde_json::from_value(wanted.clone()).unwrap();
-            assert_eq!(actual, wanted, "{label}: sequência {name}");
+            assert_eq!(actual, wanted, "{label}: sequence {name}");
         }
     }
 }
@@ -290,16 +290,16 @@ fn grow_and_material_sequence_match_init_update_and_destructor_run_in_the_oracle
     let cases: Vec<Value> = serde_json::from_str(FIXTURE).unwrap();
     let mut steps = 0;
     for (index, case) in cases.iter().enumerate() {
-        assert!(case.get("fault").is_none(), "caso {index}: {}", case["fault"]);
+        assert!(case.get("fault").is_none(), "case {index}: {}", case["fault"]);
         let input = &case["input"];
         let output = case["output"].as_array().unwrap();
         let mut host = Host::new(input);
         let bit = input["bit"].as_u64().unwrap() as u32;
         let mut stat = init(&mut host, 0, bit, false);
         let events = std::mem::take(&mut host.events);
-        compare(&format!("caso {index} init"), &host, stat_fields(&stat), &output[0], &events);
+        compare(&format!("case {index} init"), &host, stat_fields(&stat), &output[0], &events);
         for (step, (entry, expected)) in input["steps"].as_array().unwrap().iter().zip(&output[1..]).enumerate() {
-            let label = format!("caso {index} passo {step}");
+            let label = format!("case {index} step {step}");
             if let Some(state) = entry["force_state"].as_u64() {
                 stat.state = state as u32;
             }
@@ -321,5 +321,5 @@ fn grow_and_material_sequence_match_init_update_and_destructor_run_in_the_oracle
             steps += 1;
         }
     }
-    eprintln!("{} casos, {steps} quadros comparados com a DLL", cases.len());
+    eprintln!("{} cases, {steps} frames compared with the DLL", cases.len());
 }

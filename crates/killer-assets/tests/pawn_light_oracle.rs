@@ -34,22 +34,22 @@ fn bits(values: &[f32]) -> Vec<u32> {
 }
 
 fn dwords(value: &Value) -> Vec<u32> {
-    value.as_array().expect("lista").iter().map(|item| item.as_u64().expect("dword") as u32).collect()
+    value.as_array().expect("list").iter().map(|item| item.as_u64().expect("dword") as u32).collect()
 }
 
 fn check_state(light: &PawnLight, native: &[u32], label: &str) {
     let bytes = native[2].to_le_bytes();
     assert_eq!([light.kind, light.light_type, light.effect, light.attach], bytes, "{label}: bytes +8");
     assert_eq!(bits(&light.color), native[3..7], "{label}: cor +0xc");
-    assert_eq!(bits(&light.plane), native[7..11], "{label}: plano +0x1c");
-    assert_eq!(bits(&light.location), native[11..14], "{label}: posição +0x2c");
-    assert_eq!(bits(&light.direction), native[14..17], "{label}: direção +0x38");
-    assert_eq!(light.radius.to_bits(), native[17], "{label}: raio +0x44");
-    assert_eq!(light.elapsed.to_bits(), native[18], "{label}: tempo +0x48");
-    assert_eq!(light.life.to_bits(), native[19], "{label}: vida +0x4c");
-    assert_eq!([light.period, light.phase], [native[20].to_le_bytes()[0], native[20].to_le_bytes()[1]], "{label}: período/fase +0x50");
-    assert_eq!(bits(&light.target), native[21..24], "{label}: alvo +0x54");
-    assert_eq!(light.revision, native[24], "{label}: revisão +0x60");
+    assert_eq!(bits(&light.plane), native[7..11], "{label}: plane +0x1c");
+    assert_eq!(bits(&light.location), native[11..14], "{label}: position +0x2c");
+    assert_eq!(bits(&light.direction), native[14..17], "{label}: direction +0x38");
+    assert_eq!(light.radius.to_bits(), native[17], "{label}: radius +0x44");
+    assert_eq!(light.elapsed.to_bits(), native[18], "{label}: time +0x48");
+    assert_eq!(light.life.to_bits(), native[19], "{label}: life +0x4c");
+    assert_eq!([light.period, light.phase], [native[20].to_le_bytes()[0], native[20].to_le_bytes()[1]], "{label}: period/phase +0x50");
+    assert_eq!(bits(&light.target), native[21..24], "{label}: target +0x54");
+    assert_eq!(light.revision, native[24], "{label}: revision +0x60");
 }
 
 #[test]
@@ -97,33 +97,33 @@ fn fnpawnlight_init_update_intensity_position_direction_match_engine_dll() {
             "dts": dts, "times": times,
             "frames": frames.iter().map(|(actor, attach)| json!({"location": actor.location, "rotation": actor.rotation, "attach": attach})).collect::<Vec<_>>(),
         });
-        writeln!(input, "{request}").expect("escrita");
+        writeln!(input, "{request}").expect("write");
         input.flush().expect("flush");
         let mut line = String::new();
-        output.read_line(&mut line).expect("leitura");
+        output.read_line(&mut line).expect("read");
         let native: Value = serde_json::from_str(&line).expect("json");
-        let states: Vec<Vec<u32>> = native["states"].as_array().expect("estados").iter().map(dwords).collect();
+        let states: Vec<Vec<u32>> = native["states"].as_array().expect("states").iter().map(dwords).collect();
         let mut light = PawnLight { period, phase, target, ..PawnLight::default() };
         light.init(&init);
-        check_state(&light, &states[0], &format!("caso {case} Init"));
+        check_state(&light, &states[0], &format!("case {case} Init"));
         let alive = dwords(&native["alive"]);
         for (step, dt) in dts.iter().enumerate() {
             let result = light.update(*dt);
-            assert_eq!(u32::from(result), alive[step], "caso {case} Update {step} dt {dt}");
-            check_state(&light, &states[step + 1], &format!("caso {case} Update {step}"));
+            assert_eq!(u32::from(result), alive[step], "case {case} Update {step} dt {dt}");
+            check_state(&light, &states[step + 1], &format!("case {case} Update {step}"));
         }
         let intensities = dwords(&native["intensities"]);
         for (time, expected) in times.iter().zip(&intensities) {
-            assert_eq!(light.intensity(*time).to_bits(), *expected, "caso {case} GetIntensity({time})");
+            assert_eq!(light.intensity(*time).to_bits(), *expected, "case {case} GetIntensity({time})");
         }
-        for (index, ((actor, attach), result)) in frames.iter().zip(native["frames"].as_array().expect("quadros")).enumerate() {
+        for (index, ((actor, attach), result)) in frames.iter().zip(native["frames"].as_array().expect("frames")).enumerate() {
             light.attach = *attach;
             let actor = present.then_some(*actor);
-            assert_eq!(bits(&light.position(actor)), dwords(&result[0]), "caso {case} GetPosition {index}");
-            assert_eq!(bits(&light.aim(actor)), dwords(&result[1]), "caso {case} GetDirection {index}");
+            assert_eq!(bits(&light.position(actor)), dwords(&result[0]), "case {case} GetPosition {index}");
+            assert_eq!(bits(&light.aim(actor)), dwords(&result[1]), "case {case} GetDirection {index}");
         }
     }
     drop(input);
-    assert!(child.wait().expect("fim").success());
-    eprintln!("{cases} casos de FNPawnLight conferidos bit a bit com engine.dll");
+    assert!(child.wait().expect("end").success());
+    eprintln!("{cases} FNPawnLight cases checked bit by bit against engine.dll");
 }

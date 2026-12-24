@@ -161,7 +161,7 @@ impl Resources {
                 let mass = ue2_assets::find(&properties,"Mass").and_then(ue2_assets::Property::float);
                 Some((package.object_path(export.class),fields.map(|name| ue2_assets::find(&properties,name).and_then(ue2_assets::Property::bool)),
                     ue2_assets::find(&properties,"PrePivot").and_then(ue2_assets::Property::vector).unwrap_or([0.0;3]),brush,size,mass))
-            }).ok_or_else(|| format!("propriedades de colisão ausentes: {path}"))?;
+            }).ok_or_else(|| format!("collision properties missing: {path}"))?;
             if !classes.contains_key(&class) {
                 let defaults = client.class_boolean_defaults(&class,&fields).map_err(|e| format!("defaults {class}: {e}"))?;
                 classes.insert(class.clone(),defaults);
@@ -177,18 +177,18 @@ impl Resources {
                 Primitive::Model(brush)
             } else {
                 if !sizes.contains_key(&class) {
-                    sizes.insert(class.clone(),client.class_float_defaults(&class,&["CollisionRadius","CollisionHeight"]).map_err(|e| format!("dimensões {class}: {e}"))?);
+                    sizes.insert(class.clone(),client.class_float_defaults(&class,&["CollisionRadius","CollisionHeight"]).map_err(|e| format!("extents of {class}: {e}"))?);
                 }
                 let size = ["CollisionRadius","CollisionHeight"].map(|name| sizes[&class].get(name).copied()).into_iter().zip(size)
                     .map(|(default,value)| value.or(default).unwrap_or(0.0)).collect::<Vec<_>>();
                 Primitive::Cylinder { radius:size[0],height:size[1] }
             };
             if !static_mesh_actors.contains_key(&class) {
-                let is_a = client.class_is_a(&class,"Engine.StaticMeshActor").map_err(|e| format!("herança {class}: {e}"))?;
+                let is_a = client.class_is_a(&class,"Engine.StaticMeshActor").map_err(|e| format!("inheritance of {class}: {e}"))?;
                 static_mesh_actors.insert(class.clone(),is_a);
             }
             if !decorations.contains_key(&class) {
-                let is_a = client.class_is_a(&class,"Engine.Decoration").map_err(|e| format!("herança {class}: {e}"))?;
+                let is_a = client.class_is_a(&class,"Engine.Decoration").map_err(|e| format!("inheritance of {class}: {e}"))?;
                 decorations.insert(class.clone(),is_a);
             }
             let pushable_mass = if decorations[&class] && flags[8] {
@@ -227,9 +227,9 @@ impl Resources {
                 );
                 let pre_pivot = read("PrePivot").and_then(ue2_assets::Property::vector).unwrap_or([0.0;3]);
                 Some((package.object_path(export.class),(brush,pre_pivot,own)))
-            }).ok_or_else(|| format!("propriedades de volume ausentes: {path}"))?;
+            }).ok_or_else(|| format!("volume properties missing: {path}"))?;
             let (brush,pre_pivot,(vectors,floats,bools,ints,(music_id,music_flags),veil_color)) = props_brush;
-            if client.class_is_a(&class,"Engine.MusicVolume").map_err(|e| format!("herança {class}: {e}"))? {
+            if client.class_is_a(&class,"Engine.MusicVolume").map_err(|e| format!("inheritance of {class}: {e}"))? {
                 if let Some(brush) = brush {
                     let int_defaults = client.class_int_defaults(&class,&["nMusicID"]).map_err(|e| format!("defaults {class}: {e}"))?;
                     let bool_defaults = client.class_boolean_defaults(&class,&["bForcePlayMusic","bLoopMusic"]).map_err(|e| format!("defaults {class}: {e}"))?;
@@ -242,7 +242,7 @@ impl Resources {
                 }
                 continue;
             }
-            if !client.class_is_a(&class,"Engine.PhysicsVolume").map_err(|e| format!("herança {class}: {e}"))? { continue; }
+            if !client.class_is_a(&class,"Engine.PhysicsVolume").map_err(|e| format!("inheritance of {class}: {e}"))? { continue; }
             let vector_defaults = client.class_vector_defaults(&class,&["Gravity","ZoneVelocity"]).map_err(|e| format!("defaults {class}: {e}"))?;
             let float_defaults = client.class_float_defaults(&class,&["GroundFriction","TerminalVelocity","FluidFriction"]).map_err(|e| format!("defaults {class}: {e}"))?;
             let bool_defaults = client.class_boolean_defaults
@@ -270,7 +270,7 @@ impl Resources {
         }
         let terrains = level.terrains.iter().map(|terrain| {
             let heightmap = client.catalog().heightmap_with_base(&terrain.heightmap,terrain.base_height)
-                .ok_or_else(|| format!("heightmap de colisão ausente: {}",terrain.heightmap))?;
+                .ok_or_else(|| format!("collision heightmap missing: {}",terrain.heightmap))?;
             super::terrain::Vertices::new(terrain,[heightmap.width,heightmap.height],&heightmap.samples)
         }).collect::<Result<_,_>>()?;
         let mut grid = Grid::default();
@@ -303,11 +303,11 @@ impl Resources {
         let collision = match eligible_trace_flags(false,&flags) {
             None => None,
             Some(trace_flags) => {
-                let floats = client.class_float_defaults(class,&["CollisionRadius","CollisionHeight","DrawScale","Mass"]).map_err(|e| format!("dimensões {class}: {e}"))?;
-                let vectors = client.class_vector_defaults(class,&["PrePivot","DrawScale3D"]).map_err(|e| format!("escala {class}: {e}"))?;
+                let floats = client.class_float_defaults(class,&["CollisionRadius","CollisionHeight","DrawScale","Mass"]).map_err(|e| format!("extents of {class}: {e}"))?;
+                let vectors = client.class_vector_defaults(class,&["PrePivot","DrawScale3D"]).map_err(|e| format!("scale of {class}: {e}"))?;
                 let float = |name: &str| floats.get(name).copied();
-                let static_mesh_actor = client.class_is_a(class,"Engine.StaticMeshActor").map_err(|e| format!("herança {class}: {e}"))?;
-                let decoration = client.class_is_a(class,"Engine.Decoration").map_err(|e| format!("herança {class}: {e}"))?;
+                let static_mesh_actor = client.class_is_a(class,"Engine.StaticMeshActor").map_err(|e| format!("inheritance of {class}: {e}"))?;
+                let decoration = client.class_is_a(class,"Engine.Decoration").map_err(|e| format!("inheritance of {class}: {e}"))?;
                 Some(ClassCollision {
                     trace_flags,
                     cylinder: flags[3].then(|| (float("CollisionRadius").unwrap_or(0.0),float("CollisionHeight").unwrap_or(0.0))),
@@ -362,7 +362,7 @@ impl Resources {
             self.bounds.insert(path.to_owned(),bounds.clone());
             return Ok(bounds);
         }
-        let (mut bounds,model) = client.catalog().static_mesh_collision_bounds(path).ok_or_else(|| format!("limites de colisão ausentes: {path}"))?;
+        let (mut bounds,model) = client.catalog().static_mesh_collision_bounds(path).ok_or_else(|| format!("collision bounds missing: {path}"))?;
         if let Some(path) = &model {
             let model = self.model(client,path)?;
             bounds[0] = std::array::from_fn(|axis| bounds[0][axis].min(model.bounding_box[0][axis]));
@@ -393,7 +393,7 @@ impl Resources {
             cached.used = self.clock;
             return Ok(cached.mesh.clone());
         }
-        let mesh = Arc::new(client.catalog().static_mesh_collision(path).ok_or_else(|| format!("colisão ausente: {path}"))?);
+        let mesh = Arc::new(client.catalog().static_mesh_collision(path).ok_or_else(|| format!("collision missing: {path}"))?);
         let bytes = mesh.positions.capacity()*size_of::<[f32;3]>() + mesh.triangles.capacity()*size_of::<ue2_assets::CollisionTriangle>()
             + mesh.nodes.capacity()*size_of::<ue2_assets::CollisionNode>();
         self.reserve(bytes);
@@ -412,7 +412,7 @@ impl Resources {
             return Ok(cached.model.clone());
         }
         let mut model = client.catalog().inspect_object(path,"Model",|package,file,export| ue2_level::read_model(package,file,export).ok().flatten())
-            .ok_or_else(|| format!("modelo de colisão ausente: {path}"))?;
+            .ok_or_else(|| format!("collision model missing: {path}"))?;
         model.polygons = Vec::new();
         model.zones = Vec::new();
         model.render = ue2_level::BspRender {

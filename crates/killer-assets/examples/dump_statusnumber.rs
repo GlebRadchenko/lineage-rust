@@ -15,7 +15,7 @@ fn main() {
                 let mip = raw.mips.first().unwrap();
                 println!("{name}: {}x{} format={:?} mips={}", mip.width, mip.height, raw.format, raw.mips.len());
             }
-            Err(why) => println!("{name}: ERRO {why}"),
+            Err(why) => println!("{name}: ERROR {why}"),
         }
     }
 }

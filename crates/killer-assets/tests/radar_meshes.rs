@@ -34,6 +34,6 @@ fn the_nine_radar_skeletal_meshes_load_as_flat_pieces_without_animation() {
             assert!(mesh.vertices.iter().all(|v| v.position[2] == 0.0), "{name}");
             assert!(client.catalog().texture_raw(texture).is_some(), "{texture}");
         }
-        eprintln!("{name}: {} vértices, caixa {:?}, uv {:?}, {}", mesh.vertices.len(), mesh.bounding_box, mesh.vertices.iter().map(|v| (v.position, v.uv)).collect::<Vec<_>>(), mesh.sections[0].texture());
+        eprintln!("{name}: {} vertices, box {:?}, uv {:?}, {}", mesh.vertices.len(), mesh.bounding_box, mesh.vertices.iter().map(|v| (v.position, v.uv)).collect::<Vec<_>>(), mesh.sections[0].texture());
     }
 }

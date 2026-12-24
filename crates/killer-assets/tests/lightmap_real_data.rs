@@ -31,7 +31,7 @@ fn giran_lightmap_bitmaps_follow_the_layout_the_generator_reads() {
             *sequences.entry(run).or_insert(0usize) += 1;
         }
     }
-    eprintln!("lightmaps {} com bitmaps {with_bitmaps}; superficies {}; execucoes de mesma luz {sequences:?}", render.light_maps.len(), render.surfaces.len());
+    eprintln!("lightmaps {} with bitmaps {with_bitmaps}; surfaces {}; runs of the same light {sequences:?}", render.light_maps.len(), render.surfaces.len());
 }
 
 #[test]

@@ -2821,7 +2821,7 @@ mod tests {
         for v in [10, 20, 30, 268, 555] {
             w.write_d(v);
         }
-        w.write_s("Outro");
+        w.write_s("Other");
         for v in [1, 0, 10] {
             w.write_d(v);
         }
@@ -2874,7 +2874,7 @@ mod tests {
         let (info, extras) = read_char_info(&char_info_body()).unwrap();
         assert_eq!((info.x, info.y, info.z, info.object_id), (10, 20, 30, 555));
         assert_eq!((info.vehicle_id, info.heading), (268, 49152));
-        assert_eq!((info.name.as_str(), info.race, info.sex, info.class_id), ("Outro", 1, 0, 10));
+        assert_eq!((info.name.as_str(), info.race, info.sex, info.class_id), ("Other", 1, 0, 10));
         assert_eq!(info.equipped, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         assert_eq!(extras.paperdoll_augmentations[0], 101);
         assert_eq!((info.pvp_flag, info.karma, info.m_atk_speed, info.p_atk_speed), (2, 1, 333, 444));

@@ -6,7 +6,7 @@ use ue2_assets::{find, object_properties};
 #[test]
 #[ignore]
 fn l2_game_event_of_every_actor_of_the_143_tiles() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"));
     let mut client = Client::open(&root).unwrap();
     let mut tiles = 0;
     let mut raw_actors = 0;

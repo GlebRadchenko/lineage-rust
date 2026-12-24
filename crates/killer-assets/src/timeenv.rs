@@ -295,15 +295,15 @@ mod tests {
     const FIXTURE: &str = "\
 [StaticMeshAmbient]
 NUM=25
-;noite
+;night
 COLOR9=(T=8,R=67,G=71,B=88)
 COLOR10=(T=9,R=120,G=120,B=120)
-;centro
+;center
 COLOR11=(T=10,R=120,G=120,B=120)
 
 [HSVActorLight]
 NUM=25
-;noite
+;night
 Light1=( T=0, Hue=138, Sat=182, Bri=0 )
 Light2=( T=1, Hue=138, Sat=182, Bri=120 )
 Light3=( T=2, Hue=138, Sat=100, Bri=120 )
@@ -318,17 +318,17 @@ Light12=( T=11, Hue=1, Sat=255, Bri=180 )
     #[test]
     fn parser_reads_colors_and_lights_from_real_sections() {
         let env = TimeEnv::parse(FIXTURE);
-        let colors = env.sections.get("STATICMESHAMBIENT").expect("seção STATICMESHAMBIENT");
+        let colors = env.sections.get("STATICMESHAMBIENT").expect("section STATICMESHAMBIENT");
         assert_eq!(colors.len(), 3);
         assert_eq!(colors[0].t, 8.0);
         assert_eq!(colors[0].values, [67.0, 71.0, 88.0]);
         assert_eq!(colors[1].t, 9.0);
         assert_eq!(colors[1].values, [120.0, 120.0, 120.0]);
-        let lights = env.sections.get("HSVACTORLIGHT").expect("seção HSVACTORLIGHT");
+        let lights = env.sections.get("HSVACTORLIGHT").expect("section HSVACTORLIGHT");
         assert_eq!(lights.len(), 3);
         assert_eq!(lights[1].t, 1.0);
         assert_eq!(lights[1].values, [138.0, 182.0, 120.0]);
-        let missing_comma = env.sections.get("HSVSTATICMESHLIGHT").expect("seção HSVSTATICMESHLIGHT");
+        let missing_comma = env.sections.get("HSVSTATICMESHLIGHT").expect("section HSVSTATICMESHLIGHT");
         assert_eq!(missing_comma.len(), 3);
         assert_eq!(missing_comma[1].t, 10.0);
         assert_eq!(missing_comma[1].values, [1.0, 255.0, 180.0]);
@@ -459,7 +459,7 @@ COLOR1=(T=0,R=10,G=20,B=30)
     fn giran_timeenv0_has_twenty_five_static_mesh_ambient_entries() {
         let Some(mut client) = test_client() else { return };
         let env = TimeEnv::load(&mut client, 0).unwrap();
-        let entries = env.sections.get("STATICMESHAMBIENT").expect("seção STATICMESHAMBIENT");
+        let entries = env.sections.get("STATICMESHAMBIENT").expect("section STATICMESHAMBIENT");
         assert_eq!(entries.len(), 25);
     }
 }

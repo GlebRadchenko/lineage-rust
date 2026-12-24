@@ -122,7 +122,7 @@ pub fn load_part_lod(client: &mut Client, part: &Part, lod: usize) -> Option<Cha
         Ok(packed) => packed,
         Err(why) => {
             if !killer_platform::deferred_io::blocked() {
-                log::warn!("malha {} (slot {}, LOD {lod}): {why}", part.mesh, part.slot);
+                log::warn!("mesh {} (slot {}, LOD {lod}): {why}", part.mesh, part.slot);
             }
             return None;
         }
@@ -133,31 +133,31 @@ pub fn load_part_lod(client: &mut Client, part: &Part, lod: usize) -> Option<Cha
     }) {
         Ok(bindings) => bindings,
         Err(error) => {
-            log::warn!("malha {} (slot {}): materiais inválidos: {error:?}", part.mesh, part.slot);
+            log::warn!("mesh {} (slot {}): invalid materials: {error:?}", part.mesh, part.slot);
             return None;
         }
     };
     for (index, name) in &bindings.missing {
-        log::warn!("malha {} (slot {}): textura {index} ausente no catálogo: {name}", part.mesh, part.slot);
+        log::warn!("mesh {} (slot {}): texture {index} is not in the catalog: {name}", part.mesh, part.slot);
     }
     let mut sections = Vec::with_capacity(mesh.sections.len());
     for (index, section) in mesh.sections.iter().enumerate() {
         let path = match bindings.section(index, &mesh.section_material_slots, &mesh.material_texture_indices) {
             Ok(path) => path.map(str::to_owned),
             Err(error) => {
-                log::warn!("malha {} (slot {}) seção {index}: {error:?}", part.mesh, part.slot);
+                log::warn!("mesh {} (slot {}) section {index}: {error:?}", part.mesh, part.slot);
                 return None;
             }
         };
         let Some(path) = path.or_else(|| client.catalog().default_material_path()) else {
-            log::warn!("malha {} (slot {}) seção {index}: DefaultMaterial original indisponível", part.mesh, part.slot);
+            log::warn!("mesh {} (slot {}) section {index}: original DefaultMaterial not available", part.mesh, part.slot);
             return None;
         };
         let material = client.catalog().material(&path);
         if material.is_none()
             && let Err(why) = client.catalog().try_texture_raw(&path)
         {
-            log::warn!("malha {} (slot {}) seção {index}: textura {path}: {why}", part.mesh, part.slot);
+            log::warn!("mesh {} (slot {}) section {index}: texture {path}: {why}", part.mesh, part.slot);
         }
         let material = material.unwrap_or_else(|| texture_material(&path));
         let pass = draw_pass(&material);

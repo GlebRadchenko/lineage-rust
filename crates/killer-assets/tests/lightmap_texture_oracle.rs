@@ -56,13 +56,13 @@ fn fgethsv_equals_the_engine_function_run_in_the_emulator() {
 #[test]
 fn flightmap_get_texture_data_equals_the_engine_function_run_in_the_emulator() {
     let failures = divergences(TEXTURE);
-    assert!(failures.is_empty(), "{} divergencias; primeiras: {:#?}", failures.len(), &failures[..failures.len().min(8)]);
+    assert!(failures.is_empty(), "{} differences; first ones: {:#?}", failures.len(), &failures[..failures.len().min(8)]);
 }
 
 #[test]
 fn real_giran_lightmaps_built_by_the_app_equal_the_engine_function_run_in_the_emulator() {
     let failures = divergences(REAL);
-    assert!(failures.is_empty(), "{} divergencias; primeiras: {:#?}", failures.len(), &failures[..failures.len().min(8)]);
+    assert!(failures.is_empty(), "{} differences; first ones: {:#?}", failures.len(), &failures[..failures.len().min(8)]);
     let fixture: Value = serde_json::from_str(REAL).unwrap();
     let changed = fixture["texture"].as_array().unwrap().iter().filter(|scenario| scenario["results"][0]["dest"] != scenario["results"][1]["dest"]).count();
     assert!(changed >= 3, "{changed}");
@@ -138,7 +138,7 @@ fn divergences(text: &str) -> Vec<String> {
                     && format!("{key:#x}") == cached["key"].as_str().unwrap()
             });
             if got != want || !cache_ok {
-                failures.push(format!("cenario {number} chamada {call_number} ({}) editor={editor}: pixels_ok={} cache_ok={cache_ok}", scenario["variant"], got == want));
+                failures.push(format!("scenario {number} call {call_number} ({}) editor={editor}: pixels_ok={} cache_ok={cache_ok}", scenario["variant"], got == want));
             }
         }
     }
