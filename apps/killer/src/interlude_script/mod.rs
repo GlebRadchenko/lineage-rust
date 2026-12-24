@@ -277,13 +277,22 @@ pub struct ItemInfo {
     pub is_lock: bool,
 }
 
+/// The next `name` whatever its case that does not follow a letter or a digit (`appStrfind`, 0x10152630 of Core.dll):
+/// `ID` is not found in `MasterID`.
+fn find_name(text: &str, name: &str) -> Option<usize> {
+    let (text, name) = (text.as_bytes(), name.as_bytes());
+    text.windows(name.len())
+        .enumerate()
+        .position(|(at, found)| found.eq_ignore_ascii_case(name) && (at == 0 || !text[at - 1].is_ascii_alphanumeric()))
+}
+
 pub fn parse_value<'a>(param: &'a str, name: &str) -> Option<&'a str> {
     if name.is_empty() || param.is_empty() {
         return None;
     }
     let mut from = 0;
     loop {
-        let found = from + param[from..].find(name)?;
+        let found = from + find_name(&param[from..], name)?;
         let after = found + name.len();
         if param[after..].starts_with('=') {
             let rest = &param[after + 1..];
@@ -765,6 +774,9 @@ mod tests {
         assert_eq!(parse_string("A=1 B=xyz", "B"), Some("xyz".into()));
         assert_eq!(parse_float("X=1.5 Y=2", "X"), Some(1.5));
         assert_eq!(parse_int64("Exp=12345678901 ", "Exp"), Some(12_345_678_901));
+        assert_eq!(parse_value("MasterID=5 ID=7", "ID"), Some("7"));
+        assert_eq!(parse_value("ClanType=0Name=abc", "Name"), None);
+        assert_eq!(parse_value("name=abc", "Name"), Some("abc"));
         assert_eq!(parse_value("", "A"), None);
         assert_eq!(parse_value("A=1", ""), None);
     }
