@@ -28,7 +28,7 @@ fn original_vertex_effects_animate_and_reach_gpu() {
                 assert!(part.vertex_mesh.is_some(), "{name}");
                 assert!(!part.draws.is_empty(), "{name}");
                 assert!(part.draws.iter().all(|d| !d.indices.is_empty()), "{name}");
-                assert!(part.draws.iter().all(|d| d.material.texture_paths().iter().any(|p| !p.is_empty())), "{name}: material original descartado");
+                assert!(part.draws.iter().all(|d| d.material.texture_paths().iter().any(|p| !p.is_empty())), "{name}: the original material was dropped");
             }
         }
         let mut system = ParticleSystem::new(&actor, 1);
@@ -40,7 +40,7 @@ fn original_vertex_effects_animate_and_reach_gpu() {
                 animated |= state.particles[..state.active].iter().any(|p| p.alive() && p.vertex_frame > 0.0);
             }
         }
-        assert!(animated, "{name}: quadros não avançam");
+        assert!(animated, "{name}: the frames do not advance");
         let mut bank = TextureBank::new();
         gpu.upload(&Scene::default(), &mut BankSource { bank: &mut bank, catalog: client.catalog() });
         let empty = gpu.render(&camera, &environment).unwrap();
@@ -51,11 +51,11 @@ fn original_vertex_effects_animate_and_reach_gpu() {
         for _ in 0..8 { gpu.renderer_mut().tick_particles(1.0 / 30.0, camera.eye); }
         let second = gpu.render(&camera, &environment).unwrap();
         let changed = [&first, &second].into_iter().map(|image| image.as_chunks::<4>().0.iter().zip(empty.as_chunks::<4>().0.iter()).filter(|(a,b)| a != b).count()).max().unwrap();
-        assert!(changed > 0, "{name}: nenhum pixel de VertMesh");
-        assert_ne!(first, second, "{name}: imagem congelada");
+        assert!(changed > 0, "{name}: no pixel of the VertMesh");
+        assert_ne!(first, second, "{name}: the picture does not move");
         write_png(&output.join(format!("{name}-040.png")), 512, 512, &first).unwrap();
         write_png(&output.join(format!("{name}-067.png")), 512, 512, &second).unwrap();
-        eprintln!("{name}: {changed} pixels, animação e GPU aprovadas");
+        eprintln!("{name}: {changed} pixels, animation and GPU passed");
         count += 1;
         client.catalog().release_files();
     }

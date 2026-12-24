@@ -97,7 +97,7 @@ impl UiRenderer {
             source: wgpu::ShaderSource::Wgsl(include_str!("ui.wgsl").into()),
         });
         let screen_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ui tela"),
+            label: Some("ui screen"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
@@ -110,7 +110,7 @@ impl UiRenderer {
             }],
         });
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ui textura"),
+            label: Some("ui texture"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -200,12 +200,12 @@ impl UiRenderer {
         let sampler = Self::sampler_descriptor(crate::video::TextureFiltering { trilinear: true, mipmaps: true }, false);
         let sampler = device.create_sampler(&sampler);
         let screen_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ui tela"),
+            label: Some("ui screen"),
             contents: bytemuck::bytes_of(&ScreenUniform { size: [1.0, 1.0], snap: [1.0, 0.0] }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let screen_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ui tela"),
+            label: Some("ui screen"),
             layout: &screen_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: screen_buffer.as_entire_binding() }],
         });
@@ -248,7 +248,7 @@ impl UiRenderer {
         self.sampler = device.create_sampler(&Self::sampler_descriptor(self.filtering, self.mag_nearest));
         for (path, view) in &self.texture_views {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("ui textura"), layout: &self.texture_layout,
+                label: Some("ui texture"), layout: &self.texture_layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
@@ -291,7 +291,7 @@ impl UiRenderer {
             let view = textures.view(device, queue, source, path);
             self.texture_views.insert(path.clone(), view.clone());
             *group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("ui textura"), layout: &self.texture_layout,
+                label: Some("ui texture"), layout: &self.texture_layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
@@ -342,7 +342,7 @@ impl UiRenderer {
                     let key: Arc<str> = quad.texture.to_lowercase().into();
                     if !self.bind_groups.contains_key(&*key) {
                         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("ui textura"),
+                            label: Some("ui texture"),
                             layout: &self.texture_layout,
                             entries: &[
                                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
@@ -392,7 +392,7 @@ impl UiRenderer {
         if mesh.indices.is_empty() {return;}
         let key: Arc<str> = Arc::from("");
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fonte do mundo"), layout: &self.texture_layout,
+            label: Some("world font"), layout: &self.texture_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(texture) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
@@ -429,7 +429,7 @@ impl UiRenderer {
         self.render_part(encoder, queue, color, size, depth, 0..self.batches.len(), 1.0);
     }
 
-    #[expect(clippy::too_many_arguments, reason = "uma entrada de render para toda a interface: limites do passe, lotes e o fator de snap")]
+    #[expect(clippy::too_many_arguments, reason = "one render entry for the whole interface: pass limits, batches and the snap factor")]
     pub fn render_part(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -741,7 +741,7 @@ mod tests {
         list.draw_brighten_texture(0, 0, 64, 64, "white", killer_ui::color::Argb(0xFF008080));
         headless.renderer_mut().set_ui(&list, &mut Checker);
         let lit = pixel(&headless.render(&camera(), &env()).unwrap(), 32, 32);
-        assert_eq!(lit[0], base[0], "o vermelho de 0xFF008080 é zero: nada somado");
+        assert_eq!(lit[0], base[0], "the red of 0xFF008080 is zero: nothing added");
         assert!(lit[1] > base[1] && lit[2] > base[2], "{base:?} -> {lit:?}");
         let batches: Vec<bool> = headless.renderer_mut().ui.batches.iter().map(|b| b.additive).collect();
         assert_eq!(batches, [false, true]);

@@ -273,7 +273,7 @@ impl ParticleSystem {
         Some((&self.actor.sprites[index], &state.particles[cursor % state.active]))
     }
 
-    #[expect(clippy::too_many_arguments, reason = "SpawnParticle nativo mais a fonte de assets e o mundo")]
+    #[expect(clippy::too_many_arguments, reason = "the native SpawnParticle plus the asset source and the world")]
     pub fn spawn(&mut self, emitter: usize, slot: usize, age: f32, flags: u32, local: Option<Vec3>, asset: &EmitterAsset, world: &mut impl ParticleWorld) {
         let e = self.actor.sprites[emitter].clone();
         if self.killed || e.max_particles == 0 || e.lifetime[1] <= 0.0 || slot >= self.states[emitter].particles.len() { return; }

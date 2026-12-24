@@ -605,7 +605,7 @@ mod tests {
         let brightness = |rgba: &[u8], x: usize| rgba[(32 * 64 + x) * 4] as i32 + rgba[(32 * 64 + x) * 4 + 1] as i32 + rgba[(32 * 64 + x) * 4 + 2] as i32;
         assert!(brightness(&lit, 24) > brightness(&unlit, 24), "{} vs {}", brightness(&lit, 24), brightness(&unlit, 24));
         assert_eq!(level_only.len(), lit.len());
-        assert!(brightness(&level_only, 24) > brightness(&unlit, 24), "MaxLights corta as do nível em 4, as do pawn ocupam o resto até 8");
+        assert!(brightness(&level_only, 24) > brightness(&unlit, 24), "MaxLights cuts the level's lights at 4, those of the pawn take the rest up to 8");
     }
 
     #[test]

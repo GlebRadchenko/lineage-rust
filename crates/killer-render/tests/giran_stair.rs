@@ -22,7 +22,7 @@ fn giran_plaza_stair_is_solid_from_a_low_camera() {
     let options = ClientOptions::load(&mut client).unwrap();
     let scene = build_scene_with(&mut client, &loaded.level, &options, Neighbours::default());
     let mirrored = loaded.level.actors.iter().filter(|a| a.static_mesh.is_some() && a.scale.iter().product::<f32>() < 0.0).count();
-    eprintln!("{mirrored} actors espelhados (DrawScale3D com sinal negativo) em 22_22");
+    eprintln!("{mirrored} mirrored actors (negative DrawScale3D) in 22_22");
     let timeenv = TimeEnv::load(&mut client, 0).unwrap();
     let mut bank = TextureBank::new();
     for draw in &scene.draws {

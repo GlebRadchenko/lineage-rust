@@ -75,7 +75,7 @@ impl Present {
             Some(frame) if frame.size == size => frame.view.clone(),
             _ => {
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("quadro"),
+                    label: Some("frame"),
                     size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
                     mip_level_count: 1,
                     sample_count: 1,

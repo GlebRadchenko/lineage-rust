@@ -55,8 +55,8 @@ fn giran_regenerated_day_slices_track_the_baked_dxt1_slices() {
             count += 1;
         }
         let mean = sum.map(|total| total as f64 / count as f64);
-        eprintln!("fatia {slice}: texels {count} erro medio {mean:?}");
-        assert!(mean.iter().all(|error| *error < 6.0), "fatia {slice}: {mean:?}");
+        eprintln!("slice {slice}: texels {count} mean error {mean:?}");
+        assert!(mean.iter().all(|error| *error < 6.0), "slice {slice}: {mean:?}");
     }
 }
 
@@ -75,7 +75,7 @@ fn giran_light_actor_removed_from_a_sun_zone_lightmap_changes_the_regenerated_sl
     let mut other = Regeneration::new(level, &env, &sun_fn);
     let after = other.atlas(0, 4, 8, &|name| name == removed);
     let changed = before.iter().zip(&after).filter(|(a, b)| a != b).count();
-    eprintln!("{removed}: {changed} texels mudaram");
+    eprintln!("{removed}: {changed} texels changed");
     assert!(changed > 0);
     let group = other.group(0, &|name| name == removed).unwrap();
     assert_eq!((group.width, group.height, group.slices.len()), (512, 512, 8));

@@ -62,7 +62,7 @@ fn check_visible_1066de80_matches_native_c4_for_viewers_and_boundaries() {
         );
         assert_eq!(actual, expected.as_bool().unwrap(), "{case}");
     }
-    eprintln!("{} casos contra AShadowProjector::execCheckVisible", cases.len());
+    eprintln!("{} cases against AShadowProjector::execCheckVisible", cases.len());
 }
 
 fn oracle(cases: &[Value]) -> Vec<Value> {
@@ -122,7 +122,7 @@ fn filter_projector_106159d0_matches_native_owner_detail_and_wireframe_branches(
             );
         assert_eq!(actual, expected.as_bool().unwrap(), "{case}");
     }
-    eprintln!("{} casos contra FLevelSceneNode::FilterProjector", cases.len());
+    eprintln!("{} cases against FLevelSceneNode::FilterProjector", cases.len());
 }
 
 #[test]
@@ -212,5 +212,5 @@ fn update_light_106665d0_matches_native_c4_modes_sun_and_distance() {
             assert!((state.direction[i] - native).abs() < 2e-7, "{case}: {state:?} != {expected}");
         }
     }
-    eprintln!("{} casos contra AShadowProjector::execUpdateLightInfo", cases.len());
+    eprintln!("{} cases against AShadowProjector::execUpdateLightInfo", cases.len());
 }

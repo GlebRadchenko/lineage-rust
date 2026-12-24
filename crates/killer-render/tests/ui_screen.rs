@@ -85,7 +85,7 @@ fn render_list(client: &mut Client, headless: &mut Headless, list: &DrawList) ->
         Camera { eye: vec3(0.0, -300.0, 0.0), target: vec3(0.0, 0.0, 0.0), fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
     let rgba = headless.render(&camera, &Environment::default()).unwrap();
     let missing: Vec<&str> = bank.missing().collect();
-    assert!(missing.is_empty(), "texturas ausentes no cliente: {missing:?}");
+    assert!(missing.is_empty(), "textures missing in the client: {missing:?}");
     rgba
 }
 
@@ -106,14 +106,14 @@ fn every_skillgrp_icon_exists_in_the_client_textures() {
     let Some(mut client) = client() else { return };
     let skills = skillgrp::read(&client.read_system_file("skillgrp.dat").unwrap()).unwrap();
     let icons: BTreeSet<String> = skills.iter().map(|s| s.icon.to_lowercase()).collect();
-    assert!(icons.len() > 900, "{} ícones distintos", icons.len());
+    assert!(icons.len() > 900, "{} different icons", icons.len());
     let missing: Vec<&String> = icons.iter().filter(|icon| client.catalog().texture_raw(icon).is_none()).collect();
     let player_icons: BTreeSet<&str> =
         skills.iter().filter(|s| s.id < FIRST_NPC_SKILL).map(|s| s.icon.as_str()).collect();
     let missing_player: Vec<&&str> =
         player_icons.iter().filter(|icon| missing.iter().any(|m| m.eq_ignore_ascii_case(icon))).collect();
-    assert!(missing_player.is_empty(), "ícones de skills de jogador sem textura: {missing_player:?}");
-    assert_eq!(missing.len(), MISSING_NPC_SKILL_ICONS, "ícones do skillgrp sem textura: {missing:?}");
+    assert!(missing_player.is_empty(), "player skill icons without a texture: {missing_player:?}");
+    assert_eq!(missing.len(), MISSING_NPC_SKILL_ICONS, "skillgrp icons without a texture: {missing:?}");
 }
 
 #[test]
@@ -151,11 +151,11 @@ fn captures_the_abnormal_window_with_the_client_textures() {
 
     let at = |dx: i32, dy: i32| pixel_in(&rgba, width, (x + dx) as u32, (y + dy) as u32);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
-    assert_ne!(at(6, 13), CLEAR_RGBA, "pegador");
-    assert_ne!(at(ICONS_X + CELL / 2, CELL / 2), CLEAR_RGBA, "ícone do primeiro buff");
-    assert_ne!(at(ICONS_X + CELL + CELL / 2, CELL / 2), CLEAR_RGBA, "segundo buff");
-    assert_ne!(at(ICONS_X + CELL / 2, ROW_STEP + CELL / 2), CLEAR_RGBA, "buff curto na segunda linha");
-    assert_eq!(at(ICONS_X + 5 * CELL + 3, CELL / 2), CLEAR_RGBA, "nada depois do quarto buff");
+    assert_ne!(at(6, 13), CLEAR_RGBA, "grip");
+    assert_ne!(at(ICONS_X + CELL / 2, CELL / 2), CLEAR_RGBA, "icon of the first buff");
+    assert_ne!(at(ICONS_X + CELL + CELL / 2, CELL / 2), CLEAR_RGBA, "second buff");
+    assert_ne!(at(ICONS_X + CELL / 2, ROW_STEP + CELL / 2), CLEAR_RGBA, "short buff in the second row");
+    assert_eq!(at(ICONS_X + 5 * CELL + 3, CELL / 2), CLEAR_RGBA, "nothing after the fourth buff");
 }
 
 #[test]
@@ -189,10 +189,10 @@ fn captures_the_menu_window_with_the_client_textures() {
 
     let at = |dx: i32, dy: i32| pixel_in(&rgba, width, (x + dx) as u32, (y + dy) as u32);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
-    assert_ne!(at(6, 23), CLEAR_RGBA, "pegador");
-    assert_ne!(at(MENU_SIZE.0 - 8, 23), CLEAR_RGBA, "fatia direita do corpo");
+    assert_ne!(at(6, 23), CLEAR_RGBA, "grip");
+    assert_ne!(at(MENU_SIZE.0 - 8, 23), CLEAR_RGBA, "right slice of the body");
     for bx in BUTTON_XS {
-        assert_ne!(at(bx + 17, BUTTON_Y + 17), CLEAR_RGBA, "botão em {bx}");
+        assert_ne!(at(bx + 17, BUTTON_Y + 17), CLEAR_RGBA, "button at {bx}");
     }
     assert_eq!(pixel_in(&rgba, width, (x + MENU_SIZE.0 + 4) as u32, (y + 23) as u32), CLEAR_RGBA);
 }
@@ -215,14 +215,14 @@ fn captures_the_dialog_box_with_the_client_textures() {
 
     let at = |dx: i32, dy: i32| pixel_in(&rgba, width, (x + dx) as u32, (y + dy) as u32);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
-    assert_ne!(at(DIALOG_SIZE.0 / 2, 5), CLEAR_RGBA, "fundo system_back");
+    assert_ne!(at(DIALOG_SIZE.0 / 2, 5), CLEAR_RGBA, "system_back background");
     assert_ne!(at(23, 27), CLEAR_RGBA, "warningicon");
-    assert_ne!(at(FIRST_BUTTON_X + 10, DIALOG_BUTTON_Y + 11), CLEAR_RGBA, "botão Yes");
-    assert_ne!(at(TIMER_RECT.x + 20, TIMER_RECT.y + 3), CLEAR_RGBA, "barra de tempo");
+    assert_ne!(at(FIRST_BUTTON_X + 10, DIALOG_BUTTON_Y + 11), CLEAR_RGBA, "Yes button");
+    assert_ne!(at(TIMER_RECT.x + 20, TIMER_RECT.y + 3), CLEAR_RGBA, "time bar");
     let text = (0..font.measure("Do you") as i32)
         .flat_map(|dx| (0..font.line_height as i32).map(move |dy| (dx, dy)))
         .map(|(dx, dy)| at(41 + dx, 16 + dy));
-    assert!(text.clone().any(|p| p[0] > 150), "texto ilegível");
+    assert!(text.clone().any(|p| p[0] > 150), "the text is not readable");
 }
 
 #[test]
@@ -256,10 +256,10 @@ fn captures_the_pet_and_summon_windows_with_the_client_textures() {
     let at = |dx: i32, dy: i32| pixel_in(&rgba, width, (x + dx) as u32, (y + dy) as u32);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
     assert_ne!(at(PET_BUTTON_RECT.x + 5, PET_BUTTON_RECT.y + 6), CLEAR_RGBA, "pet_button");
-    assert_ne!(at(PET_BAR_X + 10, PET_HP_BAR_Y + 2), CLEAR_RGBA, "barra de HP");
-    assert_ne!(at(PET_BAR_X + 10, THIRD_BAR_Y + 2), CLEAR_RGBA, "barra de fome");
-    assert_ne!(at(PET_STATUS_SIZE.0 + 8, 12), CLEAR_RGBA, "ícone de buff à direita");
-    assert_ne!(at(PET_BAR_X + 10, PET_STATUS_SIZE.1 + 10 + THIRD_BAR_Y + 2), CLEAR_RGBA, "barra de tempo do summon");
+    assert_ne!(at(PET_BAR_X + 10, PET_HP_BAR_Y + 2), CLEAR_RGBA, "HP bar");
+    assert_ne!(at(PET_BAR_X + 10, THIRD_BAR_Y + 2), CLEAR_RGBA, "hunger bar");
+    assert_ne!(at(PET_STATUS_SIZE.0 + 8, 12), CLEAR_RGBA, "buff icon on the right");
+    assert_ne!(at(PET_BAR_X + 10, PET_STATUS_SIZE.1 + 10 + THIRD_BAR_Y + 2), CLEAR_RGBA, "time bar of the summon");
 }
 
 #[test]
@@ -278,9 +278,9 @@ fn captures_the_restart_menu_with_the_client_textures() {
 
     let at = |dx: i32, dy: i32| pixel_in(&rgba, width, (x + dx) as u32, (y + dy) as u32);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
-    assert_ne!(at(RESTART_BACK_SIZE.0 - 5, RESTART_BACK_SIZE.1 - 5), CLEAR_RGBA, "fundo system2_back");
-    assert_ne!(at(RESTART_BUTTON_X + 5, FIRST_BUTTON_Y + 11), CLEAR_RGBA, "botão To Village");
-    assert_ne!(at(RESTART_BUTTON_X + 5, FIRST_BUTTON_Y + 24 * 4 + 11), CLEAR_RGBA, "botão Fixed");
+    assert_ne!(at(RESTART_BACK_SIZE.0 - 5, RESTART_BACK_SIZE.1 - 5), CLEAR_RGBA, "system2_back background");
+    assert_ne!(at(RESTART_BUTTON_X + 5, FIRST_BUTTON_Y + 11), CLEAR_RGBA, "To Village button");
+    assert_ne!(at(RESTART_BUTTON_X + 5, FIRST_BUTTON_Y + 24 * 4 + 11), CLEAR_RGBA, "Fixed button");
 }
 
 #[test]
@@ -313,11 +313,11 @@ fn captures_the_system_message_panel_with_the_client_textures() {
 
     let at = |dx: i32, dy: i32| pixel_in(&rgba, width, (x + dx) as u32, (y + dy) as u32);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
-    assert_ne!(at(SYSTEM_MSG_SIZE.0 / 2, SYSTEM_MSG_SIZE.1 - 3), CLEAR_RGBA, "fundo chatting_system");
+    assert_ne!(at(SYSTEM_MSG_SIZE.0 / 2, SYSTEM_MSG_SIZE.1 - 3), CLEAR_RGBA, "chatting_system background");
     let text = (0..font.measure("Welcome") as i32)
         .flat_map(|dx| (0..font.line_height as i32).map(move |dy| (dx, dy)))
         .map(|(dx, dy)| at(SYSMSG_TEXT_X + dx, SYSMSG_TEXT_Y + dy));
-    assert!(text.clone().any(|p| p[0] > 120), "primeira linha ilegível");
+    assert!(text.clone().any(|p| p[0] > 120), "the first line is not readable");
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn captures_the_zone_title_with_the_client_textures() {
     let text = (0..text_w)
         .flat_map(|dx| (0..font.line_height as i32).map(move |dy| (dx, dy)))
         .map(|(dx, dy)| at(100 - text_w / 2 + dx, dy));
-    assert!(text.clone().any(|p| p[0] > 200 && p[2] > 180), "título ilegível");
+    assert!(text.clone().any(|p| p[0] > 200 && p[2] > 180), "the title is not readable");
 }
 
 #[test]
@@ -382,10 +382,10 @@ fn captures_the_party_window_with_the_client_textures() {
 
     let at = |dx: i32, dy: i32| pixel_in(&rgba, width, (x + dx) as u32, (y + dy) as u32);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
-    assert_ne!(at(6, 60), CLEAR_RGBA, "pegador");
-    assert_ne!(at(12 + PARTY_BAR_X + 10, PARTY_HP_BAR_Y + 2), CLEAR_RGBA, "barra de HP do líder");
-    assert_ne!(at(12 + PARTY_BAR_X + 10, 2 * CELL_STEP + PARTY_HP_BAR_Y + 2), CLEAR_RGBA, "barra de HP do terceiro");
-    assert_ne!(at(12 + 161 + 8, 12), CLEAR_RGBA, "buff à direita da célula");
+    assert_ne!(at(6, 60), CLEAR_RGBA, "grip");
+    assert_ne!(at(12 + PARTY_BAR_X + 10, PARTY_HP_BAR_Y + 2), CLEAR_RGBA, "HP bar of the leader");
+    assert_ne!(at(12 + PARTY_BAR_X + 10, 2 * CELL_STEP + PARTY_HP_BAR_Y + 2), CLEAR_RGBA, "HP bar of the third member");
+    assert_ne!(at(12 + 161 + 8, 12), CLEAR_RGBA, "buff to the right of the cell");
 }
 
 #[test]
@@ -426,8 +426,8 @@ fn captures_the_setup_gauges_with_the_client_textures() {
     paint_gauges(&mut list, 70, 76, 8, &gauges);
     let rgba = render_list(&mut client, &mut headless, &list);
     save("ui-gauge.png", GAUGE_CANVAS, &rgba);
-    assert_ne!(pixel_in(&rgba, width, 30, 76 - 44 + 3), CLEAR_RGBA, "primeira barra");
-    assert_ne!(pixel_in(&rgba, width, 30, 76 - 44 - 3 * 8 + 3), CLEAR_RGBA, "quarta barra");
+    assert_ne!(pixel_in(&rgba, width, 30, 76 - 44 + 3), CLEAR_RGBA, "first bar");
+    assert_ne!(pixel_in(&rgba, width, 30, 76 - 44 - 3 * 8 + 3), CLEAR_RGBA, "fourth bar");
 }
 
 #[test]
@@ -451,8 +451,8 @@ fn captures_the_login_screen_with_the_logos_from_localization() {
     let rgba = render_list(&mut client, &mut headless, &list);
     save("lobby-login-logos.png", canvas, &rgba);
     let lit = |x0: u32, x1: u32, y0: u32, y1: u32| (y0..y1).any(|y| (x0..x1).any(|x| pixel_in(&rgba, canvas.0, x, y)[0] > 200));
-    assert!(lit(0, 232, 0, 120), "logo pequeno");
-    assert!(lit(384, 640, 40, 290), "logo grande");
+    assert!(lit(0, 232, 0, 120), "small logo");
+    assert!(lit(384, 640, 40, 290), "large logo");
 }
 
 #[test]
@@ -481,10 +481,10 @@ fn captures_the_skill_window_with_the_cool_time_frames_and_the_end_flash() {
     use killer_ui::skills::{SkillView, SkillsView};
     let Some(mut client) = client() else { return };
     for index in 0..ROTATION_FRAMES {
-        assert!(client.catalog().texture_raw(&format!("{ROTATION_PREFIX}{index}")).is_some(), "quadro {index}");
+        assert!(client.catalog().texture_raw(&format!("{ROTATION_PREFIX}{index}")).is_some(), "frame {index}");
     }
     for index in 1..=END_FRAMES {
-        assert!(client.catalog().texture_raw(&format!("{END_PREFIX}{index}")).is_some(), "fim {index}");
+        assert!(client.catalog().texture_raw(&format!("{END_PREFIX}{index}")).is_some(), "end {index}");
     }
     let canvas = (256u32 * 2 + 20, 345u32);
     let Ok(mut headless) = Headless::new(canvas.0, canvas.1) else { return };

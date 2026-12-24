@@ -12,7 +12,7 @@ use std::path::PathBuf;
 #[test]
 #[ignore]
 fn original_movers_render_closed_and_open_in_three_tiles() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("cliente"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("client"));
     let mut client = Client::open(&root).unwrap();
     let options = ClientOptions::load(&mut client).unwrap();
     let time = TimeEnv::load(&mut client, 0).unwrap();
@@ -59,7 +59,7 @@ fn original_movers_render_closed_and_open_in_three_tiles() {
         headless.renderer_mut().set_view_target(Some(center));
         let env = Environment::from_time(&time, 12.0);
         let before = headless.render(&camera, &env).unwrap();
-        write_png(&output.join(format!("task10-{tile}-fechado.png")), 960, 540, &before).unwrap();
+        write_png(&output.join(format!("task10-{tile}-closed.png")), 960, 540, &before).unwrap();
         if let Some(id) = actor.mover.as_ref().and_then(|m| m.server_id) {
             headless.renderer_mut().door_info(100, id);
             headless.renderer_mut().door_status(100, false, 0, false);
@@ -68,8 +68,8 @@ fn original_movers_render_closed_and_open_in_three_tiles() {
         }
         headless.renderer_mut().tick_movers(1.0);
         let after = headless.render(&camera, &env).unwrap();
-        assert!(before != after, "{tile}: movimento precisa aparecer na GPU");
-        write_png(&output.join(format!("task10-{tile}-movimento.png")), 960, 540, &after).unwrap();
+        assert!(before != after, "{tile}: the movement must show on the GPU");
+        write_png(&output.join(format!("task10-{tile}-moving.png")), 960, 540, &after).unwrap();
         assert_eq!(headless.renderer_mut().moving_actors().count(), scene.moving.len());
         client.catalog().release_files();
     }

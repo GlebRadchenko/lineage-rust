@@ -59,7 +59,7 @@ fn render(client: &mut Client, headless: &mut Headless, list: &DrawList, name: &
     let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
     headless.renderer_mut().set_ui(list, &mut source);
     let missing: Vec<&str> = bank.missing().collect();
-    assert!(missing.is_empty(), "texturas ausentes em {name}: {missing:?}");
+    assert!(missing.is_empty(), "missing textures in {name}: {missing:?}");
     let camera = Camera { eye: vec3(0.0, -300.0, 0.0), target: vec3(0.0, 0.0, 0.0), fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
     let rgba = headless.render(&camera, &Environment::default()).unwrap();
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders").join(name);
@@ -101,7 +101,7 @@ fn captures_the_inventory_with_real_icons() {
     let font = small_font(&mut client);
     let strings = sysstrings(&mut client);
     let view = inventory_view(&mut client, &strings);
-    assert!(view.items.iter().all(|i| !i.icons.is_empty() && !i.icons[0].is_empty()), "item sem ícone no *grp.dat");
+    assert!(view.items.iter().all(|i| !i.icons.is_empty() && !i.icons[0].is_empty()), "item without an icon in *grp.dat");
     let mut list = DrawList::default();
     view.paint(&mut list, MARGIN, MARGIN, &font, 1.0);
     let rgba = render(&mut client, &mut headless, &list, "ui-inventory.png", width, height);
@@ -110,9 +110,9 @@ fn captures_the_inventory_with_real_icons() {
     let (sx, sy) = paperdoll_slot_pos(5);
     let sword = pixel_in(&rgba, width, MARGIN + PAPERDOLL_RECT.x + sx + 16, MARGIN + PAPERDOLL_RECT.y + sy + 16);
     let empty = pixel_in(&rgba, width, MARGIN + PAPERDOLL_RECT.x + 130 + 16, MARGIN + PAPERDOLL_RECT.y + 7 + 16);
-    assert_ne!(sword, empty, "ícone da espada igual ao slot vazio");
+    assert_ne!(sword, empty, "the sword icon looks like an empty slot");
     let coin = pixel_in(&rgba, width, MARGIN + GRID_RECT.x + 1 + 16, MARGIN + GRID_RECT.y + 1 + 16);
-    assert_ne!(coin, pixel_in(&rgba, width, MARGIN + GRID_RECT.x + 1 + 16 + 37 * 3, MARGIN + GRID_RECT.y + 1 + 16), "ícone da adena");
+    assert_ne!(coin, pixel_in(&rgba, width, MARGIN + GRID_RECT.x + 1 + 16 + 37 * 3, MARGIN + GRID_RECT.y + 1 + 16), "adena icon");
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn captures_the_main_window_with_the_skill_list() {
             ..Default::default()
         })
         .collect();
-    assert!(skills.skills.iter().all(|s| !s.icon.is_empty()), "skill sem ícone no skillgrp.dat");
+    assert!(skills.skills.iter().all(|s| !s.icon.is_empty()), "skill without an icon in skillgrp.dat");
     skills.skills[1].cool = Some(killer_ui::cooltime::CoolFrame::Running(180));
     skills.selected = Some(3);
     let mut list = DrawList::default();
@@ -152,12 +152,12 @@ fn captures_the_main_window_with_the_skill_list() {
     let rgba_main = render(&mut client, &mut headless, &list, "ui-mainwnd.png", width, height);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
     let tab = tab_rect(MainTab::Skills);
-    assert_ne!(pixel_in(&rgba, width, MARGIN + tab.x + tab.w / 2, MARGIN + tab.y + tab.h / 2), CLEAR_RGBA, "aba de skills");
+    assert_ne!(pixel_in(&rgba, width, MARGIN + tab.x + tab.w / 2, MARGIN + tab.y + tab.h / 2), CLEAR_RGBA, "skills tab");
     let icon = pixel_in(&rgba, width, MARGIN + PAGE_RECT.x + LIST_RECT.x + 1 + 16, MARGIN + PAGE_RECT.y + LIST_RECT.y + 1 + 16);
     let blank = pixel_in(&rgba, width, MARGIN + PAGE_RECT.x + LIST_RECT.x + 1 + 16 + 37 * 5, MARGIN + PAGE_RECT.y + LIST_RECT.y + 1 + 16);
-    assert_ne!(icon, blank, "ícone da skill igual ao fundo");
+    assert_ne!(icon, blank, "the skill icon looks like its background");
     assert_ne!(pixel_in(&rgba_main, width, MARGIN + w / 2, MARGIN + 40), CLEAR_RGBA, "MainWndTabBack");
-    assert_eq!(pixel_in(&rgba_main, width, MARGIN + w / 2, MARGIN + 200), CLEAR_RGBA, "a página vazia do NCMainWnd não tem fundo próprio");
+    assert_eq!(pixel_in(&rgba_main, width, MARGIN + w / 2, MARGIN + 200), CLEAR_RGBA, "the empty page of NCMainWnd has no background of its own");
 }
 
 #[test]
@@ -207,10 +207,10 @@ fn captures_the_detail_status_page() {
     let rgba = render(&mut client, &mut headless, &list, "ui-status-detail.png", width, height);
     let filled = pixel_in(&rgba, width, MARGIN + PAGE_RECT.x + HP_BAR.0 + 10, MARGIN + PAGE_RECT.y + HP_BAR.1 + 1);
     let empty = pixel_in(&rgba, width, MARGIN + PAGE_RECT.x + HP_BAR.0 + 80, MARGIN + PAGE_RECT.y + HP_BAR.1 + 1);
-    assert!(filled[0] > empty[0], "barra de HP não é mais vermelha que o fundo");
+    assert!(filled[0] > empty[0], "the HP bar is not redder than its background");
     let label = (0..font.measure(&strings[&94]) as i32)
         .flat_map(|dx| (0..font.line_height as i32).map(move |dy| (dx, dy)))
         .map(|(dx, dy)| pixel_in(&rgba, width, MARGIN + PAGE_RECT.x + LEFT_LABEL_X + dx, MARGIN + PAGE_RECT.y + 132 + dy));
-    assert!(label.clone().any(|p| p[0] > 120), "rótulo P. Atk. ilegível");
+    assert!(label.clone().any(|p| p[0] > 120), "the P. Atk. label is not readable");
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
 }

@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, path::PathBuf};
 #[test]
 #[ignore]
 fn all_143_tiles_resolve_particle_meshes_textures_and_simulate() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"));
     let mut client = Client::open(&root).unwrap();
     let options = ClientOptions::load(&mut client).unwrap();
     let mut textures = BTreeSet::new();
@@ -32,7 +32,7 @@ fn all_143_tiles_resolve_particle_meshes_textures_and_simulate() {
                     for draw in &part.draws {
                         for path in draw.material.texture_paths() {
                             if !path.is_empty() && textures.insert(path.to_owned()) && client.catalog().texture_raw(path).is_none() {
-                                assert_eq!(client.catalog().object_class(path).as_deref(), Some("WetTexture"), "asset não resolvido: {path}");
+                                assert_eq!(client.catalog().object_class(path).as_deref(), Some("WetTexture"), "unresolved asset: {path}");
                                 missing.insert(path.to_owned());
                             }
                         }
@@ -55,5 +55,5 @@ fn all_143_tiles_resolve_particle_meshes_textures_and_simulate() {
     eprintln!("tiles={tiles}, drawable_parts={parts}, no_texture={no_texture}, textures={}, alive_at_5s={alive}, missing={missing:?}", textures.len());
     assert_eq!(tiles, 143);
     assert_eq!(parts + no_texture, 5588 + 411 + 70);
-    assert!(missing.is_empty(), "texturas sem resolução: {missing:?}");
+    assert!(missing.is_empty(), "unresolved textures: {missing:?}");
 }

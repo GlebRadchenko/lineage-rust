@@ -51,7 +51,7 @@ fn hall_pennants_stay_lit_with_characters_in_the_frame() {
     let alone = headless.render(&camera, &env).unwrap();
     let tips = [(57usize, 4usize), (247, 4), (873, 4), (1047, 4), (1220, 4)];
     for (x, y) in tips {
-        assert!(brightness(&alone, x, y) > 60, "sem personagens: ({x},{y}) = {}", brightness(&alone, x, y));
+        assert!(brightness(&alone, x, y) > 60, "without characters: ({x},{y}) = {}", brightness(&alone, x, y));
     }
     let part = &fallback_npc_appearance().parts[0];
     let mesh = load_part(&mut client, part).unwrap();
@@ -68,7 +68,7 @@ fn hall_pennants_stay_lit_with_characters_in_the_frame() {
     headless.renderer_mut().set_instances(&[instance]);
     let with = headless.render(&camera, &env).unwrap();
     for (x, y) in tips {
-        assert!(brightness(&with, x, y) > 60, "com personagem: ({x},{y}) = {}", brightness(&with, x, y));
+        assert!(brightness(&with, x, y) > 60, "with a character: ({x},{y}) = {}", brightness(&with, x, y));
     }
     let mut list = DrawList::default();
     list.quads.push(Quad {
@@ -88,6 +88,6 @@ fn hall_pennants_stay_lit_with_characters_in_the_frame() {
     headless.renderer_mut().set_ui(&list, &mut source);
     let with_ui = headless.render(&camera, &env).unwrap();
     for (x, y) in tips {
-        assert!(brightness(&with_ui, x, y) > 60, "com interface: ({x},{y}) = {}", brightness(&with_ui, x, y));
+        assert!(brightness(&with_ui, x, y) > 60, "with the interface: ({x},{y}) = {}", brightness(&with_ui, x, y));
     }
 }

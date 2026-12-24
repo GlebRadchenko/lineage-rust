@@ -42,12 +42,12 @@ fn giran_terrain_draws_only_the_sectors_within_terrain_range_of_the_player_start
     let all_in_frustum = scene.draws.iter().filter(|draw| draw.sector.is_some_and(|s| frustum.contains_box(Vec3::from(s.min), Vec3::from(s.max)))).count();
     headless.renderer_mut().set_view_target(Some(target));
     let visible = headless.renderer_mut().visible_draw_count(&camera, 320.0 / 180.0);
-    eprintln!("{} draws de terreno, {all_in_frustum} no frustum, {visible} desenhados com o ViewTarget no PlayerStart", scene.draws.len());
+    eprintln!("{} terrain draws, {all_in_frustum} in the frustum, {visible} drawn with the ViewTarget at the PlayerStart", scene.draws.len());
     assert_eq!(visible, expected(target));
     let far = target + vec3(20000.0, 0.0, 0.0);
     headless.renderer_mut().set_view_target(Some(far));
     let culled = headless.renderer_mut().visible_draw_count(&camera, 320.0 / 180.0);
-    eprintln!("{culled} desenhados com o ViewTarget 20000 u a leste");
+    eprintln!("{culled} drawn with the ViewTarget 20000 u to the east");
     assert_eq!(culled, expected(far));
     assert!(culled < all_in_frustum, "{culled} vs {all_in_frustum}");
 }

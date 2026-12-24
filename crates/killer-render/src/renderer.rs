@@ -332,9 +332,9 @@ impl ShadowTargets {
         let size = wgpu::Extent3d { width: SHADOW_ATLAS_COLUMNS * crate::shadow::SHADOW_SIZE, height: Self::rows() * crate::shadow::SHADOW_SIZE, depth_or_array_layers: 1 };
         let texture = |label, format, usage| device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[] });
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let color = texture("sombras dos pawns", crate::pipeline::COLOR_FORMAT, sampled);
-        let depth = texture("profundidade das sombras dos pawns", crate::pipeline::DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
-        let blurred = texture("sombras dos pawns desfocadas", crate::pipeline::COLOR_FORMAT, sampled);
+        let color = texture("pawn shadows", crate::pipeline::COLOR_FORMAT, sampled);
+        let depth = texture("depth of the pawn shadows", crate::pipeline::DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let blurred = texture("blurred pawn shadows", crate::pipeline::COLOR_FORMAT, sampled);
         let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
         let blur_group = blur.group(device, &color_view);
         Self {
@@ -399,7 +399,7 @@ struct MaterialSlots {
 
 impl MaterialSlots {
     fn new(device: &wgpu::Device, slots: u64) -> Self {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("materiais"), size: MATERIAL_STRIDE * slots, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("materials"), size: MATERIAL_STRIDE * slots, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         Self { buffer, users: Vec::new(), free: Vec::new() }
     }
 
@@ -440,7 +440,7 @@ impl MaterialSlots {
 
     fn grow(&mut self, device: &wgpu::Device, wanted: u32) {
         let slots = u64::from((self.capacity() + wanted).next_power_of_two());
-        self.buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("materiais"), size: MATERIAL_STRIDE * slots, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        self.buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("materials"), size: MATERIAL_STRIDE * slots, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     }
 
     fn write(&self, queue: &wgpu::Queue, slot: u32, material: &MaterialGpu) {
@@ -584,7 +584,7 @@ impl Renderer {
         let texture_filtering = crate::video::TextureFiltering { trilinear: true, mipmaps: true };
         let samplers = stage_samplers(&device, texture_filtering);
         let zone_buffer = zone_buffer(&device, &[], 0);
-        let env_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("ambiente"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let env_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("environment"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let stride = size_of::<ObjectUniform>() as u64;
         let object_buffers = object_buffers(&device, &pipelines.object_layout, stride, OBJECT_SLOTS, PALETTE_MATRICES);
         let materials = MaterialSlots::new(&device, MATERIAL_SLOTS);
@@ -1461,11 +1461,10 @@ impl Renderer {
         }
     }
 
-    /// O espaço em que a interface é desenhada. O original não tem fator de escala: ele desenha a
-    /// interface em pixels fixos na resolução escolhida. Numa tela com fator 2 o quadro tem o dobro
-    /// dos pixels, então a interface é montada no espaço do cliente e a GPU a amplia até o quadro —
-    /// mesmo tamanho de tela do original, com o mundo em 3D na resolução cheia. `None` = igual ao
-    /// quadro.
+    /// The space in which the interface is drawn. The original has no scale factor: it draws the interface in fixed
+    /// pixels at the chosen resolution. On a screen with factor 2 the frame has twice the pixels, so the interface is
+    /// laid out in the client's space and the GPU enlarges it to the frame: the size on the screen is the original's,
+    /// and the 3D world has the full resolution. `None` is the size of the frame.
     pub fn set_lines(&mut self, lines: &[crate::lines::Line]) {
         self.lines.upload(&self.device, &self.queue, lines);
     }
@@ -1586,7 +1585,7 @@ impl Renderer {
                 pass.key.instanced = true;
                 self.pipelines.prepare(&self.device, pass.key, false);
             }
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("decorações"), contents: bytemuck::cast_slice(&draw.instances), usage: wgpu::BufferUsages::VERTEX })
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("decorations"), contents: bytemuck::cast_slice(&draw.instances), usage: wgpu::BufferUsages::VERTEX })
         });
         let sum = draw.world_vertices().fold(glam::Vec3::ZERO, |acc, v| acc + glam::Vec3::from(v.position));
         let center = sum / draw.world_vertex_count().max(1) as f32;
@@ -1622,8 +1621,8 @@ impl Renderer {
 
     fn gpu_character(&mut self, mesh: &CharacterMesh, textures: &mut dyn TextureSource) -> GpuCharacter {
         let vertices: Vec<SkinnedVertex> = mesh.vertices.iter().map(SkinnedVertex::from).collect();
-        let vertices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("personagem"), contents: bytemuck::cast_slice(&vertices), usage: wgpu::BufferUsages::VERTEX });
-        let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("personagem"), contents: bytemuck::cast_slice(&mesh.indices), usage: wgpu::BufferUsages::INDEX });
+        let vertices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("character"), contents: bytemuck::cast_slice(&vertices), usage: wgpu::BufferUsages::VERTEX });
+        let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("character"), contents: bytemuck::cast_slice(&mesh.indices), usage: wgpu::BufferUsages::INDEX });
         let mut sections = Vec::with_capacity(mesh.sections.len());
         for section in valid_sections(mesh) {
             let context = DrawContext { ambient: Default::default(), kind: DrawKind::Actor, sun_affect: true, zone: 0, has_mask: false, lightmap_slices: 0, modulate_2x: true, fade: None, tint: None };
@@ -1835,9 +1834,9 @@ impl Renderer {
     fn slot_group(&self, uniform: &CameraUniform) -> wgpu::BindGroup {
         let mut slots = self.uniform_slots.borrow_mut();
         if slots.next == slots.groups.len() {
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("câmera"), size: size_of::<CameraUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("camera"), size: size_of::<CameraUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("grupo da câmera"),
+                label: Some("camera group"),
                 layout: &self.pipelines.group0_layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
@@ -1991,7 +1990,7 @@ impl Renderer {
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("silhuetas das sombras"),
+                label: Some("shadow silhouettes"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.shadow_targets.color_view, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store }, depth_slice: None })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow_targets.depth_view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }),
                 ..Default::default()
@@ -2168,7 +2167,7 @@ impl Renderer {
         let samples = if multisample.is_some() { self.sample_count } else { 1 };
         if !sky_zones.is_empty() && self.sky_depth.as_ref().is_none_or(|(at, count, _)| *at != size || *count != samples) {
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("profundidade do céu"),
+                label: Some("sky depth"),
                 size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: samples,
@@ -2180,7 +2179,7 @@ impl Renderer {
             self.sky_depth = Some((size, samples, texture.create_view(&wgpu::TextureViewDescriptor::default())));
         }
         if !sky_zones.is_empty() && !skipped("sky") && let Some((_, _, sky_depth)) = &self.sky_depth {
-            let mut pass = begin_pass(encoder, "céu", color, sky_depth, color_load);
+            let mut pass = begin_pass(encoder, "sky", color, sky_depth, color_load);
             for zone in sky_zones {
                 let sky_view = sky_camera(camera, glam::Vec3::from(self.zone(zone).sky_location));
                 let group0 = self.group0(&sky_view, aspect);
@@ -2196,7 +2195,7 @@ impl Renderer {
         let group0 = self.group0(camera, aspect);
         // Everything on top of the world goes to its pass as well: four more passes over the whole screen for a few quads
         // cost time on tiled GPUs, and the Adreno X1 has hung between the world and the first of them
-        let mut pass = begin_pass(encoder, "mundo", color, depth, color_load).forget_lifetime();
+        let mut pass = begin_pass(encoder, "world", color, depth, color_load).forget_lifetime();
         pass.set_bind_group(0, &group0, &[]);
         let frustum = camera.frustum(aspect);
         let visible = world.into_iter().filter(|draw| self.sector_visible(draw, &frustum, camera.eye));
@@ -2472,10 +2471,10 @@ fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers
 }
 
 fn object_buffers(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, stride: u64, slots: u64, matrices: u64) -> ObjectBuffers {
-    let objects = device.create_buffer(&wgpu::BufferDescriptor { label: Some("objetos"), size: stride * slots.max(1), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-    let palette = device.create_buffer(&wgpu::BufferDescriptor { label: Some("paleta"), size: 64 * matrices.max(1), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let objects = device.create_buffer(&wgpu::BufferDescriptor { label: Some("objects"), size: stride * slots.max(1), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let palette = device.create_buffer(&wgpu::BufferDescriptor { label: Some("palette"), size: 64 * matrices.max(1), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("objeto"),
+        label: Some("object"),
         layout,
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: objects.as_entire_binding() },
@@ -2488,11 +2487,11 @@ fn object_buffers(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, stride:
 fn zone_buffer(device: &wgpu::Device, zones: &[ZoneLighting], highest_zone: usize) -> wgpu::Buffer {
     let count = zones.len().max(highest_zone + 1);
     let uniforms: Vec<ZoneUniform> = (0..count).map(|id| ZoneUniform::from(&zones.get(id).copied().unwrap_or_default())).collect();
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("zonas"), contents: bytemuck::cast_slice(&uniforms), usage: wgpu::BufferUsages::STORAGE })
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("zones"), contents: bytemuck::cast_slice(&uniforms), usage: wgpu::BufferUsages::STORAGE })
 }
 
 fn sway_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor { label: Some("balanço dos actors"), size: (capacity * size_of::<SwayInstance>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some("actor sway"), size: (capacity * size_of::<SwayInstance>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
 }
 
 /// The turn from the actor's saved rotation to `turned`, about its location: the draws hold the mesh at the saved pose.
@@ -2504,7 +2503,7 @@ fn sway_instance(location: [f32; 3], rotation: [i32; 3], turned: [i32; 3]) -> Sw
 }
 
 fn fade_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor { label: Some("alfa dos actors"), size: (capacity * size_of::<f32>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some("actor alpha"), size: (capacity * size_of::<f32>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
 }
 
 fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str, color: &'a wgpu::TextureView, depth: &'a wgpu::TextureView, color_load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'a> {

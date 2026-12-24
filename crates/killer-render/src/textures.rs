@@ -27,9 +27,9 @@ struct WetState {
     definition: Arc<l2_catalog::WetTexture>,
     simulation: ue2_assets::wet::WaterSimulation,
     prime_current: u8,
-    /// Como `UTexture::Get(Time)` do UE2: a simulação avança uma vez por valor de tempo, não uma vez por draw.
+    /// Like `UTexture::Get(Time)` of UE2: the simulation advances once per time value, not once per draw.
     evaluated_at: Option<f64>,
-    /// Muda a cada avaliação; o alvo só é reenviado à GPU quando o seu `uploaded` fica para trás.
+    /// Changes with each evaluation; a target goes to the GPU again only when its `uploaded` is behind.
     generation: u64,
 }
 
