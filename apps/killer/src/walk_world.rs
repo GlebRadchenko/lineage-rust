@@ -93,7 +93,7 @@ pub fn controller_commands(world: &mut killer_world::World, calls: &[(i32, Contr
         let Some(me) = world.me.as_mut().filter(|me| me.object_id == object_id) else { continue };
         let heading = me.heading;
         let on_vehicle = me.vehicle.is_some();
-        let base = me.vehicle.and_then(|id| world.vehicles.get(&id).map(|vehicle| (id, *vehicle)));
+        let base = me.vehicle.and_then(|aboard| world.vehicles.get(&aboard.vehicle_id).map(|vehicle| (aboard.vehicle_id, *vehicle)));
         match call {
             ControllerCall::CannotMoveAnymore { location, from_hit_wall } => match base {
                 Some((vehicle_id, vehicle)) => commands.push(NetCommand::CannotMoveAnymoreInVehicle {
@@ -309,8 +309,13 @@ impl WalkState {
         self.swimming.insert(object_id);
     }
 
+    /// The pawns that walk on the level. The deck of a vehicle is not part of it and carries its passengers itself.
     pub fn snapshot(&self, world: &killer_world::World) -> Vec<(i32, Vec3)> {
-        world.me.iter().chain(world.entities.values().filter(|entity| entity.dest.is_some() || !self.grounded.contains(&entity.object_id) || self.swimming.contains(&entity.object_id))).map(|entity| (entity.object_id, entity.position)).collect()
+        let moves = |entity: &&killer_world::Entity| {
+            entity.dest.is_some() || !self.grounded.contains(&entity.object_id) || self.swimming.contains(&entity.object_id)
+        };
+        let pawns = world.me.iter().chain(world.entities.values().filter(moves));
+        pawns.filter(|entity| entity.vehicle.is_none()).map(|entity| (entity.object_id, entity.position)).collect()
     }
 }
 
