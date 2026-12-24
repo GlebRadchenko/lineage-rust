@@ -1171,8 +1171,8 @@ mod tests {
             exp: 0,
             level: 5,
             karma: 0,
-            paperdoll_objects: [0; 16],
-            paperdoll_items: [0; 16],
+            paperdoll_objects: [0; l2_net::game::PAPERDOLL_SLOTS],
+            paperdoll_items: [0; l2_net::game::PAPERDOLL_SLOTS],
             hair_style: 1,
             hair_color: 2,
             face: 1,
@@ -1488,7 +1488,7 @@ mod tests {
     fn the_entry_equipment_follows_the_visible_paperdoll_slots() {
         let mut entry = entry("x", 0, 0, 0, 0);
         entry.paperdoll_items = std::array::from_fn(|i| i as i32 * 10);
-        assert_eq!(visible_equipment(&entry), [0, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150]);
+        assert_eq!(visible_equipment(&entry), [0, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]);
         assert_eq!(create_failure(2), "nome já existe");
     }
 }

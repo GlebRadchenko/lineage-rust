@@ -1,6 +1,6 @@
 use crate::app::Screen;
 use crate::lobby::{Lobby, LobbyScreen};
-use l2_net::game::CharSelectEntry;
+use l2_net::game::{CharSelectEntry, PAPERDOLL_SLOTS};
 use l2_net::login::GameServer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub fn entry(
     class_id: i32,
     level: i32,
     delete_days: i32,
-    equipped: [i32; 16],
+    equipped: [i32; PAPERDOLL_SLOTS],
 ) -> CharSelectEntry {
     CharSelectEntry {
         name: name.to_string(),
@@ -48,7 +48,7 @@ pub fn entry(
         exp: 0,
         level,
         karma: 0,
-        paperdoll_objects: [0; 16],
+        paperdoll_objects: [0; PAPERDOLL_SLOTS],
         paperdoll_items: equipped,
         hair_style: level % 3,
         hair_color: level % 4,
@@ -64,7 +64,7 @@ pub fn entry(
 }
 
 pub fn characters() -> Vec<CharSelectEntry> {
-    let mut armed = [0; 16];
+    let mut armed = [0; PAPERDOLL_SLOTS];
     armed[7] = crate::characters::DEMO_RHAND;
     armed[10] = crate::characters::DEMO_CHEST;
     armed[11] = crate::characters::DEMO_LEGS;
@@ -72,8 +72,8 @@ pub fn characters() -> Vec<CharSelectEntry> {
     armed[9] = crate::characters::DEMO_GLOVES;
     vec![
         entry("Canastra", 0, 0, 0, 52, 0, armed),
-        entry("Sombra", 2, 1, 31, 20, 0, [0; 16]),
-        entry("Noite", 1, 1, 25, 7, 3, [0; 16]),
+        entry("Sombra", 2, 1, 31, 20, 0, [0; PAPERDOLL_SLOTS]),
+        entry("Noite", 1, 1, 25, 7, 3, [0; PAPERDOLL_SLOTS]),
     ]
 }
 

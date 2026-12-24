@@ -3091,7 +3091,7 @@ mod tests {
             race: 1,
             sex: 0,
             class_id: 20,
-            equipped: [7; 11],
+            equipped: [7; VISIBLE_EQUIP_SLOTS],
             pvp_flag: 1,
             karma: 30,
             m_atk_speed: 0,
@@ -3381,7 +3381,7 @@ mod tests {
         world.apply_world(&WorldEvent::CharInfo(Box::new(char_info(77))));
         let p = &world.entities[&77];
         assert!(
-            matches!(p.kind, EntityKind::Player { class_id: 20, race: 1, sex: 0, equipped, hair_style: 2, hair_color: 1, face: 3, .. } if equipped == [7; 11])
+            matches!(p.kind, EntityKind::Player { class_id: 20, race: 1, sex: 0, equipped, hair_style: 2, hair_color: 1, face: 3, .. } if equipped == [7; VISIBLE_EQUIP_SLOTS])
         );
         assert_eq!(p.title, "Titulo");
         assert_eq!((p.karma, p.pvp_flag), (30, 1));
@@ -4601,14 +4601,14 @@ mod tests {
             6408 => Some(l2_dat::armorgrp::body_part::ALLDRESS),
             _ => Some(l2_dat::armorgrp::body_part::CHEST),
         };
-        let mut world = World { me: Some(me_with_equipment([0; 11], 7)), ..Default::default() };
+        let mut world = World { me: Some(me_with_equipment([0; VISIBLE_EQUIP_SLOTS], 7)), ..Default::default() };
         let mut slots = [0; 16];
         slots[7] = 100;
         world.apply_shop_preview_info(&ShopPreviewInfo { slots }, body_part);
         let (equipped, enchant) = player_equipment(&world);
         assert_eq!((equipped[EQUIP_RHAND], enchant), (100, 0));
 
-        let mut start = [0; 11];
+        let mut start = [0; VISIBLE_EQUIP_SLOTS];
         start[EQUIP_CHEST] = 6408;
         start[EQUIP_GLOVES] = 5;
         start[EQUIP_FEET] = 6;
@@ -4619,7 +4619,7 @@ mod tests {
         let (equipped, _) = player_equipment(&world);
         assert_eq!((equipped[EQUIP_CHEST], equipped[EQUIP_GLOVES], equipped[EQUIP_FEET]), (0, 200, 0));
 
-        let mut start = [0; 11];
+        let mut start = [0; VISIBLE_EQUIP_SLOTS];
         start[EQUIP_LRHAND] = 9;
         start[EQUIP_LHAND] = 3;
         let mut world = World { me: Some(me_with_equipment(start, 3)), ..Default::default() };
@@ -4637,7 +4637,7 @@ mod tests {
         let (equipped, enchant) = player_equipment(&world);
         assert_eq!((equipped[EQUIP_LRHAND], equipped[EQUIP_LHAND], equipped[0], enchant), (400, 0, 0, 0));
 
-        let mut start = [0; 11];
+        let mut start = [0; VISIBLE_EQUIP_SLOTS];
         start[EQUIP_CHEST] = 60;
         let mut world = World { me: Some(me_with_equipment(start, 0)), ..Default::default() };
         let mut slots = [0; 16];
@@ -4646,13 +4646,13 @@ mod tests {
         assert_eq!(player_equipment(&world).0[EQUIP_CHEST], 0);
     }
 
-    fn me_with_equipment(equipped: [i32; 11], enchant_effect: u8) -> Entity {
+    fn me_with_equipment(equipped: [i32; VISIBLE_EQUIP_SLOTS], enchant_effect: u8) -> Entity {
         let mut me = Entity::from_user_info(&head());
         me.kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped, hair_style: 0, hair_color: 0, face: 0, enchant_effect, hero: false };
         me
     }
 
-    fn player_equipment(world: &World) -> ([i32; 11], u8) {
+    fn player_equipment(world: &World) -> ([i32; VISIBLE_EQUIP_SLOTS], u8) {
         match &world.me.as_ref().unwrap().kind {
             EntityKind::Player { equipped, enchant_effect, .. } => (*equipped, *enchant_effect),
             _ => panic!("not a player"),
@@ -4674,7 +4674,7 @@ mod frente_g_tests {
     };
 
     fn head() -> UserInfoHead {
-        let mut paperdoll = [PaperdollSlot::default(); 16];
+        let mut paperdoll = [PaperdollSlot::default(); PAPERDOLL_SLOTS];
         paperdoll[PAPERDOLL_R_HAND] = PaperdollSlot { object_id: 2, item_id: 2369 };
         UserInfoHead {
             x: 0,

@@ -4577,7 +4577,7 @@ mod tests {
         let tables = Client::open(&root).unwrap().tables().unwrap();
         let bow = tables.weapongrp.values().find(|weapon| weapon.weapon_type == 5 && weapon.attributes_dc[0] == 2).map(|weapon| weapon.id as i32);
         let Some(bow) = bow else { panic!("sem arco de grau 2") };
-        let kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped: [0; 11], hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
+        let kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped: [0; VISIBLE_EQUIP_SLOTS], hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
         let mut attacker = demo_entity(5, kind, Vec3::ZERO, 0, 20.0);
         if let EntityKind::Player { equipped, .. } = &mut attacker.kind {
             equipped[l2_net::game::packets::EQUIP_LRHAND] = bow;
@@ -4601,7 +4601,7 @@ mod tests {
 
     #[test]
     fn action_attack_105edc30_picks_the_shield_critical_soulshot_or_defense_sound_in_that_order() {
-        let kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped: [0; 11], hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
+        let kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped: [0; VISIBLE_EQUIP_SLOTS], hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
         let victim = demo_entity(2, kind, Vec3::new(5.0, 6.0, 7.0), 0, 20.0);
         let tables = DatTables::default();
         let hit = |critical: bool, shield: bool, spirit: bool| AnimHit { target: 2, damage: 1, miss: false, critical, shield, spirit, soulshot_grade: 0 };

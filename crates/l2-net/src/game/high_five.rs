@@ -28,7 +28,6 @@ pub const ACCEPTED_PROTOCOL_VERSIONS: [i32; 4] = [267, 268, 271, 273];
 pub const LANGUAGE_ENGLISH: i32 = 1;
 
 pub const PAPERDOLL_SLOTS: usize = 26;
-pub const CHAR_SELECT_PAPERDOLL_C4_SLOTS: usize = 16;
 
 pub fn protocol_version(version: i32) -> Vec<u8> {
     let mut w = Writer::new();
@@ -187,8 +186,8 @@ pub fn read_char_select_info(body: &[u8]) -> Result<CharSelectionInfoHighFive> {
         let pet_max_hp = r.read_f()?;
         let pet_max_mp = r.read_f()?;
         let vitality = r.read_d()?;
-        let mut visible = [0i32; CHAR_SELECT_PAPERDOLL_C4_SLOTS];
-        visible.copy_from_slice(&paperdoll_items[..CHAR_SELECT_PAPERDOLL_C4_SLOTS]);
+        let mut visible = [0i32; super::packets::PAPERDOLL_SLOTS];
+        visible.copy_from_slice(&paperdoll_items[..super::packets::PAPERDOLL_SLOTS]);
         let entry = CharSelectEntry {
             name,
             char_id,
@@ -207,7 +206,7 @@ pub fn read_char_select_info(body: &[u8]) -> Result<CharSelectionInfoHighFive> {
             exp,
             level,
             karma,
-            paperdoll_objects: [0; CHAR_SELECT_PAPERDOLL_C4_SLOTS],
+            paperdoll_objects: [0; super::packets::PAPERDOLL_SLOTS],
             paperdoll_items: visible,
             hair_style,
             hair_color,
@@ -419,8 +418,8 @@ mod tests {
         assert_eq!(entry.exp, 5_000_000_000);
         assert_eq!((entry.level, entry.karma), (40, -9));
         assert_eq!(entry.paperdoll_items[0], 1000);
-        assert_eq!(entry.paperdoll_items[15], 1015);
-        assert_eq!(entry.paperdoll_objects, [0; 16]);
+        assert_eq!(entry.paperdoll_items[15..], [1015, 1016]);
+        assert_eq!(entry.paperdoll_objects, [0; 17]);
         assert_eq!((entry.hair_style, entry.hair_color, entry.face), (2, 1, 0));
         assert_eq!((entry.max_hp, entry.max_mp, entry.delete_days), (900.0, 400.0, 86400));
         assert_eq!((entry.class_id, entry.last_used, entry.enchant_effect), (88, 1, 16));

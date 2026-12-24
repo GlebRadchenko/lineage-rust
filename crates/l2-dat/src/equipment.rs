@@ -14,6 +14,7 @@ pub struct Equipped {
     pub back: i32,
     pub lrhand: i32,
     pub hair: i32,
+    pub hair2: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,6 +59,7 @@ pub enum SubMesh {
     HairB,
     HairA,
     Helm,
+    Hair2,
     Face,
     RightHand,
     LeftHand,
@@ -78,6 +80,7 @@ pub fn item_class_id(items: &Items<'_>, equipped: &Equipped, slot: SubMesh) -> i
         SubMesh::Gloves => equipped.gloves,
         SubMesh::Helm if equipped.hair > 0 => equipped.hair,
         SubMesh::Helm => equipped.head,
+        SubMesh::Hair2 => equipped.hair2,
         SubMesh::HairB | SubMesh::HairA | SubMesh::Face => 0,
         SubMesh::RightHand => {
             let id = if equipped.rhand > 0 { equipped.rhand } else { equipped.lrhand };

@@ -251,7 +251,8 @@ pub struct PaperdollSlot {
     pub item_id: i32,
 }
 
-pub const PAPERDOLL_SLOTS: usize = 16;
+/// C4 has all of them but the last.
+pub const PAPERDOLL_SLOTS: usize = 17;
 pub const PAPERDOLL_UNDER: usize = 0;
 pub const PAPERDOLL_R_EAR: usize = 1;
 pub const PAPERDOLL_L_EAR: usize = 2;
@@ -268,6 +269,7 @@ pub const PAPERDOLL_FEET: usize = 12;
 pub const PAPERDOLL_BACK: usize = 13;
 pub const PAPERDOLL_LR_HAND: usize = 14;
 pub const PAPERDOLL_HAIR: usize = 15;
+pub const PAPERDOLL_HAIR2: usize = 16;
 
 pub const BODY_PART_UNDERWEAR: i32 = 0x0001;
 pub const BODY_PART_R_EAR: i32 = 0x0002;
@@ -320,10 +322,10 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
     let max_load = r.read_d()?;
     let attack_range = r.read_d()?;
     let mut paperdoll = [PaperdollSlot::default(); PAPERDOLL_SLOTS];
-    for slot in &mut paperdoll {
+    for slot in &mut paperdoll[..PAPERDOLL_HAIR2] {
         slot.object_id = r.read_d()?;
     }
-    for slot in &mut paperdoll {
+    for slot in &mut paperdoll[..PAPERDOLL_HAIR2] {
         slot.item_id = r.read_d()?;
     }
     let p_atk = r.read_d()?;
@@ -571,8 +573,8 @@ pub struct CharSelectEntry {
     pub exp: i64,
     pub level: i32,
     pub karma: i32,
-    pub paperdoll_objects: [i32; 16],
-    pub paperdoll_items: [i32; 16],
+    pub paperdoll_objects: [i32; PAPERDOLL_SLOTS],
+    pub paperdoll_items: [i32; PAPERDOLL_SLOTS],
     pub hair_style: i32,
     pub hair_color: i32,
     pub face: i32,
@@ -614,12 +616,12 @@ pub fn read_char_select_info(body: &[u8]) -> Result<Vec<CharSelectEntry>> {
         for _ in 0..9 {
             r.read_d()?;
         }
-        let mut paperdoll_objects = [0i32; 16];
-        for slot in &mut paperdoll_objects {
+        let mut paperdoll_objects = [0i32; PAPERDOLL_SLOTS];
+        for slot in &mut paperdoll_objects[..PAPERDOLL_HAIR2] {
             *slot = r.read_d()?;
         }
-        let mut paperdoll_items = [0i32; 16];
-        for slot in &mut paperdoll_items {
+        let mut paperdoll_items = [0i32; PAPERDOLL_SLOTS];
+        for slot in &mut paperdoll_items[..PAPERDOLL_HAIR2] {
             *slot = r.read_d()?;
         }
         let hair_style = r.read_d()?;
@@ -749,7 +751,8 @@ pub const NPC_HTML_MAX_CHARS: usize = 0x4000 - 1;
 pub const MOVEMENT_MODE_MOUSE: i32 = 1;
 pub const NPC_TYPE_OFFSET: i32 = 1_000_000;
 pub const WAIT_TYPE_SIT: u8 = 0;
-pub const VISIBLE_EQUIP_SLOTS: usize = 11;
+/// C4 has all of them but the last.
+pub const VISIBLE_EQUIP_SLOTS: usize = 12;
 pub const EQUIP_DHAIR: usize = 0;
 pub const EQUIP_HEAD: usize = 1;
 pub const EQUIP_RHAND: usize = 2;
@@ -761,7 +764,8 @@ pub const EQUIP_FEET: usize = 7;
 pub const EQUIP_BACK: usize = 8;
 pub const EQUIP_LRHAND: usize = 9;
 pub const EQUIP_HAIR: usize = 10;
-pub const PAPERDOLL_VISIBLE: [usize; VISIBLE_EQUIP_SLOTS] = [0, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+pub const EQUIP_HAIR2: usize = 11;
+pub const PAPERDOLL_VISIBLE: [usize; VISIBLE_EQUIP_SLOTS] = [0, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
 pub fn visible_equipment(paperdoll: &[PaperdollSlot; PAPERDOLL_SLOTS]) -> [i32; VISIBLE_EQUIP_SLOTS] {
     PAPERDOLL_VISIBLE.map(|slot| paperdoll[slot].item_id)
@@ -904,7 +908,7 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     let sex = r.read_d()?;
     let class_id = r.read_d()?;
     let mut equipped = [0i32; VISIBLE_EQUIP_SLOTS];
-    for slot in &mut equipped {
+    for slot in &mut equipped[..EQUIP_HAIR2] {
         *slot = r.read_d()?;
     }
     let pvp_flag = r.read_d()?;
@@ -2675,7 +2679,7 @@ mod tests {
         assert_eq!(head.title, "Titulo");
         assert_eq!(head.paperdoll[6].item_id, 700);
         let equipped = head.equipped();
-        assert_eq!(equipped, [100, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600]);
+        assert_eq!(equipped, [100, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 0]);
         assert_eq!(equipped[EQUIP_DHAIR], 100);
         assert_eq!(equipped[EQUIP_HEAD], 700);
         assert_eq!(equipped[EQUIP_RHAND], 800);
@@ -3926,7 +3930,7 @@ mod inventory_tests {
         assert_eq!(BODY_PART_LR_HAND, 0x4000);
         assert_eq!(BODY_PART_FULL_ARMOR, 0x8000);
         assert_eq!(BODY_PART_HAIR, 0x10000);
-        assert_eq!(PAPERDOLL_SLOTS, 16);
+        assert_eq!(PAPERDOLL_SLOTS, 17);
         assert_eq!(
             [
                 PAPERDOLL_UNDER,
