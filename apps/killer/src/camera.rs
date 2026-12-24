@@ -4,8 +4,8 @@ use killer_assets::engine_math::{Coords, coords_mul_rotator, rotator_forward, tr
 use killer_render::camera::Camera;
 use killer_ui::ini::IniFile;
 use killer_world::engine_input::{InputAction, parse_command, parse_float};
-use killer_world::special_camera::{Request, Rest, SpecialCameraState};
-use killer_world::{CameraCommand, EntityKind, World};
+use killer_world::special_camera::{Request, Rest, SpecialCameraState, vector_rotator};
+use killer_world::{CameraCommand, World};
 use std::f32::consts::{PI, TAU};
 
 pub const ENGINE_BASE_DISTANCE: f32 = 250.0;
@@ -503,8 +503,13 @@ impl OrbitCamera {
         for command in world.effects.take_camera_commands() {
             match command {
                 CameraCommand::Special(packet) => {
-                    let player = world.me.as_ref().filter(|me| me.object_id == packet.target_id).or_else(|| world.entity(packet.target_id));
-                    if player.is_some_and(|entity| matches!(entity.kind, EntityKind::Player { .. })) {
+                    if pawn_position(world, packet.target_id).is_some() {
+                        if !self.special.active() {
+                            let view = self.camera();
+                            let (pitch, yaw) = vector_rotator(view.target - view.eye);
+                            self.special.location = view.eye;
+                            self.special.rotation = [pitch, yaw, 0];
+                        }
                         self.special.request(packet.target_id, &Request::from_packet(&packet));
                     }
                 }
@@ -526,11 +531,13 @@ impl OrbitCamera {
         if !self.special.active() {
             return;
         }
-        let target = match self.special.view_target {
-            Some(id) => world.me.as_ref().filter(|me| me.object_id == id).or_else(|| world.entity(id)).map(|entity| entity.position),
-            None => pawn.map(|(_, position, _)| position),
-        };
         let rest = self.special_rest();
+        let mut target = self.special.view_target.and_then(|id| pawn_position(world, id));
+        if target.is_none() {
+            // The pawn it looked at is gone, or it is on its way back already.
+            self.special.normal_camera(rest);
+            target = pawn.map(|(_, position, _)| position);
+        }
         self.special.tick(dt, target, rest);
     }
 
@@ -845,6 +852,11 @@ fn direction(yaw: f32, pitch: f32) -> Vec3 {
     Vec3::new(pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin())
 }
 
+fn pawn_position(world: &World, object_id: i32) -> Option<Vec3> {
+    let me = world.me.as_ref().filter(|me| me.object_id == object_id);
+    me.or_else(|| world.entity(object_id)).map(|entity| entity.position)
+}
+
 pub fn apply_shake(camera: Camera, offset: [i32; 3]) -> Camera {
     if offset == [0; 3] {
         return camera;
@@ -1007,6 +1019,60 @@ mod tests {
         o.wheel(1.0, None);
         o.wheel(-1.0, None);
         assert_eq!((o.zoom, o.desired_zoom), (ENGINE_DEFAULT_ZOOM, ENGINE_DEFAULT_ZOOM));
+    }
+
+    #[test]
+    fn a_special_camera_shows_an_npc_from_where_the_view_is_and_comes_back() {
+        let me = Vec3::new(179_000.0, 114_850.0, -7_700.0);
+        let npc = |world: &mut World| {
+            let entity = killer_world::Entity {
+                object_id: 7,
+                position: me + Vec3::X * 2300.0,
+                kind: killer_world::EntityKind::Npc { npc_id: 29019, rhand: 0, chest: 0, lhand: 0, attackable: true },
+                ..world.me.clone().unwrap()
+            };
+            world.entities.insert(7, entity);
+        };
+        let scene = l2_net::game::SpecialCamera {
+            target_id: 7,
+            distance: 700,
+            yaw: 13,
+            pitch: -19,
+            time: 0,
+            duration: 10_000,
+            turn: 0,
+            rise: 0,
+            widescreen: 1,
+            unknown: 0,
+        };
+        for dt in [0.1, 1.0 / 144.0] {
+            for leaves in [false, true] {
+                let mut world = crate::characters::demo_world(me, 0, 0);
+                world.entities.clear();
+                let mut o = OrbitCamera::behind(me, 0, ini_settings());
+                let before = o.camera();
+                world.effects.camera_commands.push_back(CameraCommand::Special(scene));
+                o.camera_commands(&mut world, dt);
+                assert!(!o.special.active(), "an unknown pawn");
+                npc(&mut world);
+                world.effects.camera_commands.push_back(CameraCommand::Special(scene));
+                o.camera_commands(&mut world, dt);
+                assert!((o.camera().eye - before.eye).length() < 700.0, "{:?} from {:?}", o.camera().eye, before.eye);
+                let run = |o: &mut OrbitCamera, world: &mut World, seconds: f32| {
+                    for _ in 0..(seconds / dt) as usize {
+                        o.camera_commands(world, dt);
+                    }
+                };
+                run(&mut o, &mut world, 9.0);
+                assert_eq!(o.special.view_target, Some(7));
+                assert!(((o.camera().eye - world.entities[&7].position).length() - 920.0).abs() < 1.0);
+                if leaves {
+                    world.entities.remove(&7);
+                }
+                run(&mut o, &mut world, 13.0);
+                assert!(!o.special.active(), "dt {dt}, leaves {leaves}");
+            }
+        }
     }
 
     #[test]
