@@ -26,7 +26,7 @@ pub fn answer_dialogs(env: &Env<'_>, options: &BotOptions) -> Option<NetCommand>
                     return Some(NetCommand::AnswerJoinParty { accept: true });
                 }
             }
-            Dialog::Confirm(message, requester_id) if message.id == 1510 && party.accept_rez => {
+            Dialog::Confirm(message, requester_id, _) if message.id == 1510 && party.accept_rez => {
                 let requester = message.args.iter().find_map(|arg| match arg {
                     SystemMessageArg::Text(text) => Some(text.as_str()),
                     _ => None,
@@ -149,7 +149,7 @@ mod tests {
     fn a_revive_request_is_accepted_by_name_or_relation() {
         let none = HashSet::new();
         let mut world = base();
-        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Healer".into())] }, 7));
+        world.dialogs.push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Healer".into())] }, 7, 0));
         let mut options = BotOptions::default();
         assert_eq!(answer_dialogs(&env(&world, &none, 0), &options), None);
         options.party.accept_rez = true;

@@ -348,7 +348,9 @@ impl Session {
             },
             l2_net::game::packets::OP_CHAR_INFO if in_world => world(il::read_char_info(body).map(|v| WorldEvent::CharInfo(Box::new(v)))),
             l2_net::game::packets::OP_CONFIRM_DLG if in_world => match il::read_confirm_dlg(body) {
-                Ok((message, requester)) => (Some(SessionEvent::World(WorldEvent::ConfirmDlg(message, requester))), Vec::new(), None),
+                Ok((message, time_ms, requester)) => {
+                    (Some(SessionEvent::World(WorldEvent::ConfirmDlg(message, requester, time_ms))), Vec::new(), None)
+                }
                 Err(why) => malformed(why),
             },
             OP_OBSERVER_START if in_world => world(il::read_observer_start(body).map(WorldEvent::ObserverStart)),
@@ -677,7 +679,7 @@ pub fn decode_world(body: &[u8]) -> Option<wire::Result<WorldEvent>> {
         OP_SET_SUMMON_REMAIN_TIME => read_set_summon_remain_time(body).map(WorldEvent::SetSummonRemainTime),
         OP_DICE => read_dice(body).map(WorldEvent::Dice),
         OP_CHAIR_SIT => read_chair_sit(body).map(WorldEvent::ChairSit),
-        OP_CONFIRM_DLG => read_confirm_dlg(body).map(|message| WorldEvent::ConfirmDlg(message, 0)),
+        OP_CONFIRM_DLG => read_confirm_dlg(body).map(|message| WorldEvent::ConfirmDlg(message, 0, 0)),
         OP_PARTY_SPELLED => read_party_spelled(body).map(WorldEvent::PartySpelled),
         OP_SHORT_BUFF_STATUS_UPDATE => read_short_buff_status_update(body).map(WorldEvent::ShortBuffStatusUpdate),
         OP_SELL_LIST => read_sell_list(body).map(WorldEvent::SellList),
