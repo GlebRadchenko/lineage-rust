@@ -1,8 +1,9 @@
+use super::grid::Grid;
 use crate::client::Client;
 use l2_catalog::StaticCollision;
 use rustc_hash::FxHashMap;
 use std::{borrow::Cow, collections::HashMap, mem::size_of, sync::{Arc,Weak}};
-use ue2_level::{BspModel,Level};
+use ue2_level::{BspModel,Level,Placement};
 
 const CACHE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -20,7 +21,8 @@ pub struct Actor {
     pub static_mesh_actor: bool,
     pub immediately_stop: bool,
     pub pushable_mass: Option<f32>,
-    pub placed: std::sync::OnceLock<Placed>,
+    /// `None` when the brush model is missing.
+    pub placed: Option<Placed>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -101,6 +103,9 @@ impl ClassCollision {
 
 pub struct Tile {
     pub actors: Vec<Actor>,
+    pub grid: Grid,
+    /// Index in `actors` by actor name.
+    pub names: FxHashMap<String,usize>,
     pub volumes: Vec<VolumeActor>,
     pub default_volume: Option<PhysicsProps>,
     pub music_volumes: Vec<MusicVolumeActor>,
@@ -270,7 +275,25 @@ impl Resources {
                 .ok_or_else(|| format!("heightmap de colisão ausente: {}",terrain.heightmap))?;
             super::terrain::Vertices::new(terrain,[heightmap.width,heightmap.height],&heightmap.samples)
         }).collect::<Result<_,_>>()?;
-        let tile = Arc::new(Tile { actors,volumes,default_volume,music_volumes,terrains });
+        let mut grid = Grid::default();
+        let mut names = FxHashMap::default();
+        for (at,shape) in actors.iter_mut().enumerate() {
+            let actor = &level.actors[shape.index];
+            names.insert(actor.name.clone(),at);
+            shape.placed = self.place(client,shape,actor.placement,actor.scale,None).ok();
+            let bounds = match shape.primitive {
+                Primitive::Cylinder { radius,height } => {
+                    let location = glam::Vec3::from(actor.placement.location);
+                    // One unit more than the cylinder: its own bounds check rounds in another order.
+                    let extent = glam::Vec3::new(radius,radius,height)+1.0;
+                    Some((location-extent,location+extent))
+                }
+                // Without its model, a brush fails every trace of its flags, wherever the trace is.
+                Primitive::Mesh(_) | Primitive::Model(_) => shape.placed.and_then(|placed| placed.corners),
+            };
+            grid.insert(at,bounds);
+        }
+        let tile = Arc::new(Tile { actors,grid,names,volumes,default_volume,music_volumes,terrains });
         self.tiles.push((Arc::downgrade(level),tile.clone()));
         Ok(tile)
     }
@@ -350,6 +373,19 @@ impl Resources {
         let bounds = Bounds { bounds,model };
         self.bounds.insert(key.into_owned(),bounds.clone());
         Ok(bounds)
+    }
+
+    /// The transform and the world bounds of an actor at `placement`, with `mesh` in place of its own.
+    pub(super) fn place(
+        &mut self, client: &mut Client, shape: &Actor, placement: Placement, scale: [f32;3], mesh: Option<&str>,
+    ) -> Result<Placed,String> {
+        let transform = super::transform::actor(placement,scale,shape.pre_pivot);
+        let bounds = match &shape.primitive {
+            Primitive::Mesh(path) => Some(self.bounds(client,mesh.unwrap_or(path))?.bounds),
+            Primitive::Model(path) => Some(self.model(client,path)?.bounding_box),
+            Primitive::Cylinder { .. } => None,
+        };
+        Ok(Placed { transform,corners:bounds.map(|bounds| super::world::world_box(bounds,transform)) })
     }
 
     pub fn mesh(&mut self, client: &mut Client, path: &str) -> Result<Arc<StaticCollision>,String> {

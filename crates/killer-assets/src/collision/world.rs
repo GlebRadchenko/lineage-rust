@@ -1,4 +1,4 @@
-use super::{point_check::PointHit,model::{Hit,Model},resources::{ClassCollision,PhysicsProps,Placed,Primitive,Resources,Tile},static_mesh::Mesh,terrain::{Quad,QuadTrace,Vertices}};
+use super::{point_check::PointHit,model::{Hit,Model},resources::{ClassCollision,PhysicsProps,Primitive,Resources,Tile},static_mesh::Mesh,terrain::{Quad,QuadTrace,Vertices}};
 use crate::{client::Client,tiles::TileId,pickup::{TraceHit,TraceQuery},scene::terrain::{edge_turned,quad_visible}};
 use glam::{Mat4,Vec3};
 use rustc_hash::FxHashMap;
@@ -172,10 +172,12 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
         }
     }
     }
+    let mut found = Vec::new();
     for view in views {
         let tile = resources.tile(client,&view.name,&view.level)?;
         let mut nearest = None;
-        for shape in &tile.actors {
+        find_actors(&tile,view,query.start,end,query.extent,&mut found);
+        for shape in found.iter().map(|&at| &tile.actors[at]) {
             if shape.trace_flags & query.flags == 0 { continue; }
             let actor = &view.level.actors[shape.index];
             let pose = view.poses.get(&actor.name);
@@ -185,20 +187,9 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
                 Primitive::Mesh(path) => Some(pose.and_then(|pose| pose.mesh.as_deref()).unwrap_or(path)),
                 _ => None,
             };
-            let cached = if pose.is_none() { shape.placed.get().copied() } else { None };
-            let placed = match cached {
-                Some(placed) => placed,
-                None => {
-                    let transform = super::transform::actor(placement,actor.scale,shape.pre_pivot);
-                    let corners = match (&shape.primitive,path) {
-                        (Primitive::Mesh(_),Some(path)) => Some(world_box(resources.bounds(client,path)?.bounds,transform)),
-                        (Primitive::Model(path),_) => Some(world_box(resources.model(client,path)?.bounding_box,transform)),
-                        _ => None,
-                    };
-                    let placed = Placed { transform,corners };
-                    if pose.is_none() { let _ = shape.placed.set(placed); }
-                    placed
-                }
+            let placed = match (pose,shape.placed) {
+                (None,Some(placed)) => placed,
+                _ => resources.place(client,shape,placement,actor.scale,path)?,
             };
             let transform = placed.transform;
             if let Some((lo,hi)) = placed.corners && !touches(lo,hi,query.start,end,query.extent) { continue; }
@@ -286,9 +277,11 @@ pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View
         }
     }
     }
+    let mut found = Vec::new();
     for view in views {
         let tile = resources.tile(client,&view.name,&view.level)?;
-        for shape in &tile.actors {
+        find_actors(&tile,view,location,location,extent,&mut found);
+        for shape in found.iter().map(|&at| &tile.actors[at]) {
             if shape.trace_flags & 0x86 == 0 { continue; }
             let actor = &view.level.actors[shape.index];
             let pose = view.poses.get(&actor.name);
@@ -298,13 +291,12 @@ pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View
                 Primitive::Mesh(path) => Some(pose.and_then(|pose| pose.mesh.as_deref()).unwrap_or(path)),
                 _ => None,
             };
-            let transform = super::transform::actor(placement,actor.scale,shape.pre_pivot);
-            let corners = match (&shape.primitive,path) {
-                (Primitive::Mesh(_),Some(path)) => Some(world_box(resources.bounds(client,path)?.bounds,transform)),
-                (Primitive::Model(path),_) => Some(world_box(resources.model(client,path)?.bounding_box,transform)),
-                _ => None,
+            let placed = match (pose,shape.placed) {
+                (None,Some(placed)) => placed,
+                _ => resources.place(client,shape,placement,actor.scale,path)?,
             };
-            if let Some((lo,hi)) = corners && !touches(lo,hi,location,location,extent) { continue; }
+            let transform = placed.transform;
+            if let Some((lo,hi)) = placed.corners && !touches(lo,hi,location,location,extent) { continue; }
             let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
             let blocked = match &shape.primitive {
                 Primitive::Mesh(_) => {
@@ -370,13 +362,23 @@ fn spawned_hit(client: &mut Client, resources: &mut Resources, piece: &Spawned, 
         .trace(query.start.to_array(),end.to_array(),query.extent.to_array()))
 }
 
+/// The actors that can touch the sweep, in the order of the tile, on which the choice between equal hits depends.
+/// The grid holds them where the level puts them, so the ones with a pose are always among them.
+fn find_actors(tile: &Tile, view: &View, start: Vec3, end: Vec3, extent: Vec3, found: &mut Vec<usize>) {
+    found.clear();
+    tile.grid.query(start.min(end)-extent,start.max(end)+extent,found);
+    found.extend(view.poses.keys().filter_map(|name| tile.names.get(name)));
+    found.sort_unstable();
+    found.dedup();
+}
+
 fn shorten(start: Vec3,hit: TraceHit,margin: f64) -> f32 {
     let [x,y,z] = (hit.position-start).to_array().map(f64::from);
     let distance = (x*x+y*y+z*z).sqrt();
     (((distance+margin)*hit.time as f64)/(distance+0.0001_f32 as f64)).min(1.0) as f32
 }
 
-fn world_box(bounds: [[f32;3];2],transform: Mat4) -> (Vec3,Vec3) {
+pub(super) fn world_box(bounds: [[f32;3];2],transform: Mat4) -> (Vec3,Vec3) {
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
     for corner in 0..8 {
@@ -471,4 +473,34 @@ pub fn water_surface_crossed(client: &mut Client, resources: &mut Resources, vie
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_posed_actor_is_found_away_from_its_place_and_the_order_is_the_one_of_the_tile() {
+        let mut grid = super::super::grid::Grid::default();
+        for (index, x) in [9000.0, 100.0, 9000.0].into_iter().enumerate() {
+            grid.insert(index, Some((Vec3::splat(x), Vec3::splat(x + 10.0))));
+        }
+        let names = [("Gate", 0), ("Wall", 1), ("Tower", 2)].map(|(name, index)| (name.to_owned(), index));
+        let tile = Tile {
+            actors: Vec::new(),
+            grid,
+            names: names.into_iter().collect(),
+            volumes: Vec::new(),
+            default_volume: None,
+            music_volumes: Vec::new(),
+            terrains: Vec::new(),
+        };
+        let placement = Placement { location: [100.0; 3], rotation: [0; 3] };
+        let pose = |name: &str| (name.to_owned(), Pose { placement, mesh: None, disabled: false });
+        let poses = FxHashMap::from_iter([pose("Gate"), pose("Wall")]);
+        let view = View { name: "22_22".into(), level: Default::default(), poses };
+        let mut found = vec![7];
+        find_actors(&tile, &view, Vec3::splat(90.0), Vec3::splat(120.0), Vec3::ONE, &mut found);
+        assert_eq!(found, [0, 1]);
+    }
 }

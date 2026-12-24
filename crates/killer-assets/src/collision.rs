@@ -6,6 +6,7 @@ pub mod terrain;
 pub mod resources;
 pub mod world;
 pub mod cylinder;
+pub mod grid;
 pub mod transform;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxCheck {
