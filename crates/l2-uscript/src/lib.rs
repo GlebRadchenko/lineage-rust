@@ -26,19 +26,19 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Package(error) => write!(f, "pacote: {error}"),
-            Self::Read(error) => write!(f, "leitura: {error}"),
+            Self::Package(error) => write!(f, "package: {error}"),
+            Self::Read(error) => write!(f, "read: {error}"),
             Self::UnknownToken { export, file_offset, token } => {
-                write!(f, "export {export}: token {token:#04x} desconhecido em {file_offset:#x}")
+                write!(f, "export {export}: unknown token {token:#04x} at {file_offset:#x}")
             }
             Self::ScriptOverrun { export, expected, consumed } => {
-                write!(f, "export {export}: script com {consumed} bytes de memória, esperado {expected}")
+                write!(f, "export {export}: script of {consumed} bytes in memory, expected {expected}")
             }
             Self::SerialMismatch { export, expected, consumed } => {
-                write!(f, "export {export}: consumidos {consumed} de {expected} bytes")
+                write!(f, "export {export}: consumed {consumed} of {expected} bytes")
             }
             Self::UnknownCastOrSize { export, file_offset, value } => {
-                write!(f, "export {export}: valor {value:#04x} inesperado em {file_offset:#x}")
+                write!(f, "export {export}: unexpected value {value:#04x} at {file_offset:#x}")
             }
         }
     }

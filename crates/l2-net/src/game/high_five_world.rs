@@ -2686,7 +2686,7 @@ mod tests {
         for v in [-71000, 258000, -3000, 0, 268_480_001] {
             w.write_d(v);
         }
-        w.write_s("Luz");
+        w.write_s("Eve");
         for v in [2, 1, 18, 40] {
             w.write_d(v);
         }
@@ -2709,7 +2709,7 @@ mod tests {
         for v in [4, 5, 6, 1] {
             w.write_d(v);
         }
-        w.write_s("Titulo");
+        w.write_s("Legend");
         for v in [77, 78, 79, 80, 0x40] {
             w.write_d(v);
         }
@@ -2760,7 +2760,7 @@ mod tests {
         assert_eq!(user_info_body().len(), 396 + 26 * 12 + 8 + 14 + 2 * 2);
         let (head, extras) = read_user_info(&user_info_body()).unwrap();
         assert_eq!((head.x, head.y, head.z, head.heading, head.object_id), (-71000, 258000, -3000, 0, 268_480_001));
-        assert_eq!((head.name.as_str(), head.race, head.sex, head.class_id, head.level), ("Luz", 2, 1, 18, 40));
+        assert_eq!((head.name.as_str(), head.race, head.sex, head.class_id, head.level), ("Eve", 2, 1, 18, 40));
         assert_eq!(head.exp, 5_000_000_000);
         assert_eq!(extras.exp, 5_000_000_000);
         assert_eq!(extras.exp_percent, 33.5);
@@ -2782,7 +2782,7 @@ mod tests {
         assert_eq!((head.speed_multiplier, head.attack_speed_multiplier), (1.1, 1.2));
         assert_eq!((head.collision_radius, head.collision_height), (8.0, 23.0));
         assert_eq!((head.hair_style, head.hair_color, head.face, head.builder_level), (4, 5, 6, 1));
-        assert_eq!(head.title, "Titulo");
+        assert_eq!(head.title, "Legend");
         assert_eq!((head.social.clan_id, head.social.clan_crest_id, head.social.ally_id, head.social.ally_crest_id), (77, 78, 79, 80));
         assert_eq!(head.social.relation, 0x40);
         assert_eq!((head.social.mount_type, head.social.private_store, head.social.dwarven_craft), (1, 0, true));
@@ -2839,7 +2839,7 @@ mod tests {
         for v in [3, 2, 1] {
             w.write_d(v);
         }
-        w.write_s("Tit");
+        w.write_s("Tag");
         for v in [5, 6, 7, 8] {
             w.write_d(v);
         }
@@ -2881,7 +2881,7 @@ mod tests {
         assert_eq!(info.run_speed, 120);
         assert_eq!((info.walk_speed, info.swim_run_speed, info.swim_walk_speed), (80, 50, 40));
         assert_eq!((info.speed_multiplier, info.collision_radius, info.collision_height), (1.0, 7.5, 24.0));
-        assert_eq!((info.hair_style, info.hair_color, info.face, info.title.as_str()), (3, 2, 1, "Tit"));
+        assert_eq!((info.hair_style, info.hair_color, info.face, info.title.as_str()), (3, 2, 1, "Tag"));
         assert_eq!((info.clan_id, info.clan_crest_id, info.ally_id, info.ally_crest_id), (5, 6, 7, 8));
         assert!(!info.sitting && info.running && info.in_combat && !info.alike_dead && !info.invisible);
         assert_eq!((info.mount_type, info.store_type), (2, 1));
@@ -2919,9 +2919,9 @@ mod tests {
             w.write_c(v);
         }
         w.write_d(-1);
-        w.write_s("Lobo");
+        w.write_s("Wolf");
         w.write_d(-1);
-        w.write_s("Selvagem");
+        w.write_s("Predator");
         for v in [0xff, 0, 0, 0x8, 0, 0, 0, 0] {
             w.write_d(v);
         }
@@ -2949,7 +2949,7 @@ mod tests {
         assert_eq!((info.rhand, info.chest, info.lhand), (20, 0, 21));
         assert!(info.name_above && info.running && !info.in_combat && !info.alike_dead);
         assert_eq!(info.spawn_animation, 2);
-        assert_eq!((info.name.as_str(), info.title.as_str()), ("Lobo", "Selvagem"));
+        assert_eq!((info.name.as_str(), info.title.as_str()), ("Wolf", "Predator"));
         assert_eq!((info.playable_flag, info.pvp_flag, info.karma, info.abnormal_effect), (0xff, 0, 0, 0x8));
         assert_eq!((info.base_collision_radius, info.base_collision_height), (9.0, 18.0));
         assert_eq!((extras.name_string, extras.title_string), (-1, -1));
@@ -3080,7 +3080,7 @@ mod tests {
         w.write_d(2);
         w.write_d(3);
         w.write_d(ARGUMENT_PLAYER_NAME);
-        w.write_s("Luz");
+        w.write_s("Eve");
         w.write_d(13);
         w.write_d(99);
         let message = read_system_message(&w.into_bytes()).unwrap();
@@ -3095,7 +3095,7 @@ mod tests {
                 SystemMessageArg::Number(7),
                 SystemMessageArg::Text("8000000000".into()),
                 SystemMessageArg::ZoneName([1, 2, 3]),
-                SystemMessageArg::Text("Luz".into()),
+                SystemMessageArg::Text("Eve".into()),
                 SystemMessageArg::Unknown { kind: 13 },
             ]
         );
@@ -3107,22 +3107,22 @@ mod tests {
         w.write_c(OP_CREATURE_SAY);
         w.write_d(5);
         w.write_d(CHAT_SHOUT);
-        w.write_s("Luz");
+        w.write_s("Eve");
         w.write_d(-1);
-        w.write_s("oi");
+        w.write_s("hi");
         let (say, npc_string) = read_creature_say(&w.into_bytes()).unwrap();
-        assert_eq!(say, Say2::text(5, CHAT_SHOUT, "Luz", "oi"));
+        assert_eq!(say, Say2::text(5, CHAT_SHOUT, "Eve", "hi"));
         assert_eq!(npc_string, -1);
         let mut w = Writer::new();
         w.write_c(OP_CREATURE_SAY);
         w.write_d(0);
         w.write_d(CHAT_ALL);
-        w.write_s("Guarda");
+        w.write_s("Guard");
         w.write_d(1_000_123);
-        w.write_s("um");
-        w.write_s("dois");
+        w.write_s("one");
+        w.write_s("two");
         let (say, npc_string) = read_creature_say(&w.into_bytes()).unwrap();
-        assert_eq!(say.body, Say2Body::Text { name: "Guarda".into(), text: "um dois".into() });
+        assert_eq!(say.body, Say2Body::Text { name: "Guard".into(), text: "one two".into() });
         assert_eq!(npc_string, 1_000_123);
         let (boat, _) = read_creature_say(&ds(OP_CREATURE_SAY, &[0, CHAT_BOAT, 801, 1500])).unwrap();
         assert_eq!(boat.body, Say2Body::Tables { sys_string_id: 801, sys_msg_id: 1500 });
@@ -3291,10 +3291,10 @@ mod tests {
         expected[0] = 0x56;
         assert_eq!(request_action_use(1177, false, true), expected);
         let mut expected = vec![0x49];
-        expected.extend("oi".encode_utf16().flat_map(|u| u.to_le_bytes()));
+        expected.extend("hi".encode_utf16().flat_map(|u| u.to_le_bytes()));
         expected.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
-        assert_eq!(say2("oi", CHAT_ALL, "x"), expected);
-        assert!(say2("oi", CHAT_TELL, "Luz").len() > expected.len());
+        assert_eq!(say2("hi", CHAT_ALL, "x"), expected);
+        assert!(say2("hi", CHAT_TELL, "Eve").len() > expected.len());
         assert_eq!(cannot_move_anymore([1, 2, 3], 4), ds(0x47, &[1, 2, 3, 4]));
         assert_eq!(request_item_list(), [0x14]);
         assert_eq!(request_skill_list(), [0x50]);
@@ -3406,7 +3406,7 @@ mod tests {
                 for v in [1001, 2] {
                     w.write_d(v);
                 }
-                w.write_s("Bichinho");
+                w.write_s("Pet");
                 for v in [100, 120, 50, 60, 70] {
                     w.write_d(v);
                 }
@@ -3436,7 +3436,7 @@ mod tests {
         assert_eq!(all.members[0].object_id, 7);
         assert!(extras[0].pet.is_none());
         assert_eq!(extras[1].pet.as_ref().unwrap().object_id, 900);
-        assert_eq!(extras[1].pet.as_ref().unwrap().name, "Bichinho");
+        assert_eq!(extras[1].pet.as_ref().unwrap().name, "Pet");
         for len in 0..body.len() {
             assert!(read_party_small_window_all(&body[..len]).is_err(), "len {len}");
         }
@@ -3458,16 +3458,16 @@ mod tests {
     fn pledge_show_member_list_add_and_update_map_onto_the_c4_member() {
         let mut w = Writer::new();
         w.write_c(OP_PLEDGE_SHOW_MEMBER_LIST_ADD);
-        w.write_s("Luz");
+        w.write_s("Eve");
         for v in [40, 18, 0, 1, 900, 0] {
             w.write_d(v);
         }
         let (member, extra) = read_pledge_show_member_list_add(&w.into_bytes()).unwrap();
-        assert_eq!((member.name.as_str(), member.level, member.class_id, member.online_object_id), ("Luz", 40, 18, 900));
+        assert_eq!((member.name.as_str(), member.level, member.class_id, member.online_object_id), ("Eve", 40, 18, 900));
         assert_eq!(extra.pledge_type, 0);
         let mut w = Writer::new();
         w.write_c(OP_PLEDGE_SHOW_MEMBER_LIST_UPDATE);
-        w.write_s("Luz");
+        w.write_s("Eve");
         for v in [40, 18, 1, 2, 900, 1, 1] {
             w.write_d(v);
         }
@@ -3483,8 +3483,8 @@ mod tests {
         w.write_d(0);
         w.write_d(5);
         w.write_d(0);
-        w.write_s("Clã");
-        w.write_s("Chefe");
+        w.write_s("Cl\u{e4}n");
+        w.write_s("Leader");
         for v in [10, 3, 100, 200] {
             w.write_d(v);
         }
@@ -3494,19 +3494,19 @@ mod tests {
         w.write_d(0);
         w.write_d(0);
         w.write_d(9);
-        w.write_s("Aliança");
+        w.write_s("All\u{ee}ance");
         w.write_d(11);
         w.write_d(1);
         w.write_d(1);
-        w.write_s("Luz");
+        w.write_s("Eve");
         for v in [40, 18, 1, 2, 900, 1] {
             w.write_d(v);
         }
         let body = w.into_bytes();
         let (all, extra) = read_pledge_show_member_list_all(&body).unwrap();
-        assert_eq!((all.pledge_id, all.name.as_str(), all.leader_name.as_str()), (5, "Clã", "Chefe"));
+        assert_eq!((all.pledge_id, all.name.as_str(), all.leader_name.as_str()), (5, "Cl\u{e4}n", "Leader"));
         assert_eq!((all.crest_id, all.castle_id, all.hideout_id), (10, 100, 200));
-        assert_eq!((all.ally_id, all.ally_name.as_str(), all.ally_crest_id, all.at_war), (9, "Aliança", 11, true));
+        assert_eq!((all.ally_id, all.ally_name.as_str(), all.ally_crest_id, all.at_war), (9, "All\u{ee}ance", 11, true));
         assert_eq!(all.members.len(), 1);
         assert_eq!((extra.fort_id, extra.reputation_rank, extra.reputation_score), (300, 1, 500));
         assert!(extra.members[0].has_sponsor);
@@ -3522,13 +3522,13 @@ mod tests {
         for v in [5, 10, 3, 100, 200, 300, 1, 500, 0, 0, 9] {
             w.write_d(v);
         }
-        w.write_s("Aliança");
+        w.write_s("All\u{ee}ance");
         w.write_d(11);
         w.write_d(1);
         let body = w.into_bytes();
         let (update, extra) = read_pledge_show_info_update(&body).unwrap();
         assert_eq!((update.pledge_id, update.crest_id, update.castle_id, update.hideout_id), (5, 10, 100, 200));
-        assert_eq!((update.ally_id, update.ally_name.as_str(), update.ally_crest_id, update.at_war), (9, "Aliança", 11, true));
+        assert_eq!((update.ally_id, update.ally_name.as_str(), update.ally_crest_id, update.at_war), (9, "All\u{ee}ance", 11, true));
         assert_eq!((extra.fort_id, extra.reputation_rank, extra.reputation_score), (300, 1, 500));
         for len in 0..body.len() {
             assert!(read_pledge_show_info_update(&body[..len]).is_err(), "len {len}");
@@ -3541,7 +3541,7 @@ mod tests {
         w.write_c(OP_FRIEND_PACKET);
         w.write_d(1);
         w.write_d(900);
-        w.write_s("Luz");
+        w.write_s("Eve");
         w.write_d(1);
         w.write_d(900);
         assert_eq!(read_friend_packet(&w.into_bytes()).unwrap(), FriendPacketHighFive::Added);
@@ -3648,7 +3648,7 @@ mod tests {
         assert_eq!(request_answer_friend_invite(true), ds(0x78, &[1]));
         assert_eq!(request_friend_list(), [0x79]);
         assert_eq!(request_friend_delete("a")[0], 0x7a);
-        assert_eq!(request_send_friend_message("oi", "Luz")[0], 0x6b);
+        assert_eq!(request_send_friend_message("hi", "Eve")[0], 0x6b);
         assert_eq!(request_start_pledge_war("a")[0], 0x03);
         assert_eq!(request_stop_pledge_war("a")[0], 0x05);
         assert_eq!(request_surrender_pledge_war("a")[0], 0x07);
@@ -3660,9 +3660,9 @@ mod tests {
     fn gm_and_user_commands_carry_the_high_five_opcodes_of_the_server() {
         let mut gm = Writer::new();
         gm.write_c(0x7e);
-        gm.write_s("Luz");
+        gm.write_s("Eve");
         gm.write_d(1);
-        assert_eq!(request_gm_command("Luz", 1), gm.into_bytes());
+        assert_eq!(request_gm_command("Eve", 1), gm.into_bytes());
         assert_eq!(request_user_command(109), ds(0xb3, &[109]));
         assert_eq!(request_gm_list(), [0x8b]);
         assert_eq!(request_gm_snoop_end(77), ds(0xb4, &[77]));
@@ -3716,9 +3716,9 @@ mod tests {
         let mut add = Writer::new();
         add.write_c(0xa9);
         add.write_d(BLOCK_ADD);
-        add.write_s("Luz");
-        assert_eq!(request_block(BLOCK_ADD, "Luz"), add.into_bytes());
-        assert_eq!(request_block(2, "Luz"), ds(0xa9, &[2]));
+        add.write_s("Eve");
+        assert_eq!(request_block(BLOCK_ADD, "Eve"), add.into_bytes());
+        assert_eq!(request_block(2, "Eve"), ds(0xa9, &[2]));
     }
 
     #[test]
@@ -3726,7 +3726,7 @@ mod tests {
         let entry = Macro {
             id: 3,
             name: "atk".into(),
-            description: "bater".into(),
+            description: "hit".into(),
             acronym: "atk".into(),
             icon: 7,
             commands: vec![MacroCommand { index: 1, kind: 3, skill_id: 1177, shortcut_id: 0, command: "/atk".into() }],
@@ -3735,7 +3735,7 @@ mod tests {
         expected.write_c(0xcd);
         expected.write_d(3);
         expected.write_s("atk");
-        expected.write_s("bater");
+        expected.write_s("hit");
         expected.write_s("atk");
         expected.write_c(7);
         expected.write_c(1);
@@ -3752,9 +3752,9 @@ mod tests {
     fn give_nick_name_writes_target_then_title() {
         let mut expected = Writer::new();
         expected.write_c(0x0b);
-        expected.write_s("Luz");
-        expected.write_s("chefe");
-        assert_eq!(request_give_nick_name("Luz", "chefe"), expected.into_bytes());
+        expected.write_s("Eve");
+        expected.write_s("leader");
+        assert_eq!(request_give_nick_name("Eve", "leader"), expected.into_bytes());
     }
 
     fn dq(op: u8, ints: &[i32], longs: &[i64]) -> Vec<u8> {
@@ -3801,12 +3801,12 @@ mod tests {
         assert_eq!(request_private_store_sell(11, &items), dq(0x9f, &[11, 1, 7, 57, 4], &[2, 300]));
         let mut expected = Writer::new();
         expected.write_c(0x97);
-        expected.write_s("vendo");
-        assert_eq!(set_private_store_msg_sell("vendo"), expected.into_bytes());
+        expected.write_s("selling");
+        assert_eq!(set_private_store_msg_sell("selling"), expected.into_bytes());
         let mut expected = Writer::new();
         expected.write_c(0x9d);
-        expected.write_s("compro");
-        assert_eq!(set_private_store_msg_buy("compro"), expected.into_bytes());
+        expected.write_s("buying");
+        assert_eq!(set_private_store_msg_buy("buying"), expected.into_bytes());
     }
 
     #[test]
@@ -3824,8 +3824,8 @@ mod tests {
         assert_eq!(request_recipe_shop_sell_list(), [0xc0]);
         let mut expected = Writer::new();
         expected.write_c(0xba);
-        expected.write_s("faco tudo");
-        assert_eq!(request_recipe_shop_message_set("faco tudo"), expected.into_bytes());
+        expected.write_s("crafting");
+        assert_eq!(request_recipe_shop_message_set("crafting"), expected.into_bytes());
     }
 
     #[test]
@@ -3846,8 +3846,8 @@ mod tests {
         assert_eq!(request_get_item_from_pet(7, 5), dq(0x2c, &[7], &[5]));
         let mut expected = Writer::new();
         expected.write_c(0x93);
-        expected.write_s("Bicho");
-        assert_eq!(request_change_pet_name("Bicho"), expected.into_bytes());
+        expected.write_s("Beast");
+        assert_eq!(request_change_pet_name("Beast"), expected.into_bytes());
     }
 
     #[test]

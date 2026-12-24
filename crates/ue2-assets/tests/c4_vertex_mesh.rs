@@ -99,7 +99,7 @@ fn get_frame_107069c0_matches_native_for_every_effect_vertex_mesh() {
             }
         }
     }
-    eprintln!("15 malhas, {case_count} chamadas GetFrame nativas, todos os vértices e normais");
+    eprintln!("15 meshes, {case_count} native GetFrame calls, all vertices and normals");
 }
 
 #[test]
@@ -159,5 +159,5 @@ fn play_107053f0_and_update_10704f00_match_original_branches() {
         assert_eq!(values[8], u32::from(animation.notify), "case {index}");
         assert_eq!(native["events"], serde_json::json!(events), "case {index}");
     }
-    eprintln!("{} operações PlayAnim/UpdateAnimation comparadas com a DLL", commands.len());
+    eprintln!("{} PlayAnim/UpdateAnimation operations compared with the DLL", commands.len());
 }

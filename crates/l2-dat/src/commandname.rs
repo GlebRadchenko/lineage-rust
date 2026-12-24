@@ -1,16 +1,13 @@
 use crate::{DatReader, Error};
 use std::collections::HashMap;
 
-/// `commandname-e.dat` — tabela dos comandos de texto de macro (`/target`, `/delay` etc.).
-/// `FL2GameData::CommandDataLoad` (engine.dll) carrega essa tabela num mapa em runtime
-/// (`FL2GameData+0x3cf8`), usado por `FL2GameData::GetCommandType` (0x1044c310) pra classificar
-/// a primeira palavra de um comando de macro (kind=3 no pacote `SendMacroList`). `token` é o
-/// valor comparado pelo stepper de macro (`NConsoleWnd`'s `FUN_100ab100` @ 0x100ab100,
-/// `nwindow.dll`) — ver `docs/evidence/decompiled/ui/NConsoleWnd_MacroStepper_100ab100.asm` e
-/// `FL2GameData_GetCommandType_1044c310.asm`. Formato lido diretamente do arquivo decifrado
-/// (110 registros): `u32 id, u32 token, ascf name`; `token` é sempre `id - 1` (0-based) nesta
-/// build, mas o campo é lido separado do arquivo, não recalculado, porque não há garantia de
-/// que sempre coincida.
+/// `commandname-e.dat`: the text commands of a macro (`/target`, `/delay` and so on).
+/// `FL2GameData::CommandDataLoad` (engine.dll) loads it into a map (`FL2GameData+0x3cf8`), which
+/// `FL2GameData::GetCommandType` (0x1044c310) uses to classify the first word of a macro command (kind=3 in
+/// `SendMacroList`). `token` is the value the macro stepper compares (`NConsoleWnd`'s `FUN_100ab100` @ 0x100ab100,
+/// `nwindow.dll`), see `docs/evidence/decompiled/ui/NConsoleWnd_MacroStepper_100ab100.asm` and
+/// `FL2GameData_GetCommandType_1044c310.asm`. The decrypted file has 110 records of `u32 id, u32 token, ascf name`.
+/// `token` is always `id - 1` in this build, but it is read from the file: nothing guarantees that they agree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandName {
     pub id: u32,
@@ -31,9 +28,8 @@ fn record(r: &mut DatReader<'_>) -> Result<CommandName, Error> {
     Ok(CommandName { id, token, name })
 }
 
-/// Chave em minúsculas — o cliente original casa o verbo sem diferenciar maiúsculas
-/// (`ExecuteCommand`/o tokenizer comparam por `appStricmp`, achado em
-/// `docs/evidence/decompiled/ui/NConsoleWnd_MacroStepper_100ab100.asm`).
+/// The key is lowercase: the original client compares the verb without case (`ExecuteCommand` and the tokenizer use
+/// `appStricmp`, `docs/evidence/decompiled/ui/NConsoleWnd_MacroStepper_100ab100.asm`).
 pub fn by_name(rows: Vec<CommandName>) -> HashMap<String, u32> {
     rows.into_iter().map(|c| (c.name.to_ascii_lowercase(), c.token)).collect()
 }
@@ -62,7 +58,7 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1], CommandName { id: 13, token: 12, name: "target".into() });
         let map = by_name(rows);
-        assert_eq!(map.get("TARGET"), None, "a chave é sempre minúscula");
+        assert_eq!(map.get("TARGET"), None, "the key is always lowercase");
         assert_eq!(map.get("target"), Some(&12));
         assert_eq!(map.get("loc"), Some(&0));
         assert!(read(&body[..body.len() - 1]).is_err());

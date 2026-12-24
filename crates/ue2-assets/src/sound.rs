@@ -53,7 +53,7 @@ mod tests {
             }
             assert!(count > 0);
             total += count;
-            eprintln!("{name}: {count} exports Sound lidos inteiros");
+            eprintln!("{name}: {count} Sound exports read whole");
         }
         assert!(total > 1);
     }

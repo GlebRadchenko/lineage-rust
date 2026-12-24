@@ -160,7 +160,7 @@ fn c5_armor_final_blends_write_z_and_add_an_env_map_specular() {
         let expected_alpha = if final_blends.contains(path) { "_ori" } else { "_sp" };
         assert!(
             alpha_source.path.to_lowercase().ends_with(expected_alpha),
-            "{path}: alfa do passe vem de {}",
+            "{path}: the alpha of the pass comes from {}",
             alpha_source.path
         );
         assert_eq!(material.passes.len(), 2, "{path}");

@@ -121,7 +121,7 @@ impl<'a> VertexPose<'a> {
         Self { mesh, points: vec![VertexPoint::default(); mesh.vertex_count], initialized: false, tween_frame: 0.0, tween_sequence: None, tween_progress: 1.0, active: 0 }
     }
 
-    #[allow(clippy::manual_range_contains, reason = "preserva comparações nativas quando a divisão do tween produz NaN")]
+    #[allow(clippy::manual_range_contains, reason = "keeps the native comparisons when the division of the tween gives NaN")]
     pub fn sample(&mut self, sequence: Option<usize>, frame: f32, limit: usize) -> Result<&[VertexPoint], Error> {
         if !frame.is_finite() { return Err(Error::BadMesh); }
         let seq = sequence.map(|i| self.mesh.sequences.get(i).ok_or(Error::BadMesh)).transpose()?;

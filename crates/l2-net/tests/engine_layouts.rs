@@ -32,14 +32,14 @@ fn body(opcode: u8, fields: &[Field]) -> Vec<u8> {
 
 fn follows<T, E: std::fmt::Debug>(read: impl Fn(&[u8]) -> Result<T, E>, opcode: u8, fields: &[Field]) {
     let bytes = body(opcode, fields);
-    read(&bytes).expect("o leitor aceita o corpo completo do formato do engine");
+    read(&bytes).expect("the reader accepts the complete body of the engine's format");
     for cut in 1..bytes.len() {
-        assert!(read(&bytes[..cut]).is_err(), "o leitor aceitou {cut} de {} bytes", bytes.len());
+        assert!(read(&bytes[..cut]).is_err(), "the reader accepted {cut} of {} bytes", bytes.len());
     }
 }
 
 fn opcode_only<T, E: std::fmt::Debug>(read: impl Fn(&[u8]) -> Result<T, E>, opcode: u8) {
-    read(&[opcode]).expect("handler sem campos");
+    read(&[opcode]).expect("handler without fields");
 }
 
 fn ds(count: usize) -> Vec<Field> {
@@ -94,22 +94,22 @@ fn receive_camera_mode_10409ec0_reads_d() {
 
 #[test]
 fn receive_l2_friend_1040ae90_reads_ddsdd() {
-    follows(read_l2_friend, 0xfb, &[Field::D(1), Field::D(2), Field::S("Luzal"), Field::D(3), Field::D(4)]);
+    follows(read_l2_friend, 0xfb, &[Field::D(1), Field::D(2), Field::S("Alice"), Field::D(3), Field::D(4)]);
 }
 
 #[test]
 fn receive_l2_friend_status_1040af50_reads_dsd() {
-    follows(read_l2_friend_status, 0xfc, &[Field::D(1), Field::S("Luzal"), Field::D(2)]);
+    follows(read_l2_friend_status, 0xfc, &[Field::D(1), Field::S("Alice"), Field::D(2)]);
 }
 
 #[test]
 fn receive_pledge_show_member_list_delete_10404640_reads_s() {
-    follows(read_pledge_show_member_list_delete, 0x56, &[Field::S("Luzal")]);
+    follows(read_pledge_show_member_list_delete, 0x56, &[Field::S("Alice")]);
 }
 
 #[test]
 fn receive_pledge_show_member_list_update_104043e0_and_add_10404510_read_sddddd() {
-    let fields = [Field::S("Luzal"), Field::D(1), Field::D(2), Field::D(3), Field::D(4), Field::D(5)];
+    let fields = [Field::S("Alice"), Field::D(1), Field::D(2), Field::D(3), Field::D(4), Field::D(5)];
     follows(read_pledge_show_member_list_update, 0x54, &fields);
     follows(read_pledge_show_member_list_add, 0x55, &fields);
 }

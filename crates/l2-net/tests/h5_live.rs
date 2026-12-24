@@ -20,10 +20,10 @@ fn live_init_and_game_guard_without_credentials() {
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(10)).unwrap();
     stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let raw = frame::read(&mut stream).unwrap();
-    eprintln!("Init: {} bytes cifrados", raw.len());
+    eprintln!("Init: {} encrypted bytes", raw.len());
     let body = LoginCipher::init().open_init(&raw).unwrap();
-    let init = read_init_modern(&body).expect("Init H5 legível");
-    eprintln!("session id {:#x}, protocolo {:#x}, módulo[0..4] {:02x?}", init.session_id, init.protocol, &init.modulus[..4]);
+    let init = read_init_modern(&body).expect("readable H5 Init");
+    eprintln!("session id {:#x}, protocol {:#x}, modulus[0..4] {:02x?}", init.session_id, init.protocol, &init.modulus[..4]);
     eprintln!("GG {:02x?}", init.guard);
     assert_eq!(init.protocol, 0xc621);
     assert!(init.modulus[0] & 0x80 != 0 && init.modulus[127] & 1 == 1);
@@ -31,7 +31,7 @@ fn live_init_and_game_guard_without_credentials() {
     let request = request_auth_game_guard(init.session_id, &init.guard);
     stream.write_all(&frame::encode(&session.seal(&request))).unwrap();
     let reply = session.open(&frame::read(&mut stream).unwrap()).unwrap();
-    eprintln!("resposta: op {:#04x}, {} bytes", reply[0], reply.len());
+    eprintln!("answer: op {:#04x}, {} bytes", reply[0], reply.len());
     assert_eq!(reply[0], OP_GAME_GUARD_AUTH);
     assert_eq!(read_game_guard_auth(&reply).unwrap(), init.session_id);
 }
@@ -40,7 +40,7 @@ fn live_init_and_game_guard_without_credentials() {
 #[ignore]
 fn live_full_login_with_account_from_environment() {
     let (Ok(user), Ok(password)) = (std::env::var("KILLER_TEST_USER"), std::env::var("KILLER_TEST_PASS")) else {
-        eprintln!("KILLER_TEST_USER / KILLER_TEST_PASS não definidas: passo com conta ignorado");
+        eprintln!("KILLER_TEST_USER / KILLER_TEST_PASS are not set: step with an account skipped");
         return;
     };
     let (host, port) = target();
@@ -58,7 +58,7 @@ fn live_full_login_with_account_from_environment() {
         |servers| {
             for server in servers {
                 eprintln!(
-                    "servidor {} {} jogadores {}/{} online {} extra {:?}",
+                    "server {} {} players {}/{} online {} extra {:?}",
                     server.id,
                     server.address(),
                     server.players,
@@ -72,7 +72,7 @@ fn live_full_login_with_account_from_environment() {
         |_, _, _| None,
     )
     .unwrap();
-    eprintln!("PlayOk: servidor {} em {}", auth.server.id, auth.server.address());
+    eprintln!("PlayOk: server {} at {}", auth.server.id, auth.server.address());
 }
 
 fn game_target() -> String {
@@ -103,7 +103,7 @@ fn live_game_reaches_the_character_selection_info_with_account_from_environment(
     use l2_net::game::{GameCrypt, high_five};
     use l2_net::transport::GameConnection;
     let (Ok(user), Ok(password)) = (std::env::var("KILLER_TEST_USER"), std::env::var("KILLER_TEST_PASS")) else {
-        eprintln!("KILLER_TEST_USER / KILLER_TEST_PASS não definidas: passo com conta ignorado");
+        eprintln!("KILLER_TEST_USER / KILLER_TEST_PASS are not set: step with an account skipped");
         return;
     };
     let (host, port) = target();
@@ -126,13 +126,13 @@ fn live_game_reaches_the_character_selection_info_with_account_from_environment(
     game.enable_crypt(GameCrypt::from_key_packet_high_five(&key_packet).unwrap());
     game.send(high_five::auth_login(&user, &auth, high_five::LANGUAGE_ENGLISH)).unwrap();
     let body = game.receive().unwrap();
-    eprintln!("resposta ao AuthLogin: op {:#04x}, {} bytes", body[0], body.len());
+    eprintln!("answer to AuthLogin: op {:#04x}, {} bytes", body[0], body.len());
     assert_eq!(body[0], high_five::OP_CHAR_SELECT_INFO);
     let info = high_five::read_char_select_info(&body).unwrap();
-    eprintln!("slots {}, personagens {}", info.max_slots, info.characters.len());
+    eprintln!("slots {}, characters {}", info.max_slots, info.characters.len());
     for character in &info.characters {
         eprintln!(
-            "{} nível {} classe {} exp {} ({:.2}%) vitalidade {} apagar em {}s",
+            "{} level {} class {} exp {} ({:.2}%) vitality {} deleted in {}s",
             character.entry.name,
             character.entry.level,
             character.entry.class_id,

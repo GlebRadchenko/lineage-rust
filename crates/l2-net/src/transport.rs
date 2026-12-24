@@ -76,13 +76,13 @@ pub enum TransportError {
     Login(#[from] LoginError),
     #[error(transparent)]
     Cipher(#[from] CipherError),
-    #[error("conexão encerrada: {0}")]
+    #[error("connection closed: {0}")]
     Closed(&'static str),
 }
 
 fn checked_frame(body: &[u8]) -> io::Result<Vec<u8>> {
     if body.len() > 65533 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "corpo maior que 65533 bytes"));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "body longer than 65533 bytes"));
     }
     Ok(frame::encode(body))
 }
@@ -91,7 +91,7 @@ fn connect(addr: &str, timeout: Duration) -> io::Result<TcpStream> {
     let resolved = addr
         .to_socket_addrs()?
         .next()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "endereço não resolvido"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "address not resolved"))?;
     let stream = TcpStream::connect_timeout(&resolved, timeout)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
@@ -166,14 +166,14 @@ fn run_login(
     loop {
         let raw = frame::read(&mut stream).map_err(|e| match e.kind() {
             io::ErrorKind::UnexpectedEof => TransportError::Closed(match flow.phase() {
-                LoginPhase::Init => "o login server fechou a conexão antes do Init",
-                LoginPhase::GameGuard => "o login server fechou a conexão ao receber o AuthGameGuard",
+                LoginPhase::Init => "the login server closed the connection before Init",
+                LoginPhase::GameGuard => "the login server closed the connection on AuthGameGuard",
                 LoginPhase::LoginOk => {
-                    "o login server fechou a conexão ao receber as credenciais; conta já online ou pedido malformado"
+                    "the login server closed the connection on the credentials; the account is already online or the request is malformed"
                 }
-                LoginPhase::Notice | LoginPhase::ServerList => "o login server fechou a conexão antes da lista de servidores",
+                LoginPhase::Notice | LoginPhase::ServerList => "the login server closed the connection before the server list",
                 LoginPhase::PlayOk | LoginPhase::Complete => {
-                    "o login server fechou a conexão antes de liberar o game server"
+                    "the login server closed the connection before it admitted to the game server"
                 }
             }),
             _ => TransportError::Io(e),
@@ -198,21 +198,21 @@ fn run_login(
             }
             LoginStep::Notice(info) => {
                 if !notice(&info) {
-                    return Err(TransportError::Closed("termos recusados"));
+                    return Err(TransportError::Closed("terms refused"));
                 }
                 let reply = flow.accept_notice()?;
                 stream.write_all(&checked_frame(&cipher.seal(&reply))?)?;
             }
             LoginStep::Choose(servers) => {
                 let Some(id) = choose(&servers) else {
-                    return Err(TransportError::Closed("escolha de servidor cancelada"));
+                    return Err(TransportError::Closed("server choice cancelled"));
                 };
                 let reply = flow.choose(servers, id)?;
                 stream.write_all(&checked_frame(&cipher.seal(&reply))?)?;
             }
             LoginStep::CardCheck { card_id, position, retry } => {
                 let Some(value) = card(card_id, position, retry) else {
-                    return Err(TransportError::Closed("cartão de segurança cancelado"));
+                    return Err(TransportError::Closed("security card cancelled"));
                 };
                 let reply = flow.card_answer(card_id, value)?;
                 stream.write_all(&checked_frame(&cipher.seal(&reply))?)?;
@@ -411,7 +411,7 @@ mod tests {
             playok.extend_from_slice(&[3, 0, 0, 0, 4, 0, 0, 0]);
             socket.write_all(&frame::encode(&cipher.seal(&playok))).unwrap();
         });
-        let auth = authenticate("127.0.0.1", addr.port(), "conta", "senha", Duration::from_secs(2)).unwrap();
+        let auth = authenticate("127.0.0.1", addr.port(), "alice", "pass1", Duration::from_secs(2)).unwrap();
         assert_eq!(auth.login_key, [1, 2]);
         assert_eq!(auth.play_key, [3, 4]);
         assert_eq!(auth.server.address(), "127.0.0.1:7777");
@@ -452,8 +452,8 @@ mod tests {
             authenticate_choosing(
                 "127.0.0.1",
                 addr.port(),
-                "conta",
-                "senha",
+                "alice",
+                "pass1",
                 Duration::from_secs(2),
                 |_| {
                     notices += 1;
@@ -539,10 +539,10 @@ mod tests {
             socket.write_all(&frame::encode(&init)).unwrap();
             let _ = frame::read(&mut socket).unwrap();
         });
-        let err = authenticate("127.0.0.1", addr.port(), "conta", "senha", Duration::from_secs(2)).unwrap_err();
+        let err = authenticate("127.0.0.1", addr.port(), "alice", "pass1", Duration::from_secs(2)).unwrap_err();
         match err {
-            TransportError::Closed(msg) => assert!(msg.contains("credenciais")),
-            other => panic!("esperava TransportError::Closed, veio {other}"),
+            TransportError::Closed(msg) => assert!(msg.contains("credentials")),
+            other => panic!("expected TransportError::Closed, got {other}"),
         }
     }
 
@@ -598,7 +598,7 @@ mod tests {
             socket.write_all(&frame::encode(&cipher.seal(&ack))).unwrap();
             let login = cipher.open(&frame::read(&mut socket).unwrap()).unwrap();
             assert_eq!(login[0], 0);
-            let block = crate::login::rsa::credentials_block(b"conta", b"senha").unwrap();
+            let block = crate::login::rsa::credentials_block(b"alice", b"pass1").unwrap();
             let expected = crate::login::rsa::encrypt_no_padding(&modulus, &block).unwrap();
             assert_eq!(&login[1..129], &expected[..]);
             assert_eq!(&login[129..133], &0x0102_0304u32.to_le_bytes());
@@ -610,7 +610,7 @@ mod tests {
             socket.write_all(&frame::encode(&cipher.seal(&playok))).unwrap();
         });
         let auth =
-            authenticate_for(Chronicle::HighFive, "127.0.0.1", addr.port(), "conta", "senha", Duration::from_secs(2)).unwrap();
+            authenticate_for(Chronicle::HighFive, "127.0.0.1", addr.port(), "alice", "pass1", Duration::from_secs(2)).unwrap();
         assert_eq!(auth.play_key, [3, 4]);
         assert_eq!(auth.server.address(), "127.0.0.1:7777");
         server.join().unwrap();
@@ -624,7 +624,7 @@ mod tests {
             let (mut socket, _) = listener.accept().unwrap();
             socket.write_all(&frame::encode(&[0x11u8; 176])).unwrap();
         });
-        let err = authenticate_for(Chronicle::HighFive, "127.0.0.1", addr.port(), "conta", "senha", Duration::from_secs(2))
+        let err = authenticate_for(Chronicle::HighFive, "127.0.0.1", addr.port(), "alice", "pass1", Duration::from_secs(2))
             .unwrap_err();
         assert!(matches!(err, TransportError::Cipher(_)));
     }

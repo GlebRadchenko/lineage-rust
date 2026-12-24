@@ -11,9 +11,9 @@ const INIT_KEY: [u8; 16] = [0x6b, 0x60, 0xcb, 0x5b, 0x82, 0xce, 0x90, 0xb1, 0xcc
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CipherError {
-    #[error("tamanho não é múltiplo de 8")]
+    #[error("the length is not a multiple of 8")]
     Length,
-    #[error("checksum inválido")]
+    #[error("invalid checksum")]
     Checksum,
 }
 
@@ -30,17 +30,17 @@ pub struct LoginCipher {
 
 impl LoginCipher {
     pub fn c4() -> Self {
-        let blowfish = BlowfishLE::new_from_slice(&C4_KEY).expect("chave de 21 bytes");
+        let blowfish = BlowfishLE::new_from_slice(&C4_KEY).expect("21 byte key");
         Self { blowfish, scheme: Scheme::C4 }
     }
 
     pub fn init() -> Self {
-        let blowfish = BlowfishLE::new_from_slice(&INIT_KEY).expect("chave de 16 bytes");
+        let blowfish = BlowfishLE::new_from_slice(&INIT_KEY).expect("16 byte key");
         Self { blowfish, scheme: Scheme::Modern }
     }
 
     pub fn session(key: &[u8; 16]) -> Self {
-        let blowfish = BlowfishLE::new_from_slice(key).expect("chave de 16 bytes");
+        let blowfish = BlowfishLE::new_from_slice(key).expect("16 byte key");
         Self { blowfish, scheme: Scheme::Modern }
     }
 

@@ -1,19 +1,17 @@
 use crate::{DatReader, Error};
 
-/// Um material da receita: o par lido por `0x10432930` (dois inteiros de 4 bytes, item e
-/// quantidade), na ordem `+0x00`, `+0x04`.
+/// One material of a recipe: the pair `0x10432930` reads (two 4 byte integers, item and count, at `+0x00` and `+0x04`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecipeMaterial {
     pub item_id: i32,
     pub count: i32,
 }
 
-/// Uma linha de `Recipe-c.dat`. A ordem vem do serializador do registro (`0x10449440`,
-/// chamado por `FL2GameData::RecipeDataLoad @ 0x10462870` depois da contagem): a `FString`
-/// de `+0x10` e oito inteiros de `+0x1c` a `+0x38`, seguidos de `+0x38` materiais. Os nomes
-/// vêm do caminho de texto da mesma função, que preenche os mesmos campos por nome: `name`,
-/// `id`, `recipe_id`, `level`, `product_id`, `product_num`, `mp_consume` e `success_rate`; o
-/// último é a contagem de materiais, que o caminho de texto limita a 20 e o binário não.
+/// One row of `Recipe-c.dat`. The order is that of the record serializer (`0x10449440`, called by
+/// `FL2GameData::RecipeDataLoad @ 0x10462870` after the count): the `FString` of `+0x10`, eight integers from `+0x1c`
+/// to `+0x38`, then `+0x38` materials. The names come from the text path of the same function, which fills the same
+/// fields by name: `name`, `id`, `recipe_id`, `level`, `product_id`, `product_num`, `mp_consume` and `success_rate`.
+/// The last one is the material count, which the text path limits to 20 and the binary path does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recipe {
     pub name: String,

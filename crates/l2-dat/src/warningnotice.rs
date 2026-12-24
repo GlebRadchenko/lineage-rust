@@ -32,9 +32,9 @@ mod tests {
 
     #[test]
     fn reads_the_single_text_and_the_footer() {
-        let mut file = utf16("Aviso importante");
+        let mut file = utf16("Important notice");
         file.extend(ascii(FOOTER));
-        assert_eq!(read(&file).unwrap(), "Aviso importante");
+        assert_eq!(read(&file).unwrap(), "Important notice");
         assert!(read(&file[..file.len() - 1]).is_err());
         file.push(0);
         assert!(read(&file).is_err());

@@ -27,18 +27,18 @@ impl Host for PrintingHost {
 fn main() {
     let mut args = std::env::args().skip(1);
     let (Some(dir), Some(target)) = (args.next(), args.next()) else {
-        eprintln!("uso: run <pasta dos .u> Classe.Funcao [args]");
+        eprintln!("usage: run <folder of the .u files> Class.Function [args]");
         std::process::exit(2);
     };
     let dir = Path::new(&dir);
     let mut packages = Vec::new();
     for name in ["Core", "Engine", "NWindow", "interface"] {
-        let data = std::fs::read(dir.join(format!("{name}.u"))).expect("pacote");
-        packages.push((name.to_string(), Script::parse(&data).expect("pacote")));
+        let data = std::fs::read(dir.join(format!("{name}.u"))).expect("package");
+        packages.push((name.to_string(), Script::parse(&data).expect("package")));
     }
     let mut vm = Vm::load(packages);
-    let (class, function) = target.split_once('.').expect("Classe.Funcao");
-    let object = vm.instantiate(class).expect("classe");
+    let (class, function) = target.split_once('.').expect("Class.Function");
+    let object = vm.instantiate(class).expect("class");
     let values: Vec<Value> = args
         .map(|arg| match arg.parse::<i32>() {
             Ok(number) => Value::Int(number),
@@ -48,7 +48,7 @@ fn main() {
     let mut host = PrintingHost;
     match vm.call(&mut host, object, function, values) {
         Ok(value) => println!("= {value:?}"),
-        Err(error) => println!("erro: {error}"),
+        Err(error) => println!("error: {error}"),
     }
     for line in &vm.log {
         println!("log: {line}");

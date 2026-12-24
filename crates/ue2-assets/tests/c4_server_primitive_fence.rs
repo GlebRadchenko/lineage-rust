@@ -17,7 +17,7 @@ fn defaults<'a>(package: &'a Package, file: &'a [u8], class: &str) -> (String, V
         .exports()
         .iter()
         .find(|export| package.class_name(export) == "Class" && package.name(export.name) == class)
-        .unwrap_or_else(|| panic!("classe {class} ausente"));
+        .unwrap_or_else(|| panic!("class {class} is missing"));
     let properties = class_default_properties(package, file, export).unwrap();
     let source = package
         .exports()

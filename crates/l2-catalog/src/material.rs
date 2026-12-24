@@ -1858,7 +1858,7 @@ mod tests {
         let mut stages = Vec::new();
         let mut passes = Vec::new();
         catalog.simple_material(&leaf, &mut info, &mut stages, &mut passes).unwrap();
-        let StageSource::Texture(texture) = &stages[0].source else { panic!("bitmap esperado") };
+        let StageSource::Texture(texture) = &stages[0].source else { panic!("expected a bitmap") };
         assert_eq!(texture.path, "Synthetic.Wet");
         assert_eq!(texture.size, [128.0, 256.0]);
         assert_eq!(texture.clamp, [true, false]);

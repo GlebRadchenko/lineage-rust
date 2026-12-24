@@ -6,7 +6,7 @@ fn main() {
     for name in std::env::args().skip(2) {
         match interface.windows.iter().find(|w| w.head.name.eq_ignore_ascii_case(&name)) {
             Some(window) => println!("{}", l2_dat::xdat::dump_window(window)),
-            None => println!("Window {name}: não encontrada\n"),
+            None => println!("Window {name}: not found\n"),
         }
     }
     for layout in interface.layouts.iter() {

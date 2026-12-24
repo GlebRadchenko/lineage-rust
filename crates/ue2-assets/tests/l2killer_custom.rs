@@ -30,7 +30,7 @@ fn read_mesh(file: &[u8], package: &Package, name: &str) -> Result<SkeletalMesh,
         .exports()
         .iter()
         .find(|export| package.name(export.name).eq_ignore_ascii_case(name))
-        .unwrap_or_else(|| panic!("{name} não exportado"));
+        .unwrap_or_else(|| panic!("{name} is not exported"));
     ue2_assets::read_skeletal_mesh(package, file, export)
 }
 

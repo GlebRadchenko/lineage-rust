@@ -29,7 +29,7 @@ fn collision_arrays_consume_original_exports_exactly_in_full_and_windowed_reads(
             counts[2] += nodes.len();
         }
         assert!(counts[0] > 0);
-        eprintln!("{name}: {} meshes, {} triângulos, {} nós", counts[0], counts[1], counts[2]);
+        eprintln!("{name}: {} meshes, {} triangles, {} nodes", counts[0], counts[1], counts[2]);
         for (sum, count) in total.iter_mut().zip(counts) { *sum += count; }
     }
     assert!(total.iter().all(|value| *value > 0));

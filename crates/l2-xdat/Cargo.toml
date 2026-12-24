@@ -1,6 +1,6 @@
 [package]
 name = "l2-xdat"
-description = "Leitor do interface.xdat do cliente Lineage 2 Interlude (janelas, controles, atalhos e posições padrão)."
+description = "Reader of interface.xdat of the Lineage 2 Interlude client (windows, controls, shortcuts and default positions)."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true

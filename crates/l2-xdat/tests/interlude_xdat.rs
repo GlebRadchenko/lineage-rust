@@ -6,7 +6,7 @@ fn interlude_xdat() -> Xdat {
     let dir = PathBuf::from(std::env::var_os("KILLER_INTERLUDE_DIR").expect("KILLER_INTERLUDE_DIR"));
     let path = dir.join("system/interface.xdat");
     let data = std::fs::read(&path).expect("interface.xdat");
-    l2_xdat::read_file(&data, &path).expect("interface.xdat inteiro")
+    l2_xdat::read_file(&data, &path).expect("complete interface.xdat")
 }
 
 #[test]
@@ -22,7 +22,7 @@ fn the_whole_interlude_interface_xdat_is_consumed_window_by_window() {
         }
     }
     eprintln!(
-        "janelas {} controles {} atalhos {} posições padrão {} cauda {:?}",
+        "windows {} controls {} shortcuts {} default positions {} tail {:?}",
         xdat.windows.len(),
         nodes,
         xdat.shortcuts.len(),
@@ -65,7 +65,7 @@ fn the_whole_interlude_interface_xdat_is_consumed_window_by_window() {
     assert!(trash.drop_tex.ends_with("Inventory_trash_Drag"), "{}", trash.drop_tex);
     let count = recipe.find("txtCount").expect("txtCount");
     let Kind::TextBox(count) = &count.kind else { panic!("{:?}", count.kind) };
-    eprintln!("RecipeBookWnd.txtCount: {:?} sysstring {} fonte {}", count.text, count.sysstring, count.font_type);
+    eprintln!("RecipeBookWnd.txtCount: {:?} sysstring {} font {}", count.text, count.sysstring, count.font_type);
     assert_eq!(count.text, "(0/0)");
     assert!(
         recipe.nodes().iter().any(|node| matches!(node.kind, Kind::ItemWindow(_)) && node.base.name == "RecipeItem")

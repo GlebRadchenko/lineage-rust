@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn lobby_encoders_follow_the_engine_formats() {
         let c = NewCharacter {
-            name: "Luzal".into(),
+            name: "Alice".into(),
             race: 1,
             sex: 0,
             class_id: 18,

@@ -2347,7 +2347,7 @@ mod tests {
         let mut w = Writer::new();
         w.write_s(name);
         w.write_d(268481001);
-        w.write_s("conta");
+        w.write_s("alice");
         for i in 0..10 {
             w.write_d(i);
         }
@@ -2419,11 +2419,11 @@ mod tests {
     fn char_select_info_reads_two_entries() {
         let mut body = vec![0x13u8];
         body.extend_from_slice(&2i32.to_le_bytes());
-        body.extend(entry("Luzal", 40));
+        body.extend(entry("Alice", 40));
         body.extend(entry("Bravo", 7));
         let chars = read_char_select_info(&body).unwrap();
         assert_eq!(chars.len(), 2);
-        assert_eq!(chars[0].name, "Luzal");
+        assert_eq!(chars[0].name, "Alice");
         assert_eq!(chars[0].level, 40);
         assert_eq!(chars[0].hp, 7620.0);
         assert_eq!(chars[0].max_hp, 8000.0);
@@ -2444,7 +2444,7 @@ mod tests {
     fn character_selected_body(count: i32, bin: &[u8]) -> Vec<u8> {
         let mut w = Writer::new();
         w.write_c(OP_CHAR_SELECTED);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(7);
         w.write_s("Title");
         for v in [11, 22, 0, 1, 2, 18, 1, 100, 200, 300] {
@@ -2478,7 +2478,7 @@ mod tests {
     #[test]
     fn character_selected_103ffcc0_reads_the_format_the_inspector_loop_and_the_tail() {
         let selected = read_character_selected(&character_selected_body(0, &[])).unwrap();
-        assert_eq!((selected.name.as_str(), selected.char_id, selected.title.as_str()), ("Luzal", 7, "Title"));
+        assert_eq!((selected.name.as_str(), selected.char_id, selected.title.as_str()), ("Alice", 7, "Title"));
         assert_eq!((selected.session_id, selected.clan_id, selected.sex, selected.race, selected.class_id), (11, 22, 1, 2, 18));
         assert_eq!((selected.x, selected.y, selected.z, selected.hp, selected.mp), (100, 200, 300, 55.5, 44.5));
         assert_eq!((selected.sp, selected.exp, selected.level, selected.karma), (5, 6, 40, -3));
@@ -2501,7 +2501,7 @@ mod tests {
     fn truncated_char_select_info_is_an_error() {
         let mut body = vec![0x13u8];
         body.extend_from_slice(&1i32.to_le_bytes());
-        body.extend(&entry("Luzal", 40)[..30]);
+        body.extend(&entry("Alice", 40)[..30]);
         assert!(read_char_select_info(&body).is_err());
     }
 
@@ -2519,7 +2519,7 @@ mod tests {
         w.write_d(-3400);
         w.write_d(16384);
         w.write_d(268481001);
-        w.write_s("Wender");
+        w.write_s("Carol");
         w.write_d(0);
         w.write_d(1);
         w.write_d(109);
@@ -2528,7 +2528,7 @@ mod tests {
         let head = read_user_info_head(&w.into_bytes()).unwrap();
         assert_eq!((head.x, head.y, head.z, head.heading), (83400, 148000, -3400, 16384));
         assert_eq!(head.object_id, 268481001);
-        assert_eq!(head.name, "Wender");
+        assert_eq!(head.name, "Carol");
         assert_eq!((head.race, head.sex, head.class_id, head.level), (0, 1, 109, 52));
     }
 
@@ -2632,7 +2632,7 @@ mod tests {
         w.write_d(1);
         w.write_d(3);
         w.write_d(0);
-        w.write_s("Titulo");
+        w.write_s("Title");
         for _ in 0..5 {
             w.write_d(0);
         }
@@ -2672,7 +2672,7 @@ mod tests {
         assert_eq!(head.speed_multiplier, 1.5);
         assert_eq!((head.collision_radius, head.collision_height), (9.0, 23.0));
         assert_eq!((head.hair_style, head.hair_color, head.face), (2, 1, 3));
-        assert_eq!(head.title, "Titulo");
+        assert_eq!(head.title, "Title");
         assert_eq!(head.paperdoll[6].item_id, 700);
         let equipped = head.equipped();
         assert_eq!(equipped, [100, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600]);
@@ -2726,8 +2726,8 @@ mod tests {
         let mut w = Writer::new();
         w.write_c(OP_RESTART_RESPONSE);
         w.write_d(1);
-        w.write_s("reiniciando");
-        assert_eq!(read_restart_response(&w.into_bytes()).unwrap(), RestartResponse { result: 1, message: "reiniciando".into() });
+        w.write_s("restarting");
+        assert_eq!(read_restart_response(&w.into_bytes()).unwrap(), RestartResponse { result: 1, message: "restarting".into() });
         assert!(read_restart_response(&[OP_RESTART_RESPONSE, 1, 0, 0, 0]).is_err());
     }
 
@@ -2772,7 +2772,7 @@ mod world_tests {
         w.write_d(-3400);
         w.write_d(16384);
         w.write_d(268481001);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(1);
         w.write_d(0);
         w.write_d(20);
@@ -2800,7 +2800,7 @@ mod world_tests {
         w.write_d(2);
         w.write_d(1);
         w.write_d(3);
-        w.write_s("Titulo");
+        w.write_s("Title");
         w.write_d(100);
         w.write_d(101);
         w.write_d(102);
@@ -2898,7 +2898,7 @@ mod world_tests {
         let c = read_char_info(&char_info_body()).unwrap();
         assert_eq!((c.x, c.y, c.z, c.heading), (83400, 148000, -3400, 16384));
         assert_eq!(c.object_id, 268481001);
-        assert_eq!(c.name, "Luzal");
+        assert_eq!(c.name, "Alice");
         assert_eq!((c.race, c.sex, c.class_id), (1, 0, 20));
         assert_eq!(c.equipped[0], 1000);
         assert_eq!(c.equipped[10], 1010);
@@ -2911,7 +2911,7 @@ mod world_tests {
         assert_eq!(c.attack_speed_multiplier, 1.1);
         assert_eq!((c.collision_radius, c.collision_height), (8.0, 23.0));
         assert_eq!((c.hair_style, c.hair_color, c.face), (2, 1, 3));
-        assert_eq!(c.title, "Titulo");
+        assert_eq!(c.title, "Title");
         assert_eq!((c.clan_id, c.clan_crest_id, c.ally_id, c.ally_crest_id), (100, 101, 102, 103));
         assert!(!c.sitting && c.running && !c.in_combat && !c.alike_dead && !c.invisible);
         assert_eq!((c.mount_type, c.store_type), (0, 0));
@@ -3059,13 +3059,13 @@ mod world_tests {
         w.write_c(OP_SAY2);
         w.write_d(5);
         w.write_d(CHAT_SHOUT);
-        w.write_s("Luzal");
-        w.write_s("oi");
+        w.write_s("Alice");
+        w.write_s("hi");
         let body = w.into_bytes();
         let s = read_say2(&body).unwrap();
         assert_eq!((s.object_id, s.kind), (5, CHAT_SHOUT));
-        assert_eq!(s.body, Say2Body::Text { name: "Luzal".into(), text: "oi".into() });
-        assert_eq!(s.name(), "Luzal");
+        assert_eq!(s.body, Say2Body::Text { name: "Alice".into(), text: "hi".into() });
+        assert_eq!(s.name(), "Alice");
         assert!(read_say2(&body[..body.len() - 2]).is_err());
         let boat = read_say2(&ds(OP_SAY2, &[7, CHAT_BOAT, 1500, 1200])).unwrap();
         assert_eq!(boat.body, Say2Body::Tables { sys_string_id: 1500, sys_msg_id: 1200 });
@@ -3077,7 +3077,7 @@ mod world_tests {
         w.write_d(5);
         w.write_d(CHAT_ALL);
         w.write_s(&"n".repeat(SAY2_NAME_MAX_CHARS + 1));
-        w.write_s("oi");
+        w.write_s("hi");
         assert_eq!(read_say2(&w.into_bytes()), Err(WireError::TooLong));
         let mut w = Writer::new();
         w.write_c(OP_SAY2);
@@ -3091,11 +3091,11 @@ mod world_tests {
         w.write_d(6);
         w.write_d(CHAT_ALL);
         w.write_d(1_030_001);
-        w.write_s("bem-vindo");
+        w.write_s("welcome");
         let body = w.into_bytes();
         let n = read_npc_say(&body).unwrap();
         assert_eq!((n.object_id, n.kind, n.npc_id), (6, CHAT_ALL, 30001));
-        assert_eq!(n.text, "bem-vindo");
+        assert_eq!(n.text, "welcome");
         assert!(read_npc_say(&body[..9]).is_err());
     }
 
@@ -3106,7 +3106,7 @@ mod world_tests {
         w.write_d(30);
         w.write_d(7);
         w.write_d(ARGUMENT_TEXT);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(ARGUMENT_NUMBER);
         w.write_d(42);
         w.write_d(ARGUMENT_NPC_NAME);
@@ -3125,7 +3125,7 @@ mod world_tests {
         assert_eq!(
             m.args,
             vec![
-                SystemMessageArg::Text("Luzal".into()),
+                SystemMessageArg::Text("Alice".into()),
                 SystemMessageArg::Number(42),
                 SystemMessageArg::NpcName(1_020_001),
                 SystemMessageArg::SkillName { id: 3, level: 2 },
@@ -3204,15 +3204,15 @@ mod world_tests {
     fn say2_writes_target_only_for_tell() {
         let mut w = Writer::new();
         w.write_c(OP_SAY2_CLIENT);
-        w.write_s("oi");
+        w.write_s("hi");
         w.write_d(CHAT_ALL);
-        assert_eq!(say2("oi", CHAT_ALL, "Luzal"), w.into_bytes());
+        assert_eq!(say2("hi", CHAT_ALL, "Alice"), w.into_bytes());
         let mut w = Writer::new();
         w.write_c(OP_SAY2_CLIENT);
-        w.write_s("oi");
+        w.write_s("hi");
         w.write_d(CHAT_TELL);
-        w.write_s("Luzal");
-        assert_eq!(say2("oi", CHAT_TELL, "Luzal"), w.into_bytes());
+        w.write_s("Alice");
+        assert_eq!(say2("hi", CHAT_TELL, "Alice"), w.into_bytes());
     }
 }
 

@@ -2,11 +2,11 @@ use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum WireError {
-    #[error("buffer curto")]
+    #[error("buffer too short")]
     Short,
-    #[error("{0} bytes sobrando")]
+    #[error("{0} bytes left over")]
     Trailing(usize),
-    #[error("campo maior que o buffer do engine")]
+    #[error("field longer than the buffer of the engine")]
     TooLong,
 }
 
@@ -153,11 +153,11 @@ mod tests {
     #[test]
     fn strings_are_utf16le_null_terminated() {
         let mut w = Writer::new();
-        w.write_s("Luzal");
+        w.write_s("Alice");
         let bytes = w.into_bytes();
-        assert_eq!(bytes, [b'L', 0, b'u', 0, b'z', 0, b'a', 0, b'l', 0, 0, 0]);
+        assert_eq!(bytes, [b'A', 0, b'l', 0, b'i', 0, b'c', 0, b'e', 0, 0, 0]);
         let mut r = Reader::new(&bytes);
-        assert_eq!(r.read_s().unwrap(), "Luzal");
+        assert_eq!(r.read_s().unwrap(), "Alice");
         assert_eq!(r.remaining(), 0);
     }
 

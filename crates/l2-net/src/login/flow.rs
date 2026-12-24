@@ -7,19 +7,19 @@ pub const INIT_PROTOCOL_MODERN: i32 = 0xc621;
 
 #[derive(Debug, Error)]
 pub enum LoginError {
-    #[error("login recusado ({stage}): {reason}")]
+    #[error("login refused ({stage}): {reason}")]
     Refused { stage: &'static str, code: u8, reason: String },
-    #[error("conta bloqueada (marcas {flags:#x})")]
+    #[error("account blocked (flags {flags:#x})")]
     Blocked { flags: u32 },
-    #[error("conta bloqueada: {}", messages.join(" / "))]
+    #[error("account blocked: {}", messages.join(" / "))]
     BlockedWithMessages { messages: Vec<String> },
-    #[error("pedido do cartão de segurança desligado: o original cifra o bloco de 128 bytes com RSA (expoente 10001 em 0x107bd4d8, módulo entregue pelo Init) e o Init do L2Killer tem 9 bytes sem módulo")]
+    #[error("security card request turned off: the original encrypts the 128 byte block with RSA (exponent 10001 at 0x107bd4d8, modulus from Init), and the Init of L2Killer has 9 bytes and no modulus")]
     CardUnavailable,
-    #[error("pacote de login malformado: {0}")]
+    #[error("malformed login packet: {0}")]
     Malformed(&'static str),
     #[error(transparent)]
     Wire(#[from] WireError),
-    #[error("pacote fora de fase")]
+    #[error("packet out of phase")]
     Phase,
 }
 
@@ -85,7 +85,7 @@ impl LoginFlow {
         let password = password.as_bytes().to_vec();
         let bounded = |v: &[u8], max: usize| !v.is_empty() && v.len() <= max && !v.contains(&0);
         if !bounded(&user, 14) || !bounded(&password, 16) {
-            return Err(LoginError::Malformed("conta até 14 bytes e senha até 16, sem NUL"));
+            return Err(LoginError::Malformed("account up to 14 bytes and password up to 16, without NUL"));
         }
         Ok(Self { phase: LoginPhase::Init, user, password, login_key: [0; 2], server: None, choosing: false, card: None, modern: None, characters: Vec::new() })
     }
@@ -132,7 +132,7 @@ impl LoginFlow {
         let server = servers
             .into_iter()
             .find(|server| server.id == id)
-            .ok_or(LoginError::Malformed("servidor escolhido fora da lista"))?;
+            .ok_or(LoginError::Malformed("the chosen server is not in the list"))?;
         let reply = request_server_login(self.login_key, server.id);
         self.server = Some(server);
         self.phase = LoginPhase::PlayOk;
@@ -152,7 +152,7 @@ impl LoginFlow {
     }
 
     pub fn step(&mut self, body: &[u8]) -> Result<LoginStep, LoginError> {
-        let opcode = *body.first().ok_or(LoginError::Malformed("corpo vazio"))?;
+        let opcode = *body.first().ok_or(LoginError::Malformed("empty body"))?;
         if opcode == OP_LOGIN_FAIL
             && self.phase == LoginPhase::LoginOk
             && body.get(1) == Some(&SC_CHECK_WRONG)
@@ -197,9 +197,9 @@ impl LoginFlow {
         }
         match (self.phase, opcode) {
             (LoginPhase::Init, OP_INIT) if self.modern.is_some() => {
-                let init = read_init_modern(body).ok_or(LoginError::Malformed("Init cifrado curto ou malformado"))?;
+                let init = read_init_modern(body).ok_or(LoginError::Malformed("encrypted Init is short or malformed"))?;
                 if init.protocol != INIT_PROTOCOL_MODERN {
-                    return Err(LoginError::Malformed("protocolo do Init diferente de 0xc621"));
+                    return Err(LoginError::Malformed("the protocol of Init is not 0xc621"));
                 }
                 self.modern = Some(ModernState {
                     session_id: init.session_id,
@@ -212,17 +212,17 @@ impl LoginFlow {
             (LoginPhase::GameGuard, OP_GAME_GUARD_AUTH) => {
                 let state = self.modern.as_ref().ok_or(LoginError::Phase)?;
                 if read_game_guard_auth(body)? != state.session_id {
-                    return Err(LoginError::Malformed("GGAuth com session id diferente do Init"));
+                    return Err(LoginError::Malformed("GGAuth has another session id than Init"));
                 }
                 let reply = request_auth_login_modern(&state.modulus, &self.user, &self.password, state.session_id)
-                    .ok_or(LoginError::Malformed("bloco RSA não pôde ser montado"))?;
+                    .ok_or(LoginError::Malformed("the RSA block could not be built"))?;
                 self.password.fill(0);
                 self.phase = LoginPhase::LoginOk;
                 Ok(LoginStep::Send(reply))
             }
             (LoginPhase::Init, OP_INIT) => {
                 if body.len() != 9 {
-                    return Err(LoginError::Malformed("Init deve ter 9 bytes"));
+                    return Err(LoginError::Malformed("Init has to have 9 bytes"));
                 }
                 let reply = request_auth_login(&self.user, &self.password);
                 self.password.fill(0);
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn choosing_flow_stops_at_the_server_list_and_logs_into_the_chosen_server() {
-        let mut flow = LoginFlow::choosing("conta", "senha").unwrap();
+        let mut flow = LoginFlow::choosing("alice", "pass1").unwrap();
         let mut init = vec![0u8];
         init.extend_from_slice(&[0u8; 8]);
         let LoginStep::Send(_) = flow.step(&init).unwrap() else { panic!() };
@@ -340,13 +340,13 @@ mod tests {
         playok.extend_from_slice(&44u32.to_le_bytes());
         let LoginStep::Done(auth) = flow.step(&playok).unwrap() else { panic!() };
         assert_eq!(auth.server.id, 2);
-        let mut plain = LoginFlow::new("conta", "senha").unwrap();
+        let mut plain = LoginFlow::new("alice", "pass1").unwrap();
         assert!(plain.choose(Vec::new(), 1).is_err());
     }
 
     #[test]
     fn the_security_card_start_0x0a_carries_the_card_id_and_the_position_and_the_answer_stays_off_until_the_rsa_block_can_be_built() {
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         let mut init = vec![0u8];
         init.extend_from_slice(&[0u8; 8]);
         let LoginStep::Send(_) = flow.step(&init).unwrap() else { panic!() };
@@ -360,21 +360,21 @@ mod tests {
         assert_eq!(flow.phase(), LoginPhase::LoginOk);
         assert!(matches!(flow.card_answer(77, 1234), Err(LoginError::CardUnavailable)));
         assert!(matches!(flow.step(&[1, 2]), Err(LoginError::Refused { .. })));
-        let mut early = LoginFlow::new("conta", "senha").unwrap();
+        let mut early = LoginFlow::new("alice", "pass1").unwrap();
         assert!(matches!(early.step(&start), Err(LoginError::Phase)));
     }
 
     #[test]
     fn full_handshake() {
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         let mut init = vec![0u8];
         init.extend_from_slice(&0x1234u32.to_le_bytes());
         init.extend_from_slice(&0xc621u32.to_le_bytes());
         let LoginStep::Send(auth) = flow.step(&init).unwrap() else { panic!() };
         assert_eq!(auth.len(), 32);
         assert_eq!(auth[0], 0);
-        assert_eq!(&auth[1..6], b"conta");
-        assert_eq!(&auth[15..20], b"senha");
+        assert_eq!(&auth[1..6], b"alice");
+        assert_eq!(&auth[15..20], b"pass1");
         assert_eq!(auth[31], 8);
 
         let mut ok = vec![3u8];
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn refusal_after_init_is_reported() {
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         let mut init = vec![0u8];
         init.extend_from_slice(&[0u8; 8]);
         flow.step(&init).unwrap();
@@ -410,13 +410,13 @@ mod tests {
 
     #[test]
     fn blocked_account_packets_follow_the_engine_handlers() {
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         let mut init = vec![0u8];
         init.extend_from_slice(&[0u8; 8]);
         flow.step(&init).unwrap();
         let Err(err) = flow.step(&[2, 0x10, 0x01, 0, 0]) else { panic!() };
         assert!(matches!(err, LoginError::Blocked { flags: 0x110 }));
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         flow.step(&init).unwrap();
         let mut body = vec![9u8, 2];
         for text in ["ab", "c"] {
@@ -427,7 +427,7 @@ mod tests {
         }
         let Err(LoginError::BlockedWithMessages { messages }) = flow.step(&body) else { panic!() };
         assert_eq!(messages, ["ab", "c"]);
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         flow.step(&init).unwrap();
         assert!(matches!(flow.step(&[8, 3]), Err(LoginError::Refused { code: 3, .. })));
     }
@@ -455,13 +455,13 @@ mod tests {
     #[test]
     fn credentials_are_bounded() {
         assert!(LoginFlow::new("", "x").is_err());
-        assert!(LoginFlow::new("quinze_letras_x", "x").is_err());
-        assert!(LoginFlow::new("ok", "dezessete_letras_").is_err());
+        assert!(LoginFlow::new("fifteen_letters", "x").is_err());
+        assert!(LoginFlow::new("ok", "seventeen_letters").is_err());
     }
 
     #[test]
     fn empty_server_list_is_malformed() {
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         let mut init = vec![0u8];
         init.extend_from_slice(&[0u8; 8]);
         flow.step(&init).unwrap();
@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn password_is_zeroed_after_init_step() {
-        let mut flow = LoginFlow::new("conta", "senha").unwrap();
+        let mut flow = LoginFlow::new("alice", "pass1").unwrap();
         let mut init = vec![0u8];
         init.extend_from_slice(&[0u8; 8]);
         flow.step(&init).unwrap();

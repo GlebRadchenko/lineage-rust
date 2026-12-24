@@ -1970,10 +1970,9 @@ pub fn read_henna_item_info(body: &[u8]) -> Result<HennaItemInfo> {
     Ok(HennaItemInfo { symbol_id, dye_item_id, dye_amount, price, available, adena, int_, str_, con, men, dex, wit })
 }
 
-/// Os seis `c` são os **modificadores** que os símbolos dão, e o
-/// `ReceiveHennaInfo @ 0x10408cc0` os estende **com sinal** (`movsbl` em `0x10408d43` e seguintes)
-/// antes de passá-los ao console — ao contrário do `HennaItemInfo`, onde o leitor escreve o byte
-/// num `dword` já zerado e o valor é o atributo resultante, sempre positivo.
+/// The six `c` are the modifiers the symbols give. `ReceiveHennaInfo @ 0x10408cc0` extends them with their sign
+/// (`movsbl` at `0x10408d43` and after) before it passes them to the console. In `HennaItemInfo` the reader writes the
+/// byte into a zeroed `dword`, and the value is the resulting attribute, always positive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HennaInfo {
     pub int_: i8,
@@ -2005,9 +2004,8 @@ pub fn read_henna_info(body: &[u8]) -> Result<HennaInfo> {
     Ok(HennaInfo { int_, str_, con, men, dex, wit, slots, symbols })
 }
 
-/// `0xe5` tem exatamente a forma do `0xe2`: `ReceiveHennaUnequipList @ 0x10409080` lê o mesmo
-/// `"ddd"` (adena, espaços, contagem) e o mesmo `"ddddd"` por linha, só trocando os slots do
-/// console (`0x4a0`/`0x4a4` no lugar de `0x48c`/`0x490`).
+/// `0xe5` has the form of `0xe2`: `ReceiveHennaUnequipList @ 0x10409080` reads the same `"ddd"` (adena, slots, count)
+/// and the same `"ddddd"` per row, only the console slots differ (`0x4a0`/`0x4a4` in place of `0x48c`/`0x490`).
 pub fn read_henna_unequip_list(body: &[u8]) -> Result<HennaEquipList> {
     read_henna_equip_list(body)
 }
@@ -2215,9 +2213,9 @@ pub fn read_gm_henna_info(body: &[u8]) -> Result<GmHennaInfo> {
     Ok(GmHennaInfo { stats, header, entries })
 }
 
-/// `0xe6` tem exatamente a forma do `0xe3` (`"dddddddcdcdcdcdcdc"`), e o handler do console
-/// (`0x10071390`, slot `0x4a8`) recebe os mesmos dezoito argumentos que o de equipar
-/// (`0x10070fa0`, slot `0x494`): os cinco campos do símbolo, a adena e os seis pares `(d, c)`.
+/// `0xe6` has the form of `0xe3` (`"dddddddcdcdcdcdcdc"`), and the console handler (`0x10071390`, slot `0x4a8`) takes
+/// the same eighteen arguments as the one for equipping (`0x10070fa0`, slot `0x494`): the five fields of the symbol,
+/// the adena and the six `(d, c)` pairs.
 pub fn read_henna_unequip_info(body: &[u8]) -> Result<HennaItemInfo> {
     read_henna_item_info(body)
 }
@@ -2921,9 +2919,9 @@ pub fn request_henna_equip(symbol_id: i32) -> Vec<u8> {
     opcode_int(OP_REQUEST_HENNA_EQUIP, symbol_id)
 }
 
-/// `UNetworkHandler::RequestHennaUnequipList @ 0x103fa890` declara `"cd"` mas chama o escritor
-/// variádico só com o opcode, do mesmo jeito que o `RequestHennaItemList @ 0x103fa840`: o `d` sai
-/// com o que estivesse na pilha. Mandamos zero, como no `request_henna_list`.
+/// `UNetworkHandler::RequestHennaUnequipList @ 0x103fa890` declares `"cd"` but calls the variadic writer with the
+/// opcode only, like `RequestHennaItemList @ 0x103fa840`: the `d` goes out with whatever was on the stack. We send
+/// zero, as in `request_henna_list`.
 pub fn request_henna_unequip_list(unknown: i32) -> Vec<u8> {
     opcode_int(OP_REQUEST_HENNA_UNEQUIP_LIST, unknown)
 }
@@ -3322,11 +3320,11 @@ mod tests {
         w.write_c(OP_PLEDGE_SHOW_MEMBER_LIST_ALL);
         w.write_d(33);
         w.write_s("Canastra");
-        w.write_s("Luzal");
+        w.write_s("Alice");
         for v in [5, 3, 0, 0, 0, 52, 0, 0, 44] {
             w.write_d(v);
         }
-        w.write_s("Aliados");
+        w.write_s("Allies");
         w.write_d(6);
         w.write_d(1);
         w.write_d(2);
@@ -3334,12 +3332,12 @@ mod tests {
         pledge_member(&mut w, "B", 41, 0);
         let body = w.into_bytes();
         let all = read_pledge_show_member_list_all(&body).unwrap();
-        assert_eq!((all.pledge_id, all.name.as_str(), all.leader_name.as_str()), (33, "Canastra", "Luzal"));
+        assert_eq!((all.pledge_id, all.name.as_str(), all.leader_name.as_str()), (33, "Canastra", "Alice"));
         assert_eq!(
             (all.crest_id, all.level, all.castle_id, all.hideout_id, all.my_level, all.dissolving),
             (5, 3, 0, 0, 52, 0)
         );
-        assert_eq!((all.ally_id, all.ally_name.as_str(), all.ally_crest_id, all.at_war), (44, "Aliados", 6, true));
+        assert_eq!((all.ally_id, all.ally_name.as_str(), all.ally_crest_id, all.at_war), (44, "Allies", 6, true));
         assert_eq!(all.members.len(), 2);
         assert_eq!(
             all.members[0],
@@ -3386,7 +3384,7 @@ mod tests {
         for v in [33, 5, 3, 1, 0, 0, 52, 3, 0, 44] {
             w.write_d(v);
         }
-        w.write_s("Aliados");
+        w.write_s("Allies");
         w.write_d(6);
         w.write_d(0);
         let body = w.into_bytes();
@@ -3395,7 +3393,7 @@ mod tests {
             (u.pledge_id, u.crest_id, u.level, u.castle_id, u.hideout_id, u.leader_level, u.dissolving),
             (33, 5, 3, 1, 0, 52, 3)
         );
-        assert_eq!((u.ally_id, u.ally_name.as_str(), u.ally_crest_id, u.at_war), (44, "Aliados", 6, false));
+        assert_eq!((u.ally_id, u.ally_name.as_str(), u.ally_crest_id, u.at_war), (44, "Allies", 6, false));
         assert!(read_pledge_show_info_update(&body[..body.len() - 4]).is_err());
     }
 
@@ -3467,11 +3465,11 @@ mod tests {
         assert!(read_enchant_result(&[OP_ENCHANT_RESULT]).is_err());
         let mut w = Writer::new();
         w.write_c(OP_FRIEND_ADD_REQUEST);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(0);
         assert_eq!(
             read_friend_add_request(&w.into_bytes()).unwrap(),
-            FriendAddRequest { requestor_name: "Luzal".into() }
+            FriendAddRequest { requestor_name: "Alice".into() }
         );
         assert!(read_friend_add_request(&[OP_FRIEND_ADD_REQUEST, b'L']).is_err());
         assert_eq!(
@@ -3514,11 +3512,11 @@ mod tests {
         w.write_d(1);
         w.write_d(1);
         w.write_d(7);
-        w.write_s("Sala");
+        w.write_s("Room");
         for v in [3, 20, 40, 2, 9] {
             w.write_d(v);
         }
-        w.write_s("Luzal");
+        w.write_s("Alice");
         let body = w.into_bytes();
         let list = read_party_match_list(&body).unwrap();
         assert_eq!(list.flag, 1);
@@ -3526,13 +3524,13 @@ mod tests {
             list.rooms,
             vec![PartyRoom {
                 id: 7,
-                title: "Sala".into(),
+                title: "Room".into(),
                 location: 3,
                 min_level: 20,
                 max_level: 40,
                 members: 2,
                 max_members: 9,
-                owner_name: "Luzal".into()
+                owner_name: "Alice".into()
             }]
         );
         assert!(read_party_match_list(&body[..body.len() - 2]).is_err());
@@ -3541,7 +3539,7 @@ mod tests {
         for v in [7, 9, 20, 40, 1, 3] {
             w.write_d(v);
         }
-        w.write_s("Sala");
+        w.write_s("Room");
         let body = w.into_bytes();
         assert_eq!(
             read_party_match_detail(&body).unwrap(),
@@ -3552,7 +3550,7 @@ mod tests {
                 max_level: 40,
                 loot_type: 1,
                 location: 3,
-                title: "Sala".into()
+                title: "Room".into()
             }
         );
         assert!(read_party_match_detail(&body[..body.len() - 2]).is_err());
@@ -3618,13 +3616,13 @@ mod tests {
         let mut w = Writer::new();
         w.write_c(OP_PRIVATE_STORE_MSG_SELL);
         w.write_d(7);
-        w.write_s("barato");
+        w.write_s("cheap");
         let body = w.into_bytes();
         assert_eq!(
             read_private_store_msg_sell(&body).unwrap(),
-            PrivateStoreMsg { object_id: 7, message: "barato".into() }
+            PrivateStoreMsg { object_id: 7, message: "cheap".into() }
         );
-        assert_eq!(read_private_store_msg_buy(&body).unwrap().message, "barato");
+        assert_eq!(read_private_store_msg_buy(&body).unwrap().message, "cheap");
         assert!(read_private_store_msg_buy(&body[..body.len() - 2]).is_err());
     }
 
@@ -3895,7 +3893,7 @@ mod tests {
         let body = w.into_bytes();
         let info = read_henna_info(&body).unwrap();
         assert_eq!((info.int_, info.slots), (1, 3));
-        assert_eq!(info.dex, -2, "os seis modificadores têm sinal (`movsbl` em 0x10408d43)");
+        assert_eq!(info.dex, -2, "the six modifiers are signed (`movsbl` at 0x10408d43)");
         assert_eq!(info.symbols, vec![(7, 7)]);
         assert!(read_henna_info(&body[..body.len() - 4]).is_err());
     }
@@ -3913,10 +3911,9 @@ mod tests {
         assert!(read_henna_equip_list(&ds(OP_HENNA_EQUIP_LIST, &[5000, 3, 30, 145, 4589, 10, 33000])).is_err());
     }
 
-    /// `0xe5` e `0xe6` têm a mesma forma do `0xe2` e do `0xe3`: o `ReceiveHennaUnequipList @
-    /// 0x10409080` lê o mesmo `"ddd"` (adena, espaços, contagem) e o mesmo `"ddddd"` por linha, e o
-    /// `ReceiveHennaUnequipInfo @ 0x10409500` o mesmo `"dddddddcdcdcdcdcdc"`. A contagem do
-    /// cabeçalho é o **terceiro** campo, não o primeiro.
+    /// `0xe5` and `0xe6` have the form of `0xe2` and `0xe3`: `ReceiveHennaUnequipList @ 0x10409080` reads the same
+    /// `"ddd"` (adena, slots, count) and the same `"ddddd"` per row, `ReceiveHennaUnequipInfo @ 0x10409500` the same
+    /// `"dddddddcdcdcdcdcdc"`. The count is the third field of the header, not the first.
     #[test]
     fn henna_unequip_lists_and_info_read_like_the_equip_ones() {
         let body = ds(OP_HENNA_UNEQUIP_LIST, &[5000, 3, 1, 145, 4589, 10, 33000, 0]);
@@ -4159,12 +4156,12 @@ mod tests {
         w.write_c(OP_FRIEND_RECV_MSG);
         w.write_d(0);
         w.write_s("Eu");
-        w.write_s("Luzal");
-        w.write_s("oi");
+        w.write_s("Alice");
+        w.write_s("hi");
         let body = w.into_bytes();
         assert_eq!(
             read_friend_recv_msg(&body).unwrap(),
-            FriendRecvMsg { unknown: 0, receiver: "Eu".into(), sender: "Luzal".into(), message: "oi".into() }
+            FriendRecvMsg { unknown: 0, receiver: "Eu".into(), sender: "Alice".into(), message: "hi".into() }
         );
         assert!(read_friend_recv_msg(&body[..body.len() - 2]).is_err());
     }

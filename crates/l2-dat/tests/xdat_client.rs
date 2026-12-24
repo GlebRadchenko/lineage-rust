@@ -112,7 +112,7 @@ fn high_five_dump_of_named_windows() {
     for name in names.split(',') {
         match interface.window(name) {
             Some(window) => println!("{}", xdat::dump_window(window)),
-            None => println!("Window {name} ausente"),
+            None => println!("Window {name} is missing"),
         }
     }
 }
@@ -130,7 +130,7 @@ fn high_five_root_window_anchor_targets() {
         {
             let has_layout = layouts.contains(window.head.name.as_str());
             let target_exists = names.contains(anchor.target.as_str());
-            println!("{} anchor target={:?} tem_layout={has_layout} alvo_existe={target_exists}", window.head.name, anchor.target);
+            println!("{} anchor target={:?} has_layout={has_layout} target_exists={target_exists}", window.head.name, anchor.target);
         }
     }
 }

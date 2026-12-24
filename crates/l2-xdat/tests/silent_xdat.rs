@@ -10,10 +10,10 @@ fn the_silent_classic_xdat_decrypts_with_ffedface_and_is_consumed_whole() {
     let path = silent_dir().join("System/interface.xdat");
     let data = std::fs::read(&path).expect("interface.xdat");
     assert_eq!(l2_crypto::detect(&data).unwrap(), l2_crypto::Scheme::FfEdFaCe);
-    let xdat = l2_xdat::read_file(&data, &path).expect("interface.xdat inteiro");
+    let xdat = l2_xdat::read_file(&data, &path).expect("complete interface.xdat");
     let nodes: usize = xdat.windows.iter().map(|window| window.nodes().len()).sum();
     eprintln!(
-        "janelas {} controles {} atalhos {} posições padrão {} cauda {}",
+        "windows {} controls {} shortcuts {} default positions {} tail {}",
         xdat.windows.len(),
         nodes,
         xdat.shortcuts.len(),
@@ -23,10 +23,10 @@ fn the_silent_classic_xdat_decrypts_with_ffedface_and_is_consumed_whole() {
     assert_eq!(xdat.windows.len(), 171);
     let decrypted = silent_dir().join("../Compilador/XDAT Descriptografado/interface.xdat");
     if let Ok(theirs) = std::fs::read(&decrypted) {
-        let plain = l2_crypto::decrypt(&data, &path).expect("decifrar");
-        assert_eq!(&plain[..theirs.len()], &theirs[..], "o decifrado do autor do pacote difere do nosso");
+        let plain = l2_crypto::decrypt(&data, &path).expect("decrypt");
+        assert_eq!(&plain[..theirs.len()], &theirs[..], "the decrypted file of the package's author differs from ours");
         assert_eq!(plain.len() - theirs.len(), 20);
-        eprintln!("decifrado do pacote conferido: {} bytes iguais", theirs.len());
+        eprintln!("decrypted file of the package checked: {} equal bytes", theirs.len());
     }
     assert_eq!(xdat.tail.len(), 40);
     assert_eq!(xdat.windows[0].base.name, "AbnormalDebuffsStatusWnd");
