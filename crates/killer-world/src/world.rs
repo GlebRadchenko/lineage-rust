@@ -1528,7 +1528,7 @@ impl World {
             WorldEvent::MagicSkillLaunched(m) => {
                 let targets: Vec<i32> = m.targets.iter().copied().filter(|id| self.entity(*id).is_some()).collect();
                 self.update(m.caster_id, |e| {
-                    e.casting = None;
+                    e.casting = e.casting.filter(|casting| casting.skill_id != m.skill_id);
                     if !targets.is_empty() {
                         e.anim.push(Trigger::MagicSkillLaunched { skill_id: m.skill_id, targets });
                     }
@@ -2251,9 +2251,10 @@ impl World {
         };
         let started = Instant::now();
         let trigger = Trigger::MagicSkillUse { skill_id: m.skill_id, level: m.skill_level, hit_time: m.hit_time, target: m.target_id };
-        let aim = (m.target_id != m.caster_id).then(|| self.find(m.target_id).map(|target| target.position)).flatten();
-        if self.is_me(m.caster_id) {
-            self.cast_over = Some(started + killer_platform::time::Duration::from_millis(m.hit_time.max(0) as u64));
+        let turns = m.target_id != m.caster_id && !(m.hit_time == 0 && magic::only_spawns_an_effect(m.skill_id));
+        let aim = turns.then(|| self.find(m.target_id).map(|target| target.position)).flatten();
+        if m.hit_time > 0 && self.is_me(m.caster_id) {
+            self.cast_over = Some(started + killer_platform::time::Duration::from_millis(m.hit_time as u64));
         }
         self.update(m.caster_id, |e| {
             if let Some(aim) = aim {
@@ -2262,8 +2263,10 @@ impl World {
                     e.desired_heading = movement::heading_of(delta);
                 }
             }
-            e.casting =
-                Some(Casting { skill_id: m.skill_id, skill_level: m.skill_level, hit_time: m.hit_time, target_id: m.target_id, started });
+            if m.hit_time > 0 {
+                e.casting =
+                    Some(Casting { skill_id: m.skill_id, skill_level: m.skill_level, hit_time: m.hit_time, target_id: m.target_id, started });
+            }
             e.magic.pending = Some(info);
             e.anim.push(match variant {
                 CastVariant::Pawn => trigger,
@@ -4212,6 +4215,25 @@ mod tests {
             extra: Vec::new(),
             positions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_shot_or_a_cubic_does_not_end_the_cast_of_the_pawn_or_turn_it() {
+        let mut world = World::default();
+        world.apply(&SessionEvent::UserInfo(Box::new(head())));
+        world.apply_world(&WorldEvent::NpcInfo(npc(1)));
+        world.apply_world(&WorldEvent::MagicSkillUse(cast(ME, ME)));
+        let over = world.cast_over;
+        let heading = world.me.as_ref().unwrap().desired_heading;
+        for (skill_id, target_id) in [(2039, ME), (4049, 1), (5116, 1)] {
+            world.apply_world(&WorldEvent::MagicSkillUse(MagicSkillUse { skill_id, hit_time: 0, ..cast(ME, target_id) }));
+            let launched = MagicSkillLaunched { caster_id: ME, skill_id, skill_level: 1, targets: vec![target_id] };
+            world.apply_world(&WorldEvent::MagicSkillLaunched(launched));
+            let me = world.me.as_ref().unwrap();
+            assert_eq!(me.casting.unwrap().skill_id, 1204, "{skill_id}");
+            assert_eq!(me.desired_heading, heading, "{skill_id}");
+        }
+        assert_eq!(world.cast_over, over);
     }
 
     #[test]
@@ -6360,8 +6382,8 @@ mod anim_trigger_tests {
     impl Tables for Shots {
         fn skill(&self, skill_id: i32, _level: i32) -> Option<SkillData> {
             match skill_id {
-                2039 => Some(SkillData { animation: "L".into(), cast_style: 0, visual_effect_lead: None }),
-                1204 => Some(SkillData { animation: "A".into(), cast_style: 1, visual_effect_lead: None }),
+                2039 => Some(SkillData { animation: "L".into(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
+                1204 => Some(SkillData { animation: "A".into(), cast_style: 1, visual_effect: false, visual_effect_lead: None }),
                 _ => None,
             }
         }
