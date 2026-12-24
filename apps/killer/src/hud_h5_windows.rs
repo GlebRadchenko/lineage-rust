@@ -100,7 +100,7 @@ pub fn bind_action(view: &HudView) -> WindowFill {
     let mut fill = WindowFill::default();
     if view.tables.is_none() {
         fill.hide(&["ActionBasicItem", "ActionPartyItem", "ActionSocialItem"]);
-        fill.report("ActionWnd: tabelas .dat ausentes; listas de ação não desenhadas");
+        fill.report("ActionWnd: .dat tables missing; action lists not drawn");
     }
     fill
 }
@@ -142,7 +142,7 @@ pub fn bind_magic_skill(view: &HudView) -> WindowFill {
     }
     if !active_skills(view).is_empty() || !passive_skills(view).is_empty() {
         fill.report(
-            "MagicSkillWnd: agrupamento por IconType do skillgrp (0-7 ativas, 11-16 passivas) indisponível; record_high_five descarta essa coluna, então nenhum grupo é desenhado",
+            "MagicSkillWnd: grouping by the IconType of skillgrp (0-7 active, 11-16 passive) unavailable; record_high_five drops that column, so no group is drawn",
         );
     }
     fill
@@ -165,7 +165,9 @@ pub fn bind_detail_status(view: &HudView) -> Option<WindowFill> {
     fill.value("txtName1", me.name.clone());
     fill.value("txtName2", me.title.clone());
     fill.value("txtLvName", me.level.to_string());
-    fill.report("DetailStatusWnd: nome da classe (txtLvName) sem tabela de classes no projeto; só o nível é mostrado");
+    fill.report(
+        "DetailStatusWnd: class name (txtLvName) without a class table in the project; only the level is shown",
+    );
 
     fill.value("txtSTR", stats.str_.to_string());
     fill.value("txtDEX", stats.dex.to_string());
@@ -215,12 +217,12 @@ pub fn bind_detail_status(view: &HudView) -> Option<WindowFill> {
         "txtAttrDefenseValUnholy",
     ]);
     fill.report(
-        "DetailStatusWnd: atributos elementais chegam no pacote H5 (UserInfoExtrasHighFive.elements) mas UserExtras do killer-world só guarda exp_percent e vitality; campos escondidos",
+        "DetailStatusWnd: elemental attributes arrive in the H5 packet (UserInfoExtrasHighFive.elements) but UserExtras of killer-world keeps only exp_percent and vitality; fields hidden",
     );
 
     fill.hide(&["txtRank", "txtHeadRank", "txtRemainSulffrage", "txtGmMoving", "texPledgeCrest", "texHero", "LifeForceTex"]);
     fill.report(
-        "DetailStatusWnd: rank de olimpíada, sufrágio restante, brasão de clã e marca de herói sem dado no estado de mundo; campos escondidos",
+        "DetailStatusWnd: olympiad rank, remaining votes, clan crest and hero mark without data in the world state; fields hidden",
     );
 
     Some(fill)

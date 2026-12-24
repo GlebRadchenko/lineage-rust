@@ -384,7 +384,7 @@ mod tests {
                 UiCommand::Net(NetCommand::RecipeShopManageQuit) => {
                     assert!(matches!(shop.commands[1], UiCommand::InterfaceSound("itemsound.window_close")))
                 }
-                _ => panic!("comando inesperado"),
+                _ => panic!("unexpected command"),
             }
         }
         let mut shop = shop(0);
@@ -397,17 +397,17 @@ mod tests {
     #[test]
     fn recipe_shop_100f0460_prefills_the_message_and_sends_only_accepted_nonempty_text() {
         let mut shop = shop(0);
-        shop.message = "mensagem atual".into();
-        for text in [None, Some(""), Some("fabricação C4")] {
+        shop.message = "current message".into();
+        for text in [None, Some(""), Some("C4 crafting")] {
             click(&mut shop, recipe_shop::MESSAGE_RECT);
             let dialog = shop.take_dialog(None).unwrap();
             assert_eq!(dialog.dialog_type, 0x24);
-            assert_eq!(dialog.input.unwrap().text, "mensagem atual");
+            assert_eq!(dialog.input.unwrap().text, "current message");
             shop.answer_text(text);
         }
         assert_eq!(shop.commands.len(), 1);
         assert!(
-            matches!(&shop.commands[0], UiCommand::Net(NetCommand::RecipeShopMessageSet { message }) if message == "fabricação C4")
+            matches!(&shop.commands[0], UiCommand::Net(NetCommand::RecipeShopMessageSet { message }) if message == "C4 crafting")
         );
     }
 

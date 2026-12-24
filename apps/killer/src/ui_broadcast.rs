@@ -715,7 +715,7 @@ mod tests {
             let at = ((y0 + row) * 1280 + x0 + col) * 4;
             rgba[at] > 200 && rgba[at + 1] < 80 && rgba[at + 2] < 80
         }).count();
-        assert!(red > 50, "pixels vermelhos do texto: {red}");
+        assert!(red > 50, "red pixels of the text: {red}");
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-broadcast-truefont.png");
         write_png(&path, 1280, 400, &rgba).unwrap();
     }

@@ -941,7 +941,7 @@ pub(crate) mod tests {
     fn on_lbutton_up_10104d70_a_single_click_on_a_buy_item_opens_the_count_dialog() {
         let (mut shop, mut desktop, mut commands) = setup(true);
         click(&mut shop, &mut desktop, &mut commands, 12, 52);
-        let dialog = shop.take_dialog(None).expect("clique simples de compra abre a contagem");
+        let dialog = shop.take_dialog(None).expect("a single buy click opens the count");
         assert_eq!(dialog.input.unwrap().max, 50);
         assert!(commands.is_empty());
         assert!(desktop.window(WindowId::SHOP).unwrap().visible);
@@ -1010,7 +1010,7 @@ pub(crate) mod tests {
         assert!(ui.mouse_down_at(sx, sy, Instant::now(), &world));
         ui.mouse_up_in(&world);
         ui.tick_dialog(&mut world, Some(&tables()), Instant::now());
-        assert!(ui.dialog.is_some(), "clicar no item da loja pelo app deve abrir a contagem");
+        assert!(ui.dialog.is_some(), "a click on the shop item through the app opens the count");
         assert!(ui.dialog.as_ref().unwrap().view.input.is_some());
     }
 
@@ -1041,10 +1041,13 @@ pub(crate) mod tests {
         assert!(ui.mouse_down_at(sx, sy, Instant::now(), &world));
         ui.mouse_up_in(&world);
         ui.tick_dialog(&mut world, Some(&tables()), Instant::now());
-        assert!(ui.dialog.is_none(), "NCPrivateShopItemWnd::OnLButtonUp 0x100e8ab0: soltar sobre a própria grade não faz nada");
+        assert!(
+            ui.dialog.is_none(),
+            "NCPrivateShopItemWnd::OnLButtonUp 0x100e8ab0: a drop on the own grid does nothing"
+        );
         assert!(ui.keys.private_shop.double_click(12, 52));
         ui.tick_dialog(&mut world, Some(&tables()), Instant::now());
-        assert!(ui.dialog.is_some(), "loja particular: clicar no item deve abrir a contagem");
+        assert!(ui.dialog.is_some(), "private shop: a click on the item opens the count");
         assert!(ui.dialog.as_ref().unwrap().view.input.is_some());
         ui.key(killer_ui::chat::InputKey::Char('5'));
         ui.key(killer_ui::chat::InputKey::Enter);
@@ -1072,7 +1075,7 @@ pub(crate) mod tests {
         shop.view.select(Side::Top, 0);
         shop.pressed = Some(ShopHit::Slot(Side::Top, 0));
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, bottom.x + 4, bottom.y + 4)), &mut desktop, &mut commands);
-        let amount = shop.take_dialog(None).expect("NCPrivateBuyItemWnd::OnLButtonUp 0x100e5910 pede a quantidade");
+        let amount = shop.take_dialog(None).expect("NCPrivateBuyItemWnd::OnLButtonUp 0x100e5910 asks for the amount");
         assert_eq!((amount.dialog_type, amount.input.as_ref().map(|input| input.max)), (0x2b, Some(40)));
         shop.answer_dialog(true, Some("26"), &mut desktop, &mut commands);
         assert_eq!(shop.messages, vec![1036]);
@@ -1087,7 +1090,11 @@ pub(crate) mod tests {
         shop.mouse_down(200, 380, &mut desktop);
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, 200, 380)), &mut desktop, &mut commands);
         assert!(commands.is_empty());
-        assert_eq!(shop.take_dialog(None).map(|dialog| dialog.dialog_type), Some(0x2e), "preço 9 contra referência 1: caução 0x2e");
+        assert_eq!(
+            shop.take_dialog(None).map(|dialog| dialog.dialog_type),
+            Some(0x2e),
+            "price 9 against reference 1: caution 0x2e"
+        );
         shop.answer_dialog(true, None, &mut desktop, &mut commands);
         assert!(matches!(
             commands.as_slice(),
@@ -1113,9 +1120,9 @@ pub(crate) mod tests {
         assert_eq!(shop.view.top.len(), 1);
         let mut commands = Vec::new();
         click(&mut shop, &mut desktop, &mut commands, 12, 52);
-        assert!(shop.take_dialog(None).is_none(), "soltar o clique sobre a própria grade não abre nada (0x100e8ab0)");
+        assert!(shop.take_dialog(None).is_none(), "releasing the click on the own grid opens nothing (0x100e8ab0)");
         assert!(shop.double_click(12, 52));
-        let dialog = shop.take_dialog(None).expect("o duplo clique (0x100e8e30) abre a contagem");
+        let dialog = shop.take_dialog(None).expect("the double click (0x100e8e30) opens the count");
         assert_eq!(dialog.input.unwrap().max, 40);
         assert!(commands.is_empty());
     }
@@ -1144,13 +1151,16 @@ pub(crate) mod tests {
         shop.pressed = Some(ShopHit::Slot(Side::Top, 0));
         let bottom = shop.view.bottom_grid.rect;
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, bottom.x + 4, bottom.y + 4)), &mut desktop, &mut commands);
-        let price = shop.take_dialog(None).expect("o peer é a grade de baixo (tipo 0): pede o preço");
+        let price = shop.take_dialog(None).expect("the peer is the lower grid (type 0): asks for the price");
         assert_eq!(price.dialog_type, 0x25);
         shop.answer_dialog(true, Some("100"), &mut desktop, &mut commands);
         assert_eq!(shop.view.top[0].price, 100);
-        assert!(shop.take_dialog(None).is_some_and(|dialog| dialog.dialog_type == 0x28), "100 não passa de 1000/5: pede confirmação");
+        assert!(
+            shop.take_dialog(None).is_some_and(|dialog| dialog.dialog_type == 0x28),
+            "100 is below 1000/5: asks for a confirmation"
+        );
         shop.answer_dialog(true, None, &mut desktop, &mut commands);
-        let quantity = shop.take_dialog(None).expect("a confirmação leva à quantidade");
+        let quantity = shop.take_dialog(None).expect("the confirmation leads to the amount");
         assert_eq!((quantity.dialog_type, quantity.input.as_ref().map(|input| input.max)), (0x26, Some(40)));
         shop.answer_dialog(true, Some("41"), &mut desktop, &mut commands);
         assert_eq!(shop.messages, vec![0x40c]);
@@ -1258,22 +1268,29 @@ pub(crate) mod tests {
     fn private_message_button_100e7c20_opens_dialog_27_with_the_current_message_and_sends_it() {
         let (mut shop, mut desktop) = manage_shop();
         let mut commands = Vec::new();
-        shop.private_event(&WorldEvent::PrivateStoreMsgSell(l2_net::game::PrivateStoreMsg { object_id: 77, message: "vendo".into() }), None, &mut desktop);
+        shop.private_event(
+            &WorldEvent::PrivateStoreMsgSell(l2_net::game::PrivateStoreMsg {
+                object_id: 77,
+                message: "selling".into(),
+            }),
+            None,
+            &mut desktop,
+        );
         shop.mouse_down(100, 380, &mut desktop);
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, 100, 380)), &mut desktop, &mut commands);
         assert!(commands.is_empty());
-        let dialog = shop.take_dialog(None).expect("o botão 0xf9 abre a caixa");
+        let dialog = shop.take_dialog(None).expect("the button 0xf9 opens the box");
         assert_eq!(dialog.dialog_type, 0x27);
-        assert_eq!(dialog.input.as_ref().map(|input| (input.free_text, input.text.as_str())), Some((true, "vendo")));
-        shop.answer_dialog(true, Some("barato"), &mut desktop, &mut commands);
-        assert_eq!(commands, vec![UiCommand::Net(NetCommand::SetPrivateStoreMsgSell { message: "barato".into() })]);
+        assert_eq!(dialog.input.as_ref().map(|input| (input.free_text, input.text.as_str())), Some((true, "selling")));
+        shop.answer_dialog(true, Some("cheap"), &mut desktop, &mut commands);
+        assert_eq!(commands, vec![UiCommand::Net(NetCommand::SetPrivateStoreMsgSell { message: "cheap".into() })]);
         commands.clear();
         shop.mouse_down(100, 380, &mut desktop);
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, 100, 380)), &mut desktop, &mut commands);
         assert!(shop.take_dialog(None).is_some());
         shop.answer_dialog(true, Some(""), &mut desktop, &mut commands);
         shop.answer_dialog(false, Some("x"), &mut desktop, &mut commands);
-        assert!(commands.is_empty(), "OK 0x10069a40 só envia texto não vazio");
+        assert!(commands.is_empty(), "OK 0x10069a40 sends only text that is not empty");
     }
 
     #[test]
@@ -1288,8 +1305,8 @@ pub(crate) mod tests {
         shop.mouse_down(100, 380, &mut desktop);
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, 100, 380)), &mut desktop, &mut commands);
         assert_eq!(shop.take_dialog(None).map(|dialog| dialog.dialog_type), Some(0x2c));
-        shop.answer_dialog(true, Some("compro"), &mut desktop, &mut commands);
-        assert_eq!(commands, vec![UiCommand::Net(NetCommand::SetPrivateStoreMsgBuy { message: "compro".into() })]);
+        shop.answer_dialog(true, Some("buying"), &mut desktop, &mut commands);
+        assert_eq!(commands, vec![UiCommand::Net(NetCommand::SetPrivateStoreMsgBuy { message: "buying".into() })]);
     }
 
     #[test]
@@ -1330,7 +1347,7 @@ pub(crate) mod tests {
         shop.mouse_down(200, 380, &mut desktop);
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, 200, 380)), &mut desktop, &mut commands);
         assert!(commands.is_empty());
-        let caution = shop.take_dialog(None).expect("preço 10 vezes a referência: caução 0x29");
+        let caution = shop.take_dialog(None).expect("price 10 times the reference: caution 0x29");
         assert_eq!((caution.dialog_type, caution.input.is_none()), (0x29, true));
         shop.answer_dialog(true, None, &mut desktop, &mut commands);
         assert!(matches!(
@@ -1346,7 +1363,7 @@ pub(crate) mod tests {
         shop.mouse_up(Some((WindowId::PRIVATE_SHOP, 200, 380)), &mut desktop, &mut commands);
         assert!(shop.take_dialog(None).is_some());
         shop.answer_dialog(false, None, &mut desktop, &mut commands);
-        assert!(!desktop.window(WindowId::PRIVATE_SHOP).unwrap().visible, "OnCancel 0x29 esconde a janela dona");
+        assert!(!desktop.window(WindowId::PRIVATE_SHOP).unwrap().visible, "OnCancel 0x29 hides the owner window");
         assert_eq!(commands.len(), 1);
     }
 
@@ -1389,7 +1406,7 @@ pub(crate) mod tests {
         shop.answer_dialog(true, Some("100"), &mut desktop, &mut commands);
         assert_eq!(shop.take_dialog(None).map(|dialog| dialog.dialog_type), Some(0x2d));
         shop.answer_dialog(true, None, &mut desktop, &mut commands);
-        let amount = shop.take_dialog(None).expect("a caução leva à quantidade");
+        let amount = shop.take_dialog(None).expect("the caution leads to the amount");
         assert_eq!((amount.dialog_type, amount.input.as_ref().map(|input| input.max)), (0x2b, Some(100)));
         shop.answer_dialog(true, Some("60"), &mut desktop, &mut commands);
         assert_eq!((shop.view.bottom.len(), shop.view.bottom[0].quantity, shop.view.bottom[0].price), (1, 60, 100));
@@ -1409,7 +1426,7 @@ pub(crate) mod tests {
         let mut commands = Vec::new();
         shop.private_flow = Some((Side::Top, 0, 0x26));
         shop.answer_dialog(true, Some("1"), &mut desktop, &mut commands);
-        let notice = shop.take_dialog(None).expect("CheckTotal falhou: aviso 0x559");
+        let notice = shop.take_dialog(None).expect("CheckTotal failed: notice 0x559");
         assert_eq!(notice.dialog_type, 0x1f);
     }
 
@@ -1808,7 +1825,11 @@ pub(crate) mod tests {
         let rgba = headless.render(&camera, &Environment::default()).unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-delivery.png");
         write_png(&path, 552, 430, &rgba).unwrap();
-        eprintln!("{} itens conferidos nas duas grades, transferência, taxa, confirmação e captura {}", ids.len(), path.display());
+        eprintln!(
+            "{} items checked in the two grids, transfer, tax, confirmation and capture {}",
+            ids.len(),
+            path.display()
+        );
     }
 
     #[test]
@@ -1881,7 +1902,7 @@ pub(crate) mod tests {
         let rgba = headless.render(&camera, &Environment::default()).unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-private-store.png");
         write_png(&path, 1090, 430, &rgba).unwrap();
-        eprintln!("{} itens conferidos, captura {}", ids.len(), path.display());
+        eprintln!("{} items checked, capture {}", ids.len(), path.display());
     }
 
     #[test]
@@ -1903,7 +1924,7 @@ pub(crate) mod tests {
         let label = |id: u32| tables.sysstring.get(&id).cloned().unwrap_or_default();
         let mut views = Vec::new();
         let mut message = DialogView::with_text(DialogKind::OkCancel, &text(ps::MESSAGE_STORE, &[]));
-        message.input.as_mut().unwrap().text = "Vendo barato".into();
+        message.input.as_mut().unwrap().text = "Selling cheap".into();
         message.dialog_type = 0x27;
         views.push(message);
         let mut caution = DialogView::new(DialogKind::OkCancel, &text(ps::MESSAGE_PRICE_CAUTION, &[]));
@@ -2051,7 +2072,7 @@ pub(crate) mod tests {
         let camera = Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
         let rgba = headless.render(&camera, &Environment::default()).unwrap();
         write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-shop-count.png"), 400, 430, &rgba).unwrap();
-        eprintln!("{} itens do cliente conferidos e pintados em loja/depósito/retirada; cinco capturas GPU", ids.len());
+        eprintln!("{} client items checked and painted in shop/deposit/withdrawal; five GPU captures", ids.len());
     }
 
     #[test]
@@ -2167,10 +2188,10 @@ pub(crate) mod tests {
     fn manor_seed_purchase_sends_buy_seed_and_clears_the_window() {
         let (mut shop, mut desktop, mut commands) = manor_setup(false);
         click(&mut shop, &mut desktop, &mut commands, 12, 52);
-        assert!(shop.take_dialog(None).is_none(), "clicar só seleciona na loja do Manor");
+        assert!(shop.take_dialog(None).is_none(), "a click only selects in the Manor shop");
         let down = killer_ui::shop::DOWN_RECT;
         click(&mut shop, &mut desktop, &mut commands, down.x + 2, down.y + 2);
-        let dialog = shop.take_dialog(None).expect("a contagem é perguntada para item empilhável");
+        let dialog = shop.take_dialog(None).expect("the count is asked for a stackable item");
         assert_eq!(dialog.input.unwrap().max, 50);
         shop.answer_text(Some("4"));
         let ok = killer_ui::shop::OK_RECT;

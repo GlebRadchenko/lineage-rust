@@ -743,9 +743,9 @@ impl H5Hud {
                 }
             }
             ShortcutKind::Skill { skill_id, level } => entry.icon = crate::ui2d::skill_icon(view.tables, skill_id, level),
-            ShortcutKind::Action { .. } => self.report("ShortcutWnd: ícone dos atalhos de ação (actionname) ainda não ligado"),
-            ShortcutKind::Macro { .. } => self.report("ShortcutWnd: ícone dos atalhos de macro ainda não ligado"),
-            ShortcutKind::Recipe { .. } => self.report("ShortcutWnd: ícone dos atalhos de receita ainda não ligado"),
+            ShortcutKind::Action { .. } => self.report("ShortcutWnd: action shortcut icons (actionname) not wired yet"),
+            ShortcutKind::Macro { .. } => self.report("ShortcutWnd: macro shortcut icons not wired yet"),
+            ShortcutKind::Recipe { .. } => self.report("ShortcutWnd: recipe shortcut icons not wired yet"),
             ShortcutKind::Other { .. } => {}
         }
         entry
@@ -843,7 +843,7 @@ impl H5Hud {
     }
 
     fn bind_minimap(&mut self, _view: &HudView) -> Option<Binding> {
-        self.report("MinimapWnd: pontos do radar (jogador/NPCs/grupo) não desenhados - a conversão posição de mundo -> pixel (MinimapCtrlHandle::AdjustMapView/AddTarget) é nativa em nwindow.dll, sem fórmula em UnrealScript (ver docs/evidence/h5-hud-ui.md)");
+        self.report("MinimapWnd: radar dots (player/NPCs/party) not drawn - the conversion from world position to pixel (MinimapCtrlHandle::AdjustMapView/AddTarget) is native in nwindow.dll, with no formula in UnrealScript (see docs/evidence/h5-hud-ui.md)");
         Some(Binding::default())
     }
 
@@ -893,7 +893,7 @@ impl H5Hud {
 
     fn paint_window(&mut self, name: &str, view: &HudView, list: &mut DrawList) {
         let Some(window) = self.interface.window(name).cloned() else {
-            self.report(&format!("janela {name} sem definição no xdat; não desenhada"));
+            self.report(&format!("window {name} without a definition in the xdat; not drawn"));
             return;
         };
         let binding = match name {
@@ -927,7 +927,7 @@ impl H5Hud {
                 self.bind_plan(plan)
             }
             _ => {
-                self.report(&format!("janela {name} do xdat ainda sem lógica portada; não desenhada"));
+                self.report(&format!("window {name} of the xdat has no ported logic yet; not drawn"));
                 return;
             }
         };
@@ -968,7 +968,7 @@ impl H5Hud {
         drop(layout);
         for texture in missing {
             if !self.missing.contains(&texture) {
-                log::warn!("HUD H5: textura do xdat ausente no catálogo: {texture}");
+                log::warn!("HUD H5: texture of the xdat missing in the catalog: {texture}");
                 self.missing.push(texture);
             }
         }
@@ -1266,7 +1266,7 @@ impl H5Hud {
             }
             None => {
                 binding.hide(&["EXPBar", "LifeForceTex", "VpDetailBar"]);
-                self.report("StatusWnd: EXP e vitalidade sem dado (UserInfo H5 ainda não trouxe os extras); barras não desenhadas");
+                self.report("StatusWnd: EXP and vitality without data (the H5 UserInfo has not brought the extras yet); bars not drawn");
             }
         }
         Some(binding)
@@ -1323,12 +1323,12 @@ impl H5Hud {
             binding.values.insert("txtPledgeAllianceName".into(), ally.map(str::to_string).or_else(|| (view.sysstring)(SYSSTRING_ALLIANCE)).unwrap_or_default());
             binding.colors.insert("txtPledgeName".into(), if clan.is_some() { known } else { grey });
             binding.colors.insert("txtPledgeAllianceName".into(), if ally.is_some() { known_ally } else { grey });
-            self.report("TargetStatusWnd: brasões de clã/aliança (textura dinâmica) ainda não ligados");
+            self.report("TargetStatusWnd: clan/alliance crests (dynamic texture) not wired yet");
         } else {
             binding.hide(&["txtPledge", "txtAlliance", "txtPledgeName", "txtPledgeAllianceName"]);
         }
         if self.target_expanded && npc {
-            self.report("TargetStatusWnd: árvore NpcInfo (UIDATA_NPC.GetNpcProperty) ainda não ligada");
+            self.report("TargetStatusWnd: NpcInfo tree (UIDATA_NPC.GetNpcProperty) not wired yet");
         }
         Some(binding)
     }
@@ -1425,7 +1425,7 @@ impl H5Hud {
 
     fn paint_dialog(&mut self, confirm: Confirm, view: &HudView, list: &mut DrawList) {
         let Some(window) = self.interface.window(DIALOG).cloned() else {
-            self.report("DialogBox sem definição no xdat; confirmação não desenhada");
+            self.report("DialogBox without a definition in the xdat; confirmation not drawn");
             return;
         };
         let message_id = if confirm == Confirm::Restart { SYSMSG_RESTART } else { SYSMSG_EXIT };
@@ -1441,7 +1441,7 @@ impl H5Hud {
         drop(layout);
         for texture in missing {
             if !self.missing.contains(&texture) {
-                log::warn!("HUD H5: textura do xdat ausente no catálogo: {texture}");
+                log::warn!("HUD H5: texture of the xdat missing in the catalog: {texture}");
                 self.missing.push(texture);
             }
         }
@@ -1645,7 +1645,7 @@ impl H5Hud {
                     "btnPetition" => "UserPetitionWnd",
                     "btnOption" => "OptionWnd",
                     _ => {
-                        self.report(&format!("SystemMenuWnd: {target} (diálogo 3208 / link externo) ainda não ligado"));
+                        self.report(&format!("SystemMenuWnd: {target} (dialog 3208 / external link) not wired yet"));
                         return None;
                     }
                 };
@@ -1653,11 +1653,11 @@ impl H5Hud {
                 None
             }
             (CHAT, other) => {
-                self.report(&format!("ChatWnd: botão {other} (ChatFilterWnd/Messenger/PartyMatch) ainda não ligado"));
+                self.report(&format!("ChatWnd: button {other} (ChatFilterWnd/Messenger/PartyMatch) not wired yet"));
                 None
             }
             (window, button) => {
-                self.report(&format!("{window}: botão {button} sem lógica portada"));
+                self.report(&format!("{window}: button {button} without ported logic"));
                 None
             }
         }
@@ -1733,7 +1733,7 @@ impl H5Hud {
             "ShowWindow" => {
                 let Some(name) = argument(&mut parts, "Name=") else { return (KeyOutcome::Ignored, None) };
                 if name.starts_with("FN_") {
-                    self.report(&format!("atalho {name} (função do engine) sem equivalente portado"));
+                    self.report(&format!("shortcut {name} (engine function) without a ported equivalent"));
                     return (KeyOutcome::Consumed, None);
                 }
                 self.toggle(&name);
@@ -1867,8 +1867,14 @@ mod tests {
         let view = HudView { world: &world, tables: None, chat: &[], size: (1920, 1080), font: &font, sysstring: &sysstring, inventory: None, abnormal: None };
         let list = hud.paint(&view);
         let names: Vec<&str> = list.quads.iter().map(|q| q.texture.as_str()).collect();
-        assert!(names.iter().any(|name| name.eq_ignore_ascii_case(&status_back)), "fundo do StatusWnd ({status_back}) não desenhado: {names:?}");
-        assert!(names.iter().any(|name| name.eq_ignore_ascii_case(&target_back)), "fundo do TargetStatusWnd ({target_back}) não desenhado: {names:?}");
+        assert!(
+            names.iter().any(|name| name.eq_ignore_ascii_case(&status_back)),
+            "background of StatusWnd ({status_back}) not drawn: {names:?}"
+        );
+        assert!(
+            names.iter().any(|name| name.eq_ignore_ascii_case(&target_back)),
+            "background of TargetStatusWnd ({target_back}) not drawn: {names:?}"
+        );
     }
 
     #[test]
@@ -1879,7 +1885,7 @@ mod tests {
             let control = interface.window(STATUS).unwrap().children.iter().find(|control| control.head.name == bar).unwrap();
             match &control.props {
                 Props::StatusBar(gauge) => gauge.textures.clone(),
-                _ => panic!("{bar} sem GaugeProps"),
+                _ => panic!("{bar} without GaugeProps"),
             }
         };
         let hp = gauge("HPBar");
@@ -1913,9 +1919,24 @@ mod tests {
         let hp_ratio = ratio(&hp);
         let mp_ratio = ratio(&mp);
         let cp_ratio = ratio(&cp);
-        assert!((hp_ratio - 0.5).abs() < 0.08, "HPBar não preenche ~50% (450/900): preenchido {} de fundo {} = {hp_ratio}", fill_width(&hp), bg_width(&hp));
-        assert!((mp_ratio - (200.0 / 300.0)).abs() < 0.08, "MPBar não preenche ~66% (200/300): preenchido {} de fundo {} = {mp_ratio}", fill_width(&mp), bg_width(&mp));
-        assert!((cp_ratio - 1.0).abs() < 0.08, "CPBar não preenche 100% (100/100): preenchido {} de fundo {} = {cp_ratio}", fill_width(&cp), bg_width(&cp));
+        assert!(
+            (hp_ratio - 0.5).abs() < 0.08,
+            "HPBar does not fill ~50% (450/900): filled {} of background {} = {hp_ratio}",
+            fill_width(&hp),
+            bg_width(&hp)
+        );
+        assert!(
+            (mp_ratio - (200.0 / 300.0)).abs() < 0.08,
+            "MPBar does not fill ~66% (200/300): filled {} of background {} = {mp_ratio}",
+            fill_width(&mp),
+            bg_width(&mp)
+        );
+        assert!(
+            (cp_ratio - 1.0).abs() < 0.08,
+            "CPBar does not fill 100% (100/100): filled {} of background {} = {cp_ratio}",
+            fill_width(&cp),
+            bg_width(&cp)
+        );
     }
 
     #[test]
@@ -1933,9 +1954,9 @@ mod tests {
         let view = HudView { world: &world, tables: None, chat: &[], size: (1280, 956), font: &font, sysstring: &sysstring, inventory: None, abnormal: None };
         let list = hud.paint(&view);
         let digit_quads: Vec<_> = list.quads.iter().filter(|q| q.texture.eq_ignore_ascii_case(killer_ui::draw::H5_STATUS_NUMBER_STRIP.texture)).collect();
-        assert_eq!(digit_quads.len(), 27, "esperava 27 dígitos (CP 100/100, HP 450/900, MP 200/300): {digit_quads:?}");
+        assert_eq!(digit_quads.len(), 27, "expected 27 digits (CP 100/100, HP 450/900, MP 200/300): {digit_quads:?}");
         let cell = killer_ui::draw::DIGIT_CELLS.find('9').unwrap() as f32 * killer_ui::draw::H5_STATUS_NUMBER_STRIP.cell_width as f32;
-        assert!(digit_quads.iter().any(|q| q.u == cell), "dígito '9' (de 900) não encontrado entre os quads: {digit_quads:?}");
+        assert!(digit_quads.iter().any(|q| q.u == cell), "digit '9' (of 900) not found among the quads: {digit_quads:?}");
     }
 
     #[test]
@@ -1945,7 +1966,7 @@ mod tests {
         let item_window = interface.window(INVENTORY).unwrap().children.iter().find(|control| control.head.name == "InventoryItem").unwrap();
         let (slot_back, item_frame) = match &item_window.props {
             Props::ItemWindow(props) => (props.slot.clone(), props.frame.clone()),
-            _ => panic!("InventoryItem sem ItemWindowProps"),
+            _ => panic!("InventoryItem without ItemWindowProps"),
         };
         let equip_frame = interface
             .window(INVENTORY)
@@ -1984,17 +2005,20 @@ mod tests {
         let view = HudView { world: &world, tables: None, chat: &[], size: (1280, 956), font: &font, sysstring: &sysstring, inventory: Some(&inventory), abnormal: None };
         let list = hud.paint(&view);
         let names: Vec<&str> = list.quads.iter().map(|q| q.texture.as_str()).collect();
-        assert!(names.contains(&"icon.etc_adena_i00"), "ícone do adena na grade não desenhado: {names:?}");
-        assert!(names.contains(&"icon.weapon_squires_sword_i00"), "ícone da arma equipada não desenhado: {names:?}");
+        assert!(names.contains(&"icon.etc_adena_i00"), "icon of the adena in the grid not drawn: {names:?}");
+        assert!(names.contains(&"icon.weapon_squires_sword_i00"), "icon of the equipped weapon not drawn: {names:?}");
         let empty_slots = names.iter().filter(|name| name.eq_ignore_ascii_case(&slot_back)).count();
-        assert_eq!(empty_slots, INVENTORY_VISIBLE as usize, "fundo de slot vazio ({slot_back}) não desenhado para as 48 células da grade: {names:?}");
+        assert_eq!(
+            empty_slots, INVENTORY_VISIBLE as usize,
+            "background of the empty slot ({slot_back}) not drawn for the 48 cells of the grid: {names:?}"
+        );
         assert!(
             names.iter().any(|name| name.eq_ignore_ascii_case(&item_frame)),
-            "moldura do item na grade ({item_frame}) não desenhada: {names:?}"
+            "frame of the item in the grid ({item_frame}) not drawn: {names:?}"
         );
         assert!(
             names.iter().any(|name| name.eq_ignore_ascii_case(&equip_frame)),
-            "moldura do item equipado ({equip_frame}) não desenhada: {names:?}"
+            "frame of the equipped item ({equip_frame}) not drawn: {names:?}"
         );
     }
 
@@ -2032,14 +2056,14 @@ mod tests {
         world.party.leader_id = 10;
         world.party.members = vec![
             l2_net::game::PartyMember { object_id: 10, name: "Lider".into(), cp: 50, max_cp: 100, hp: 300, max_hp: 600, mp: 40, max_mp: 90, level: 40, class_id: 0 },
-            l2_net::game::PartyMember { object_id: 11, name: "Membro".into(), cp: 0, max_cp: 0, hp: 200, max_hp: 400, mp: 60, max_mp: 90, level: 38, class_id: 8 },
+            l2_net::game::PartyMember { object_id: 11, name: "Member".into(), cp: 0, max_cp: 0, hp: 200, max_hp: 400, mp: 60, max_mp: 90, level: 38, class_id: 8 },
         ];
         let font = glyph_font();
         let sysstring = |_: u32| None;
         let view = HudView { world: &world, tables: None, chat: &[], size: (1280, 956), font: &font, sysstring: &sysstring, inventory: None, abnormal: None };
         let list = hud.paint(&view);
         let names: Vec<&str> = list.quads.iter().map(|q| q.texture.as_str()).collect();
-        assert!(names.contains(&killer_ui::party::LEADER_ICON), "coroa do líder não desenhada: {names:?}");
+        assert!(names.contains(&killer_ui::party::LEADER_ICON), "crown of the leader not drawn: {names:?}");
     }
 
     #[test]

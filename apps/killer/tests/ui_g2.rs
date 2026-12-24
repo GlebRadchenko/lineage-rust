@@ -40,7 +40,7 @@ fn render(client: &mut Client, headless: &mut Headless, list: &DrawList, name: &
     let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
     headless.renderer_mut().set_ui(list, &mut source);
     let missing: Vec<&str> = bank.missing().collect();
-    assert!(missing.is_empty(), "texturas ausentes em {name}: {missing:?}");
+    assert!(missing.is_empty(), "textures missing in {name}: {missing:?}");
     let camera = Camera { eye: vec3(0.0, -300.0, 0.0), target: vec3(0.0, 0.0, 0.0), fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
     let rgba = headless.render(&camera, &Environment::default()).unwrap();
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders").join(name);
@@ -74,7 +74,13 @@ fn captures_the_pledge_page_by_rights_and_residence() {
         pledge.castle = castle.map(str::to_owned);
         pledge.hideout = hideout.map(str::to_owned);
         pledge.members = (0..9)
-            .map(|i| MemberRow { name: format!("Membro{i}"), level: 20 + i, class_id: i, online: i % 3 != 0, object_id: 0 })
+            .map(|i| MemberRow {
+                name: format!("Member{i}"),
+                level: 20 + i,
+                class_id: i,
+                online: i % 3 != 0,
+                object_id: 0,
+            })
             .collect();
         pledge.selected = Some(1);
         pledge.show(&rights);
@@ -89,10 +95,10 @@ fn captures_the_pledge_page_by_rights_and_residence() {
     let invite = button_rect(0);
     let probe = |rgba: &[u8], dx: i32| pixel_in(rgba, width, MARGIN + PAGE_RECT.x + invite.x + dx, MARGIN + PAGE_RECT.y + invite.y + 11);
     let differing = (4..invite.w - 4).filter(|dx| probe(&leader, *dx) != probe(&plain, *dx)).count();
-    assert!(differing > 0, "Invite habilitado (líder) e desabilitado (membro) pintam igual");
+    assert!(differing > 0, "Invite enabled (leader) and disabled (member) paint the same");
     let leave = button_rect(8);
     let same = (4..leave.w - 4).filter(|dx| pixel_in(&leader, width, MARGIN + PAGE_RECT.x + leave.x + dx, MARGIN + PAGE_RECT.y + leave.y + 11) != pixel_in(&plain, width, MARGIN + PAGE_RECT.x + leave.x + dx, MARGIN + PAGE_RECT.y + leave.y + 11)).count();
-    assert!(same > 0, "Leave desabilitado (líder) e habilitado (membro) pintam igual");
+    assert!(same > 0, "Leave disabled (leader) and enabled (member) paint the same");
     let castle_only = capture(member, Some("Gludio Castle"), None, "ui-pledge-castle.png");
     let hideout_only = capture(member, None, Some("Hideout"), "ui-pledge-hideout.png");
     let base = |rgba: &[u8]| (60..180).filter(|dx| pixel_in(rgba, width, MARGIN + PAGE_RECT.x + dx, MARGIN + PAGE_RECT.y + 42 + 6) != pixel_in(&plain, width, MARGIN + PAGE_RECT.x + dx, MARGIN + PAGE_RECT.y + 42 + 6)).count();
@@ -120,9 +126,13 @@ fn captures_the_minimap_centred_on_giran() {
     let rgba = render(&mut client, &mut headless, &list, "ui-minimap.png", width, height);
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
     let cover = minimap::COVER_RECT;
-    assert_ne!(pixel_in(&rgba, width, MARGIN + cover.x + 40, MARGIN + cover.y + 40), CLEAR_RGBA, "tile do mapa");
+    assert_ne!(pixel_in(&rgba, width, MARGIN + cover.x + 40, MARGIN + cover.y + 40), CLEAR_RGBA, "map tile");
     let bar = minimap::BOTTOM_BAR_RECT;
-    assert_ne!(pixel_in(&rgba, width, MARGIN + cover.x + 100, MARGIN + cover.y + bar.y + 5), CLEAR_RGBA, "faixa MapShadow");
+    assert_ne!(
+        pixel_in(&rgba, width, MARGIN + cover.x + 100, MARGIN + cover.y + bar.y + 5),
+        CLEAR_RGBA,
+        "MapShadow strip"
+    );
 }
 
 #[test]
@@ -158,7 +168,7 @@ fn captures_the_pledge_and_quest_pages() {
             .filter_map(|st| table.get(&(quest_id, st)).map(|q| QuestStep { state: st, sub_name: q.sub_name.clone(), description: q.description.clone(), ..Default::default() }))
             .collect();
         let title = table.get(&(quest_id, 1)).map(|q| q.title.clone()).unwrap_or_default();
-        assert!(!title.is_empty(), "quest {quest_id} sem título no questname-e.dat");
+        assert!(!title.is_empty(), "quest {quest_id} without a title in questname-e.dat");
         quest.quests.push(QuestNode { quest_id, title, steps, expanded, ..Default::default() });
     }
     quest.selected = Some(0);

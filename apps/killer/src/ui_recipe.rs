@@ -269,7 +269,7 @@ impl RecipeWindows {
             {
                 Ok(root) => self.tree.root = root,
                 Err(item) => {
-                    self.commands.push(UiCommand::Log(format!("ciclo nos materiais da receita: item {item}")));
+                    self.commands.push(UiCommand::Log(format!("cycle in recipe materials: item {item}")));
                     return;
                 }
             }
@@ -701,7 +701,7 @@ mod tests {
             );
         }
         assert_eq!(raw.len(), 782);
-        eprintln!("{} receitas, {count} nós e todos os materiais conferidos; sem ciclos", raw.len());
+        eprintln!("{} recipes, {count} nodes and all materials checked; no cycles", raw.len());
     }
 
     #[test]
@@ -736,7 +736,7 @@ mod tests {
             assert_eq!(windows.manufacture.product_grade_texture.as_deref(), expected, "recipe {}", recipe.id);
         }
         assert_eq!(grades, (0..=5).collect());
-        eprintln!("{} receitas, graus 0..5 conferidos no fluxo de fabricação", tables.recipes.len());
+        eprintln!("{} recipes, grades 0..5 checked in the crafting flow", tables.recipes.len());
     }
 
     #[test]
