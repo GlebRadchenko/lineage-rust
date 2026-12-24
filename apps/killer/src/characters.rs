@@ -339,12 +339,19 @@ pub struct DualFist {
     pub flip: bool,
 }
 
+impl DualFist {
+    /// `hand` is the origin of the gloves' hand alias; the left fist is turned over.
+    fn new(hand: Vec3, left: bool) -> Self {
+        Self { along: if left { hand.x } else { -hand.x }, scale: dual_fist_scale(hand), flip: left }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PartKind {
     Skinned,
     DynamicHair { head: Option<usize> },
     Attached { bone: Option<usize>, local: Mat4, dual_fist: Option<DualFist> },
-    Enchanted { bone: Option<usize>, scale: Vec3, offset: Vec3 },
+    Enchanted { bone: Option<usize>, scale: Vec3, offset: Vec3, dual_fist: Option<DualFist> },
     Extra,
 }
 
@@ -1388,6 +1395,7 @@ pub struct LoadedCharacter {
     draw_scale: f32,
     weapon_type: usize,
     master: usize,
+    dual_fist_hand: Option<Vec3>,
     kinds: Vec<PartKind>,
     damage_bones: killer_assets::damage_act::DamageBones,
     damage_effect: Option<String>,
@@ -1423,6 +1431,7 @@ impl LoadedCharacter {
             draw_scale,
             weapon_type,
             master,
+            dual_fist_hand,
             kinds,
             damage_bones: killer_assets::damage_act::DamageBones::default(),
             damage_effect: None,
@@ -1463,15 +1472,31 @@ impl LoadedCharacter {
     }
 
     pub fn bone_world(&self, bone: usize, pose: &[Mat4], position: Vec3, rotation: [i32; 3]) -> Option<Mat4> {
+        self.held_world(bone, None, pose, position, rotation)
+    }
+
+    fn held_world(
+        &self,
+        bone: usize,
+        dual_fist: Option<DualFist>,
+        pose: &[Mat4],
+        position: Vec3,
+        rotation: [i32; 3],
+    ) -> Option<Mat4> {
         let master = self.master_mesh()?;
-        let pose = *pose.get(bone)?;
-        let axes = Mat3::from_mat4(pose);
+        let (axes, origin) = held_pose(*pose.get(bone)?, dual_fist);
         let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
         Some(
             attached_world_matrix(position, rotation, master.rotation)
-                * Mat4::from_translation(master.scale * self.draw_scale * (pose.transform_point3(Vec3::ZERO) - master.origin))
+                * Mat4::from_translation(master.scale * self.draw_scale * (origin - master.origin))
                 * Mat4::from_mat3(axes),
         )
+    }
+
+    /// The scale of what the hands hold: fists take theirs from the hand, other weapons from the pawn's collision.
+    pub fn weapon_scale(&self, collision: Collision) -> f32 {
+        self.dual_fist_hand
+            .map_or_else(|| weapon_scale(collision.radius, collision.height, 0.0), dual_fist_scale)
     }
 
     pub fn effect_placement(&self, index: usize, pose: &[Mat4], position: Vec3, rotation: [i32; 3], weapon_scale: f32) -> Option<(Vec3, [i32; 3])> {
@@ -1479,7 +1504,11 @@ impl LoadedCharacter {
         if matches!(effect.effect, PawnEffect::Class) {
             return Some((position, rotation));
         }
-        let world = self.bone_world(effect.bone?, pose, position, rotation)?;
+        let dual_fist = match &effect.effect {
+            PawnEffect::Weapon(weapon) => self.dual_fist_hand.map(|hand| DualFist::new(hand, !weapon.right)),
+            PawnEffect::HeroAura | PawnEffect::Class => None,
+        };
+        let world = self.held_world(effect.bone?, dual_fist, pose, position, rotation)?;
         let axes = Mat3::from_mat4(world);
         let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
         let relative = match &effect.effect {
@@ -1639,17 +1668,21 @@ impl LoadedCharacter {
                 let scale = dual_fist.map_or_else(|| attached_scale(mesh, collision), |d| Vec3::splat(d.scale));
                 Some(vec![attached_palette(pose, master, self.draw_scale, local, scale, dual_fist); mesh.bones.len()])
             }
-            PartKind::Enchanted { bone, scale, offset } => {
+            PartKind::Enchanted { bone, scale, offset, dual_fist } => {
                 let bone = bone?;
                 let pose = *master_pose.get(bone)?;
-                let scale = scale * weapon_scale(collision.radius, collision.height, 0.0);
-                Some(vec![enchanted_palette(pose, master, self.draw_scale, mesh, scale, offset); mesh.bones.len()])
+                let local = Mat4::from_translation(offset - mesh.origin / self.draw_scale);
+                let scale = scale * self.weapon_scale(collision);
+                Some(vec![attached_palette(pose, master, self.draw_scale, local, scale, dual_fist); mesh.bones.len()])
             }
         }
     }
 }
 
 fn part_kind(mesh: &CharacterMesh, master: &CharacterMesh, draw_scale: f32, dual_fist_hand: Option<Vec3>) -> PartKind {
+    let dual_fist = dual_fist_hand
+        .filter(|_| [SLOT_RIGHT_HAND, SLOT_LEFT_HAND].contains(&mesh.slot))
+        .map(|hand| DualFist::new(hand, mesh.slot == SLOT_LEFT_HAND));
     match mesh.placement {
         Placement::Master => PartKind::Skinned,
         Placement::Skinned => {
@@ -1669,24 +1702,16 @@ fn part_kind(mesh: &CharacterMesh, master: &CharacterMesh, draw_scale: f32, dual
         }
         Placement::Attached { bone } | Placement::Extra { bone: Some(bone) } => {
             let local = Mat4::from_translation(-mesh.origin / draw_scale);
-            let dual_fist = dual_fist_hand.map(|hand| DualFist {
-                along: if mesh.slot == SLOT_LEFT_HAND { hand.x } else { -hand.x },
-                scale: dual_fist_scale(hand),
-                flip: mesh.slot == SLOT_LEFT_HAND,
-            });
             PartKind::Attached { bone: master.match_ref_bone(bone), local, dual_fist }
         }
-        Placement::Enchanted { bone, scale, offset, .. } => PartKind::Enchanted { bone: master.match_ref_bone(bone), scale: Vec3::from(scale), offset: Vec3::from(offset) },
+        Placement::Enchanted { bone, scale, offset, .. } => PartKind::Enchanted {
+            bone: master.match_ref_bone(bone),
+            scale: Vec3::from(scale),
+            offset: Vec3::from(offset),
+            dual_fist,
+        },
         Placement::Extra { bone: None } => PartKind::Extra,
     }
-}
-
-fn enchanted_palette(pose: Mat4, master: &CharacterMesh, draw_scale: f32, mesh: &CharacterMesh, scale: Vec3, offset: Vec3) -> Mat4 {
-    let local = Mat4::from_translation(offset - mesh.origin / draw_scale);
-    Mat4::from_translation(master.scale * draw_scale * (pose.transform_point3(Vec3::ZERO) - master.origin))
-        * Mat4::from_mat3(Mat3::from_mat4(pose))
-        * Mat4::from_scale(scale)
-        * local
 }
 
 fn attached_scale(mesh: &CharacterMesh, collision: Collision) -> Vec3 {
@@ -1721,6 +1746,15 @@ pub fn dual_fist_scale(hand: Vec3) -> f32 {
     if scale == 0.0 { 1.0 } else { scale }
 }
 
+/// The axes and the origin that a bone gives to what it holds.
+fn held_pose(bone: Mat4, dual_fist: Option<DualFist>) -> (Mat3, Vec3) {
+    let axes = Mat3::from_mat4(bone);
+    let origin = bone.transform_point3(Vec3::ZERO);
+    let Some(fist) = dual_fist else { return (axes, origin) };
+    let axes = if fist.flip { axes * rotator_matrix(DUAL_FIST_LEFT_ROTATION) } else { axes };
+    (axes, origin + axes * Vec3::X * fist.along)
+}
+
 fn attached_palette(
     pose: Mat4,
     master: &CharacterMesh,
@@ -1729,13 +1763,8 @@ fn attached_palette(
     scale: Vec3,
     dual_fist: Option<DualFist>,
 ) -> Mat4 {
-    let mesh_scale = master.scale * draw_scale;
-    let mut rotation = Mat3::from_mat4(pose);
-    if dual_fist.is_some_and(|d| d.flip) {
-        rotation *= rotator_matrix(DUAL_FIST_LEFT_ROTATION);
-    }
-    let along = dual_fist.map_or(0.0, |d| d.along);
-    let origin = mesh_scale * (pose.transform_point3(Vec3::ZERO) + rotation * Vec3::X * along - master.origin);
+    let (rotation, origin) = held_pose(pose, dual_fist);
+    let origin = master.scale * draw_scale * (origin - master.origin);
     Mat4::from_translation(origin) * Mat4::from_mat3(rotation) * Mat4::from_scale(scale) * local
 }
 
@@ -2638,7 +2667,7 @@ pub fn instances_drawn(
         })
         .collect();
         let collision = Collision { radius: entity.collision_radius, height: entity.collision_height };
-        let scale = weapon_scale(collision.radius, collision.height, 0.0);
+        let scale = character.weapon_scale(collision);
         for (index, effect) in character.effects.iter().enumerate() {
             let Some((location, rotation)) = character.effect_placement(index, &master_pose, place, rotation, scale) else { continue };
             cache.effect_frames.push(EffectFrame {
@@ -4753,9 +4782,68 @@ mod tests {
         let mut aura = CharacterMesh::empty();
         aura.origin = Vec3::new(2.0, 4.0, 6.0);
         let pose = Mat4::from_translation(Vec3::new(11.0, 22.0, 33.0)) * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
-        let matrix = enchanted_palette(pose, &master, 2.0, &aura, Vec3::new(3.0, 4.0, 5.0), Vec3::new(6.0, 7.0, 8.0));
+        let local = Mat4::from_translation(Vec3::new(6.0, 7.0, 8.0) - aura.origin / 2.0);
+        let matrix = attached_palette(pose, &master, 2.0, local, Vec3::new(3.0, 4.0, 5.0), None);
         let point = matrix.transform_point3(Vec3::new(1.0, 2.0, 3.0));
         assert!((point - Vec3::new(12.0, 138.0, 280.0)).length() < 0.0001);
+    }
+
+    #[test]
+    fn the_glow_and_the_effects_of_fists_follow_their_meshes() {
+        let rotation = [0.0, 0.0, 0.0, 1.0];
+        let bone = |name: &str| Bone { name: name.into(), parent: 0, rotation, position: [0.0; 3] };
+        let mut master = CharacterMesh::empty();
+        master.placement = Placement::Master;
+        master.scale = Vec3::ONE;
+        master.bones = vec![bone("Bip01"), bone(RIGHT_HAND_BONE), bone(LEFT_HAND_BONE)];
+        let mut gloves = CharacterMesh::empty();
+        gloves.slot = SLOT_GLOVES;
+        gloves.placement = Placement::Skinned;
+        gloves.aliases = vec![ue2_assets::Alias {
+            name: HAND_ALIAS.into(),
+            bone: RIGHT_HAND_BONE.into(),
+            origin: [4.0, 5.8, 0.0],
+            axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }];
+        let held = |slot, placement| {
+            let mut mesh = CharacterMesh::empty();
+            mesh.slot = slot;
+            mesh.bones = vec![bone("root")];
+            mesh.placement = placement;
+            mesh
+        };
+        let glow = |bone| Placement::Enchanted { bone, scale: [1.0; 3], offset: [0.0; 3], hero: false };
+        let legs = Placement::Extra { bone: Some("Bip01") };
+        let meshes = [
+            master,
+            gloves,
+            held(SLOT_RIGHT_HAND, Placement::Attached { bone: RIGHT_HAND_BONE }),
+            held(SLOT_RIGHT_HAND, glow(RIGHT_HAND_BONE)),
+            held(SLOT_LEFT_HAND, Placement::Attached { bone: LEFT_HAND_BONE }),
+            held(SLOT_LEFT_HAND, glow(LEFT_HAND_BONE)),
+            held(killer_assets::pawn::SLOT_LEGS, legs),
+        ];
+        let parts = meshes.into_iter().map(|mesh| (CharacterId(0), Arc::new(mesh))).collect();
+        let effect = |bone, right| {
+            let weapon = WeaponEffect { bone, right, offset: [2.0, 0.0, 0.0], ..Default::default() };
+            (PawnEffect::Weapon(weapon), EmitterAsset::default())
+        };
+        let character = LoadedCharacter::new(parts, None, 1.0, l2_dat::weapongrp::anim_type::DUAL_FIST as usize)
+            .unwrap()
+            .with_effects(vec![effect(RIGHT_HAND_BONE, true), effect(LEFT_HAND_BONE, false)], TextureBank::new());
+        assert!(matches!(character.kind(6), Some(PartKind::Attached { dual_fist: None, .. })));
+
+        let bone_at = |x| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        let pose = [Mat4::IDENTITY, bone_at(10.0), bone_at(-10.0)];
+        let collision = Collision { radius: 8.0, height: 23.0 };
+        let scale = character.weapon_scale(collision);
+        for fist in [2, 4] {
+            let mesh = character.palette(fist, &pose, collision).unwrap()[0];
+            let glow = character.palette(fist + 1, &pose, collision).unwrap()[0];
+            assert!(mesh.abs_diff_eq(glow, 1e-4), "{mesh} {glow}");
+            let (at, _) = character.effect_placement(fist / 2 - 1, &pose, Vec3::ZERO, [0; 3], scale).unwrap();
+            assert!(at.abs_diff_eq(mesh.transform_point3(Vec3::X * 2.0), 1e-3), "{at}");
+        }
     }
 
     #[test]
