@@ -29,6 +29,9 @@ struct Args {
     idle_timeout: u32,
 }
 
+/// How long a browser may take to read the last packets after the server has closed the connection.
+const FAREWELL: Duration=Duration::from_secs(5);
+
 struct Trace {
     buffer: Vec<u8>,
     seen: VecDeque<String>,
@@ -90,9 +93,10 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
     let up_trace=Arc::new(Mutex::new((Trace::new(),Trace::new())));
     let down_trace=up_trace.clone();
     let trace_view=up_trace.clone();
+    let browser=&mut ws_in;
     let upstream=async move {
         let reason=loop {
-            let Ok(message)=timeout(idle,ws_in.next()).await else {break format!("the browser gave no sign of life for {idle:?}");};
+            let Ok(message)=timeout(idle,browser.next()).await else {break format!("the browser gave no sign of life for {idle:?}");};
             match message {
                 None=>break "the browser closed the transport without Close".to_string(),
                 Some(Err(error))=>break format!("WebSocket error of the browser: {error}"),
@@ -132,11 +136,11 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
                     if let Ok(mut trace)=down_trace.lock() {trace.1.feed("S->C",started.elapsed().as_secs_f32(),&bytes[..count]);}
                     if let Err(error)=ws_out.send(Message::Binary(bytes[..count].to_vec().into())).await {break format!("error sending to the browser: {error}");}
                 }
-                Err(error)=>break format!("error reading from the L2 server: {error}"),
+                Err(error)=>{let _=ws_out.close().await;break format!("error reading from the L2 server: {error}");}
             }
         }
     };
-    let reason=tokio::select! {reason=upstream=>reason,reason=downstream=>reason};
+    let (reason,server_closed)=tokio::select! {reason=upstream=>(reason,false),reason=downstream=>(reason,true)};
     eprintln!("[{route}] closed after {:.1}s, browser→server {} bytes, server→browser {} bytes: {reason}",started.elapsed().as_secs_f32(),sent.load(Ordering::Relaxed),received.load(Ordering::Relaxed));
     if route=="/game"
         && let Ok(trace)=trace_view.lock()
@@ -144,6 +148,11 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
         let mut lines: Vec<(f32,&String)>=trace.0.seen.iter().chain(trace.1.seen.iter()).map(|line|(line.split('s').next().and_then(|time|time.parse::<f32>().ok()).unwrap_or(0.0),line)).collect();
         lines.sort_by(|a,b|a.0.total_cmp(&b.0));
         for (_,line) in lines {eprintln!("  {line}");}
+    }
+    if server_closed {
+        // A socket that is dropped with unread bytes resets the connection, and the browser loses the last packets of
+        // the server. The answer of the browser to the Close ends this.
+        let _=timeout(FAREWELL,async {while let Some(Ok(_))=ws_in.next().await {}}).await;
     }
     Ok(())
 }
@@ -213,6 +222,33 @@ mod tests {
         assert_eq!(result,[5,0,1,2,3,4,0,8,9]);
         echo.await.unwrap();
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_browser_that_still_sends_gets_the_last_packets_of_a_server_that_closed() {
+        let tcp=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let destination=tcp.local_addr().unwrap().to_string();
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address=listener.local_addr().unwrap();
+        let args=Args {bind:String::new(),login:destination.clone(),game:destination,origin:"http://localhost:8080".into(),max_connections:1,idle_timeout:60};
+        let server=tokio::spawn(async move {let (stream,_)=listener.accept().await.unwrap();relay(stream,&args).await.unwrap();});
+        let mut request=format!("ws://{address}/game").into_client_request().unwrap();
+        request.headers_mut().insert("origin","http://localhost:8080".parse().unwrap());
+        let (mut socket,_)=tokio_tungstenite::connect_async(request).await.unwrap();
+        let (mut backend,_)=tcp.accept().await.unwrap();
+        backend.write_all(&[3,0,9]).await.unwrap();
+        drop(backend);
+        sleep(Duration::from_millis(100)).await;
+        for _ in 0..2 {
+            socket.send(Message::Binary(vec![3,0,1].into())).await.unwrap();
+            sleep(Duration::from_millis(50)).await;
+        }
+        let mut last=Vec::new();
+        while let Some(message)=socket.next().await {
+            if let Message::Binary(part)=message.unwrap() {last.extend(part);}
+        }
+        assert_eq!(last,[3,0,9]);
+        timeout(Duration::from_secs(1),server).await.expect("the answer to the Close ends the relay").unwrap();
     }
 
     #[test]
