@@ -1,4 +1,4 @@
-use super::props::{mirror_winding, section_material};
+use super::props::{mirror_winding, section_material, vertex_alpha};
 use super::terrain_normals::safe_normal;
 use super::{DrawKind, MeshDraw, Neighbours, Pass, Vertex, terrain, terrain_normals, transform::placement_matrix};
 use crate::client::Client;
@@ -398,7 +398,7 @@ pub fn build_static_mesh_with_states(
                             normal: normal.to_array(),
                             uv: mesh.mesh.uvs.get(index).copied().unwrap_or([0.0, 0.0]),
                             mask_uv: mesh.mesh.uvs2.get(index).copied().or_else(|| mesh.mesh.uvs.get(index).copied()).unwrap_or([0.0, 0.0]),
-                            color: [1.0; 4],
+                            color: [1.0, 1.0, 1.0, vertex_alpha(&mesh.mesh, index)],
                         });
                         next
                     });
