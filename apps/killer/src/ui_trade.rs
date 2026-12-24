@@ -91,6 +91,14 @@ impl TradeWindow {
                 }
                 false
             }
+            WorldEvent::TradePressOwnOk(_) => {
+                self.view.offered_locked = true;
+                false
+            }
+            WorldEvent::TradePressOtherOk(_) => {
+                self.view.theirs_locked = true;
+                false
+            }
             WorldEvent::TradeDone(_) => {
                 self.clear();
                 if let Some(window) = desktop.window_mut(WindowId::TRADE) { window.visible = false; }
@@ -187,7 +195,10 @@ impl TradeWindow {
                 let action = self.view.press_add();
                 self.action(action, 2);
             }
-            (TradeHit::Ok, _) => self.send(NetCommand::TradeDone { confirm: true }),
+            (TradeHit::Ok, _) => {
+                self.view.offered_locked = true;
+                self.send(NetCommand::TradeDone { confirm: true });
+            }
             (TradeHit::Cancel, _) => self.send(NetCommand::TradeDone { confirm: false }),
             _ => {}
         }
@@ -320,9 +331,13 @@ mod tests {
             assert_eq!(ui.take_commands(), vec![UiCommand::Net(NetCommand::TradeDone { confirm })]);
             assert!(ui.desktop.window(WindowId::TRADE).unwrap().visible);
         }
+        assert!(ui.keys.trade.view.offered_locked && !ui.keys.trade.view.theirs_locked);
+        ui.trade_event(&WorldEvent::TradePressOtherOk(l2_net::game::TradePressOk), &world, Some(&tables));
+        assert!(ui.keys.trade.view.theirs_locked);
         ui.trade_event(&WorldEvent::TradeDone(TradeDone { success: true }), &world, Some(&tables));
         assert!(!ui.desktop.window(WindowId::TRADE).unwrap().visible);
         assert!(ui.keys.trade.view.mine.is_empty() && ui.keys.trade.view.offered.is_empty() && ui.keys.trade.view.theirs.is_empty());
+        assert!(!ui.keys.trade.view.offered_locked && !ui.keys.trade.view.theirs_locked);
     }
 
     #[test]
