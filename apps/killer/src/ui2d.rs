@@ -4881,6 +4881,11 @@ impl GameUi {
     }
 
     pub fn key(&mut self, key: InputKey) -> KeyAction {
+        self.typed_key(key, None)
+    }
+
+    /// `vk` is the virtual key that typed `key`. A layout without Latin letters types others with the keys that move.
+    pub fn typed_key(&mut self, key: InputKey, vk: Option<u32>) -> KeyAction {
         if !self.chat_holds_keyboard()
             && let Some(action) = self.field_key(key)
         {
@@ -4892,7 +4897,7 @@ impl GameUi {
                 && !self.keys.alt
                 && !self.keys.ctrl
                 && !c.is_control()
-                && !"wasdfhWASDFH".contains(c)
+                && !is_moving_key(c, vk)
             {
                 self.chat.focused = true;
                 self.chat.press(key);
@@ -4920,6 +4925,12 @@ impl GameUi {
         }
         KeyAction::Consumed
     }
+}
+
+/// Whether a letter belongs to the movement, the free camera or the HUD and not to the chat line.
+fn is_moving_key(c: char, vk: Option<u32>) -> bool {
+    let key = if c.is_ascii() { Some(c) } else { vk.and_then(char::from_u32) };
+    key.is_some_and(|key| "WASDFH".contains(key.to_ascii_uppercase()))
 }
 
 pub fn input_keys(key: &Key) -> Vec<InputKey> {
@@ -9805,6 +9816,34 @@ pub(crate) mod tests {
         ui.keys.enter_chatting = true;
         assert_eq!(ui.key(InputKey::Char('o')), KeyAction::Ignored);
         assert!(!ui.chat.focused);
+    }
+
+    #[test]
+    fn the_keys_that_move_do_not_open_the_chat_line_on_a_cyrillic_layout() {
+        let mut ui = game_ui((1024, 768));
+        ui.keys.enter_chatting = false;
+        for (letter, vk) in "\u{446}\u{444}\u{44b}\u{432}\u{430}\u{440}\u{426}".chars().zip("WASDFHW".chars()) {
+            assert_eq!(ui.typed_key(InputKey::Char(letter), Some(u32::from(vk))), KeyAction::Ignored, "{letter}");
+            assert!(!ui.chat.focused);
+        }
+        assert_eq!(ui.typed_key(InputKey::Char('\u{449}'), Some(u32::from('O'))), KeyAction::Consumed);
+        assert_eq!(ui.typed_key(InputKey::Char('\u{446}'), Some(u32::from('W'))), KeyAction::Consumed);
+        assert_eq!(ui.chat.input.text, "\u{449}\u{446}", "an open line takes every letter");
+    }
+
+    #[test]
+    fn a_click_on_the_world_takes_the_keyboard_from_a_friend_chat() {
+        use killer_ui::keys::{VK_ESCAPE, WM_KEYDOWN};
+        let mut ui = game_ui((1280, 720));
+        let mut world = world();
+        world.friends.list = vec![l2_net::game::Friend { name: "Bob".into(), online: true, object_id: 42, tail: 0 }];
+        ui.keys.messenger.open_chat("Bob", &mut ui.desktop);
+        assert!(ui.field_focused());
+        let free = (0..1280).step_by(20).map(|x| (x, 300)).find(|&(x, y)| ui.window_under(x, y).is_none()).unwrap();
+        ui.mouse_down_at(free.0, free.1, Instant::now(), &world);
+        assert!(!ui.field_focused());
+        ui.hook_key(WM_KEYDOWN, VK_ESCAPE, 0, &world);
+        assert!(ui.take_commands().contains(&UiCommand::Net(killer_world::NetCommand::TargetCancel)));
     }
 
     #[test]

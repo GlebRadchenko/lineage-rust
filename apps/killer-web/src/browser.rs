@@ -804,7 +804,7 @@ impl WebClient {
             "ArrowUp"=>Some(InputKey::Up),"ArrowDown"=>Some(InputKey::Down),
             _=>text.chars().next().filter(|_|text.chars().count()==1).map(|c|if matches!(c,'\n'|'\r') {InputKey::Enter} else {InputKey::Char(c)}),
         };
-        let action=key.map_or(crate::ui2d::KeyAction::Ignored,|key|runtime.ui.key(key));
+        let action=key.map_or(crate::ui2d::KeyAction::Ignored,|key|runtime.ui.typed_key(key,Some(vk)));
         if action==crate::ui2d::KeyAction::Ignored {runtime.key_bind(vk,true);}
         runtime.action(action);
     }

@@ -3233,10 +3233,14 @@ impl App {
                 self.moves = Movement::default();
                 KeyAction::Consumed
             }
-            WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. } => {
+            WindowEvent::KeyboardInput { event: KeyEvent { physical_key, logical_key, state: ElementState::Pressed, .. }, .. } => {
+                let vk = match physical_key {
+                    PhysicalKey::Code(code) => ui_keys::virtual_key(*code),
+                    PhysicalKey::Unidentified(_) => None,
+                };
                 let mut action = KeyAction::Ignored;
                 for key in ui2d::input_keys(logical_key) {
-                    match ui.key(key) {
+                    match ui.typed_key(key, vk) {
                         KeyAction::Ignored => {}
                         KeyAction::Consumed if action == KeyAction::Ignored => action = KeyAction::Consumed,
                         KeyAction::Consumed => {}

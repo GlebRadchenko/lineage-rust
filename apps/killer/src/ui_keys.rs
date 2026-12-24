@@ -4831,6 +4831,33 @@ impl KeyWindows {
         if over != Some(command_channel::WINDOW_ID) {
             self.command_channel.edit.kill_focus();
         }
+        for chat in self.messenger.chats.iter_mut().filter(|chat| over != Some(chat.id)) {
+            chat.edit.kill_focus();
+        }
+        if over != Some(killer_ui::petition_begin::ID) {
+            self.petition.begin.edit.kill_focus();
+        }
+        if over != Some(killer_ui::petition_feedback::ID) {
+            self.petition.feedback.edit.kill_focus();
+        }
+        if over != Some(killer_ui::petition_chat::PLAYER_ID) {
+            self.petition.player.edit.kill_focus();
+        }
+        if over != Some(killer_ui::petition_chat::GM_ID) {
+            self.petition.gm.edit.kill_focus();
+        }
+        if over != Some(WindowId::GM) {
+            self.gm.edit.kill_focus();
+        }
+        if over != Some(WindowId::GM_FENCE) {
+            self.gm_fence.edits.iter_mut().for_each(|edit| edit.kill_focus());
+        }
+        if over != Some(WindowId::GM_EVENT) {
+            self.gm_event.edits.iter_mut().for_each(|edit| edit.kill_focus());
+        }
+        if over != Some(WindowId::CALC) {
+            self.calc.edit.kill_focus();
+        }
     }
 
     fn command_channel_mouse_up(&mut self, over: Option<(WindowId, i32, i32)>) {
