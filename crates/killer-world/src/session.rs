@@ -426,7 +426,7 @@ impl Session {
                 (Some(SessionEvent::Refused("game server recusou o AuthLogin".into())), Vec::new(), None)
             }
             OP_CHAR_SELECTED => (Some(SessionEvent::Selected { minutes: None }), vec![enter_world()], None),
-            OP_USER_INFO => match read_user_info_head(body) {
+            OP_USER_INFO if matches!(self.state, SessionState::Entering | SessionState::InWorld) => match read_user_info_head(body) {
                 Ok(head) => {
                     let out = if self.state == SessionState::Entering { vec![request_skill_list(), request_manor_list()] } else { Vec::new() };
                     self.state = SessionState::InWorld;
@@ -993,6 +993,7 @@ mod tests {
         };
         let mut s = Session::new("conta".into(), auth);
         s.on_body(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        s.select(0);
         let mut w = Writer::new();
         w.write_c(0x04);
         for v in [1, 2, 3, 4, 5] {
@@ -1003,6 +1004,21 @@ mod tests {
         s.on_body(&w.into_bytes());
         assert_eq!(s.state(), SessionState::InWorld);
         s
+    }
+
+    #[test]
+    fn a_user_info_after_the_restart_does_not_bring_the_session_back() {
+        let mut body = vec![OP_USER_INFO];
+        body.resize(600, 0);
+        for interlude in [false, true] {
+            let mut s = in_world();
+            s.interlude = interlude;
+            s.on_body(&[OP_RESTART_RESPONSE, 1, 0, 0, 0, 0, 0]);
+            assert_eq!(s.state(), SessionState::AwaitingCharacters);
+            let (event, out, _) = s.on_body(&body);
+            assert!(matches!(event, Some(SessionEvent::Unknown { opcode: OP_USER_INFO, .. })) && out.is_empty());
+            assert_eq!(s.state(), SessionState::AwaitingCharacters);
+        }
     }
 
     #[test]
