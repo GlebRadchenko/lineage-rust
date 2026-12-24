@@ -514,9 +514,9 @@ mod tests {
         let names = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
         let (armor, chars) = (names(&["ArmorSound.hit", "None"]), names(&["ChrSound.defense"]));
         let base = DefenseContext { object_id: 7, position: Vec3::X, npc: false, item_sounds: &armor, npc_record: None, char_sounds: &chars };
-        let plan = plan_defense_item_sound(&base, &config, || 0).expect("armadura");
+        let plan = plan_defense_item_sound(&base, &config, || 0).expect("armor");
         assert_eq!((plan.name.as_str(), plan.volume, plan.radius, plan.skip_if_playing), ("ArmorSound.hit", 200.0 * VOLUME_SCALE, 40.0, false));
-        let plan = plan_defense_item_sound(&base, &config, || 1).expect("classe");
+        let plan = plan_defense_item_sound(&base, &config, || 1).expect("class");
         assert_eq!((plan.name.as_str(), plan.volume, plan.radius), ("ChrSound.defense", 100.0 * VOLUME_SCALE, 30.0));
         assert!(plan_defense_item_sound(&DefenseContext { char_sounds: &[], ..base }, &config, || 1).is_none());
         assert!(plan_defense_item_sound(&DefenseContext { item_sounds: &[], npc: true, ..base }, &config, || 0).is_none());
@@ -585,7 +585,7 @@ mod tests {
         let plan = spawn(plan_effect(&effect(Some("Bip01 R Hand"), true), &pawn(), EffectMesh::Skeletal(None), true, true));
         assert_eq!(plan.location, pawn().position);
         assert_eq!(plan.rotation, pawn().rotation);
-        let attach = plan.attach.expect("osso");
+        let attach = plan.attach.expect("bone");
         assert_eq!(attach.bone, "Bip01 R Hand");
         assert_eq!(attach.relative, Vec3::new(20.0, 40.0, 60.0));
     }
@@ -620,11 +620,11 @@ mod tests {
         let notify = SoundNotify { sound: Some("ChrSound.Breath_1".into()), volume: 250.0, radius: 0, random: 5, ..SoundNotify::default() };
         assert!(plan_sound(&notify, 7, Vec3::ZERO, 5).is_none());
         assert!(plan_sound(&notify, 7, Vec3::ZERO, 105).is_none());
-        let plan = plan_sound(&notify, 7, Vec3::new(1.0, 2.0, 3.0), 4).expect("toca");
+        let plan = plan_sound(&notify, 7, Vec3::new(1.0, 2.0, 3.0), 4).expect("plays");
         assert_eq!((plan.actor, plan.radius, plan.position), (7, DEFAULT_RADIUS, Vec3::new(1.0, 2.0, 3.0)));
         assert!((plan.volume - 250.0 / 255.0).abs() < 1e-6);
         let explicit = SoundNotify { radius: 60, random: 100, ..notify.clone() };
-        assert_eq!(plan_sound(&explicit, 7, Vec3::ZERO, 99).expect("toca").radius, 60.0);
+        assert_eq!(plan_sound(&explicit, 7, Vec3::ZERO, 99).expect("plays").radius, 60.0);
         assert!(plan_sound(&SoundNotify::default(), 7, Vec3::ZERO, 0).is_none());
     }
 
@@ -642,7 +642,7 @@ mod tests {
     fn attack_voice_notify_1067cb40_plays_a_player_voice_of_the_weapon_group_under_the_random_gate() {
         let groups = voices();
         let voice = AttackVoice { volume: 250.0, radius: 60.0, random: 50 };
-        let plan = plan_attack_voice(&voice, &voice_context(&groups), 50, 4).expect("toca");
+        let plan = plan_attack_voice(&voice, &voice_context(&groups), 50, 4).expect("plays");
         assert_eq!((plan.actor, plan.name.as_str(), plan.radius), (3, "ChrSound.B", 60.0));
         assert!((plan.volume - 250.0 / 255.0).abs() < 1e-6);
         assert!(plan_attack_voice(&voice, &voice_context(&groups), 51, 4).is_none());
@@ -693,7 +693,7 @@ mod tests {
         assert_eq!((plan.name.as_str(), plan.radius, plan.skip_if_playing), ("MonSound.hurt_2", 90.0, false));
         assert!(plan_damage_sound(&monster, &config, || 31).is_none());
         let player = DamageContext { npc: false, ..monster };
-        assert_eq!(plan_damage_sound(&player, &config, || 70).expect("jogador").name, "ChrSound.hurt");
+        assert_eq!(plan_damage_sound(&player, &config, || 70).expect("player").name, "ChrSound.hurt");
         assert!(plan_damage_sound(&player, &config, || 71).is_none());
         let empty = DamageContext { char_sounds: &[], ..player };
         assert!(plan_damage_sound(&empty, &config, || 0).is_none());
@@ -706,11 +706,11 @@ mod tests {
         let npc = npc_with(&["MonSound.bite"], 90.0, 200.0);
         let config = SoundConfig::default();
         let base = ItemContext { object_id: 4, position: Vec3::ZERO, npc: false, has_target: true, attacking: true, weapon_sounds: &weapon, npc_record: Some(&npc), char_sounds: &class };
-        let plan = plan_attack_item(&base, &config, || 3).expect("arma");
+        let plan = plan_attack_item(&base, &config, || 3).expect("weapon");
         assert_eq!((plan.name.as_str(), plan.radius), ("ItemSound.sword_2", 50.0));
         assert!((plan.volume - 1.0).abs() < 1e-6);
         let unarmed = ItemContext { weapon_sounds: &[], ..base };
-        assert_eq!(plan_attack_item(&unarmed, &config, || 0).expect("classe").name, "ChrSound.class_1");
+        assert_eq!(plan_attack_item(&unarmed, &config, || 0).expect("class").name, "ChrSound.class_1");
         let monster = ItemContext { weapon_sounds: &[], npc: true, ..base };
         let plan = plan_attack_item(&monster, &config, || 0).expect("npc");
         assert_eq!((plan.name.as_str(), plan.radius), ("MonSound.bite", 90.0));
@@ -800,7 +800,7 @@ mod tests {
         let config = footsteps_config();
         let underwater = SwimContext { object_id: 9, position: Vec3::ZERO, in_water_volume: true, afloat: false, moving_in_water: true };
         let mut values = [200, 4].into_iter();
-        let plan = plan_swim(&underwater, &config, || values.next().unwrap()).expect("toca");
+        let plan = plan_swim(&underwater, &config, || values.next().unwrap()).expect("plays");
         assert_eq!((plan.name.as_str(), plan.radius), ("C.under_2", 50.0));
         assert!((plan.volume - 250.0 / 255.0).abs() < 1e-6);
         let mut quiet = [99].into_iter();
@@ -808,7 +808,7 @@ mod tests {
         assert!(plan_swim(&SwimContext { in_water_volume: false, ..underwater }, &config, || 500).is_none());
         let surface = SwimContext { afloat: true, ..underwater };
         let mut values = [150, 0].into_iter();
-        let plan = plan_swim(&surface, &config, || values.next().unwrap()).expect("toca");
+        let plan = plan_swim(&surface, &config, || values.next().unwrap()).expect("plays");
         assert_eq!((plan.name.as_str(), plan.radius), ("C.surface_1", 60.0));
     }
 
@@ -840,6 +840,6 @@ mod tests {
         }
         eprintln!("sons conferidos: {} ausentes: {} {:?}", names.len(), missing.len(), &missing[..missing.len().min(10)]);
         assert!(names.len() > 300);
-        assert!(missing.is_empty(), "{} de {} ausentes", missing.len(), names.len());
+        assert!(missing.is_empty(), "{} of {} missing", missing.len(), names.len());
     }
 }

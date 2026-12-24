@@ -66,7 +66,7 @@ impl FishingHost {
             match fishing_float::load(client) {
                 Some(asset) => self.asset = Some(Arc::new(asset)),
                 None => {
-                    log::warn!("flutuador {}: malha, animação ou nomes ausentes", fishing_float::MESH);
+                    log::warn!("fishing float {}: missing mesh, animation, or names", fishing_float::MESH);
                     self.failed = true;
                 }
             }

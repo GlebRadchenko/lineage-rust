@@ -137,7 +137,8 @@ impl Runtime {
         let Some(vm) = self.vm.as_mut() else { return false };
         let previous = std::mem::replace(&mut self.host.current, window.to_string());
         if let Err(error) = vm.event(&mut self.host, object, function, args) {
-            self.errors.push(format!("{window}.{function}: {} em {:?} +{:#x}", error.message, error.function, error.offset));
+            self.errors
+                .push(format!("{window}.{function}: {} at {:?} +{:#x}", error.message, error.function, error.offset));
         }
         self.host.current = previous;
         true
@@ -148,7 +149,7 @@ impl Runtime {
         let ran = if self.vm.is_some() { self.run(window, function, args) } else { self.with(window, hand) };
         let took = started.elapsed();
         if took > SLOW_SCRIPT_CALL {
-            log::warn!("interface.u: {window}.{function} levou {took:.0?}");
+            log::warn!("interface.u: {window}.{function} took {took:.0?}");
         }
         ran
     }
@@ -294,8 +295,14 @@ mod tests {
         runtime.host.player = Some(UserInfo { id: 7, cur_hp: 400, max_hp: 900, ..Default::default() });
         runtime.event(200, "ServerID=7 MaxHP=900 ");
         assert_eq!(runtime.host.overlay.point("StatusWnd.HPBar"), Some((400, 900)));
-        runtime.event(540, "Type=0 Msg=\u{7f}Killer: oi\u{7f} ColorR=255 ColorG=255 ColorB=255 ");
-        assert!(runtime.host.chat_lines.values().any(|lines| lines.iter().any(|(_, text)| text == "Killer: oi")), "{:?} {:?} {:?}", runtime.host.chat_lines, runtime.errors, runtime.host.unhandled_natives);
+        runtime.event(540, "Type=0 Msg=\u{7f}Killer: hi\u{7f} ColorR=255 ColorG=255 ColorB=255 ");
+        assert!(
+            runtime.host.chat_lines.values().any(|lines| lines.iter().any(|(_, text)| text == "Killer: hi")),
+            "{:?} {:?} {:?}",
+            runtime.host.chat_lines,
+            runtime.errors,
+            runtime.host.unhandled_natives
+        );
         assert!(runtime.errors.is_empty(), "{:?}", runtime.errors);
     }
 

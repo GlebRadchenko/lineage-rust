@@ -223,7 +223,7 @@ pub fn load_neighbour(root: &Path, tile: TileId, options: &ClientOptions, seam: 
     }
     let mut collision = killer_assets::collision::resources::Resources::default();
     if let Err(error) = collision.tile(&mut client, &name, &level) {
-        log::warn!("colisão do vizinho {name}: {error}");
+        log::warn!("collision of the neighbour {name}: {error}");
     }
     let trace = TraceMesh::from_scene(&scene);
     let ground = GroundGrid::build(&scene);
@@ -239,7 +239,7 @@ pub fn load_neighbour(root: &Path, tile: TileId, options: &ClientOptions, seam: 
         draws: scene.draws.len(),
         triangles: scene.draws.iter().map(|d| d.world_index_count() / 3).sum(),
     };
-    log::info!("vizinho {name}: {} draws em {:.1?}", scene.draws.len(), started.elapsed());
+    log::info!("neighbor {name}: {} draws in {:.1?}", scene.draws.len(), started.elapsed());
     Ok(LoadedNeighbour { tile, scene, bank, collision, elapsed: started.elapsed() })
 }
 
@@ -395,7 +395,7 @@ mod tests {
         let [cx, cy] = main.center();
         let position = Vec3::new(cx - 9000.0, cy, -3500.0);
         set.follow(position);
-        let Some(Job::Load(tile)) = set.jobs.pop_front() else { panic!("sem pedido de carga") };
+        let Some(Job::Load(tile)) = set.jobs.pop_front() else { panic!("no load request") };
         assert_eq!(tile, TileId { x: 22, y: 24 });
         let seam = set.seam_levels(tile);
         assert!(seam[0].is_some() && seam[1].is_none() && seam[2].is_none());

@@ -106,10 +106,10 @@ fn build_piece(client: &mut Client, resources: &mut Resources, request: &Request
     });
     if let Some(error) = error { return Err(error); }
     let tile = killer_assets::tiles::TileId::of(location.x, location.y).name();
-    let view = piece.views.iter().find(|view| view.name == tile).or(piece.views.first()).ok_or_else(|| "nenhum nível carregado".to_string())?;
+    let view = piece.views.iter().find(|view| view.name == tile).or(piece.views.first()).ok_or_else(|| "no level loaded".to_string())?;
     let spawned = SpawnedMesh { mesh: piece.mesh.into(), placement: ue2_level::Placement { location: location.to_array(), rotation: piece.rotation }, actor_id: actor_id(piece.key) };
     let draws = build_spawned(client, &view.level, &request.clipping, std::slice::from_ref(&spawned)).into_iter().flatten().filter(|draw| !draw.indices.is_empty()).collect::<Vec<_>>();
-    if draws.is_empty() { return Err(format!("malha original não carregada: {}", piece.mesh)); }
+    if draws.is_empty() { return Err(format!("original mesh failed to load: {}", piece.mesh)); }
     resources.bounds(client, piece.mesh)?;
     resources.mesh(client, piece.mesh)?;
     let tile = if view.name == request.main_tile { String::new() } else { view.name.clone() };
@@ -195,11 +195,11 @@ impl Fences {
                     piece.installed = renderer.add_spawned(key, &built.tile, &built.draws, &mut BankSource { bank: &mut batch.bank, catalog: client.catalog() });
                     piece.failed = !piece.installed;
                     if piece.installed && piece.despawning { renderer.despawn(key); }
-                    if piece.failed { log::warn!("cerca do coliseu: peça {key} em {:?} sem tile carregado ({:?})", built.location, built.tile); }
+                    if piece.failed { log::warn!("coliseum fence: piece {key} at {:?} has no loaded tile ({:?})", built.location, built.tile); }
                 }
                 Err(reason) => {
                     piece.failed = true;
-                    log::warn!("cerca do coliseu: peça {key}: {reason}");
+                    log::warn!("coliseum fence: piece {key}: {reason}");
                 }
             }
         }
@@ -218,7 +218,7 @@ mod tests {
         let mut world = World::default();
         world.apply_world(&WorldEvent::ServerPrimitive(ServerPrimitive { name: "Debug".into(), values: [0, 0, 0, 0, 0, 3], entries: vec![
             ServerPrimitiveEntry { kind: 1, text: Some("Ponto".into()), values: vec![1, 0, 0, 1, 10, 20, 30] },
-            ServerPrimitiveEntry { kind: 2, text: Some("Linha".into()), values: vec![0, 0, 1, 0, 0, 0, 0, 10, 20, 30] },
+            ServerPrimitiveEntry { kind: 2, text: Some("Line".into()), values: vec![0, 0, 1, 0, 0, 0, 0, 10, 20, 30] },
             ServerPrimitiveEntry { kind: 2, text: Some(String::new()), values: vec![0, 1, 0, 1, 0, 0, 0, 1, 1, 1] },
         ] }));
         let lines = lines(&world);
@@ -228,7 +228,7 @@ mod tests {
         let marks = marks(&world, |point| { projected.push(point); Some([point.x, point.y]) });
         assert_eq!(projected, [Vec3::new(10.0, 20.0, 30.0), Vec3::new(5.0, 10.0, 15.0)]);
         assert_eq!(marks[0], PrimitiveMark { screen: [10.0, 20.0], text: "Ponto".into(), color: Argb(0xFFFF_0000), point: true });
-        assert_eq!(marks[1], PrimitiveMark { screen: [5.0, 10.0], text: "Linha".into(), color: Argb(0x0000_00FF), point: false });
+        assert_eq!(marks[1], PrimitiveMark { screen: [5.0, 10.0], text: "Line".into(), color: Argb(0x0000_00FF), point: false });
         assert_eq!(actor_id(5), 0x8000_0005);
         assert_eq!(actor_id(0x8000_0007), 0x8000_0007);
     }

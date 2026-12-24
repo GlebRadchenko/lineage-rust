@@ -1455,9 +1455,9 @@ fn run_explosion<'a>(cache: &mut CharacterCache, find: &impl Fn(i32) -> Option<&
     }
 }
 
-/// `APawn::MagicProcess` (0x104e4f70), bloco que copia a rotação do conjurador para `Pawn+0x320..0x328`
-/// e troca o yaw pela direção do alvo (`FVector::Rotation(alvo - conjurador)`), a cada tick da magia
-/// enquanto há estágio por cumprir e o alvo existe e não é o próprio conjurador.
+/// `APawn::MagicProcess` (0x104e4f70): the block that copies the rotation of the caster to `Pawn+0x320..0x328` and
+/// replaces the yaw by the direction to the target (`FVector::Rotation(target - caster)`), on every tick of the cast
+/// while a stage is left to run and the target exists and is not the caster.
 fn update_skill_aim(world: &mut World) {
     let aims: Vec<(i32, [i32; 3])> = {
         let find = |id: i32| world.me.iter().find(|me| me.object_id == id).or_else(|| world.entities.get(&id));
@@ -1963,8 +1963,8 @@ fn anim_weapon_type(weapon_type: usize, npc: bool, set: Option<&AnimSet>) -> usi
     }
 }
 
-/// Quantidade de animações sociais que o mapeamento de atraso dos macros usa (ids 0..13,
-/// a faixa da tabela em `0x100a87cc`; 0 e 1 são sentar/levantar).
+/// How many social animations the delay map of the macros uses (ids 0..13, the range of the table at
+/// `0x100a87cc`; 0 and 1 are sitting down and standing up).
 pub const MACRO_SOCIAL_ANIMS: usize = 14;
 
 struct PartLodState {
@@ -2030,9 +2030,9 @@ pub struct CharacterCache {
     camera_effects: Vec<String>,
     rand: Option<crate::world_sound::CrtRand>,
     next_transient: u64,
-    /// Duração de cada animação social do próprio jogador (índice = id social), recalculada a
-    /// cada frame em `instances_with`. É o atraso que os comandos de macro de ação esperam —
-    /// o mesmo que `APawn::GetSocialAnimDuration` devolve no cliente original.
+    /// Duration of each social animation of the player's own character (index = social id), computed again
+    /// on every frame in `instances_with`. It is the delay that the action commands of a macro wait for,
+    /// the value that `APawn::GetSocialAnimDuration` returns in the original client.
     pub social_durations: Vec<f32>,
     pub me_waiting: bool,
 }
@@ -2345,7 +2345,7 @@ impl CharacterCache {
         let Some(bone) = character.master_mesh().and_then(|master| master.match_held_bone(name)) else { return false };
         let handle = self.next_transient;
         self.next_transient += 1;
-        log::debug!("trilha da arma em {object_id}: largura {} vida {}", trailer.width, trailer.life);
+        log::debug!("weapon trail on {object_id}: width {} life {}", trailer.width, trailer.life);
         self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: 0, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: true, life: Some(trailer.life) });
         self.transient_spawns.push(TransientSpawn {
             handle,
@@ -2620,7 +2620,7 @@ pub fn instances_drawn(
     for entity in world.me.iter_mut().chain(world.entities.values_mut()) {
         let Some(key) = entity_key(entity) else {
             if !matches!(entity.kind, EntityKind::Item { .. }) && cache.unknown_appearance(entity.object_id) {
-                log::warn!("entidade {} sem aparência: {:?}", entity.object_id, entity.kind);
+                log::warn!("entity {} has no appearance: {:?}", entity.object_id, entity.kind);
             }
             continue;
         };
@@ -2664,8 +2664,8 @@ pub fn instances_drawn(
         if me_id == Some(entity.object_id)
             && let Some(set) = set
         {
-            // Atraso dos comandos de macro de ação: é a duração da animação social que a ação
-            // toca (`APawn::GetSocialAnimDuration` no original, ver `MACRO_ACTION_SOCIAL_ANIM`).
+            // Delay of the action commands of a macro: the duration of the social animation that the action plays
+            // (`APawn::GetSocialAnimDuration` in the original, see `MACRO_ACTION_SOCIAL_ANIM`).
             let view = entity.pawn_view(weapon);
             let seconds = |name: &str| anim_tables.seq(name).map(|seq| seq.seconds());
             cache.social_durations =
@@ -2699,11 +2699,17 @@ pub fn instances_drawn(
                             }
                         }
                         AnimEvent::AttackShot(hit) => {
-                            log::debug!("{} ({}): golpe corpo a corpo em {}, arma {:?}", entity.name, entity.object_id, hit.target, killer_world::anim::equipped(&entity.kind));
+                            log::debug!(
+                                "{} ({}): melee hit on {}, weapon {:?}",
+                                entity.name,
+                                entity.object_id,
+                                hit.target,
+                                killer_world::anim::equipped(&entity.kind)
+                            );
                             hits.push((entity.object_id, hit, HitKind::Melee))
                         }
                         AnimEvent::ArrowReleased(hit) => {
-                            log::debug!("{} ({}): flecha solta em {}", entity.name, entity.object_id, hit.target);
+                            log::debug!("{} ({}): arrow released at {}", entity.name, entity.object_id, hit.target);
                             hits.push((entity.object_id, hit, HitKind::Ranged))
                         }
                         AnimEvent::CastStart { skill_id, level, target, shot_time } => casts.push((entity.object_id, key, skill_id, level, target, shot_time)),
@@ -3160,22 +3166,22 @@ pub fn instances_drawn(
 fn log_anim_event(entity: &Entity, event: &AnimEvent) {
     match event {
         AnimEvent::AttackShot(hit) => {
-            log::info!("{} ({}): golpe em {} por {}", entity.name, entity.object_id, hit.target, hit.damage)
+            log::info!("{} ({}): hit on {} for {}", entity.name, entity.object_id, hit.target, hit.damage)
         }
         AnimEvent::ArrowReleased(hit) => {
-            log::info!("{} ({}): flecha em {} por {}", entity.name, entity.object_id, hit.target, hit.damage)
+            log::info!("{} ({}): arrow at {} for {}", entity.name, entity.object_id, hit.target, hit.damage)
         }
         AnimEvent::MagicShot { skill_id, target, .. } => {
-            log::info!("{} ({}): magia {skill_id} em {target}", entity.name, entity.object_id)
+            log::info!("{} ({}): cast of {skill_id} on {target}", entity.name, entity.object_id)
         }
         AnimEvent::Social { id, duration } => {
-            log::info!("{} ({}): social {id} por {duration:.2} s", entity.name, entity.object_id)
+            log::info!("{} ({}): social {id} for {duration:.2} s", entity.name, entity.object_id)
         }
         AnimEvent::TransientEffect { skill_id, target, .. } => {
-            log::debug!("{} ({}): efeito da skill {skill_id} em {target}", entity.name, entity.object_id)
+            log::debug!("{} ({}): effect of skill {skill_id} on {target}", entity.name, entity.object_id)
         }
         AnimEvent::MagicPreShot { skill_id, target, .. } => {
-            log::debug!("{} ({}): pré-tiro da magia {skill_id} em {target}", entity.name, entity.object_id)
+            log::debug!("{} ({}): pre-shot of the cast {skill_id} on {target}", entity.name, entity.object_id)
         }
         AnimEvent::CastStart { .. } | AnimEvent::MagicStop | AnimEvent::MoveStop | AnimEvent::Notify(_) => {}
     }
@@ -3350,7 +3356,7 @@ pub fn demo_world(anchor: Vec3, heading: i32, crowd: usize) -> World {
         (heading + 32768).rem_euclid(65536),
         DEMO_PLAYER_COLLISION_HEIGHT,
     );
-    sitter.name = "Sentado".to_string();
+    sitter.name = "Sitting".to_string();
     sitter.sitting = true;
     sitter.anim.push(Trigger::ChangeWaitType { change: WaitChange::Sit, from: WaitType::Stand });
     world.entities.insert(sitter.object_id, sitter);
@@ -4498,7 +4504,7 @@ mod tests {
         assert!(!cache.pawn_lights.contains_key(&3));
         assert_eq!(cache.pawn_lights[&2][0].revision, 1);
         cache.tick_pawn_lights(0.11, |_| true);
-        assert!(cache.pawn_lights.is_empty(), "a luz do golpe vive 0,2 s");
+        assert!(cache.pawn_lights.is_empty(), "the light of a hit lives 0.2 s");
     }
 
     #[test]
@@ -4582,7 +4588,7 @@ mod tests {
             assert_eq!(look_plain.appearance.weapon_effects.len(), 1);
             assert_eq!(look_plain.appearance.weapon_effects[0].class, class);
             let LoadResult::Character { effects, .. } = load_character(&mut client, &mut shared, plain, &look_plain.appearance, look_plain.draw_scale) else { panic!("carga") };
-            assert!(effects.effects.is_empty(), "EnchantEffectShow=1 exige +1");
+            assert!(effects.effects.is_empty(), "EnchantEffectShow=1 needs +1");
             let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 16, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
             let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, effects: load, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
@@ -4624,7 +4630,7 @@ mod tests {
             gpu.renderer_mut().set_instances(&instances);
             let loaded = character.effect(0).unwrap();
             let mut asset = loaded.asset.clone();
-            let PawnEffect::Weapon(effect) = &loaded.effect else { panic!("efeito de arma") };
+            let PawnEffect::Weapon(effect) = &loaded.effect else { panic!("weapon effect") };
             killer_assets::weapon_effects::apply_weapon_scale(&mut asset.definition, effect, scale);
             let id = gpu.renderer_mut().add_effect(&asset, &mut BankSource { bank: &mut effect_bank, catalog: client.catalog() });
             let (location, rotation) = character.effect_placement(0, pose, Vec3::ZERO, [0; 3], scale).unwrap();
@@ -4643,8 +4649,8 @@ mod tests {
             let changed = hidden.as_chunks::<4>().0.iter().zip(image.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
             let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../docs/renders/weapon-effect-{weapon}-16.png"));
             write_png(&out, 512, 512, &image).unwrap();
-            eprintln!("{class}: {changed} pixels das partículas");
-            assert!(changed > 20, "{class}: somente {changed} pixels");
+            eprintln!("{class}: {changed} pixels of the particles");
+            assert!(changed > 20, "{class}: only {changed} pixels");
             gpu.renderer_mut().remove_effect(id);
             assert_eq!(gpu.renderer_mut().effect_count(), 0);
         }
@@ -4719,8 +4725,8 @@ mod tests {
         }
         let changed = hidden.as_chunks::<4>().0.iter().zip(image.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
         write_png(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/hero-aura.png"), 512, 512, &image).unwrap();
-        eprintln!("aura de herói: {changed} pixels");
-        assert!(changed > 100, "somente {changed} pixels");
+        eprintln!("hero aura: {changed} pixels");
+        assert!(changed > 100, "only {changed} pixels");
     }
 
     #[test]
@@ -4800,11 +4806,11 @@ mod tests {
         let changed = hidden.as_chunks::<4>().0.iter().zip(image.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
         write_png(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/soulshot-d-small-sword.png"), 512, 512, &image).unwrap();
         eprintln!("soulshot D: {changed} pixels");
-        assert!(changed > 50, "somente {changed} pixels");
+        assert!(changed > 50, "only {changed} pixels");
         for _ in 0..60 {
             gpu.render(&camera, &environment).unwrap();
         }
-        assert!(gpu.renderer_mut().effect_finished(id), "rajada AutoDestroy termina");
+        assert!(gpu.renderer_mut().effect_finished(id), "an AutoDestroy burst ends");
     }
 
     fn soulshot_d() -> killer_assets::shots::SoulShotData {
@@ -4817,25 +4823,36 @@ mod tests {
         let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
         let tables = Client::open(&root).unwrap().tables().unwrap();
         let bow = tables.weapongrp.values().find(|weapon| weapon.weapon_type == 5 && weapon.attributes_dc[0] == 2).map(|weapon| weapon.id as i32);
-        let Some(bow) = bow else { panic!("sem arco de grau 2") };
+        let Some(bow) = bow else { panic!("no bow of grade 2") };
         let kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped: [0; VISIBLE_EQUIP_SLOTS], hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
         let mut attacker = demo_entity(5, kind, Vec3::ZERO, 0, 20.0);
         if let EntityKind::Player { equipped, .. } = &mut attacker.kind {
             equipped[l2_net::game::packets::EQUIP_LRHAND] = bow;
         }
         let mut world = World::default();
-        let model = arrow_model(&world, &attacker, &tables).expect("flecha");
+        let model = arrow_model(&world, &attacker, &tables).expect("arrow");
         assert_eq!(model.item, 0x53e);
         assert_eq!(Some(&model.mesh), tables.etcitemgrp[&0x53e].meshes.first());
         assert_eq!(model.texture.as_ref(), tables.etcitemgrp[&0x53e].textures.first());
-        let wooden = arrow_model(&World::default(), &demo_entity(6, EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true }, Vec3::ZERO, 0, 20.0), &tables).expect("flecha");
+        let wooden = arrow_model(
+            &World::default(),
+            &demo_entity(
+                6,
+                EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true },
+                Vec3::ZERO,
+                0,
+                20.0,
+            ),
+            &tables,
+        )
+        .expect("arrow");
         assert_eq!((wooden.item, wooden.mesh.as_str()), (0x11, "LineageWeapons.wooden_arrow_m00_et"));
         let mut me = attacker.clone();
         me.object_id = 1;
         world.me = Some(me.clone());
         world.paperdoll[l2_net::game::packets::PAPERDOLL_L_HAND].object_id = 77;
         world.inventory.items.push(l2_net::game::InventoryItem { object_id: 77, item_id: 0x540, ..Default::default() });
-        let own = arrow_model(&world, &me, &tables).expect("flecha");
+        let own = arrow_model(&world, &me, &tables).expect("arrow");
         assert_eq!(own.item, 0x540);
         assert_eq!(Some(&own.mesh), tables.etcitemgrp[&0x540].meshes.first());
     }
@@ -4913,7 +4930,7 @@ mod tests {
         assert!((location - Vec3::new(10.0, 0.0, 0.0)).length() < 1e-3, "{location:?}");
         let edge = HitPawn { radius: 100.0, height: 50.0, ..victim };
         let (location, _) = associate_hit_placement(Some(&attacker), &edge);
-        assert!((location - Vec3::new(50.0, 0.0, 0.0)).length() < 1e-3, "150 não passa do limite: {location:?}");
+        assert!((location - Vec3::new(50.0, 0.0, 0.0)).length() < 1e-3, "150 does not pass the limit: {location:?}");
         let side = HitPawn { position: Vec3::new(0.0, 50.0, 0.0), radius: 8.0, ..victim };
         let (location, rotation) = associate_hit_placement(Some(&attacker), &side);
         assert_eq!(rotation, [0, 16383, 0]);
@@ -5041,8 +5058,8 @@ mod tests {
         }
         let changed = hidden.as_chunks::<4>().0.iter().zip(image.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
         write_png(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/soulshot-critical-hit.png"), 512, 512, &image).unwrap();
-        eprintln!("golpe crítico com soulshot: {changed} pixels");
-        assert!(changed > 50, "somente {changed} pixels");
+        eprintln!("critical hit with a soulshot: {changed} pixels");
+        assert!(changed > 50, "only {changed} pixels");
         for _ in 0..80 {
             gpu.render(&camera, &environment).unwrap();
         }
@@ -5091,8 +5108,8 @@ mod tests {
         }
         let changed = hidden.as_chunks::<4>().0.iter().zip(image.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
         write_png(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/soulshot-arrow-hit.png"), 512, 512, &image).unwrap();
-        eprintln!("golpe de flecha crítico com soulshot D: {changed} pixels");
-        assert!(changed > 50, "somente {changed} pixels");
+        eprintln!("critical arrow hit with a D soulshot: {changed} pixels");
+        assert!(changed > 50, "only {changed} pixels");
         for _ in 0..80 {
             gpu.render(&camera, &environment).unwrap();
         }
@@ -5157,8 +5174,8 @@ mod tests {
             captures.push(image);
         }
         let changed = captures[0].as_chunks::<4>().0.iter().zip(captures[1].as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
-        assert!(changed > 100, "somente {changed} pixels mudaram");
-        eprintln!("{changed} pixels alterados pelo enchant no pipeline real");
+        assert!(changed > 100, "only {changed} pixels changed");
+        eprintln!("{changed} pixels changed by the enchant in the real pipeline");
     }
 
     #[test]
@@ -5184,7 +5201,7 @@ mod tests {
             let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
             let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
-            assert_eq!(parts.len(),look.appearance.parts.len(),"row {row}: parte descartada");
+            assert_eq!(parts.len(),look.appearance.parts.len(),"row {row}: a part was dropped");
             for (id,slot) in [(8067,0),(8065,1),(8064,2),(8066,3)] {
                 let declared=tables.armorgrp[&id].rows[row].meshes.first().filter(|name|!name.is_empty());
                 assert_eq!(parts.iter().any(|part|part.slot==slot),declared.is_some(),"row {row} slot {slot}");
@@ -5342,7 +5359,7 @@ mod tests {
             assert_eq!(appearance.weapon_effects, expected, "{}", weapon.id);
         }
         assert!(checked > 0 && effects > 0);
-        eprintln!("{} armas verificadas, {checked} malhas de enchant, {effects} efeitos de partícula", tables.weapongrp.len());
+        eprintln!("{} weapons checked, {checked} enchant meshes, {effects} particle effects", tables.weapongrp.len());
     }
 
     struct LobbySeqs;
@@ -5917,15 +5934,15 @@ mod tests {
             (5, 124, 1, "FKamael"),
         ] {
             let key = appearance_key(&player_kind(class_id, race, sex, 0)).unwrap();
-            let look = look(key, &tables).unwrap_or_else(|| panic!("{name}: linha H5 não resolveu"));
+            let look = look(key, &tables).unwrap_or_else(|| panic!("{name}: the H5 row did not resolve"));
             use killer_assets::pawn::{SLOT_BODY, SLOT_BOOTS, SLOT_FACE, SLOT_GLOVES, SLOT_LEGS};
             for (slot, suffix) in [(SLOT_BODY, "u"), (SLOT_LEGS, "l"), (SLOT_GLOVES, "g"), (SLOT_BOOTS, "b")] {
-                let part = look.appearance.part(slot).unwrap_or_else(|| panic!("{name}: slot {slot} sem malha"));
+                let part = look.appearance.part(slot).unwrap_or_else(|| panic!("{name}: slot {slot} without a mesh"));
                 assert_eq!(part.mesh, format!("{name}.{suffix}"));
             }
-            let hair = look.appearance.part(SLOT_HAIR_B).unwrap_or_else(|| panic!("{name}: sem cabelo"));
+            let hair = look.appearance.part(SLOT_HAIR_B).unwrap_or_else(|| panic!("{name}: no hair"));
             assert_eq!(hair.mesh, format!("{name}.m00_bh"));
-            let face = look.appearance.part(SLOT_FACE).unwrap_or_else(|| panic!("{name}: sem rosto"));
+            let face = look.appearance.part(SLOT_FACE).unwrap_or_else(|| panic!("{name}: no face"));
             assert_eq!(face.mesh, format!("{name}.f"));
         }
     }
@@ -6263,7 +6280,7 @@ mod tests {
         assert_eq!(spawns[0].stick_velocity, None);
         assert_eq!(cache.transients[0].object_id, 7);
         assert!(!cache.spawn_skill_effect(7, key, "LineageEffect.m_u018_a", "NoSuchBone", EffectModifiers::default()));
-        assert!(cache.take_transient_spawns().is_empty(), "0x104cba60: sem osso correspondente, sem efeito");
+        assert!(cache.take_transient_spawns().is_empty(), "0x104cba60: no matching bone, no effect");
     }
 
     #[test]
@@ -6330,13 +6347,17 @@ mod tests {
         world.entities.get_mut(&1).unwrap().anim.push(Trigger::MagicSkillUse { skill_id: 10, level: 1, hit_time: 3000, target: 1 });
         instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
         let spawns = cache.take_world_spawns();
-        assert_eq!(spawns.len(), 1, "skill 10 cai no SpawnActor padrão do SkillEffectInit");
+        assert_eq!(spawns.len(), 1, "skill 10 falls to the default SpawnActor of SkillEffectInit");
         assert_eq!(spawns[0].class, "LineageEffect.e_u011_a");
-        assert_eq!(spawns[0].location, Vec3::ZERO, "SpawnActor nasce na origem; o ator segue o dono pela física de trailer");
+        assert_eq!(
+            spawns[0].location,
+            Vec3::ZERO,
+            "SpawnActor spawns at the origin; the actor follows its owner through the trailer physics"
+        );
         assert_eq!(spawns[0].owner.map(|owner| owner.object_id), Some(1));
         world.entities.get_mut(&1).unwrap().anim.push(Trigger::MagicSkillUse { skill_id: 0x7ffe, level: 1, hit_time: 3000, target: 1 });
         instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
-        assert!(cache.take_world_spawns().is_empty(), "skill fora da faixa do switch não gera efeito");
+        assert!(cache.take_world_spawns().is_empty(), "a skill outside the range of the switch makes no effect");
     }
 
     fn sound_notify(time: f32, sound: &str) -> ue2_assets::Notify {
@@ -6549,7 +6570,24 @@ mod tests {
     #[test]
     fn a_click_on_the_name_or_title_text_hits_the_pawn_of_that_label() {
         let font = crate::ui2d::tests::small_font();
-        let label = Label { object_id: 7, name: "Killer".into(), title: "Canastra".into(), store_sign: None, speech: None, modern_text_size: None, name_visible: true, name_color: WHITE, title_color: WHITE, screen: [400.0, 300.0], depth: 0.5, clan_crest: None, ally_crest: None, mark: None, relation_icons: RelationIcons::default(), broadcast_icon: None };
+        let label = Label {
+            object_id: 7,
+            name: "Killer".into(),
+            title: "Canastra".into(),
+            store_sign: None,
+            speech: None,
+            modern_text_size: None,
+            name_visible: true,
+            name_color: WHITE,
+            title_color: WHITE,
+            screen: [400.0, 300.0],
+            depth: 0.5,
+            clan_crest: None,
+            ally_crest: None,
+            mark: None,
+            relation_icons: RelationIcons::default(),
+            broadcast_icon: None,
+        };
 
         let rects = label_rects(&label, &font);
         let name_w = font.measure("Killer") as i32;
@@ -6572,13 +6610,13 @@ mod tests {
         let tables=empty_tables();
         let mut world=World::default();
         let mut me=entity(player_kind(0,0,0,0),Vec3::ZERO);
-        me.object_id=1;me.title="Título local".into();
+        me.object_id=1;me.title="Own title".into();
         let mut neighbour=entity(player_kind(0,0,0,0),Vec3::new(0.0,100.0,0.0));
-        neighbour.object_id=2;neighbour.title="Título vizinho".into();
+        neighbour.object_id=2;neighbour.title="Neighbour title".into();
         world.me=Some(me);world.entities.insert(2,neighbour);
-        world.receive_speech(1,0,"Olá, pessoal!");world.receive_speech(2,0,"Vamos para Giran?");
+        world.receive_speech(1,0,"Hello, everyone!");world.receive_speech(2,0,"Going to Giran?");
         let shown=labels(&world,&tables,&CharacterCache::default(),&frame(0.0),&camera(),(1280.0,720.0),None);
-        for (id,title,text) in [(1,"Título local","Olá, pessoal!"),(2,"Título vizinho","Vamos para Giran?")] {
+        for (id,title,text) in [(1,"Own title","Hello, everyone!"),(2,"Neighbour title","Going to Giran?")] {
             let label=shown.iter().find(|label|label.object_id==id).unwrap();
             assert_eq!(label.title,title);
             assert_eq!(label.speech.as_ref().unwrap().text,text);
@@ -6598,8 +6636,8 @@ mod tests {
         let mut world = World::default();
         let mut seller = entity(player_kind(0, 0, 0, 0), Vec3::ZERO);
         seller.object_id = 1;
-        seller.name = "Vendedor".into();
-        seller.title = "Titulo original".into();
+        seller.name = "Seller".into();
+        seller.title = "Original title".into();
         seller.store_type = 1;
         seller.sitting = true;
         let mut buyer = entity(player_kind(0, 0, 0, 0), Vec3::new(0.0, 300.0, 0.0));
@@ -6609,13 +6647,19 @@ mod tests {
         buyer.sitting = true;
         world.entities.insert(seller.object_id, seller);
         world.entities.insert(buyer.object_id, buyer);
-        world.stores.sell_messages.insert(1, "Vendo materiais".into());
-        world.stores.buy_messages.insert(2, "Compro materiais".into());
+        world.stores.sell_messages.insert(1, "Selling materials".into());
+        world.stores.buy_messages.insert(2, "Buying materials".into());
         let shown = labels(&world, &tables, &CharacterCache::default(), &frame(0.0), &camera(), (1280.0, 720.0), None);
         let seller = shown.iter().find(|label| label.object_id == 1).unwrap();
-        assert_eq!(seller.title, "Titulo original");
-        assert_eq!(seller.store_sign.as_ref().map(|sign| sign.text.as_str()), Some("Sell\nVendo materiais"));
-        assert_eq!(shown.iter().find(|label| label.object_id == 2).and_then(|label| label.store_sign.as_ref().map(|sign| sign.text.as_str())), Some("Buy\nCompro materiais"));
+        assert_eq!(seller.title, "Original title");
+        assert_eq!(seller.store_sign.as_ref().map(|sign| sign.text.as_str()), Some("Sell\nSelling materials"));
+        assert_eq!(
+            shown
+                .iter()
+                .find(|label| label.object_id == 2)
+                .and_then(|label| label.store_sign.as_ref().map(|sign| sign.text.as_str())),
+            Some("Buy\nBuying materials")
+        );
         let font = crate::ui2d::tests::small_font();
         let seller_rects = label_rects(seller, &font);
         assert_eq!(seller_rects.len(), 2);
@@ -6768,7 +6812,7 @@ mod tests {
         let sitter = &world.entities[&DEMO_SITTING_PLAYER_ID];
         assert!(matches!(sitter.kind, EntityKind::Player { .. }));
         assert!(sitter.sitting);
-        assert_eq!((sitter.name.as_str(), sitter.heading), ("Sentado", 49152));
+        assert_eq!((sitter.name.as_str(), sitter.heading), ("Sitting", 49152));
         assert_eq!(
             sitter.anim.pending,
             [Trigger::Spawn, Trigger::ChangeWaitType { change: WaitChange::Sit, from: WaitType::Stand }]
@@ -6869,7 +6913,7 @@ mod tests {
                     cache.insert(key, LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
                 }
                 LoadResult::Failed { reason, .. } => panic!("{reason}"),
-                _ => panic!("resultado não relacionado ao personagem"),
+                _ => panic!("a result that is not of a character"),
             }
         }
     }
@@ -6912,7 +6956,10 @@ mod tests {
             assert!(radius.is_finite() && radius > 0.0);
             assert!((radius - shifted_radius).abs() < 1e-4);
             assert!((shifted - center - Vec3::new(100.0, 20.0, 30.0)).length() < 1e-3);
-            eprintln!("esfera nativa {:?}: centro {center:?}, raio {radius}", character.parts[character.master].1.slot);
+            eprintln!(
+                "native sphere {:?}: center {center:?}, radius {radius}",
+                character.parts[character.master].1.slot
+            );
         }
         assert!((fighter.scale() - 1.03).abs() < 1e-3);
         assert_eq!(fighter.parts[fighter.master()].1.slot, 7);
@@ -6994,7 +7041,7 @@ mod tests {
         let mut next_id = 0usize;
         load_into(&mut client, &mut shared, &mut cache, &tables, &mut next_id);
         let killer = cache.get(key).unwrap();
-        assert_eq!(killer.parts.len(), 9, "{effects} peças de efeito da arma ficam fora das peças carregadas");
+        assert_eq!(killer.parts.len(), 9, "{effects} effect parts of the weapon stay out of the loaded parts");
         assert_eq!(killer.parts[2].1.sections[0].texture(), "MFighter.MFighter_m001_t02_u");
         let hair: Vec<&str> = look.appearance.parts[4..6].iter().map(|p| p.mesh.as_str()).collect();
         assert_eq!(hair, ["Fighter.MFighter_m001_m00_bh", "Fighter.MFighter_m001_m00_ah"]);
@@ -7023,7 +7070,7 @@ mod tests {
         let along_blade = |v: &ue2_assets::SkinVertex| v.position[0];
         let tip = sword.vertices.iter().max_by(|a, b| along_blade(a).total_cmp(&along_blade(b))).unwrap();
         let tip_world = to_world.transform_point3(Vec3::from(tip.position));
-        assert!(tip_world.z < grip_world.z - 5.0, "ponta {tip_world} punho {grip_world}");
+        assert!(tip_world.z < grip_world.z - 5.0, "tip {tip_world} grip {grip_world}");
         let reach = (tip_world - grip_world).length();
         let expected =
             weapon_scale(DEMO_COLLISION_RADIUS, DEMO_PLAYER_COLLISION_HEIGHT, 0.0) * Vec3::from(tip.position).length();
@@ -7077,7 +7124,7 @@ mod tests {
                 .iter()
                 .map(|v| (to_world.transform_point3(Vec3::from(v.position)) - grip_world).length())
                 .fold(0.0, f32::max);
-            assert!((reach - expected).abs() < 1e-2, "passo {step} {channel:?}: alcance {reach} esperado {expected}");
+            assert!((reach - expected).abs() < 1e-2, "step {step} {channel:?}: reach {reach} expected {expected}");
             let head = body.bones.iter().position(|b| b.name.eq_ignore_ascii_case("Bip01_head")).unwrap();
             let head_world = bone_world(&shown[2], &body, head);
             for (mesh, part) in hairs.iter().zip([4, 5]) {
@@ -7098,7 +7145,7 @@ mod tests {
                         (instance.world.transform_point3(skinned) - head_world).length()
                     })
                     .fold(0.0, f32::max);
-                assert!(farthest < 40.0, "passo {step} peça {part} {channel:?}: cabelo a {farthest} da cabeça");
+                assert!(farthest < 40.0, "step {step} part {part} {channel:?}: hair at {farthest} from the head");
             }
         }
         let channel = &world.entities[&DEMO_SITTING_PLAYER_ID].anim.channel;
@@ -7163,7 +7210,7 @@ mod tests {
             let wait = character.sequence(tables.anim_names[section].name(AnimKind::Wait, 0).unwrap()).unwrap();
             let feet = posed_feet_below_center(&mut character, wait);
             let sink = feet - collision_height;
-            assert!((sink - 3.0).abs() < 0.6, "{section}: pés {feet:.2} abaixo do centro, CH {collision_height}");
+            assert!((sink - 3.0).abs() < 0.6, "{section}: feet {feet:.2} below the center, CH {collision_height}");
             let on_floor = sink - crate::ground::FLOOR_HOVER;
             assert!(on_floor > 0.0 && on_floor < 1.5, "{section}: {on_floor:.2}");
         }

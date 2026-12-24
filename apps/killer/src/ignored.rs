@@ -45,7 +45,7 @@ impl IgnoredOpcodes {
         if self.counts.is_empty() {
             return None;
         }
-        let mut line = format!("pacotes ignorados: {} em {} opcodes:", self.total(), self.distinct());
+        let mut line = format!("ignored packets: {} across {} opcodes:", self.total(), self.distinct());
         for (opcode, count) in self.ranked() {
             let _ = write!(line, " {}×{count}", describe_server_opcode(opcode));
         }
@@ -85,7 +85,12 @@ mod tests {
         assert_eq!(ignored.ranked(), [(0x4a, 3), (0x0e, 2), (0x01, 1), (0xfe, 1)]);
         assert_eq!(ignored.top(2), [(0x4a, 3), (0x0e, 2)]);
         assert_eq!((ignored.total(), ignored.distinct()), (7, 4));
-        assert_eq!(ignored.report().as_deref(), Some("pacotes ignorados: 7 em 4 opcodes: Say2 (0x4a)×3 StatusUpdate (0x0e)×2 MoveToLocation (0x01)×1 Extended (0xfe)×1"));
+        assert_eq!(
+            ignored.report().as_deref(),
+            Some(
+                "ignored packets: 7 across 4 opcodes: Say2 (0x4a)×3 StatusUpdate (0x0e)×2 MoveToLocation (0x01)×1 Extended (0xfe)×1"
+            )
+        );
         assert_eq!(IgnoredOpcodes::new(Instant::now()).report(), None);
     }
 

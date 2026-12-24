@@ -130,7 +130,10 @@ impl AbnormalEffectHost for Host<'_> {
     }
     fn trigger_material_sequence(&mut self, _: usize) {}
     fn set_npc_texture(&mut self, actor: i32, name: usize, index: usize) {
-        log::debug!("estado anormal 0x8000: SetTexes(7, {}, {index}) em {actor} sem consumidor no desenho", self.names.get(name).map_or("", String::as_str));
+        log::debug!(
+            "abnormal state 0x8000: SetTexes(7, {}, {index}) on {actor} has no draw consumer",
+            self.names.get(name).map_or("", String::as_str)
+        );
     }
 }
 
@@ -352,7 +355,7 @@ impl AbnormalStates {
             let removed = reconcile(&mut host, id, &mut stats, mask, dt);
             for stat in removed {
                 if let Err(error) = stat.into_effect(String::new()).destroy(&mut host) {
-                    log::warn!("estado anormal {id}: {error:?}");
+                    log::warn!("abnormal state {id}: {error:?}");
                 }
             }
             if !stats.is_empty() {

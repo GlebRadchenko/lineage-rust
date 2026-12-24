@@ -1583,8 +1583,8 @@ mod tests {
 
     fn host() -> ScriptHost {
         let mut host = ScriptHost::default();
-        host.sysstrings.insert(7, "Sete".into());
-        host.sysstrings.insert(9, "Nove".into());
+        host.sysstrings.insert(7, "Seven".into());
+        host.sysstrings.insert(9, "Nine".into());
         host
     }
 
@@ -1825,7 +1825,7 @@ mod tests {
     fn combo_and_edit_follow_nccombobox_and_nceditbox() {
         let mut host = host();
         let combo = || Value::Str("OptionWnd.Combo".into());
-        call(&mut host, "UIAPI_COMBOBOX", "AddString", &mut [combo(), Value::Str("texto".into())]);
+        call(&mut host, "UIAPI_COMBOBOX", "AddString", &mut [combo(), Value::Str("text".into())]);
         call(&mut host, "ComboBoxHandle", "AddString", &mut [combo(), Value::Str(String::new())]);
         call(&mut host, "ComboBoxHandle", "SYS_AddString", &mut [combo(), Value::Int(7)]);
         call(&mut host, "ComboBoxHandle", "SYS_AddStringWithReserved", &mut [combo(), Value::Int(9), Value::Int(42)]);
@@ -1838,7 +1838,7 @@ mod tests {
         assert_eq!(call(&mut host, "UIAPI_COMBOBOX", "GetNumOfItems", &mut [combo()]), Value::Int(4));
         assert_eq!(
             call(&mut host, "ComboBoxHandle", "GetString", &mut [combo(), Value::Int(1)]),
-            Value::Str("Sete".into())
+            Value::Str("Seven".into())
         );
         assert_eq!(
             call(&mut host, "ComboBoxHandle", "GetString", &mut [combo(), Value::Int(4)]),
@@ -1851,7 +1851,7 @@ mod tests {
         let sysstrings = host.sysstrings.clone();
         let (items, selected) =
             host.controls.combo_items("OptionWnd.Combo", &|id| sysstrings.get(&(id as u32)).cloned()).unwrap();
-        assert_eq!(items, vec!["texto", "Sete", "Nove", "r"]);
+        assert_eq!(items, vec!["text", "Seven", "Nine", "r"]);
         assert_eq!(selected, Some(3));
         call(&mut host, "ComboBoxHandle", "Clear", &mut [combo()]);
         assert_eq!(call(&mut host, "ComboBoxHandle", "GetSelectedNum", &mut [combo()]), Value::Int(-1));
@@ -1875,9 +1875,9 @@ mod tests {
         let mut host = host();
         let wnd = || Value::Str("InventoryWnd".into());
         call(&mut host, "UIAPI_WINDOW", "SetWindowTitle", &mut [wnd(), Value::Int(9)]);
-        assert_eq!(host.controls.window_titles["InventoryWnd"], "Nove");
-        call(&mut host, "WindowHandle", "SetWindowTitle", &mut [wnd(), Value::Str("Título".into())]);
-        assert_eq!(host.controls.window_titles["InventoryWnd"], "Título");
+        assert_eq!(host.controls.window_titles["InventoryWnd"], "Nine");
+        call(&mut host, "WindowHandle", "SetWindowTitle", &mut [wnd(), Value::Str("Title".into())]);
+        assert_eq!(host.controls.window_titles["InventoryWnd"], "Title");
         call(&mut host, "WindowHandle", "SetDraggable", &mut [wnd(), Value::Bool(true)]);
         assert_eq!(call(&mut host, "WindowHandle", "IsDraggable", &mut [wnd()]), Value::Bool(true));
         call(&mut host, "WindowHandle", "SetDraggable", &mut [wnd(), Value::Bool(false)]);
@@ -1900,7 +1900,7 @@ mod tests {
 
         let button = || Value::Str("InventoryWnd.BtnOk".into());
         call(&mut host, "ButtonHandle", "SetButtonName", &mut [button(), Value::Int(7)]);
-        assert_eq!(call(&mut host, "ButtonHandle", "GetButtonName", &mut [button()]), Value::Str("Sete".into()));
+        assert_eq!(call(&mut host, "ButtonHandle", "GetButtonName", &mut [button()]), Value::Str("Seven".into()));
         call(
             &mut host,
             "ButtonHandle",
