@@ -1587,20 +1587,24 @@ impl World {
                 self.target_color = Some(t.color);
             }
             WorldEvent::Attack(a) => {
-                log::debug!("pacote de ataque: {} -> {:?}", a.attacker_id, a.hits.iter().map(|h| (h.target_id, h.damage, h.flags)).collect::<Vec<_>>());
+                log::debug!("attack packet: {} -> {:?}", a.attacker_id, a.hits.iter().map(|h| (h.target_id, h.damage, h.flags)).collect::<Vec<_>>());
                 let at = Instant::now();
                 self.combat.record(a.attacker_id, &a.hits, at);
                 let first = a.hits.first().map(|h| h.target_id);
                 let target_position = first.and_then(|target_id| self.find(target_id).map(|e| e.position));
-                let hit = a.hits.first().map(|h| Hit {
-                    target: h.target_id,
-                    damage: h.damage,
-                    miss: h.miss(),
-                    critical: h.critical(),
-                    shield: h.shield(),
-                    spirit: h.soulshot(),
-                    soulshot_grade: (h.flags & 0x0f) as i32,
-                });
+                let hits = a
+                    .hits
+                    .iter()
+                    .map(|h| Hit {
+                        target: h.target_id,
+                        damage: h.damage,
+                        miss: h.miss(),
+                        critical: h.critical(),
+                        shield: h.shield(),
+                        spirit: h.soulshot(),
+                        soulshot_grade: (h.flags & 0x0f) as i32,
+                    })
+                    .collect();
                 self.update(a.attacker_id, |e| {
                     movement::adjust_pawn_location(e, Vec3::new(a.x as f32, a.y as f32, a.z as f32));
                     movement::stop(e);
@@ -1612,9 +1616,7 @@ impl World {
                     }
                     if !e.dead {
                         e.in_combat = true;
-                        if let Some(hit) = hit {
-                            e.anim.push(Trigger::Attack(hit));
-                        }
+                        e.anim.push(Trigger::Attack(hits));
                     }
                     e.target = first;
                 });
@@ -6209,14 +6211,14 @@ mod anim_trigger_tests {
     }
 
     #[test]
-    fn attack_queues_the_first_hit_for_a_living_attacker_only() {
+    fn attack_queues_all_hits_for_a_living_attacker_only() {
         let mut world = world();
         let hits = vec![
             Hit { target_id: 2, damage: 40, flags: 0x20 | 0x10 | 0x03 },
             Hit { target_id: 3, damage: 0, flags: 0x80 },
         ];
         world.apply_world(&WorldEvent::Attack(Attack { attacker_id: 1, x: 0, y: 0, z: 0, hits: hits.clone() }));
-        let expected = AnimHit {
+        let expected_first = AnimHit {
             target: 2,
             damage: 40,
             miss: false,
@@ -6225,7 +6227,16 @@ mod anim_trigger_tests {
             spirit: true,
             soulshot_grade: 3,
         };
-        assert_eq!(triggers(&world, 1), [Trigger::Spawn, Trigger::Attack(expected)]);
+        let expected_second = AnimHit {
+            target: 3,
+            damage: 0,
+            miss: true,
+            critical: false,
+            shield: false,
+            spirit: false,
+            soulshot_grade: 0,
+        };
+        assert_eq!(triggers(&world, 1), [Trigger::Spawn, Trigger::Attack(vec![expected_first, expected_second])]);
         world.apply_world(&WorldEvent::Die(Die {
             object_id: 1,
             to_village: false,
@@ -6386,6 +6397,42 @@ mod anim_trigger_tests {
         world.apply_world(&WorldEvent::MagicSkillUse(super::tests::cast(1, 1)));
         world.entities.get_mut(&1).unwrap().tick_anim(0.0, 0, &set, &Shots);
         assert!(world.entities[&1].dest.is_none());
+    }
+
+    #[test]
+    fn a_swing_lands_every_hit_of_its_packet() {
+        struct Swing(&'static [f32]);
+        impl Sequences for Swing {
+            fn seq(&self, name: &str) -> Option<SeqInfo> {
+                if name == "atk01" { Some(SeqInfo::with_shots(55, 30.0, self.0)) } else { Gremlin.seq(name) }
+            }
+        }
+        impl Tables for Swing {
+            fn skill(&self, _skill_id: i32, _level: i32) -> Option<SkillData> {
+                None
+            }
+
+            fn npc_skill_anim(&self, _npc_class_id: i32, _skill_id: i32) -> Option<String> {
+                None
+            }
+        }
+        let landed = |swing: &Swing, hits: Vec<Hit>| {
+            let mut world = world();
+            let set = gremlin_set();
+            world.apply_world(&WorldEvent::Attack(Attack { attacker_id: 1, x: 0, y: 0, z: 0, hits }));
+            let pawn = world.entities.get_mut(&1).unwrap();
+            let events: Vec<_> = (0..60).flat_map(|_| pawn.tick_anim(0.05, 0, &set, swing)).collect();
+            let hit = |event: &AnimEvent| match event {
+                AnimEvent::AttackShot(hit) => (hit.target, hit.damage, hit.miss, hit.critical),
+                other => panic!("{other:?}"),
+            };
+            events.iter().map(hit).collect::<Vec<_>>()
+        };
+        let hit = |target_id, damage, flags| Hit { target_id, damage, flags };
+        let pole = landed(&Swing(&[0.6]), vec![hit(2, 30, 0), hit(3, 0, 0x80), hit(4, 50, 0x20)]);
+        assert_eq!(pole, [(2, 30, false, false), (3, 0, true, false), (4, 50, false, true)]);
+        let dual = landed(&Swing(&[0.3, 0.7]), vec![hit(2, 30, 0), hit(2, 50, 0x20)]);
+        assert_eq!(dual, [(2, 30, false, false), (2, 50, false, true)]);
     }
 
     #[test]
