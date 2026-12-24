@@ -25,7 +25,7 @@ pub struct EmitterPart {
 }
 
 pub fn build(client: &mut Client, level: &Level, options: &ClientOptions) -> Vec<EmitterAsset> {
-    let lighting = level.emitters.iter().flat_map(|a| &a.sprites).any(|e| e.mesh.as_ref().or(e.vertex_mesh.as_ref()).is_some_and(|m| m.own_blend)).then(|| std::sync::Arc::new(super::actor_lighting::LightMap::new(level, &super::lights::point_lights(&level.lights))));
+    let lighting = level.emitters.iter().filter(|a| !a.unlit).flat_map(|a| &a.sprites).any(|e| e.mesh.as_ref().or(e.vertex_mesh.as_ref()).is_some_and(|m| m.own_blend)).then(|| std::sync::Arc::new(super::actor_lighting::LightMap::new(level, &super::lights::point_lights(&level.lights))));
     let mut bitmap_materials = std::collections::HashMap::new();
     level.emitters.iter().map(|actor| {
         let zone = level.bsp_tree.zone_at(actor.location);
@@ -46,6 +46,8 @@ fn emitter_asset(
     bitmap_materials: &mut std::collections::HashMap<String, Option<l2_catalog::TextureRef>>,
     range: f32,
 ) -> EmitterAsset {
+    // An effect that starts in the game has no light map to sample and shows its texture like an unlit actor.
+    let lighting = lighting.filter(|_| !actor.unlit);
     let parts = actor.sprites.iter().map(|e| {
         let mut part = EmitterPart::default();
         if let Some(beam) = &e.beam {
@@ -72,7 +74,7 @@ fn emitter_asset(
                     part.draws.push(MeshDraw { instances: Vec::new(), vertices: mesh_vertices(&mesh), indices, material, mask: None,
                         kind: if shape.own_blend { DrawKind::StaticMesh } else { DrawKind::Particle },
                         sun_affect: actor.sun_affect,
-                        pass: Pass::Translucent, zone, lightmap: None, modulate_2x: shape.own_blend, sector: None, fade: None, tint: None, actor: None });
+                        pass: Pass::Translucent, zone, lightmap: None, modulate_2x: shape.own_blend && lighting.is_some(), sector: None, fade: None, tint: None, actor: None });
                     part.projector_materials.push(projectors);
                 }
             }
@@ -97,7 +99,7 @@ fn emitter_asset(
                         face_offset += faces.len();
                         part.draws.push(MeshDraw { instances: Vec::new(), vertices: vertices.clone(), indices, material, mask: None,
                             kind: if shape.own_blend { DrawKind::StaticMesh } else { DrawKind::Particle }, sun_affect: actor.sun_affect,
-                            pass: Pass::Translucent, zone, lightmap: None, modulate_2x: shape.own_blend, sector: None, fade: None, tint: None, actor: None });
+                            pass: Pass::Translucent, zone, lightmap: None, modulate_2x: shape.own_blend && lighting.is_some(), sector: None, fade: None, tint: None, actor: None });
                         part.projector_materials.push(particle_projector_materials(client, level, actor, e, Some(&path)));
                     }
                 }
