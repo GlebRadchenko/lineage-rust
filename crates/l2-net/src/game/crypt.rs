@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
-#[error("KeyPacket inválido")]
+#[error("invalid KeyPacket")]
 pub struct KeyError;
 
 pub const HIGH_FIVE_KEY_TAIL: [u8; 8] = [0xc8, 0x27, 0x93, 0x01, 0xa1, 0x6c, 0x31, 0x97];
@@ -9,6 +9,8 @@ pub const HIGH_FIVE_KEY_PACKET_LEN: usize = 23;
 pub const OP_KEY_PACKET_HIGH_FIVE: u8 = 0x2e;
 
 enum Keys {
+    /// The server sent `use_crypt` 0: both directions stay in the clear.
+    Off,
     Narrow { tx: [u8; 8], rx: [u8; 8] },
     Wide { tx: [u8; 16], rx: [u8; 16] },
 }
@@ -19,8 +21,13 @@ pub struct GameCrypt {
 
 impl GameCrypt {
     pub fn from_key_packet(body: &[u8]) -> Result<Self, KeyError> {
-        if body.len() != 14 || body[0] != 0 || body[1] != 1 || body[6..10] != [1, 0, 0, 0] {
+        if body.len() != 14 || body[0] != 0 || body[1] != 1 {
             return Err(KeyError);
+        }
+        match body[6..10] {
+            [1, 0, 0, 0] => {}
+            [0, 0, 0, 0] => return Ok(Self { keys: Keys::Off }),
+            _ => return Err(KeyError),
         }
         let seed = u32::from_le_bytes([body[2], body[3], body[4], body[5]]);
         let tail: u32 = if seed & 0x8000_0000 != 0 { 0xffff_ffff } else { 0x8754_6ca1 };
@@ -34,6 +41,9 @@ impl GameCrypt {
         if body.len() != HIGH_FIVE_KEY_PACKET_LEN || body[0] != OP_KEY_PACKET_HIGH_FIVE || body[1] != 1 {
             return Err(KeyError);
         }
+        if body.get(10..14) == Some(&[0; 4]) {
+            return Ok(Self { keys: Keys::Off });
+        }
         let mut key = [0u8; 16];
         key[..8].copy_from_slice(&body[2..10]);
         key[8..].copy_from_slice(&HIGH_FIVE_KEY_TAIL);
@@ -44,6 +54,9 @@ impl GameCrypt {
         if body.len() < 10 || body[0] != 0 || body[1] != 1 {
             return Err(KeyError);
         }
+        if body.get(10..14) == Some(&[0; 4]) {
+            return Ok(Self { keys: Keys::Off });
+        }
         let mut key = [0u8; 16];
         key[..8].copy_from_slice(&body[2..10]);
         key[8..].copy_from_slice(&HIGH_FIVE_KEY_TAIL);
@@ -52,6 +65,7 @@ impl GameCrypt {
 
     pub fn encrypt(&mut self, data: &mut [u8]) {
         match &mut self.keys {
+            Keys::Off => {}
             Keys::Narrow { tx, .. } => {
                 let mut previous = 0u8;
                 for (i, byte) in data.iter_mut().enumerate() {
@@ -73,6 +87,7 @@ impl GameCrypt {
 
     pub fn decrypt(&mut self, data: &mut [u8]) {
         match &mut self.keys {
+            Keys::Off => {}
             Keys::Narrow { rx, .. } => {
                 let mut previous = 0u8;
                 for (i, byte) in data.iter_mut().enumerate() {
@@ -113,7 +128,7 @@ mod tests {
         fn narrow_tx(&self) -> [u8; 8] {
             match &self.keys {
                 Keys::Narrow { tx, .. } => *tx,
-                Keys::Wide { .. } => unreachable!(),
+                Keys::Off | Keys::Wide { .. } => unreachable!(),
             }
         }
     }
@@ -131,6 +146,25 @@ mod tests {
         assert_eq!(c.narrow_tx(), [0, 0, 0, 0x80, 0xff, 0xff, 0xff, 0xff]);
         let c = GameCrypt::from_key_packet(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]).unwrap();
         assert_eq!(c.narrow_tx(), [1, 0, 0, 0, 0xa1, 0x6c, 0x54, 0x87]);
+    }
+
+    #[test]
+    fn a_server_that_does_not_encrypt_is_read_and_answered_in_the_clear() {
+        let mut high_five = key_packet_high_five([1, 2, 3, 4, 5, 6, 7, 8]);
+        high_five[10] = 0;
+        let interlude = [&[0u8][..], &high_five[1..]].concat();
+        for mut crypt in [
+            GameCrypt::from_key_packet(&[0, 1, 1, 2, 3, 4, 0, 0, 0, 0, 1, 0, 0, 0]).unwrap(),
+            GameCrypt::from_key_packet_interlude(&interlude).unwrap(),
+            GameCrypt::from_key_packet_high_five(&high_five).unwrap(),
+        ] {
+            let mut body = [0x0e, 0x11, 0x22];
+            crypt.encrypt(&mut body);
+            assert_eq!(body, [0x0e, 0x11, 0x22]);
+            crypt.decrypt(&mut body);
+            assert_eq!(body, [0x0e, 0x11, 0x22]);
+        }
+        assert!(GameCrypt::from_key_packet(&[0, 1, 1, 2, 3, 4, 2, 0, 0, 0, 1, 0, 0, 0]).is_err());
     }
 
     fn key_packet_high_five(key: [u8; 8]) -> Vec<u8> {
@@ -172,7 +206,7 @@ mod tests {
                 assert_eq!(hex(tx), "0102030405060708e1279301a16c3197");
                 assert_eq!(hex(rx), "0102030405060708c8279301a16c3197");
             }
-            Keys::Narrow { .. } => unreachable!(),
+            Keys::Off | Keys::Narrow { .. } => unreachable!(),
         }
     }
 
@@ -198,7 +232,7 @@ mod tests {
         assert_eq!(data, [1, 3, 0]);
         match &crypt.keys {
             Keys::Wide { tx, .. } => assert_eq!(&tx[8..12], &[2, 0, 0, 0x80]),
-            Keys::Narrow { .. } => unreachable!(),
+            Keys::Off | Keys::Narrow { .. } => unreachable!(),
         }
     }
 }
