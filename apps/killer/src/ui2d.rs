@@ -8889,6 +8889,7 @@ pub(crate) mod tests {
             body_part: 0,
             enchant: 0,
             custom_type2: 0,
+            augmentation: 0,
         };
         world.inventory.items = vec![item(1, false, 0), item(2, true, 0), item(3, false, 3), item(4, false, 0)];
         world.windows.chosen_item_id = Some(729);
@@ -9341,15 +9342,15 @@ pub(crate) mod tests {
         world.inventory.items = vec![
             l2_net::game::InventoryItem {
                 type1: 0, object_id: 501, item_id: 100, count: 1, type2: 0, custom_type1: 0,
-                equipped: false, body_part: 0, enchant: 3, custom_type2: 0,
+                equipped: false, body_part: 0, enchant: 3, custom_type2: 0, augmentation: 0,
             },
             l2_net::game::InventoryItem {
                 type1: 0, object_id: 502, item_id: 101, count: 1, type2: 0, custom_type1: 0,
-                equipped: false, body_part: 0, enchant: 0, custom_type2: 0,
+                equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0,
             },
             l2_net::game::InventoryItem {
                 type1: 0, object_id: 503, item_id: 102, count: 1, type2: 0, custom_type1: 0,
-                equipped: false, body_part: 0, enchant: 0, custom_type2: 0,
+                equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0,
             },
         ];
 
@@ -9467,7 +9468,7 @@ pub(crate) mod tests {
         let mut world = World { me: Some(me()), ..Default::default() };
         world.inventory.items = vec![l2_net::game::InventoryItem {
             type1: 0, object_id: 900, item_id: 200, count: 1, type2: 0, custom_type1: 0,
-            equipped: true, body_part: l2_net::game::packets::BODY_PART_LR_HAND, enchant: 0, custom_type2: 0,
+            equipped: true, body_part: l2_net::game::packets::BODY_PART_LR_HAND, enchant: 0, custom_type2: 0, augmentation: 0,
         }];
         let event = killer_world::WorldEvent::ChooseInventoryItem(l2_net::game::packets::ChooseInventoryItem { item_id: 729 });
         world.apply_world(&event);
@@ -9490,7 +9491,7 @@ pub(crate) mod tests {
         let mut world = World { me: Some(me()), ..Default::default() };
         world.inventory.items = vec![l2_net::game::InventoryItem {
             type1: 0, object_id: 900, item_id: 200, count: 1, type2: 0, custom_type1: 0,
-            equipped: false, body_part: 0, enchant: 4, custom_type2: 0,
+            equipped: false, body_part: 0, enchant: 4, custom_type2: 0, augmentation: 0,
         }];
         let event = killer_world::WorldEvent::ChooseInventoryItem(l2_net::game::packets::ChooseInventoryItem { item_id: 729 });
         world.apply_world(&event);

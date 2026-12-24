@@ -765,7 +765,7 @@ fn read_item(r: &mut Reader) -> Result<InventoryItem> {
     let body_part = r.read_d()?;
     let enchant = r.read_h()? as i16;
     let custom_type2 = r.read_h()? as i16;
-    r.read_d()?;
+    let augmentation = r.read_d()?;
     r.read_d()?;
     Ok(InventoryItem {
         type1,
@@ -778,6 +778,7 @@ fn read_item(r: &mut Reader) -> Result<InventoryItem> {
         body_part,
         enchant,
         custom_type2,
+        augmentation,
     })
 }
 
@@ -1142,12 +1143,13 @@ mod tests {
             w.write_d(0);
             w.write_h(0);
             w.write_h(0);
-            w.write_d(0);
+            w.write_d(id << 16);
             w.write_d(-1);
         }
         let list = read_item_list(&w.into_bytes()).unwrap();
         assert!(list.show_window);
         assert_eq!(list.items.iter().map(|item| item.item_id).collect::<Vec<_>>(), [57, 1835]);
+        assert_eq!(list.items.iter().map(|item| item.augmentation >> 16).collect::<Vec<_>>(), [57, 1835]);
     }
 
     #[test]

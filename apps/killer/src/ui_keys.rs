@@ -2729,7 +2729,10 @@ impl KeyWindows {
             .iter()
             .filter(|item| in_item_table(tables, item.item_id))
             .map(|item| InventoryItemView {
-                tip: tables.map(|t| item_tip_data(t, item.item_id, i32::from(item.type2), item.body_part, i32::from(item.custom_type1), i32::from(item.custom_type2))),
+                tip: tables.map(|t| killer_ui::item_tip::ItemTipData {
+                    augmentation: item_augmentation(t, item.augmentation),
+                    ..item_tip_data(t, item.item_id, i32::from(item.type2), item.body_part, i32::from(item.custom_type1), i32::from(item.custom_type2))
+                }),
                 object_id: item.object_id,
                 item_id: item.item_id,
                 count: item.count,
@@ -4962,14 +4965,17 @@ impl KeyWindows {
         let text = |id: u32| self.sysstrings.get(&id).cloned().unwrap_or_else(|| format!("sysstring {id}"));
         if let Some(tip) = item.tip.as_ref() {
             let lookup = |id: u32| self.sysstrings.get(&id).cloned();
+            let augmentation = tip.augmentation.as_ref();
+            let prefix = augmentation.map(|augmentation| augmentation.name_prefix.as_str()).filter(|prefix| !prefix.is_empty());
             return Tooltip {
                 enchant: if (0..=3).contains(&tip.type2) { item.enchant } else { 0 },
-                name: item.name.clone(),
+                name: prefix.map_or_else(|| item.name.clone(), |prefix| format!("{prefix} {}", item.name)),
                 add_name: item.add_name.clone(),
                 grade: self.grade_texture(tip.grade),
                 count: tip.counted().then_some(i64::from(item.count)),
                 level: None,
                 lines: killer_ui::item_tip::lines(tip, item.enchant, &lookup),
+                augmentation: augmentation.map(|augmentation| augmentation.lines(&lookup)).unwrap_or_default(),
                 description: item.description.clone(),
                 set_lines: self.item_set_lines(item, &tip.set),
                 item: true,
@@ -5931,6 +5937,7 @@ pub fn demo_fill(world: &mut World) {
             body_part,
             enchant: 0,
             custom_type2: 0,
+            augmentation: 0,
         })
         .collect();
     world.inventory_limit = DEMO_INVENTORY_LIMIT;
@@ -6056,6 +6063,15 @@ pub(crate) fn item_tip_data(tables: &DatTables, item_id: i32, type2: i32, body_p
         data = data.with_etc(etc);
     }
     data
+}
+
+fn item_augmentation(tables: &DatTables, augmentation: i32) -> Option<killer_ui::item_tip::Augmentation> {
+    let options = tables.weapon_variations.options(augmentation);
+    options.iter().any(Option::is_some).then(|| killer_ui::item_tip::Augmentation {
+        name_prefix: tables.weapon_variations.name_prefix(augmentation).to_owned(),
+        level: options[1].map_or(0, |option| option.level),
+        effects: options.into_iter().flatten().flat_map(|option| &option.lines).filter(|line| !line.is_empty()).cloned().collect(),
+    })
 }
 
 fn item_set(tables: &DatTables, set: &l2_dat::itemname::ItemNameSet) -> killer_ui::item_tip::ItemSet {
@@ -7393,6 +7409,50 @@ mod tests {
     }
 
     #[test]
+    fn the_tooltip_of_an_augmented_weapon_names_its_effects() {
+        let (mut keys, _, mut bar, mut world) = setup();
+        let option = |id, level, text: &str| l2_dat::optiondata::OptionData {
+            id,
+            level,
+            level_slot: 1,
+            lines: [text.into(), String::new(), String::new()],
+        };
+        let row = l2_dat::variationeffectgrp::VariationEffect {
+            levels: [1, 2],
+            enchant_min: 0,
+            enchant_max: 3,
+            weapon_type: 0,
+            class: String::new(),
+            name_prefix: "Augmented".into(),
+        };
+        let mut tables = DatTables {
+            weapon_variations: killer_assets::weapon_effects::WeaponVariations::new(
+                vec![option(7, 1, "P. Def. +1"), option(9, 2, "MEN +1")],
+                vec![row],
+            ),
+            ..Default::default()
+        };
+        let name = l2_dat::ItemName { id: 1, name: "Bow".into(), add_name: String::new(), description: String::new(), popup: -1 };
+        tables.itemname.insert(1, name);
+        tables.item_icons.insert_all(vec![l2_dat::itemicons::ItemIcon {
+            id: 1,
+            kind: l2_dat::itemicons::ItemKind::Weapon,
+            drop: Default::default(),
+            icons: Default::default(),
+            weight: 1,
+            type1: 0,
+        }]);
+        let bow = InventoryItem { object_id: 5, item_id: 1, count: 1, ..Default::default() };
+        world.inventory.items = vec![InventoryItem { augmentation: (9 << 16) | 7, ..bow }, InventoryItem { object_id: 6, ..bow }];
+        keys.sync(&world, Some(&tables), &mut bar, Instant::now());
+        let tip = |id| keys.item_tooltip(keys.inventory.items.iter().find(|item| item.object_id == id).unwrap());
+        assert_eq!(tip(5).name, "Augmented Bow");
+        let lines = tip(5).augmentation;
+        assert!(["P. Def. +1", "MEN +1"].iter().all(|text| lines.iter().any(|line| line.0 == *text)));
+        assert_eq!((tip(6).name.as_str(), tip(6).augmentation.len()), ("Bow", 0));
+    }
+
+    #[test]
     fn the_tooltip_of_an_armor_lists_its_set_and_only_the_worn_one_lights_up() {
         use killer_ui::item_tip::{SET_EFFECT_ACTIVE_COLOR, SET_EFFECT_COLOR, SET_PIECE_COLOR, SET_PIECE_WORN_COLOR};
         let (mut keys, _, mut bar, mut world) = setup();
@@ -8461,7 +8521,7 @@ mod tests {
         use killer_ui::scroll::{BUTTON_SIZE, SCROLL_WIDTH};
         let (mut keys, mut desktop, mut bar, mut world) = setup();
         world.inventory.items = (0..30)
-            .map(|i| InventoryItem { type1: 0, object_id: 200 + i, item_id: 57, count: 1, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0 })
+            .map(|i| InventoryItem { type1: 0, object_id: 200 + i, item_id: 57, count: 1, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0 })
             .collect();
         keys.sync(&world, None, &mut bar, Instant::now());
         keys.world_event(&WorldEvent::ItemList(ItemList { show_window: true, items: vec![] }), &mut desktop, &world);
@@ -9005,6 +9065,6 @@ mod tests {
         assert_eq!(view.pk_kills, 4);
         assert_eq!(view.load, DEMO_LOAD.0);
         let _ = Shortcut { slot: 0, kind: ShortcutKind::Action { id: 0 }, character_type: 1 };
-        let _ = InventoryItem { type1: 0, object_id: 0, item_id: 0, count: 0, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0 };
+        let _ = InventoryItem { type1: 0, object_id: 0, item_id: 0, count: 0, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0 };
     }
 }

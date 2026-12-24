@@ -23,6 +23,8 @@ pub const SYS_SEVEN_SIGNS: u32 = 972;
 pub const SYS_EVENT_NUMBER: u32 = 670;
 pub const SYS_SELECTED_NUMBER: u32 = 671;
 pub const SYS_PURCHASE_PRICE: u32 = 744;
+pub const SYS_AUGMENTATION: u32 = 1490;
+pub const SYS_NO_TRADE: u32 = 1491;
 pub const ETC_PET_COLLAR: i32 = 7;
 pub const ETC_LOTTO: i32 = 13;
 pub const ETC_RACE_TICKET: i32 = 14;
@@ -37,7 +39,35 @@ pub const SET_ENCHANT_COLOR: Argb = Argb(0xFF4A5C68);
 pub const SET_ENCHANT_ACTIVE_COLOR: Argb = Argb(0xFF6F92A9);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Augmentation {
+    pub name_prefix: String,
+    /// The level of the second option, 1 to 4; it picks the colour.
+    pub level: u32,
+    pub effects: Vec<String>,
+}
+
+impl Augmentation {
+    /// The colours of `GetRefineryColor` in the Interlude tooltip script.
+    fn color(&self) -> Argb {
+        match self.level {
+            2 => Argb(0xFF84AED8),
+            3 => Argb(0xFFC170CA),
+            4 => Argb(0xFFE16D6D),
+            _ => Argb(0xFFBBB58A),
+        }
+    }
+
+    pub fn lines(&self, lookup: &impl Fn(u32) -> Option<String>) -> Vec<(String, Argb)> {
+        let head = lookup(SYS_AUGMENTATION).map(|text| (text, Argb(0xFFFFFFFF)));
+        // the table breaks a long effect with a written \n
+        let effects = self.effects.iter().flat_map(|effect| effect.split("\\n")).map(|line| (line.to_owned(), self.color()));
+        head.into_iter().chain(effects).chain(lookup(SYS_NO_TRADE).map(|text| (text, self.color()))).collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemTipData {
+    pub augmentation: Option<Augmentation>,
     pub type2: i32,
     pub body_part: i32,
     pub weight: i32,
@@ -284,6 +314,20 @@ mod tests {
 
     fn values(lines: &[TooltipLine]) -> Vec<(&str, &str)> {
         lines.iter().map(|line| (line.label.as_str(), line.value.as_str())).collect()
+    }
+
+    #[test]
+    fn the_second_option_colors_the_effects_of_an_augmentation() {
+        let effects = vec!["P. Def. +15.4".into(), "Active: a bigger hea\\nd.".into()];
+        let augmentation = Augmentation { name_prefix: "Augmented".into(), level: 3, effects };
+        let lookup = |id| [(SYS_AUGMENTATION, "<Effects>"), (SYS_NO_TRADE, "No trade")].iter().find(|row| row.0 == id).map(|row| row.1.to_string());
+        let lines = augmentation.lines(&lookup);
+        assert_eq!(
+            lines.iter().map(|line| line.0.as_str()).collect::<Vec<_>>(),
+            ["<Effects>", "P. Def. +15.4", "Active: a bigger hea", "d.", "No trade"]
+        );
+        assert_eq!(lines[0].1, Argb(0xFFFFFFFF));
+        assert!(lines[1..].iter().all(|line| line.1 == Argb(0xFFC170CA)));
     }
 
     #[test]
