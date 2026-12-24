@@ -256,6 +256,12 @@ impl AnimPlayer {
         self.pending.push(trigger);
     }
 
+    /// For a pawn that is not drawn at all: what comes meanwhile is dropped, and it starts again in its wait animation.
+    pub fn settle(&mut self) {
+        self.pending.clear();
+        self.pending.extend([Trigger::ActionStop, Trigger::Spawn]);
+    }
+
     pub fn play_anim(
         &mut self,
         name: Option<&str>,
