@@ -828,7 +828,7 @@ impl Runtime {
             let listener=crate::ambient_sound::Listener {position:me.position,under_water:self.walk_state.is_swimming(me.object_id),hour};
             crate::ambient_sound::audible(crate::ambient_sound::levels(&self.neighbours),&listener)
         });
-        if let Err(error)=self.audio.update_spatial(self.audio_frame,camera.view().inverse(),&{let mut positions=self.items.audio_positions(&self.world);positions.extend(crate::world_sound::pawn_positions(&self.world));positions.extend(crate::ambient_sound::positions(&audible));positions}) {log::warn!("spatial audio: {error}");}
+        if let Err(error)=self.audio.update_spatial(self.audio_frame,camera.view().inverse(),&{let mut positions=self.items.audio_positions(&self.world);positions.extend(crate::world_sound::pawn_positions(&self.world));positions.extend(crate::ambient_sound::positions(&audible));positions.extend(crate::world_sound::door_positions(renderer));positions}) {log::warn!("spatial audio: {error}");}
         self.audio.update(self.audio_frame);
         if let Some(frame)=self.audio_frame {
             let (client,bank,cache)=(&mut self.client,&mut self.sound_bank,&mut self.cache);

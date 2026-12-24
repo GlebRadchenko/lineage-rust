@@ -693,6 +693,7 @@ mod tests {
         assert_ne!(half, closed);
         headless.renderer.door_status(100, true, 0, false);
         headless.renderer.tick_movers(0.25);
+        assert_eq!(headless.renderer.door_positions().map(|(id, _)| id).collect::<Vec<_>>(), [100]);
         let names = |sounds: Vec<DoorSound>| sounds.into_iter().map(|sound| (sound.object_id, sound.name)).collect::<Vec<_>>();
         assert_eq!(names(headless.renderer.take_door_sounds()), [(100, "closing".to_owned())]);
         headless.renderer.tick_movers(0.25);

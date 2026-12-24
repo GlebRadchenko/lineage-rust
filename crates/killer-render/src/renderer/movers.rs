@@ -54,6 +54,12 @@ impl Renderer {
         std::mem::take(&mut self.door_sounds)
     }
 
+    /// The doors that the server has named and where they are: a playing sound follows the position of its actor.
+    pub fn door_positions(&self) -> impl Iterator<Item = (i32, Vec3)> + '_ {
+        let moving = self.tiles.iter().flat_map(|tile| &tile.moving).filter(|state| state.door.is_some());
+        moving.filter_map(|state| Some((state.object_id?, Vec3::from(state.pose.location))))
+    }
+
     pub fn set_movers_auto_tick(&mut self, enabled: bool) {
         self.movers_auto_tick = enabled;
     }

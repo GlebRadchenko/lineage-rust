@@ -3615,7 +3615,7 @@ impl App {
         let camera_to_world = if in_world { self.world_view.as_ref().map(WorldView::current) } else { Some(self.lobby.camera()) }
             .map_or(Mat4::IDENTITY,|camera| camera.view().inverse());
         if let Some(device) = &mut host.device
-            && let Err(error) = device.update_spatial(frame,camera_to_world,&{ let mut positions = self.items.audio_positions(&self.world); positions.extend(crate::world_sound::pawn_positions(&self.world)); positions.extend(crate::ambient_sound::positions(&audible)); positions }) {
+            && let Err(error) = device.update_spatial(frame,camera_to_world,&{ let mut positions = self.items.audio_positions(&self.world); positions.extend(crate::world_sound::pawn_positions(&self.world)); positions.extend(crate::ambient_sound::positions(&audible)); if let Some(stage) = &self.stage { positions.extend(crate::world_sound::door_positions(&stage.renderer)); } positions }) {
                 log::warn!("spatial audio: {error}");
             }
         host.update(frame);

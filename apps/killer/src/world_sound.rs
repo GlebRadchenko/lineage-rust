@@ -171,6 +171,11 @@ pub fn pawn_positions(world: &killer_world::World) -> HashMap<u64, Vec3> {
     world.me.iter().chain(world.entities.values()).map(|entity| (pawn_actor(entity.object_id), entity.position)).collect()
 }
 
+/// Doors are not entities of the world. Without a position here their sounds would stop on the next frame.
+pub fn door_positions(renderer: &killer_render::renderer::Renderer) -> impl Iterator<Item = (u64, Vec3)> + '_ {
+    renderer.door_positions().map(|(object_id, position)| (pawn_actor(object_id), position))
+}
+
 pub const SOUND_BANK_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Default)]
