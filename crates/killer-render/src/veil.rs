@@ -19,12 +19,12 @@ pub struct VeilRenderer {
 impl VeilRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            // ASCII: no DX12 o wgpu passa o rótulo do módulo ao DXC como nome do arquivo, e com acento ele falha ("error reading 'véu'").
+            // ASCII: on DX12 wgpu gives the module's label to DXC as the file name, and DXC fails on other letters.
             label: Some("veil"),
             source: wgpu::ShaderSource::Wgsl(include_str!("veil.wgsl").into()),
         });
         let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("véu"),
+            label: Some("veil"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -35,17 +35,17 @@ impl VeilRenderer {
             }],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("véu"),
+            label: Some("veil"),
             bind_group_layouts: &[Some(&group_layout)],
             immediate_size: 0,
         });
         let color = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("véu"),
+            label: Some("veil"),
             contents: bytemuck::bytes_of(&[0.0_f32; 4]),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("véu"),
+            label: Some("veil"),
             layout: &group_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: color.as_entire_binding() }],
         });
@@ -71,7 +71,7 @@ impl VeilRenderer {
         self.retarget(device, target);
         queue.write_buffer(&self.color, 0, bytemuck::bytes_of(&veil));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("véu do volume"),
+            label: Some("volume veil"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: color,
                 resolve_target: None,
@@ -92,7 +92,7 @@ fn pipeline(
     (format, samples): (wgpu::TextureFormat, u32),
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("véu"),
+        label: Some("veil"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default(),

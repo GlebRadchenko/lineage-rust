@@ -110,7 +110,7 @@ fn ribbon_update_10655f30_matches_native_sampling_decay_and_interpolation() {
     }
     drop(input);
     assert!(child.wait().unwrap().success());
-    eprintln!("Ribbon_Update 0x10655f30: {calls} passos nativos aprovados");
+    eprintln!("Ribbon_Update 0x10655f30: {calls} native steps passed");
 }
 
 fn near(got: f32, want: f32, context: &str) {

@@ -56,9 +56,9 @@ fn original_homonymous_map_meshes_reach_gpu_with_their_materials() {
         gpu.upload(&scene, &mut BankSource { bank: &mut bank, catalog: client.catalog() });
         let image = gpu.render(&camera, &environment).unwrap();
         let changed = image.as_chunks::<4>().0.iter().zip(empty.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
-        assert!(changed > 0, "{name}: nada visível");
+        assert!(changed > 0, "{name}: nothing visible");
         write_png(&output.join(format!("{name}.png")), 512, 512, &image).unwrap();
-        eprintln!("{tile} {name}: {} draws, {changed} pixels distintos", scene.draws.len());
+        eprintln!("{tile} {name}: {} draws, {changed} different pixels", scene.draws.len());
         client.catalog().release_files();
     }
 }

@@ -339,7 +339,7 @@ mod tests {
         struct Empty;
         impl TextureSource for Empty {
             fn texture(&mut self, _: &str) -> std::sync::Arc<killer_assets::textures::TextureData> {
-                panic!("sem textura")
+                panic!("no texture")
             }
         }
         headless.upload(&scene, &mut Empty);

@@ -37,11 +37,11 @@ pub struct LineRenderer {
 impl LineRenderer {
     pub fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat, sample_count: u32) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("linhas"),
+            label: Some("lines"),
             source: wgpu::ShaderSource::Wgsl(include_str!("lines.wgsl").into()),
         });
         let view_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("linhas vista"),
+            label: Some("lines view"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
@@ -50,17 +50,17 @@ impl LineRenderer {
             }],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("linhas"),
+            label: Some("lines"),
             bind_group_layouts: &[Some(&view_layout)],
             immediate_size: 0,
         });
         let view_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("linhas vista"),
+            label: Some("lines view"),
             contents: bytemuck::cast_slice(&view_uniform(Mat4::IDENTITY, Vec3::ZERO)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let view_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("linhas vista"),
+            label: Some("lines view"),
             layout: &view_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: view_buffer.as_entire_binding() }],
         });
@@ -111,7 +111,7 @@ fn view_uniform(relative_view_proj: Mat4, eye: Vec3) -> [f32; 20] {
 
 fn vertex_buffer(device: &wgpu::Device, count: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("linhas"),
+        label: Some("lines"),
         size: (size_of::<LineVertex>() * count.max(2)) as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -127,7 +127,7 @@ fn pipeline(
 ) -> wgpu::RenderPipeline {
     const ATTRIBUTES: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("linhas"),
+        label: Some("lines"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,

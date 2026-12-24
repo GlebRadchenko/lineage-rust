@@ -72,5 +72,5 @@ fn the_nine_lineage_decos_meshes_render_in_the_corner_viewport() {
     let time = crop(&headless.render(&camera, &Environment::default()).unwrap(), rect);
     write_png(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/radar-time.png"), rect[2], rect[3], &time).unwrap();
     assert_ne!(time, radar);
-    eprintln!("radar: {painted} de {} pixels pintados; nove malhas carregadas", rect[2] * rect[3]);
+    eprintln!("radar: {painted} of {} pixels painted; nine meshes loaded", rect[2] * rect[3]);
 }

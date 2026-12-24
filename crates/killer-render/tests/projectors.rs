@@ -64,8 +64,8 @@ fn c4_bsp_projector_pixels_and_cache_in_every_populated_map() {
             (changed > 0).then_some((camera, before, after, changed))
         }).max_by_key(|(_, _, _, changed)| *changed).unwrap_or_else(|| panic!("{tile}: no receiver view has a visible contribution"));
         let output = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders");
-        write_png(&output.join(format!("task12-{tile}-bsp-com.png")), 640, 360, &after).unwrap();
-        write_png(&output.join(format!("task12-{tile}-bsp-sem.png")), 640, 360, &before).unwrap();
+        write_png(&output.join(format!("task12-{tile}-bsp-with.png")), 640, 360, &after).unwrap();
+        write_png(&output.join(format!("task12-{tile}-bsp-without.png")), 640, 360, &before).unwrap();
         assert!(changed > 0, "{tile}: BSP projector has no visible contribution");
         let stamp = SourceStamp::of(tile.as_bytes());
         let bytes = encode_to_vec(&stamp, &CachedScene::from_bank(scene, &bank));
@@ -107,20 +107,20 @@ fn c4_projector_terrain_pixels_and_cache_in_both_populated_maps() {
         gpu.renderer_mut().set_projectors(true);
         let after = gpu.render(&camera, &environment).unwrap();
         let changed = before.as_chunks::<4>().0.iter().zip(after.as_chunks::<4>().0.iter()).filter(|(a, b)| a[..3] != b[..3]).count();
-        assert!(changed > 0, "{tile}: projetor sem contribuição nos pixels");
+        assert!(changed > 0, "{tile}: the projector changes no pixel");
         gpu.renderer_mut().set_projector_view(None, false, true);
-        assert_eq!(gpu.render(&camera, &environment).unwrap(), before, "{tile}: filtro wireframe");
+        assert_eq!(gpu.render(&camera, &environment).unwrap(), before, "{tile}: wireframe filter");
         gpu.renderer_mut().set_projector_view(None, false, false);
-        assert_eq!(gpu.render(&camera, &environment).unwrap(), after, "{tile}: restauração do filtro");
+        assert_eq!(gpu.render(&camera, &environment).unwrap(), after, "{tile}: restored filter");
         let stamp = SourceStamp::of(tile.as_bytes());
         let cached = CachedScene::from_bank(scene, &bank);
         let bytes = encode_to_vec(&stamp, &cached);
         let cached = decode(bytes.as_slice(), &stamp).unwrap();
         gpu.upload(&cached.scene, &mut BankSource { bank: &mut bank, catalog: client.catalog() });
-        assert_eq!(gpu.render(&camera, &environment).unwrap(), after, "{tile}: cache mudou pixels");
+        assert_eq!(gpu.render(&camera, &environment).unwrap(), after, "{tile}: the cache changed pixels");
         let output = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders");
-        write_png(&output.join(format!("task12-{tile}-terreno-com.png")), 640, 360, &after).unwrap();
-        write_png(&output.join(format!("task12-{tile}-terreno-sem.png")), 640, 360, &before).unwrap();
-        eprintln!("{tile}: {changed} pixels alterados; câmera {:?} -> {:?}", camera.eye, camera.target);
+        write_png(&output.join(format!("task12-{tile}-terrain-with.png")), 640, 360, &after).unwrap();
+        write_png(&output.join(format!("task12-{tile}-terrain-without.png")), 640, 360, &before).unwrap();
+        eprintln!("{tile}: {changed} pixels changed; camera {:?} -> {:?}", camera.eye, camera.target);
     }
 }

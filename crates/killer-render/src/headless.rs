@@ -10,11 +10,11 @@ pub const CLEAR_RGBA: [u8; 4] = [0, 0, 0, 255];
 
 #[derive(Debug, Error)]
 pub enum RenderError {
-    #[error("nenhum adaptador de GPU")]
+    #[error("no GPU adapter")]
     NoAdapter,
     #[error("device: {0}")]
     Device(String),
-    #[error("leitura de volta: {0}")]
+    #[error("readback: {0}")]
     Readback(String),
 }
 
@@ -429,7 +429,7 @@ mod tests {
             }
         }
         for samples in &mut times { samples.sort_by(f64::total_cmp); }
-        eprintln!("Full 32 texturas 1024²/3 mips: {:.3} → {:.3} ms; 128 → 64 consultas à fonte", times[0][3], times[1][3]);
+        eprintln!("Full 32 textures 1024x1024, 3 mips: {:.3} -> {:.3} ms; 128 -> 64 requests to the source", times[0][3], times[1][3]);
     }
 
     #[test]
@@ -1122,7 +1122,7 @@ mod tests {
     #[ignore]
     fn water_utexoscillator_105a9750_matches_original_uv_at_zero_one_two_seconds_on_gpu() {
         use killer_assets::{client::Client, textures::{BankSource, TextureBank}};
-        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório");
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required");
         let mut client = Client::open(std::path::Path::new(&root)).unwrap();
         let material = client.catalog().material("FX_E_T.WaterSurfaceShaderSet.WaterShader01").unwrap();
         let mut headless = Headless::new(64, 64).unwrap();
@@ -1207,7 +1207,7 @@ mod tests {
                 let b=expected.render(&camera(),&noon()).unwrap();
                 assert_eq!(a,b,"{name} frame {frame}");
                 if frame==1 { first=Some(a.clone()); }
-                if frame==30 { assert_ne!(Some(a.clone()),first,"{name} não animou"); }
+                if frame==30 { assert_ne!(Some(a.clone()),first,"{name} did not animate"); }
                 if [1,2,30].contains(&frame) {
                     let file=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../docs/renders/wet-{name}-{frame}.png"));
                     killer_assets::textures::write_png(&file,128,128,&a).unwrap();
@@ -1246,7 +1246,7 @@ mod tests {
                     Arc::new(TextureData { width:shared.width as u32,height:shared.height as u32,format:TextureFormatKind::Rgba8,mips:vec![definition.rgba(&shared.pixels)] })
                 }).collect();
                 expected.upload(&expected_scene,&mut Snapshots(snapshots));
-                assert_eq!(actual.render(&camera(),&noon()).unwrap(),expected.render(&camera(),&noon()).unwrap(),"{name}: estado compartilhado, duas avaliações, frame {frame}");
+                assert_eq!(actual.render(&camera(),&noon()).unwrap(),expected.render(&camera(),&noon()).unwrap(),"{name}: shared state, two evaluations, frame {frame}");
             }
         }
     }

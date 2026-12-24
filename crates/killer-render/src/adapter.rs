@@ -1,19 +1,19 @@
-//! Criação da instância wgpu e escolha do adaptador, iguais em todos os pontos de entrada nativos.
+//! The wgpu instance and the choice of the adapter, the same for all native entry points.
 
-/// Instância com backends e opções lidos do ambiente (`WGPU_BACKEND`, `WGPU_DX12_COMPILER`, ...).
-/// `wgpu::Instance::default()` ignora essas variáveis.
+/// An instance with the backends and options of the environment (`WGPU_BACKEND`, `WGPU_DX12_COMPILER`, ...), which
+/// `wgpu::Instance::default()` ignores.
 pub fn instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
 }
 
-/// Escolhe o adaptador. No Windows, sem `WGPU_BACKEND` definido, a ordem é:
-/// 1. Vulkan com driver próprio do fabricante. No Snapdragon X (Adreno X1-85) a cena de 300 personagens roda a
-///    ~60 fps no Vulkan da Qualcomm contra ~38 fps no DX12: o custo de CPU por draw no DX12 é quase o dobro.
-/// 2. DX12, para quem não tem Vulkan próprio.
-/// 3. A escolha padrão do wgpu.
+/// Chooses the adapter. On Windows without `WGPU_BACKEND` the order is:
+/// 1. Vulkan with the vendor's own driver. On a Snapdragon X (Adreno X1-85) a scene of 300 characters runs at ~60 fps
+///    on Qualcomm's Vulkan and at ~38 fps on DX12, where a draw costs almost twice the CPU time.
+/// 2. DX12, for machines without a Vulkan driver of their own.
+/// 3. The default choice of wgpu.
 ///
-/// O Vulkan do "OpenCL, OpenGL & Vulkan Compatibility Pack" (Dozen) é uma camada sobre o D3D12 e fica de fora.
-/// `WGPU_BACKEND=dx12` força o DX12.
+/// The Vulkan of the "OpenCL, OpenGL & Vulkan Compatibility Pack" (Dozen) is a layer over D3D12 and is left out.
+/// `WGPU_BACKEND=dx12` forces DX12.
 pub async fn request(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<wgpu::Adapter, wgpu::RequestAdapterError> {
     #[cfg(windows)]
     if wgpu::Backends::from_env().is_none() {
@@ -44,7 +44,7 @@ fn best(adapters: Vec<wgpu::Adapter>, surface: Option<&wgpu::Surface<'_>>) -> Op
         .max_by_key(|adapter| rank(adapter.get_info().device_type))
 }
 
-/// Vulkan emulado sobre D3D12 (Dozen): o nome vem como "Microsoft Direct3D12 (...)" e o driver como "Dozen".
+/// Vulkan emulated over D3D12 (Dozen): its name is "Microsoft Direct3D12 (...)" and its driver "Dozen".
 #[cfg(windows)]
 fn layered(info: &wgpu::AdapterInfo) -> bool {
     info.backend == wgpu::Backend::Vulkan && (info.driver.contains("Dozen") || info.name.starts_with("Microsoft Direct3D12"))

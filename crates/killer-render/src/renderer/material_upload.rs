@@ -63,7 +63,7 @@ mod tests {
         }
         assert!(calls < slots.len() / 10);
         let capacity = batch.bytes.capacity();
-        batch.flush(&mut |_, _| panic!("lote vazio"));
+        batch.flush(&mut |_, _| panic!("empty batch"));
         assert_eq!(batch.bytes.capacity(), capacity);
     }
 

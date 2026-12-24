@@ -88,7 +88,7 @@ fn catalog_l2_modifier_reaches_gpu_with_current_before_factor() {
             texture.frames.clear();
             texture.total_frames = 0;
         } else {
-            panic!("textura inicial esperada");
+            panic!("the first texture was expected");
         }
         material.passes[0].lit = false;
         material.passes[0].alpha_blend = false;

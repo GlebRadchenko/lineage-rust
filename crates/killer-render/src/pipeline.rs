@@ -517,7 +517,7 @@ impl Pipelines {
             count: None,
         };
         let object_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("objeto"),
+            label: Some("object"),
             entries: &[object_entry, storage_entry(1, wgpu::ShaderStages::VERTEX)],
         });
         let statics_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

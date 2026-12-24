@@ -35,17 +35,17 @@ pub(super) struct RadarGpu {
 
 impl RadarGpu {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let environment = device.create_buffer(&wgpu::BufferDescriptor { label: Some("ambiente do radar"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let environment = device.create_buffer(&wgpu::BufferDescriptor { label: Some("radar environment"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         Self { meshes: (0..RadarMesh::ALL.len()).map(|_| None).collect(), locals: vec![Mat4::IDENTITY; RadarMesh::ALL.len()], loaded: false, steps: Vec::new(), objects: None, cameras: Vec::new(), environment, clears: None }
     }
 }
 
 fn clear_pipelines(device: &wgpu::Device, format: wgpu::TextureFormat, samples: u32) -> ClearPipelines {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("limpeza do radar"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("limpeza do radar"), bind_group_layouts: &[], immediate_size: 0 });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("radar clear"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("radar clear"), bind_group_layouts: &[], immediate_size: 0 });
     let pipeline = |write_mask: wgpu::ColorWrites| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("limpeza do radar"),
+            label: Some("radar clear"),
             layout: Some(&layout),
             vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
             fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_main"), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask })], compilation_options: Default::default() }),
@@ -129,9 +129,9 @@ impl Renderer {
             self.radar.objects = Some(object_buffers(&self.device, &self.pipelines.object_layout, stride, slots.next_power_of_two(), 1));
         }
         while self.radar.cameras.len() < cameras.len() {
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("câmera do radar"), size: size_of::<CameraUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("radar camera"), size: size_of::<CameraUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("câmera do radar"),
+                label: Some("radar camera"),
                 layout: &self.pipelines.group0_layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },

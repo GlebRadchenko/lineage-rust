@@ -41,7 +41,7 @@ fn heine_and_its_west_neighbour_render_together_stitched_at_the_border() {
     assert!(!seam.is_empty() && !first_column.is_empty());
     for p in &seam {
         let same = first_column.iter().any(|q| (q[1] - p[1]).abs() < 0.5 && (q[2] - p[2]).abs() < 0.01);
-        assert!(same, "vértice de costura {p:?} sem par na coluna 0 de 23_24");
+        assert!(same, "seam vertex {p:?} has no partner in column 0 of 23_24");
     }
     let timeenv = TimeEnv::load(&mut client, 0).unwrap();
     let mut bank = TextureBank::new();
@@ -65,14 +65,14 @@ fn heine_and_its_west_neighbour_render_together_stitched_at_the_border() {
     headless.renderer_mut().set_tile_visible("22_24", false);
     let alone = headless.render(&camera, &env).unwrap();
     let changed = both.as_chunks::<4>().0.iter().zip(alone.as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
-    eprintln!("{changed} pixels vêm do vizinho 22_24");
+    eprintln!("{changed} pixels come from the neighbour 22_24");
     assert!(changed > 100_000, "{changed}");
     headless.renderer_mut().set_tile_visible("22_24", true);
     let with_neighbour = headless.renderer_mut().visible_draw_count(&camera, 1280.0 / 720.0);
     headless.renderer_mut().set_tile_visible("22_24", false);
     let without = headless.renderer_mut().visible_draw_count(&camera, 1280.0 / 720.0);
-    eprintln!("draws visíveis: {with_neighbour} com o vizinho, {without} com ele fora de alcance");
-    assert!(without < with_neighbour, "o tile escondido pela regra dos 28672 u não pode emitir draws");
+    eprintln!("visible draws: {with_neighbour} with the neighbour, {without} with it out of range");
+    assert!(without < with_neighbour, "a tile that the 28672 u rule hides must have no draws");
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/heine-vizinho.png");
     write_png(&out, 1280, 720, &both).unwrap();
 }

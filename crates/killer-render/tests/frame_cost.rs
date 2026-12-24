@@ -52,6 +52,6 @@ fn frame_cost_of_a_big_tile_from_its_player_start() {
         total += begin.elapsed().as_secs_f64() * 1000.0 / 10.0;
         draws += headless.renderer_mut().visible_draw_count(&camera, width as f32 / height);
     }
-    eprintln!("{tile} a {distance} u: {:.2} ms por quadro (render + leitura), {} draws visíveis em média", total / 8.0, draws / 8);
+    eprintln!("{tile} at {distance} u: {:.2} ms per frame (render + readback), {} visible draws on average", total / 8.0, draws / 8);
     }
 }

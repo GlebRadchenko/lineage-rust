@@ -167,7 +167,7 @@ fn captures_a_title_frame_with_the_small_font() {
     let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
     let atlas = source.texture(SMALL_FONT);
     assert_eq!((atlas.width, atlas.height), (1024, 128));
-    assert!(atlas.mips[0].chunks(4).any(|p| p[3] == 0), "atlas da fonte veio opaco");
+    assert!(atlas.mips[0].chunks(4).any(|p| p[3] == 0), "the font atlas is opaque");
     headless.renderer_mut().set_ui(&list, &mut source);
     let camera =
         Camera { eye: vec3(0.0, -300.0, 0.0), target: vec3(0.0, 0.0, 0.0), fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
@@ -183,8 +183,8 @@ fn captures_a_title_frame_with_the_small_font() {
     let title = (0..font.measure("Killer"))
         .flat_map(|dx| (0..SMALL_FONT_HEIGHT).map(move |dy| (dx, dy)))
         .map(|(dx, dy)| pixel(&rgba, (x + 20) as u32 + dx, (y + 3) as u32 + dy));
-    assert!(title.clone().any(|p| p[0] > 150), "título ilegível");
-    assert!(title.clone().any(|p| p[0] < 100), "título sem fundo");
+    assert!(title.clone().any(|p| p[0] > 150), "the title is not readable");
+    assert!(title.clone().any(|p| p[0] < 100), "the title has no background");
 }
 
 #[test]
@@ -216,20 +216,20 @@ fn captures_the_status_window_with_the_client_textures() {
     let (w, h) = STATUS_SIZE;
     assert_eq!(pixel_in(&rgba, width, 2, 2), CLEAR_RGBA);
     assert_eq!(pixel_in(&rgba, width, (x + w + 4) as u32, (y + h / 2) as u32), CLEAR_RGBA);
-    assert_ne!(at(6, h / 2), CLEAR_RGBA, "pegador vertical");
-    assert_ne!(at(w / 2, 4), CLEAR_RGBA, "corpo Smallwindow2");
+    assert_ne!(at(6, h / 2), CLEAR_RGBA, "vertical grip");
+    assert_ne!(at(w / 2, 4), CLEAR_RGBA, "Smallwindow2 body");
     assert_ne!(at(LEVEL_BACK_POS.0 + LEVEL_BACK_SIZE.0 / 2, LEVEL_BACK_POS.1 + 2), CLEAR_RGBA, "ps_levelback");
     let hp_fill = fill_width(view.hp, BAR_WIDTH);
     assert_eq!(hp_fill, 66);
     let filled = at(BAR_X + hp_fill / 2, HP_BAR_Y + BAR_HEIGHT / 2);
     let empty = at(BAR_X + hp_fill + 40, HP_BAR_Y + BAR_HEIGHT / 2);
-    assert_ne!(filled, empty, "preenchimento da barra de HP igual ao fundo");
-    assert!(filled[0] > empty[0], "barra de HP não é mais vermelha que o fundo");
+    assert_ne!(filled, empty, "the fill of the HP bar looks like its background");
+    assert!(filled[0] > empty[0], "the HP bar is not redder than its background");
     let name = (0..font.measure("Killer") as i32)
         .flat_map(|dx| (0..font.line_height as i32).map(move |dy| (dx, dy)))
         .map(|(dx, dy)| at(NAME_POS.0 + dx, NAME_POS.1 + dy));
-    assert!(name.clone().any(|p| p[0] > 150), "nome ilegível");
-    assert!(name.clone().any(|p| p[0] < 100), "nome sem fundo");
+    assert!(name.clone().any(|p| p[0] > 150), "the name is not readable");
+    assert!(name.clone().any(|p| p[0] < 100), "the name has no background");
 }
 
 #[test]
@@ -248,10 +248,10 @@ fn captures_the_chat_window_with_the_client_textures() {
     }
     let entry = |kind: i32, name: &str, text: &str| ChatEntry::new(kind, name, text);
     let lines = [
-        entry(0, "Killer", "bom dia Giran"),
+        entry(0, "Killer", "good morning Giran"),
         entry(1, "Luzal", "WTS Sword of Limit 2kk"),
-        entry(2, "Bob", "vem pra party?"),
-        entry(3, "Alice", "boss em 5 min"),
+        entry(2, "Bob", "join the party?"),
+        entry(3, "Alice", "boss in 5 min"),
         entry(CHAT_SYSTEM, "", "Welcome to the World of Lineage II."),
     ];
     let (x, y) = CHAT_POS;
@@ -268,11 +268,11 @@ fn captures_the_chat_window_with_the_client_textures() {
     assert_eq!(pixel_in(&rgba, width, 1, 1), CLEAR_RGBA);
     assert_eq!(pixel_in(&rgba, width, (x + w + 4) as u32, (y + h / 2) as u32), CLEAR_RGBA);
     assert_eq!(pixel_in(&rgba, width, (x + w / 2) as u32, (y + h + 4) as u32), CLEAR_RGBA);
-    assert_ne!(at(w / 2, CHAT_HEADER / 2), CLEAR_RGBA, "cabeçalho Chatting_Back2");
-    assert_ne!(at(w - 20, CHAT_HEADER + CHAT_LINE * 3 + 7), CLEAR_RGBA, "faixa Chatting_Back3");
+    assert_ne!(at(w / 2, CHAT_HEADER / 2), CLEAR_RGBA, "Chatting_Back2 header");
+    assert_ne!(at(w - 20, CHAT_HEADER + CHAT_LINE * 3 + 7), CLEAR_RGBA, "Chatting_Back3 strip");
     let footer_y = h - 46;
-    assert_ne!(at(w / 2, footer_y + 40), CLEAR_RGBA, "rodapé Chatting_Back1");
-    assert_ne!(at(TAB_X[0] + TAB_SIZE.0 / 2, footer_y + TAB_SIZE.1 / 2), CLEAR_RGBA, "aba Chatting_Tab1");
+    assert_ne!(at(w / 2, footer_y + 40), CLEAR_RGBA, "Chatting_Back1 footer");
+    assert_ne!(at(TAB_X[0] + TAB_SIZE.0 / 2, footer_y + TAB_SIZE.1 / 2), CLEAR_RGBA, "Chatting_Tab1 tab");
 
     let row = |i: usize, text: &str| {
         let row_y = CHAT_LINE * i as i32 + LINE_TEXT_Y;
@@ -282,19 +282,19 @@ fn captures_the_chat_window_with_the_client_textures() {
             .collect::<Vec<_>>()
     };
     let strongest = |pixels: &[[u8; 4]], channel: usize| pixels.iter().copied().max_by_key(|p| p[channel]).unwrap();
-    let all = strongest(&row(0, "Killer: bom dia Giran"), 0);
-    assert!(all[0] > 150 && all[1] > 150 && all[2] > 150, "linha ALL sem texto claro: {all:?}");
+    let all = strongest(&row(0, "Killer: good morning Giran"), 0);
+    assert!(all[0] > 150 && all[1] > 150 && all[2] > 150, "the ALL line has no bright text: {all:?}");
     let shout = strongest(&row(1, "Luzal: WTS Sword of Limit 2kk"), 0);
-    assert!(shout[0] > 150 && shout[2] < 100, "linha SHOUT não é laranja: {shout:?}");
-    let tell = strongest(&row(2, "Bob: vem pra party?"), 2);
-    assert!(tell[0] > 150 && tell[1] < 100 && tell[2] > 150, "linha TELL não é magenta: {tell:?}");
-    let party = strongest(&row(3, "Alice: boss em 5 min"), 1);
-    assert!(party[1] > 150 && party[0] < 100 && party[2] < 100, "linha PARTY não é verde: {party:?}");
+    assert!(shout[0] > 150 && shout[2] < 100, "the SHOUT line is not orange: {shout:?}");
+    let tell = strongest(&row(2, "Bob: join the party?"), 2);
+    assert!(tell[0] > 150 && tell[1] < 100 && tell[2] > 150, "the TELL line is not magenta: {tell:?}");
+    let party = strongest(&row(3, "Alice: boss in 5 min"), 1);
+    assert!(party[1] > 150 && party[0] < 100 && party[2] < 100, "the PARTY line is not green: {party:?}");
     let input = (0..font.measure("hello giran|") as i32)
         .flat_map(|dx| (0..font.line_height as i32).map(move |dy| (dx, dy)))
         .map(|(dx, dy)| at(INPUT_X + INPUT_TEXT_INSET + dx, h - INPUT_BOTTOM_INSET + INPUT_TEXT_INSET + dy));
-    assert!(input.clone().any(|p| p[0] > 150), "entrada ilegível");
-    assert!(input.clone().any(|p| p[0] < 100), "entrada sem fundo");
+    assert!(input.clone().any(|p| p[0] > 150), "the input is not readable");
+    assert!(input.clone().any(|p| p[0] < 100), "the input has no background");
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn captures_the_npc_dialog_with_the_client_textures() {
     let Ok(mut headless) = Headless::new(width, height) else { return };
     let font = small_font(&mut client);
     assert_eq!(client.catalog().texture_size(NPC_HTML_BACK), Some([512.0, 256.0]));
-    assert!(client.catalog().texture_size(LINE_TEXTURE).is_some(), "{LINE_TEXTURE} ausente");
+    assert!(client.catalog().texture_size(LINE_TEXTURE).is_some(), "{LINE_TEXTURE} is missing");
     let html = NPC_HTML.replace("%objectId%", "268476000");
     let viewer = NpcViewer::new("Chat", &html, &font);
     let (x, y) = NPC_POS;
@@ -321,9 +321,9 @@ fn captures_the_npc_dialog_with_the_client_textures() {
     let (w, h) = NPC_VIEWER_SIZE;
     assert_eq!(pixel_in(&rgba, width, 1, 1), CLEAR_RGBA);
     assert_eq!(pixel_in(&rgba, width, (x + w + 4) as u32, (y + h / 2) as u32), CLEAR_RGBA);
-    assert_ne!(at(w / 2, 10), CLEAR_RGBA, "moldura de título");
+    assert_ne!(at(w / 2, 10), CLEAR_RGBA, "title frame");
     assert_ne!(at(w / 2, 200), CLEAR_RGBA, "NPCHtml_BACK");
-    assert_ne!(at(w / 2, h - 5), CLEAR_RGBA, "NPCHtml_BACK até o pé");
+    assert_ne!(at(w / 2, h - 5), CLEAR_RGBA, "NPCHtml_BACK down to the bottom");
     let row = |line_y: i32, text: &str| {
         (0..font.measure(text) as i32)
             .flat_map(|dx| (0..font.line_height as i32).map(move |dy| (dx, dy)))
@@ -332,15 +332,15 @@ fn captures_the_npc_dialog_with_the_client_textures() {
     };
     let strongest = |pixels: &[[u8; 4]], channel: usize| pixels.iter().copied().max_by_key(|p| p[channel]).unwrap();
     let name = strongest(&row(0, "Pet Manager Cooper:"), 0);
-    assert!(name[0] > 150 && name[1] > 150 && name[2] > 150, "nome do NPC ilegível: {name:?}");
+    assert!(name[0] > 150 && name[1] > 150 && name[2] > 150, "the NPC name is not readable: {name:?}");
     let sell = viewer.lines.iter().find(|l| l.spans[0].text == "Sell item").unwrap();
     let link = strongest(&row(sell.y, "Sell item"), 2);
     let expected = LINK_COLOR.rgba().map(|c| (c * 255.0) as i32);
-    assert!((i32::from(link[2]) - expected[2]).abs() < 20 && link[0] < 160, "link não é azul: {link:?}");
+    assert!((i32::from(link[2]) - expected[2]).abs() < 20 && link[0] < 160, "the link is not blue: {link:?}");
     let underline = at(CONTENT_POS.0 + 3, CONTENT_POS.1 + sell.y + font.line_height as i32);
-    assert!(underline[2] > 200 && underline[0] < 160, "sublinhado do link: {underline:?}");
+    assert!(underline[2] > 200 && underline[0] < 160, "underline of the link: {underline:?}");
     let speech: Vec<[u8; 4]> = row(28, "I'm glad you came");
-    assert!(strongest(&speech, 0)[0] > 150, "fala do NPC ilegível");
+    assert!(strongest(&speech, 0)[0] > 150, "the NPC speech is not readable");
 }
 
 #[test]
@@ -354,7 +354,7 @@ fn captures_a_detached_chat_tab_with_its_floating_list() {
     let filter = ChatFilter::from_ini(&parse_ini(&client.read_system_text("chatfilter.ini").unwrap()));
     let mut view = ChatView::new(CHAT_HEIGHT, filter);
     view.filter.tabs[2].filters.insert("chat".to_string(), true);
-    for (kind, name, text) in [(0, "Killer", "bom dia Giran"), (3, "Alice", "boss em 5 min"), (3, "Bob", "pronto")] {
+    for (kind, name, text) in [(0, "Killer", "good morning Giran"), (3, "Alice", "boss in 5 min"), (3, "Bob", "ready")] {
         view.ingest(&ChatEntry::new(kind, name, text));
     }
     view.detach(2);
@@ -362,10 +362,10 @@ fn captures_a_detached_chat_tab_with_its_floating_list() {
     view.paint(&mut list, 20, 320, view.active_list(), &font, 1.0);
     view.paint_split(&mut list, 40, 40, 2, &font, 1.0);
     let rgba = render_list(&mut client, &mut headless, &list);
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-chat-aba-solta.png");
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-chat-loose-tab.png");
     write_png(&out, width, height, &rgba).unwrap();
-    assert_ne!(pixel_in(&rgba, width, 40 + 174, 40 + 9), CLEAR_RGBA, "cabeçalho da lista solta");
-    assert_ne!(pixel_in(&rgba, width, 40 + 151 + 32, 40 + 141 + 11), CLEAR_RGBA, "aba da lista solta");
+    assert_ne!(pixel_in(&rgba, width, 40 + 174, 40 + 9), CLEAR_RGBA, "header of the loose list");
+    assert_ne!(pixel_in(&rgba, width, 40 + 151 + 32, 40 + 141 + 11), CLEAR_RGBA, "tab of the loose list");
 }
 
 #[test]
@@ -391,5 +391,5 @@ fn captures_the_npc_dialog_with_an_edit_box_and_an_open_combo() {
     let rgba = render_list(&mut client, &mut headless, &list);
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-npc-edit-combo.png");
     write_png(&out, width, height, &rgba).unwrap();
-    assert_ne!(pixel_in(&rgba, width, (x + CONTENT_POS.0 + 10) as u32, (y + combo_y + 17 * 2 + 8) as u32), CLEAR_RGBA, "lista do combo aberta");
+    assert_ne!(pixel_in(&rgba, width, (x + CONTENT_POS.0 + 10) as u32, (y + combo_y + 17 * 2 + 8) as u32), CLEAR_RGBA, "open list of the combo box");
 }

@@ -59,7 +59,7 @@ fn giran_and_heine_frame_cost_from_the_player_start() {
     let Some(mut client) = client() else { return };
     for tile in ["22_22", "23_24"] {
         let (draws, triangles, ms) = bench(&mut client, tile);
-        eprintln!("{tile}: {draws} draws, {triangles} triângulos visíveis, {ms:.1} ms/quadro (headless 1280×720, debug)");
+        eprintln!("{tile}: {draws} draws, {triangles} visible triangles, {ms:.1} ms per frame (headless 1280x720, debug)");
         assert!(draws > 0);
     }
 }
