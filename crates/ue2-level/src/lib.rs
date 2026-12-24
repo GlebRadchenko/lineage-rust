@@ -249,6 +249,10 @@ pub fn read_level_in(package: &Package, file: &[u8], package_name: Option<&str>)
         if find(&properties, "Level").is_none() {
             continue;
         }
+        // The editor saves a deleted actor when something still refers to it, but not in the level's actor list.
+        if find(&properties, "bDeleteMe").and_then(Property::bool).unwrap_or(false) {
+            continue;
+        }
         let actor = actor(package, file, index, &properties, package_name)?;
         if actor.class.eq_ignore_ascii_case("LevelInfo") {
             level.detail_mode = find(&properties, "DetailMode").and_then(Property::byte).unwrap_or(2);

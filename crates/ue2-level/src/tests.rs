@@ -50,6 +50,8 @@ const NAMES: &[&str] = &[
     "FogZone",
     "Spotlight",
     "Spot",
+    "bDeleteMe",
+    "Removed",
 ];
 
 fn name(text: &str) -> i32 {
@@ -178,6 +180,11 @@ fn map_with_mesh(mesh: i32) -> Vec<u8> {
     let mut spot = Vec::new();
     level(&mut spot);
     objects.push((-15, "Spot", spot));
+
+    let mut removed = Vec::new();
+    level(&mut removed);
+    flag(&mut removed, "bDeleteMe", true);
+    objects.push((-13, "Removed", removed));
 
     // Imports: (class package, class, outer, name).
     let imports = [
@@ -358,4 +365,14 @@ fn a_fogged_zone_without_stored_values_has_the_zone_info_defaults() {
     let level = read_level(&package, &file).unwrap();
     let fog = level.zone_infos["FogZone"].distance_fog;
     assert_eq!(fog, Some(Fog { color: [128, 128, 128, 0], start: 3000.0, end: 8000.0, blend_time: 1.0 }));
+}
+
+#[test]
+fn an_actor_deleted_in_the_editor_is_not_read() {
+    let file = map();
+    let package = Package::parse(&file).unwrap();
+    assert!(package.exports().iter().any(|export| package.name(export.name) == "Removed"));
+    let level = read_level(&package, &file).unwrap();
+    assert!(level.actors.iter().all(|actor| actor.name != "Removed"));
+    assert!(level.lights.iter().all(|light| light.name != "Removed"));
 }
