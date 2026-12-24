@@ -860,7 +860,7 @@ fn run_skill_effects<'a>(
     // with a `skill.usk` effect the engine runs the data-driven triggers instead of the hard-coded steps (Engine.dll,
     // PDWORD_1046d0f8), lights and shot smoke included
     if let Some(visual) = visual_effect_of(tables, skill_id, level) {
-        run_visual_skill_effects(cache, find, visual, phase, object_id, key, skill_id, level, target_id, area, zone_of, tables, flies);
+        run_visual_skill_effects(cache, find, visual, phase, object_id, key, skill_id, level, target_id, shot_time, area, zone_of, tables, flies);
         return;
     }
     if phase == Phase::Shot
@@ -955,6 +955,7 @@ fn run_visual_skill_effects<'a>(
     skill_id: i32,
     level: i32,
     target_id: i32,
+    shot_time: f32,
     area: &[i32],
     zone_of: &impl Fn(Vec3) -> u8,
     tables: &DatTables,
@@ -986,12 +987,14 @@ fn run_visual_skill_effects<'a>(
     };
     match phase {
         Phase::Cast => {
-            // The cast emitter outlives the cast (INFERRED: the engine destroys it with the end of the cast). A life
-            // shorter than the emitter's forced lifetime makes its particle count negative (`adjust_particle_life`).
+            // The hard-coded effects of a cast live one second longer than it (`SpawnSkillEffect`), and `skill.usk` names
+            // the same kind of classes, with `ForcedLifeTime` and `ForcedMaxParticles` (INFERRED). An instant skill has
+            // no length to follow.
+            let life = (shot_time > 0.0).then_some(shot_time + 1.0);
             for placement in killer_assets::skill_visual::cast(visual, &cast) {
                 // The beam of a channelled skill stands on the target and ends at an actor that the engine names at run
                 // time: the caster (INFERRED, the tag of the class names no actor of the game).
-                let modifiers = EffectModifiers { beam_end: Some(caster.position), ..visual_modifiers(&placement) };
+                let modifiers = EffectModifiers { life, beam_end: Some(caster.position), ..visual_modifiers(&placement) };
                 spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, modifiers, None);
             }
         }
@@ -3857,13 +3860,13 @@ mod tests {
             let spawn = &spawns[0];
             assert_eq!(spawn.location, caster.position);
             assert!(spawn.projectile.is_none());
-            assert_eq!(spawn.modifiers.life, None);
+            assert_eq!(spawn.modifiers.life, Some(2.0), "one second longer than the cast");
             assert_eq!(spawn.modifiers.beam_end, Some(caster.position));
             run_skill_effects(&mut cache, &find, Phase::Shot, 7, key, 2, 1, 8, 1.0, &[], &zone_of, &tables, &no_flies);
             let spawns = cache.take_world_spawns();
             assert_eq!(spawn_classes(&spawns), ["LineageEffect.visual_shot", "LineageEffect.visual_boom"]);
             assert_eq!(spawns[0].location, target.position);
-            assert!(spawns.iter().all(|spawn| spawn.projectile.is_none()));
+            assert!(spawns.iter().all(|spawn| spawn.projectile.is_none() && spawn.modifiers.life.is_none()));
         }
 
         #[test]
@@ -3881,6 +3884,7 @@ mod tests {
             let spawns = cache.take_world_spawns();
             assert_eq!(spawn_classes(&spawns), ["LineageEffect.potion"]);
             assert_eq!(spawns[0].cast, None, "no cast ends it");
+            assert_eq!(spawns[0].modifiers.life, None);
             assert_eq!(sound_names(&mut cache), ["SkillSound.cast"]);
         }
 
