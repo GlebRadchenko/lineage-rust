@@ -66,6 +66,21 @@ impl Attack {
         }
         self.fired += 1;
     }
+
+    /// Hands over the hits that have not landed yet. Once the packet is here the server lands them on its own timer,
+    /// whatever cuts the animation short.
+    fn release(&mut self, events: &mut Vec<AnimEvent>) {
+        let shots = self.shots.max(1);
+        if self.fired >= shots {
+            return;
+        }
+        let left = (0..self.hits.len()).filter(|&index| self.turn(index) >= self.fired).map(|index| self.hits[index]);
+        events.extend(left.map(|hit| match self.kind {
+            AttackKind::Melee => AnimEvent::AttackShot(hit),
+            AttackKind::Bow | AttackKind::Throw | AttackKind::Shot => AnimEvent::ArrowReleased(hit),
+        }));
+        self.fired = shots;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -419,6 +434,8 @@ impl AnimPlayer {
                 };
                 if keep {
                     self.action = Action::Attack(attack);
+                } else {
+                    attack.release(events);
                 }
             }
             Action::Magic(mut magic) => {
@@ -516,9 +533,8 @@ impl AnimPlayer {
             5 => {
                 let end = if self.channel.attack_end_eff_frame != 0.0 { self.channel.attack_end_eff_frame } else { self.channel.shot_time };
                 if self.channel.frame > end {
-                    events.extend(attack.hits.iter().map(|&hit| AnimEvent::ArrowReleased(hit)));
+                    attack.release(events);
                     attack.status = 6;
-                    attack.fired = attack.shots;
                 }
                 if !self.current_is_attack(view, set) {
                     attack.status = 6;
@@ -594,6 +610,14 @@ impl AnimPlayer {
         }
     }
 
+    /// A new strike or cast takes the place of the current action.
+    fn naction_replace(&mut self, view: &PawnView, set: &AnimSet, seqs: &dyn Sequences, events: &mut Vec<AnimEvent>) {
+        if let Action::Attack(attack) = &mut self.action {
+            attack.release(events);
+        }
+        self.naction_stop(view, set, seqs, events);
+    }
+
     fn on_attack_pre_shot(&mut self, events: &mut Vec<AnimEvent>) {
         if let Action::Magic(magic) = &self.action
             && magic.target != 0
@@ -656,7 +680,7 @@ impl AnimPlayer {
                 if view.dead {
                     return;
                 }
-                self.naction_stop(view, set, tables, events);
+                self.naction_replace(view, set, tables, events);
                 let kind = match (view.weapon_type, view.ride_type) {
                     (_, Some(2)) => AttackKind::Shot,
                     (5, _) => AttackKind::Bow,
@@ -774,14 +798,14 @@ impl AnimPlayer {
                     events.push(AnimEvent::TransientEffect { skill_id, level, target });
                     if !crate::magic::spawn_n_transient_effect(skill_id) {
                         events.push(AnimEvent::MoveStop);
-                        self.naction_stop(view, set, tables, events);
+                        self.naction_replace(view, set, tables, events);
                     }
                     return;
                 }
                 if view.dead {
                     return;
                 }
-                self.naction_stop(view, set, tables, events);
+                self.naction_replace(view, set, tables, events);
                 let npc_seq = view.npc.then(|| tables.npc_skill_anim(self.npc_class_id, skill_id)).flatten();
                 let Some(anim) = skill_anim(&skill.animation, set, view.weapon_type, npc_seq.as_deref()) else {
                     events.push(AnimEvent::CastStart { skill_id, level, target, shot_time: 0.0 });
@@ -1091,6 +1115,45 @@ mod tests {
         assert_eq!(landed(&[hit(7, 1), hit(7, 2), hit(7, 3)], 2), [vec![1], vec![2, 3]]);
         assert_eq!(landed(&[hit(7, 1)], 2), [[1], [1]]);
         assert_eq!(landed(&[hit(7, 1), hit(8, 2), hit(7, 3)], 2), [[1, 2], [2, 3]]);
+    }
+
+    #[test]
+    fn a_swing_that_is_cut_short_still_lands_its_hits() {
+        let set = fighter();
+        let mut view = PawnView::standing(1);
+        view.auto_attacking = true;
+        let hit = |damage| Hit { target: 9, damage, ..Hit::default() };
+        let play = |player: &mut AnimPlayer, view: &PawnView, moving: bool, ticks: usize| -> Vec<AnimEvent> {
+            (0..ticks).flat_map(|_| player.tick(0.05, view, &set, &Mock, moving, 0.0)).collect()
+        };
+
+        let mut player = spawned(&view, &set);
+        player.push(Trigger::Attack(vec![hit(1)]));
+        player.push(Trigger::Attack(vec![hit(2)]));
+        assert_eq!(play(&mut player, &view, false, 40), [AnimEvent::AttackShot(hit(1)), AnimEvent::AttackShot(hit(2))]);
+        assert_eq!(play(&mut player, &view, false, 40), []);
+
+        player.push(Trigger::Attack(vec![hit(3)]));
+        assert_eq!(play(&mut player, &view, false, 1), []);
+        assert_eq!(play(&mut player, &view, true, 5), [AnimEvent::AttackShot(hit(3))]);
+
+        view.weapon_type = 5;
+        let mut archer = spawned(&view, &set);
+        archer.push(Trigger::Attack(vec![hit(4)]));
+        assert_eq!(play(&mut archer, &view, false, 1), []);
+        archer.push(Trigger::MagicSkillUse { skill_id: 1, level: 1, hit_time: 1000, target: 9 });
+        assert_eq!(play(&mut archer, &view, false, 1)[0], AnimEvent::ArrowReleased(hit(4)));
+        assert!(!play(&mut archer, &view, false, 60).contains(&AnimEvent::ArrowReleased(hit(4))));
+    }
+
+    #[test]
+    fn a_dual_swing_cut_after_its_first_notify_lands_only_the_second_hit() {
+        let hits = [1, 2].map(|damage| Hit { target: 5, damage, ..Hit::default() });
+        let mut attack = Attack { kind: AttackKind::Melee, status: 3, hits: hits.to_vec(), shots: 2, fired: 1 };
+        let mut events = Vec::new();
+        attack.release(&mut events);
+        attack.release(&mut events);
+        assert_eq!(events, [AnimEvent::AttackShot(hits[1])]);
     }
 
     #[test]
