@@ -1403,16 +1403,7 @@ impl World {
                     self.teleport_arrival(t.target_id);
                 }
             }
-            WorldEvent::DeleteObject(d) => {
-                self.server_objects.delete_object(d.object_id);
-                self.entities.remove(&d.object_id);
-                self.appendix.forget(d.object_id);
-                self.stores.sell_messages.remove(&d.object_id);
-                self.stores.buy_messages.remove(&d.object_id);
-                if self.target == Some(d.object_id) {
-                    self.target = None;
-                }
-            }
+            WorldEvent::DeleteObject(d) => self.forget_object(d.object_id),
             WorldEvent::StatusUpdate(s) => {
                 if self.is_me(s.object_id) {
                     for (id, value) in &s.attributes {
@@ -1624,10 +1615,7 @@ impl World {
                 self.see(Entity::from_drop_item(d,source_position));
             }
             WorldEvent::GetItem(g) => {
-                self.entities.remove(&g.object_id);
-                if self.target == Some(g.object_id) {
-                    self.target = None;
-                }
+                self.forget_object(g.object_id);
                 self.update(g.player_id, |e| {
                     e.dest = None;
                     e.anim.push(Trigger::PicItem);
@@ -2617,6 +2605,37 @@ impl World {
             if done {
                 self.rising.remove(&id);
             }
+        }
+    }
+
+    /// Drops all that is kept about an object the server took away: its id can come back as another object.
+    fn forget_object(&mut self, object_id: i32) {
+        self.server_objects.delete_object(object_id);
+        self.entities.remove(&object_id);
+        self.appendix.forget(object_id);
+        self.stores.sell_messages.remove(&object_id);
+        self.stores.buy_messages.remove(&object_id);
+        self.recipes.shop_messages.remove(&object_id);
+        self.store_matches.remove(&object_id);
+        self.rising.remove(&object_id);
+        self.combat.auto_attacking.remove(&object_id);
+        self.doors.remove(&object_id);
+        self.static_objects.remove(&object_id);
+        self.vehicles.remove(&object_id);
+        for entity in self.me.iter_mut().chain(self.entities.values_mut()) {
+            if entity.vehicle == Some(object_id) {
+                entity.vehicle = None;
+            }
+        }
+        if self.target == Some(object_id) {
+            self.target = None;
+            self.target_color = None;
+        }
+        if self.pending_click_target == Some(object_id) {
+            self.pending_click_target = None;
+        }
+        if self.combat.auto_attack_target == Some(object_id) {
+            self.combat.auto_attack_target = None;
         }
     }
 
@@ -5139,6 +5158,52 @@ mod frente_p_tests {
         world.apply_world(&WorldEvent::PartySmallWindowDeleteAll(PartySmallWindowDeleteAll));
         assert!(!world.party.in_party());
         assert_eq!(world.party, Party::default());
+    }
+
+    #[test]
+    fn a_removed_object_leaves_nothing_for_the_next_one_with_its_id() {
+        let filled = || {
+            let mut world = world_with(&[1, 7]);
+            world.apply_world(&WorldEvent::RecipeShopMsg(RecipeShopMsg { object_id: 7, message: "crafts".into() }));
+            world.store_matches.insert(7, 3);
+            world.rising.insert(7, crate::enter_event::Rise { start: 0.0, target: 10.0 });
+            world.apply_world(&WorldEvent::AutoAttackStart(AutoAttackStart { target_id: 7 }));
+            world.apply_world(&WorldEvent::DoorInfo(DoorInfo { object_id: 7, door_id: 24190001 }));
+            world.apply_world(&WorldEvent::StaticObject(StaticObject { static_object_id: 24, object_id: 7 }));
+            world.apply_world(&WorldEvent::VehicleInfo(VehicleInfo { object_id: 7, x: 0, y: 0, z: 0, heading: 0 }));
+            world.apply_world(&WorldEvent::GetOnVehicle(VehicleBoarding { object_id: 1, vehicle_id: 7, x: 0, y: 0, z: 0 }));
+            world.apply_world(&WorldEvent::MyTargetSelected(MyTargetSelected { object_id: 7, color: -2 }));
+            world.apply_world(&WorldEvent::AutoAttackStart(AutoAttackStart { target_id: ME }));
+            world.pending_click_target = Some(7);
+            world
+        };
+        let left = |world: &World| {
+            let kept = [
+                ("entity", world.entities.contains_key(&7)),
+                ("workshop message", world.recipes.shop_messages.contains_key(&7)),
+                ("store match", world.store_matches.contains_key(&7)),
+                ("rise", world.rising.contains_key(&7)),
+                ("auto attack", world.combat.auto_attacking.contains_key(&7)),
+                ("door", world.doors.contains_key(&7)),
+                ("static object", world.static_objects.contains_key(&7)),
+                ("vehicle", world.vehicles.contains_key(&7)),
+                ("passenger", world.entities[&1].vehicle.is_some()),
+                ("target", world.target.is_some()),
+                ("target colour", world.target_color.is_some()),
+                ("clicked target", world.pending_click_target.is_some()),
+                ("target under attack", world.combat.auto_attack_target.is_some()),
+            ];
+            kept.into_iter().filter(|(_, kept)| *kept).map(|(name, _)| name).collect::<Vec<_>>()
+        };
+        assert_eq!(left(&filled()).len(), 13);
+        for gone in [
+            WorldEvent::DeleteObject(DeleteObject { object_id: 7 }),
+            WorldEvent::GetItem(GetItem { player_id: 1, object_id: 7, x: 0, y: 0, z: 0 }),
+        ] {
+            let mut world = filled();
+            world.apply_world(&gone);
+            assert_eq!(left(&world), Vec::<&str>::new(), "{gone:?}");
+        }
     }
 
     #[test]
