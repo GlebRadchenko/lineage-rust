@@ -231,6 +231,7 @@ fn giran_deco_instances_follow_the_density_maps() {
 #[test]
 #[ignore]
 fn giran_seams_take_the_first_column_and_row_of_the_loaded_neighbours() {
+    use killer_assets::scene::{Neighbours, seam_draws, terrain_draws};
     use killer_assets::scene::terrain::{seamed_colors, seamed_grid, TerrainSeam};
     let Some(mut client) = test_client() else { return };
     let own = client.load_level("22_22").unwrap();
@@ -271,4 +272,12 @@ fn giran_seams_take_the_first_column_and_row_of_the_loaded_neighbours() {
         .filter(|v| (v.position[0] - right_grid.position(0, 0)[0]).abs() < 0.5)
         .count();
     assert!(seam_vertices >= 257, "{seam_vertices}");
+    let zones = killer_assets::scene::zone_lighting(&own.level);
+    let neighbours = Neighbours { right: Some(&right.level), top: Some(&top.level), corner: Some(&corner.level) };
+    let alone = terrain_draws(&mut client, &own.level, &zones, Neighbours::default());
+    let mut inner = terrain_draws(&mut client, &own.level, &zones, neighbours);
+    let stitched = seam_draws(inner.clone());
+    assert!(stitched.len() * 4 < inner.len(), "{} of {}", stitched.len(), inner.len());
+    inner.retain(|draw| !stitched.contains(draw));
+    assert!(inner.iter().all(|draw| alone.contains(draw)), "a sector away from the seam changed");
 }

@@ -1202,20 +1202,32 @@ impl Renderer {
         }
     }
 
-    /// Swaps the draws of one kind in a loaded tile, keeping its zones, lightmaps and decorations (the terrain after a neighbour stitches to it).
-    pub fn replace_draws(&mut self, name: &str, kind: DrawKind, draws: &[MeshDraw], textures: &mut dyn TextureSource) {
-        self.replace_draws_matching(name, |kind_value, fade| kind_value == kind && !fade, draws, textures);
+    /// Swaps the terrain sectors of `draws` in a loaded tile (a neighbour stitched to them); a sector is known by its corner.
+    pub fn replace_terrain(&mut self, name: &str, draws: &[MeshDraw], textures: &mut dyn TextureSource) {
+        let corner = |sector: Option<SectorBounds>| sector.map(|sector| [sector.min[0], sector.min[1]]);
+        let corners: Vec<_> = draws.iter().map(|draw| corner(draw.sector)).collect();
+        let stitched = |kind, fade: bool, sector| {
+            kind == DrawKind::Terrain && !fade && corners.contains(&corner(sector))
+        };
+        self.replace_draws_matching(name, stitched, draws, textures);
     }
 
     pub fn replace_decorations(&mut self, name: &str, draws: &[MeshDraw], textures: &mut dyn TextureSource) {
-        self.replace_draws_matching(name, |kind, fade| kind == DrawKind::Terrain && fade, draws, textures);
+        self.replace_draws_matching(name, |kind, fade, _| kind == DrawKind::Terrain && fade, draws, textures);
     }
 
-    fn replace_draws_matching(&mut self, name: &str, matches: impl Fn(DrawKind, bool) -> bool, draws: &[MeshDraw], textures: &mut dyn TextureSource) {
+    fn replace_draws_matching(
+        &mut self,
+        name: &str,
+        matches: impl Fn(DrawKind, bool, Option<SectorBounds>) -> bool,
+        draws: &[MeshDraw],
+        textures: &mut dyn TextureSource,
+    ) {
         let Some(index) = self.tiles.iter().position(|tile| tile.name == name) else { return };
         let mut kept = Vec::with_capacity(self.draws.len());
         for draw in self.draws.drain(..) {
-            if draw.tile == index && matches(draw.material.context.kind, draw.material.context.fade.is_some()) {
+            let DrawContext { kind, fade, .. } = draw.material.context;
+            if draw.tile == index && matches(kind, fade.is_some(), draw.sector) {
                 for pass in draw.material.passes {
                     release_slot(&mut self.materials, &mut self.textures, pass.slot);
                 }
@@ -1225,7 +1237,7 @@ impl Renderer {
         }
         self.draws = kept;
         self.reserve_materials(draws.iter().map(|draw| draw.material.passes.len() as u32).sum());
-        for draw in draws.iter().filter(|draw| matches(draw.kind, draw.fade.is_some())) {
+        for draw in draws.iter().filter(|draw| matches(draw.kind, draw.fade.is_some(), draw.sector)) {
             if let Some(gpu) = self.gpu_draw(draw, textures, index) {
                 self.draws.push(gpu);
             }
@@ -2658,7 +2670,7 @@ mod shared_material_tests {
         assert_eq!(renderer.draws[0].material.passes[0].bind_group, renderer.draws[2].material.passes[0].bind_group);
         assert!(distinct.iter().all(|slot| renderer.materials.free.contains(slot)));
 
-        renderer.replace_draws("21_18", DrawKind::StaticMesh, &[], &mut White);
+        renderer.remove_tile("21_18");
         assert_eq!(used(renderer), 0);
         assert_eq!(renderer.materials.free.len(), renderer.materials.users.len());
     }

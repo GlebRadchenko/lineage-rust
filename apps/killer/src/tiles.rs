@@ -4,7 +4,7 @@ use glam::Vec3;
 use killer_assets::client::Client;
 use killer_assets::options::ClientOptions;
 use killer_assets::scene::actor_lighting::LightMap;
-use killer_assets::scene::{MeshDraw, Neighbours, Scene, build_scene_with, terrain_draws, zone_lighting};
+use killer_assets::scene::{MeshDraw, Neighbours, Scene, build_scene_with, seam_draws, terrain_draws, zone_lighting};
 use killer_assets::textures::{BankSource, TextureBank};
 use killer_assets::tiles::{LoadRequest, TileId, TileWindow};
 use std::collections::HashMap;
@@ -313,9 +313,10 @@ pub fn reseam(root: &Path, name: &str, level: Arc<Level>, seam: [Option<Arc<Leve
     let mut client = Client::open(root).map_err(|e| e.to_string())?;
     let zones = zone_lighting(&level);
     let draws = terrain_draws(&mut client, &level, &zones, neighbours_of(&seam));
+    let ground = TerrainFloor::build(&draws);
+    let draws = seam_draws(draws);
     let mut bank = TextureBank::new();
     decode_textures(&mut client, &mut bank, &draws);
-    let ground = TerrainFloor::build(&draws);
     Ok(Reseamed { name: name.to_owned(), draws, bank, ground })
 }
 

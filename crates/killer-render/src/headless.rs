@@ -276,6 +276,30 @@ mod tests {
     }
 
     #[test]
+    fn only_the_sectors_of_the_new_terrain_draws_are_replaced() {
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let sector = |x: f32, raised: f32| {
+            let mut draw = draw_of(quad_vertices([1.0; 4], [0.0, 0.0]), DrawKind::Terrain, false, "", 0);
+            for vertex in &mut draw.vertices {
+                vertex.position[0] += x;
+                vertex.position[2] += raised;
+            }
+            let (min, max) = ([x - 100.0, 0.0, raised - 100.0], [x + 100.0, 0.0, raised + 100.0]);
+            MeshDraw { sector: Some(SectorBounds { location: [x, 0.0, 0.0], min, max }), ..draw }
+        };
+        let mut frame = |raised: f32, stitched: &[MeshDraw]| {
+            let draws = vec![sector(-100.0, 0.0), sector(100.0, raised)];
+            let scene = Scene { zones: vec![unlit_zone()], draws, terrain_range: 1000.0, ..Default::default() };
+            gpu.upload(&scene, &mut White);
+            gpu.renderer.replace_terrain("", stitched, &mut White);
+            gpu.render(&camera(), &noon()).unwrap()
+        };
+        let stitched = frame(0.0, &[sector(100.0, 50.0)]);
+        assert!(stitched == frame(50.0, &[]));
+        assert!(stitched != frame(0.0, &[]));
+    }
+
+    #[test]
     fn the_decorations_stay_when_the_terrain_is_replaced() {
         let Ok(mut gpu) = Headless::new(64, 64) else { return };
         let ground = draw_of(quad_vertices([1.0, 0.0, 0.0, 1.0], [0.0, 0.0]), DrawKind::Terrain, false, "", 0);
@@ -286,7 +310,7 @@ mod tests {
         gpu.upload(&Scene { zones: vec![unlit_zone()], draws: vec![ground.clone(), grass], ..Default::default() }, &mut White);
         let render = |gpu: &mut Headless| center_pixel(&gpu.render(&camera(), &noon()).unwrap()).to_vec();
         let with_grass = render(&mut gpu);
-        gpu.renderer.replace_draws("", DrawKind::Terrain, &[ground], &mut White);
+        gpu.renderer.replace_terrain("", &[ground], &mut White);
         assert_eq!(render(&mut gpu), with_grass);
         gpu.renderer.replace_decorations("", &[], &mut White);
         assert_ne!(render(&mut gpu), with_grass);

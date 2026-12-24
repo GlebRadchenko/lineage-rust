@@ -465,6 +465,14 @@ pub fn terrain_draws(client: &mut Client, level: &Level, zones: &[ZoneLighting],
     draws
 }
 
+/// The part of `terrain_draws` that depends on the neighbours: the sectors in the last column and in the last row.
+pub fn seam_draws(mut draws: Vec<MeshDraw>) -> Vec<MeshDraw> {
+    let sectors = draws.iter().filter_map(|draw| draw.sector);
+    let [x, y] = sectors.fold([f32::MIN; 2], |[x, y], sector| [x.max(sector.max[0]), y.max(sector.max[1])]);
+    draws.retain(|draw| draw.sector.is_some_and(|sector| sector.max[0] == x || sector.max[1] == y));
+    draws
+}
+
 pub(crate) fn flat_normals(vertices: &mut [Vertex], indices: &[u32]) {
     for tri in indices.as_chunks::<3>().0 {
         let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
