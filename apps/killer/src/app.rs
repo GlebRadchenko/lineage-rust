@@ -23,7 +23,7 @@ use killer_assets::client::{Client, DatTables};
 use killer_assets::scene::actor_lighting::{LightMap, Query, Sample};
 use killer_assets::options::ClientOptions;
 use killer_assets::options::range_units;
-use killer_assets::scene::{DrawKind, Neighbours, Scene, build_scene_with, sky, terrain, terrain_zone};
+use killer_assets::scene::{Neighbours, Scene, build_scene_with, sky, terrain, terrain_zone};
 use killer_assets::textures::{BankSource, TextureBank, write_png};
 use killer_assets::timeenv::TimeEnv;
 use killer_assets::weather::Weather;
