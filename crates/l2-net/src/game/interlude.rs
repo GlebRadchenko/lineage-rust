@@ -12,6 +12,8 @@ use crate::wire::{Reader, Result, WireError, Writer};
 
 pub const PROTOCOL_VERSION: i32 = 746;
 pub const KEY_PACKET_LEN: usize = 23;
+/// `VehicleStarted`, 0xba in C4.
+pub const OP_VEHICLE_START: u8 = 0xc0;
 
 const USER_AUGMENTATION_BLOCK: usize = 68;
 const CHAR_AUGMENTATION_BLOCK: usize = 48;

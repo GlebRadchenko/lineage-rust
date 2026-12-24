@@ -353,6 +353,7 @@ impl Session {
                 }
                 Err(why) => malformed(why),
             },
+            il::OP_VEHICLE_START if in_world => world(read_vehicle_start(body).map(WorldEvent::VehicleStart)),
             OP_OBSERVER_START if in_world => world(il::read_observer_start(body).map(WorldEvent::ObserverStart)),
             l2_net::game::packets::OP_GM_VIEW_SKILL_INFO if in_world => world(il::read_gm_view_skill_info(body).map(WorldEvent::GmViewSkillInfo)),
             l2_net::game::packets::OP_GM_VIEW_CHARACTER_INFO if in_world => {
@@ -1177,6 +1178,14 @@ mod tests {
         assert_eq!(args(Chronicle::Interlude), long_number);
         assert_ne!(args(Chronicle::C4), long_number);
         assert!(Session::replaying(Chronicle::HighFive).is_high_five());
+
+        let started = |chronicle, opcode| match Session::replaying(chronicle).on_body(&ds(opcode, &[500, 1])).0 {
+            Some(SessionEvent::World(WorldEvent::VehicleStart(started))) => Some((started.object_id, started.state)),
+            _ => None,
+        };
+        assert_eq!(started(Chronicle::Interlude, 0xc0), Some((500, 1)));
+        assert_eq!(started(Chronicle::C4, 0xba), Some((500, 1)));
+        assert_eq!(started(Chronicle::C4, 0xc0), None);
     }
 
     #[test]

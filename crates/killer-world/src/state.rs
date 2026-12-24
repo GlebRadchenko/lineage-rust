@@ -1,4 +1,4 @@
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use std::collections::{HashMap, VecDeque};
 use killer_platform::time::Instant;
 
@@ -261,25 +261,30 @@ pub struct StaticTarget {
     pub hp: Option<(i32, i32)>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// `fMaxHeight` and `fTotalWaveTime` of `LineageVehicle.PassengerShip`.
+const WAVE_HEIGHT: f32 = 4.0;
+const WAVE_SECONDS: f32 = 6.0;
+const ROTATION_UNIT: f32 = std::f32::consts::TAU / 65536.0;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Vehicle {
     pub position: Vec3,
-    pub heading: i32,
+    /// The way of the bow, in rotation units. A fraction of a unit counts at a high frame rate.
+    pub heading: f32,
     pub dest: Option<Vec3>,
     pub move_speed: i32,
     pub rotation_speed: i32,
     pub state: i32,
+    /// Seconds into the wave that rocks a vehicle without a destination.
+    pub wave: f32,
 }
 
 impl Vehicle {
     pub fn from_info(info: &VehicleInfo) -> Vehicle {
         Vehicle {
             position: Vec3::new(info.x as f32, info.y as f32, info.z as f32),
-            heading: info.heading,
-            dest: None,
-            move_speed: 0,
-            rotation_speed: 0,
-            state: 0,
+            heading: info.heading as f32,
+            ..Default::default()
         }
     }
 
@@ -289,21 +294,32 @@ impl Vehicle {
         self.dest = Some(Vec3::new(departure.to_x as f32, departure.to_y as f32, departure.to_z as f32));
     }
 
-    /// Sails to the destination of the last departure. The server sends no position on the way.
+    /// The rotation of the actor, in radians: the bow of the mesh is at local -Y.
+    pub fn yaw(&self) -> f32 {
+        (self.heading + 16384.0) * ROTATION_UNIT
+    }
+
+    /// `PassengerShip.Tick`: it sails where the bow points while it turns to the destination of the last departure, and
+    /// rocks on the waves without one. The server sends no position on the way.
     pub fn tick(&mut self, dt: f32) {
-        let Some(dest) = self.dest else { return };
+        let Some(dest) = self.dest else {
+            let height = |time: f32| WAVE_HEIGHT * (time / WAVE_SECONDS * std::f32::consts::TAU).sin();
+            let wave = (self.wave + dt) % WAVE_SECONDS;
+            self.position.z += height(wave) - height(self.wave);
+            self.wave = wave;
+            return;
+        };
         let way = dest - self.position;
-        if way.x != 0.0 || way.y != 0.0 {
-            let desired = crate::movement::heading_of(way);
-            self.heading = killer_assets::pawn_rotation::turn_yaw(self.heading, desired, self.rotation_speed, dt);
-        }
-        let (remaining, advance) = (way.length(), self.move_speed as f32 * dt);
-        if advance >= remaining {
-            self.position = dest;
+        let advance = self.move_speed as f32 * dt;
+        if way.length() < advance {
+            self.position = dest.with_z(self.position.z);
             self.dest = None;
-        } else {
-            self.position += way * (advance / remaining);
+            return;
         }
+        let most = self.rotation_speed as f32 * dt;
+        let turn = (crate::movement::heading_of(way) as f32 - self.heading + 32768.0).rem_euclid(65536.0) - 32768.0;
+        self.heading += turn.clamp(-most, most);
+        self.position += (Vec2::from_angle(self.heading * ROTATION_UNIT) * advance).extend(0.0);
     }
 }
 

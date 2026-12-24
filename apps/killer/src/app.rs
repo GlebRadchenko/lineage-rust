@@ -6770,7 +6770,7 @@ mod tests {
             NetCommand::CannotMoveAnymore { position: [10, -21, 30], heading: 1234 },
             NetCommand::Validate { position: [10, -21, 30], heading: 1234 },
         ]);
-        world.vehicles.insert(50, killer_world::state::Vehicle { position: Vec3::new(1000.0, 0.0, 0.0), heading: 16384, dest: None, move_speed: 0, rotation_speed: 0, state: 0 });
+        world.vehicles.insert(50, killer_world::state::Vehicle { position: Vec3::new(1000.0, 0.0, 0.0), ..Default::default() });
         world.me.as_mut().unwrap().vehicle = Some(killer_world::state::Passenger { vehicle_id: 50, position: Vec3::ZERO, dest: None });
         let ship = Vec3::new(1000.0, 100.0, 10.0);
         let calls = [
