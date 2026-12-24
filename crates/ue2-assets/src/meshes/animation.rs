@@ -204,13 +204,15 @@ fn offset(reader: &mut Reader<'_>) -> Result<usize, Error> {
 }
 
 fn motion(reader: &mut Reader<'_>, bones: usize) -> Result<Vec<Track>, Error> {
-    reader.bytes(12 + 4 + 4 + 4)?; // root speed, track time, start bone and flags
+    reader.bytes(12 + 4)?; // root speed and track time
+    let start = offset(reader)?;
+    reader.u32()?; // flags
     let mut bone_indices = array(reader, |reader| usize::try_from(reader.i32()?).map_err(|_| Error::BadMesh))?;
     let keys = array(reader, analog_track)?;
     analog_track(reader)?; // root track
-    // Without bone indices, tracks follow the bones in order.
+    // Without bone indices, tracks follow the bones in order from the start bone.
     if bone_indices.is_empty() {
-        bone_indices = (0..keys.len()).collect();
+        bone_indices = (start..start.saturating_add(keys.len())).collect();
     }
     if bone_indices.len() != keys.len() || bone_indices.iter().any(|&bone| bone >= bones) {
         return Err(Error::BadMesh);
@@ -278,4 +280,21 @@ fn sequence(package: &Package, reader: &mut Reader<'_>, licensee: u16) -> Result
 
 fn pairs(reader: &mut Reader<'_>) -> Result<(), Error> {
     super::skip_array(reader, 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracks_without_bone_indices_follow_from_the_start_bone() {
+        let mut bytes = vec![0; 16];
+        bytes.extend(2i32.to_le_bytes());
+        bytes.extend([0; 5]); // flags and no bone indices
+        bytes.push(2);
+        bytes.extend([0; 3 * 7]); // two tracks and the root track, all without keys
+        let tracks = motion(&mut Reader::at(&bytes, 0), 4).unwrap();
+        assert_eq!(tracks.iter().map(|track| track.bone).collect::<Vec<_>>(), [2, 3]);
+        assert!(motion(&mut Reader::at(&bytes, 0), 3).is_err());
+    }
 }
