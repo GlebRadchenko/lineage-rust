@@ -37,6 +37,7 @@ pub enum Command {
     ConnectSaved { label: String },
     ForgetSaved { label: String },
     RetryData,
+    SetLanguage { english: bool },
     ChooseServer { id: u8 },
     ChooseCharacter { slot: usize },
     UseItem { id: i32 },
@@ -165,6 +166,7 @@ pub struct Controller {
     script_dir: Option<PathBuf>,
     config_dir: Option<PathBuf>,
     packet_ui: PacketUi,
+    english: bool,
 }
 
 impl Controller {
@@ -188,6 +190,7 @@ impl Controller {
             script_dir: crate::secrets::config_dir(|name| std::env::var(name).ok()).map(|dir| dir.join("scripts")),
             config_dir: crate::secrets::config_dir(|name| std::env::var(name).ok()),
             packet_ui: PacketUi::default(),
+            english: false,
         };
         controller.reload_saved();
         controller
@@ -211,6 +214,14 @@ impl Controller {
                 }
             }
             Command::CloseSession { id } => self.close(id),
+            Command::SetLanguage { english } => {
+                self.english = english;
+                for id in self.manager.ids() {
+                    if let Some(session) = self.manager.session_mut(id) {
+                        session.english = english;
+                    }
+                }
+            }
             Command::AddAccount { host, port, account, password, character, remember } => self.add(host, port, account, password, character, remember),
             Command::ConnectSaved { label } => self.connect_saved(&label),
             Command::ForgetSaved { label } => self.forget_saved(&label),
@@ -475,7 +486,7 @@ impl Controller {
         scripts::ScriptDto {
             tasks: scripts::tasks(session),
             kind: scripts::status_kind(&status),
-            status: status.text(false),
+            status: status.text(self.english),
             paused: session.script_paused(),
             message: self.script_message.clone(),
             variables: scripts::variables(&session.script_variables()),
@@ -608,7 +619,7 @@ impl Controller {
             Command::DeleteCharacter { slot } => UserCommand::DeleteCharacter(slot),
             Command::ChooseServer { id } => UserCommand::ChooseServer(id),
             Command::ChooseCharacter { slot } => UserCommand::ChooseCharacter(slot),
-            Command::SelectSession { .. } | Command::CloseSession { .. } | Command::AddAccount { .. } | Command::ConnectSaved { .. } | Command::ForgetSaved { .. } | Command::RetryData | Command::Talk { .. } | Command::RunMacro { .. } | Command::StopMacro | Command::UseShortcut { .. } | Command::RegisterShortcut { .. } | Command::DeleteShortcut { .. } | Command::ToggleAutoShot { .. } | Command::SaveMacro { .. } | Command::DeleteMacro { .. } | Command::Action { .. } => return None,
+            Command::SelectSession { .. } | Command::CloseSession { .. } | Command::AddAccount { .. } | Command::ConnectSaved { .. } | Command::ForgetSaved { .. } | Command::RetryData | Command::SetLanguage { .. } | Command::Talk { .. } | Command::RunMacro { .. } | Command::StopMacro | Command::UseShortcut { .. } | Command::RegisterShortcut { .. } | Command::DeleteShortcut { .. } | Command::ToggleAutoShot { .. } | Command::SaveMacro { .. } | Command::DeleteMacro { .. } | Command::Action { .. } => return None,
         })
     }
 
@@ -650,6 +661,7 @@ impl Controller {
         let shown = if profile.character.is_empty() { profile.account.clone() } else { profile.character.clone() };
         let transport = (self.connector)(&profile, password);
         let mut session = BotSession::new(profile, transport, Arc::new(SystemClock::default()));
+        session.english = self.english;
         if self.names_ready {
             session.set_names(self.names_for_session());
         }
@@ -823,7 +835,7 @@ impl Controller {
                 online: self.accounts.iter().any(|account| account.saved.as_deref() == Some(entry.label.as_str())),
             })
             .collect();
-        let data_status = self.loader.as_ref().and_then(|loader| loader.lock().ok().map(|loader| loader.status(false))).unwrap_or_default();
+        let data_status = self.loader.as_ref().and_then(|loader| loader.lock().ok().map(|loader| loader.status(self.english))).unwrap_or_default();
         Frame { screen, sessions, selected: self.selected, status: self.status.clone(), servers, characters, saved, data_status, data_ready: self.names_ready, world }
     }
 
@@ -1141,6 +1153,16 @@ mod tests {
         controller.apply(Command::RunScript { text: "if hp < 3\nsit\n".into() });
         let script = controller.frame().world.unwrap().script;
         assert!(!script.message.is_empty() && script.kind == "none");
+    }
+
+    #[test]
+    fn the_language_of_the_page_reaches_open_and_later_sessions() {
+        let mut controller = in_world_controller();
+        assert_ne!(controller.frame().world.unwrap().script.status, "No script");
+        controller.apply(Command::SetLanguage { english: true });
+        assert_eq!(controller.frame().world.unwrap().script.status, "No script");
+        add(&mut controller, "later");
+        assert!(controller.manager.ids().into_iter().all(|id| controller.manager.session(id).unwrap().english));
     }
 
     #[test]

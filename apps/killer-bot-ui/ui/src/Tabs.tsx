@@ -97,7 +97,7 @@ export function Skills({ world, send }: { world: World; send: Send }) {
     <div className="side-body">
       <Switch labels={[t("Ativas"), t("Passivas")]} value={passive} onChange={setPassive} />
       <div className="table">
-        {list.length === 0 && <div className="empty">Nada por aqui</div>}
+        {list.length === 0 && <div className="empty">{t("Nada por aqui")}</div>}
         {list.map((skill) => (
           <div key={skill.id} className="row item" style={{ gridTemplateColumns: "1fr auto", opacity: skill.ready ? 1 : 0.5 }} draggable={!skill.passive} onDragStart={(event) => startDrag(event, { kind: "skill", id: skill.id })} onDoubleClick={() => !skill.passive && send({ type: "useSkill", id: skill.id })}>
             <span className="cell">

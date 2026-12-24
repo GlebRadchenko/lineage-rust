@@ -30,6 +30,7 @@ export function App() {
     store("unkbot.theme", theme);
     store("unkbot.lang", lang);
   }, [theme, lang]);
+  useEffect(() => bridge.send({ type: "setLanguage", english: lang === "en" }), [lang]);
   return (
     <LangContext.Provider value={lang}>
       <Shell lang={lang} theme={theme} setLang={setLang} setTheme={setTheme} />
