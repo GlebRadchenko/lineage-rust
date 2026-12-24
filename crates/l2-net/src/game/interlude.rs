@@ -497,6 +497,22 @@ pub fn read_ex_party_room_member(body: &[u8]) -> Result<c4::PartyRoomMember> {
     whole(5).or_else(|| whole(4)).map(|(room, _)| room).ok_or(WireError::Short)
 }
 
+/// The seller and the adena come before the kind of the recipe book, which C4 has first.
+pub fn read_recipe_shop_manage_list(body: &[u8]) -> Result<c4::RecipeShopManageList> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    let _seller = r.read_d()?;
+    let _adena = r.read_d()?;
+    let common = r.read_d()? != 0;
+    let declared = r.read_d()?;
+    let recipes = (0..counted(&r, declared, 8)?).map(|_| Ok((r.read_d()?, r.read_d()?))).collect::<Result<_>>()?;
+    let declared = r.read_d()?;
+    let items = (0..counted(&r, declared, 12)?)
+        .map(|_| Ok(c4::ManufactureItem { recipe_id: r.read_d()?, unknown: r.read_d()?, cost: r.read_d()? }))
+        .collect::<Result<_>>()?;
+    Ok(c4::RecipeShopManageList { common, mp: 0, max_mp: 0, recipes, items })
+}
+
 /// C4 has neither the loot type nor the object id of each party leader.
 pub fn read_ex_multi_party_command_channel_info(body: &[u8]) -> Result<c4::MultiPartyChannelInfo> {
     let mut r = Reader::new(body);
@@ -867,6 +883,22 @@ pub fn read_short_cut_register(body: &[u8]) -> Result<Shortcut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recipe_shop_names_the_seller_and_the_adena_before_the_kind() {
+        let body = |common| {
+            let mut w = Writer::new();
+            w.write_c(c4::OP_RECIPE_SHOP_MANAGE_LIST);
+            [268_480_001, 5000, common, 1, 31, 1, 1, 31, 0, 700].into_iter().for_each(|value| w.write_d(value));
+            w.into_bytes()
+        };
+        let list = read_recipe_shop_manage_list(&body(0)).unwrap();
+        assert!(!list.common, "a dwarven recipe book");
+        assert_eq!(list.recipes, [(31, 1)]);
+        assert_eq!(list.items, [c4::ManufactureItem { recipe_id: 31, unknown: 0, cost: 700 }]);
+        assert!(read_recipe_shop_manage_list(&body(1)).unwrap().common);
+        assert!(read_recipe_shop_manage_list(&body(0)[..40]).is_err());
+    }
 
     #[test]
     fn char_selected_carries_the_game_time_before_its_last_count() {

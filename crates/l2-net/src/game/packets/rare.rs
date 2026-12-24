@@ -303,7 +303,8 @@ pub struct RecipeShopItemInfo {
     pub mp: i32,
     pub max_mp: i32,
     pub status: i32,
-    pub cost: i32,
+    /// Not sent by L2J Mobius: the price is the one of the shop's list.
+    pub cost: Option<i32>,
 }
 
 pub fn read_recipe_shop_item_info(body: &[u8]) -> Result<RecipeShopItemInfo> {
@@ -314,7 +315,7 @@ pub fn read_recipe_shop_item_info(body: &[u8]) -> Result<RecipeShopItemInfo> {
     let mp = r.read_d()?;
     let max_mp = r.read_d()?;
     let status = r.read_d()?;
-    let cost = r.read_d()?;
+    let cost = if r.remaining() == 0 { None } else { Some(r.read_d()?) };
     Ok(RecipeShopItemInfo { manufacturer_id, recipe_id, mp, max_mp, status, cost })
 }
 
@@ -570,11 +571,13 @@ pub fn read_ssq_status(body: &[u8]) -> Result<SsqStatus> {
         4 => {
             let winning_cabal = r.read_c()?;
             let count = r.read_c()? as usize;
+            // L2J Mobius writes the message in 16 bits.
+            let short = r.remaining() == count * 4;
             let mut seals = Vec::with_capacity(count);
             for _ in 0..count {
                 let id = r.read_c()?;
                 let owner = r.read_c()?;
-                let message = r.read_d()?;
+                let message = if short { i32::from(r.read_h()?) } else { r.read_d()? };
                 seals.push(SsqSealPrediction { id, owner, message });
             }
             SsqPage::Predictions { winning_cabal, seals }
@@ -1133,13 +1136,15 @@ mod tests {
         let item = read_recipe_shop_item_info(&ds(OP_RECIPE_SHOP_ITEM_INFO, &[7, 10, 100, 500, 1, 0])).unwrap();
         assert_eq!(
             item,
-            RecipeShopItemInfo { manufacturer_id: 7, recipe_id: 10, mp: 100, max_mp: 500, status: 1, cost: 0 }
+            RecipeShopItemInfo { manufacturer_id: 7, recipe_id: 10, mp: 100, max_mp: 500, status: 1, cost: Some(0) }
         );
         assert_eq!(
             read_recipe_shop_item_info(&ds(OP_RECIPE_SHOP_ITEM_INFO, &[7, 10, 100, 500, 1, 9])).unwrap().cost,
-            9
+            Some(9)
         );
-        assert!(read_recipe_shop_item_info(&ds(OP_RECIPE_SHOP_ITEM_INFO, &[7, 10, 100, 500, 1])).is_err());
+        let without_price = read_recipe_shop_item_info(&ds(OP_RECIPE_SHOP_ITEM_INFO, &[7, 10, 100, 500, 1]));
+        assert_eq!(without_price.unwrap().cost, None);
+        assert!(read_recipe_shop_item_info(&ds(OP_RECIPE_SHOP_ITEM_INFO, &[7, 10, 100, 500])).is_err());
         let mut w = Writer::new();
         w.write_c(OP_RECIPE_SHOP_MSG);
         w.write_d(7);
@@ -1269,14 +1274,16 @@ mod tests {
                 seals: vec![SsqSeal { id: 1, owner: 2, dawn_percent: 60, dusk_percent: 40 }]
             }
         );
-        let s = read_ssq_status(&[OP_SSQ_STATUS, 4, 2, 2, 1, 1, 2, 0x1c, 0x05, 0, 0]).unwrap();
-        assert_eq!(
-            s.body,
-            SsqPage::Predictions {
-                winning_cabal: 2,
-                seals: vec![SsqSealPrediction { id: 1, owner: 2, message: 0x051c }]
-            }
-        );
+        let long: &[u8] = &[OP_SSQ_STATUS, 4, 2, 2, 1, 1, 2, 0x1c, 0x05, 0, 0];
+        for body in [long, &long[..long.len() - 2]] {
+            assert_eq!(
+                read_ssq_status(body).unwrap().body,
+                SsqPage::Predictions {
+                    winning_cabal: 2,
+                    seals: vec![SsqSealPrediction { id: 1, owner: 2, message: 0x051c }]
+                }
+            );
+        }
         assert_eq!(read_ssq_status(&[OP_SSQ_STATUS, 9, 2]).unwrap().body, SsqPage::Unknown);
         assert!(read_ssq_status(&[OP_SSQ_STATUS, 3, 2, 10, 35, 1, 1]).is_err());
     }

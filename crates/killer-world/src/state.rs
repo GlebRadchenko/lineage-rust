@@ -771,6 +771,17 @@ pub struct Recipes {
     pub shop_messages: HashMap<i32, String>,
 }
 
+impl Recipes {
+    /// The price of the recipe in `info`, from the list of the shop when the packet has none.
+    pub fn price(&self, info: &RecipeShopItemInfo) -> i32 {
+        let listed = || {
+            let shop = self.shop_sell.as_ref().filter(|shop| shop.manufacturer_id == info.manufacturer_id)?;
+            Some(shop.items.iter().find(|item| item.recipe_id == info.recipe_id)?.cost)
+        };
+        info.cost.or_else(listed).unwrap_or(0)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rare {
     pub calculator: Option<i32>,

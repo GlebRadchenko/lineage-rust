@@ -7623,7 +7623,7 @@ pub(crate) mod tests {
             }
             if batch==0 { ui.keys.recipes.sell.paint(&mut captures,512,0,&ui.small,1.0); }
             for id in chunk {
-                let info=l2_net::game::RecipeShopItemInfo { manufacturer_id:77,recipe_id:*id,mp:100,max_mp:200,status:1,cost:4321 };
+                let info=l2_net::game::RecipeShopItemInfo { manufacturer_id:77,recipe_id:*id,mp:100,max_mp:200,status:1,cost:Some(4321) };
                 world.apply_world(&killer_world::WorldEvent::RecipeShopItemInfo(info));
                 ui.keys.recipes.world_event(&killer_world::WorldEvent::RecipeShopItemInfo(info));
                 ui.sync_windows(&world,Some(&tables),now);
