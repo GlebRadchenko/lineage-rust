@@ -6232,6 +6232,7 @@ pub(crate) mod tests {
         Entity {
             item_origin: None,
             abnormal_effect: 0,
+            cubics: Vec::new(),
             object_id: 1,
             kind: EntityKind::Player {
                 class_id: 0,

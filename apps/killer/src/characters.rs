@@ -3023,6 +3023,7 @@ pub fn demo_entity(object_id: i32, kind: EntityKind, position: Vec3, heading: i3
     Entity {
         item_origin: None,
         abnormal_effect: 0,
+        cubics: Vec::new(),
         object_id,
         kind,
         name: String::new(),
@@ -4869,6 +4870,7 @@ mod tests {
         Entity {
             item_origin: None,
             abnormal_effect: 0,
+            cubics: Vec::new(),
             object_id: 1,
             kind,
             name: String::new(),

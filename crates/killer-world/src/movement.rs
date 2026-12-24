@@ -204,6 +204,7 @@ mod tests {
         Entity {
             item_origin: None,
             abnormal_effect: 0,
+            cubics: Vec::new(),
             object_id: 1,
             kind: EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: false },
             name: String::new(),
