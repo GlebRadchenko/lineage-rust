@@ -524,7 +524,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "CurrentMP", info.mp);
             int(&mut param, "MaxMP", info.max_mp);
             int(&mut param, "MakingResult", info.status);
-            int(&mut param, "Adena", info.cost);
+            int(&mut param, "Adena", world.recipes.price(info));
             out.push((EVENT_RECIPE_SHOP_ITEM_INFO, param));
         }
         WorldEvent::OlympiadUserInfo(info) => {
@@ -1253,7 +1253,7 @@ mod tests {
                 mp: 1,
                 max_mp: 2,
                 status: 1,
-                cost: 3,
+                cost: Some(3),
             }),
             WorldEvent::OlympiadUserInfo(game::OlympiadUserInfo {
                 flag: 1,

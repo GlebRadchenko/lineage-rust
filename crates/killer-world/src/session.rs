@@ -374,6 +374,9 @@ impl Session {
             l2_net::game::packets::OP_SKILL_LIST if in_world => world(il::read_skill_list(body).map(WorldEvent::SkillList)),
             l2_net::game::packets::OP_SHORT_CUT_INIT if in_world => world(il::read_short_cut_init(body).map(WorldEvent::ShortCutInit)),
             l2_net::game::packets::OP_SHORT_CUT_REGISTER if in_world => world(il::read_short_cut_register(body).map(WorldEvent::ShortCutRegister)),
+            OP_RECIPE_SHOP_MANAGE_LIST if in_world => {
+                world(il::read_recipe_shop_manage_list(body).map(WorldEvent::RecipeShopManageList))
+            }
             OP_ACQUIRE_SKILL_INFO if in_world => world(il::read_acquire_skill_info(body).map(WorldEvent::AcquireSkillInfo)),
             l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(l2_net::game::EX_ENCHANT_SKILL_LIST) => {
                 world(il::read_ex_enchant_skill_list(body).map(WorldEvent::EnchantSkillList))

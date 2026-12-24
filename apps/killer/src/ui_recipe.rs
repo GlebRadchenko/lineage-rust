@@ -186,7 +186,7 @@ impl RecipeWindows {
             self.sell.clear();
             set_visible(desktop, WindowId::RECIPE_SELL, false);
             self.buy_manufacturer = info.manufacturer_id;
-            self.buy_cost = info.cost;
+            self.buy_cost = world.recipes.price(&info);
             fill_manufacture(
                 &mut self.buy,
                 l2_net::game::RecipeItemMakeInfo {
@@ -880,7 +880,7 @@ mod tests {
                 mp: 80,
                 max_mp: 200,
                 status,
-                cost: 444,
+                cost: Some(444),
             };
             world.apply_world(&WorldEvent::RecipeShopItemInfo(info));
             windows.world_event(&WorldEvent::RecipeShopItemInfo(info));

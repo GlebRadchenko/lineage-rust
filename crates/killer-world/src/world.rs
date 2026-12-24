@@ -6341,7 +6341,7 @@ mod siege_and_recipe_tests {
             mp: 1,
             max_mp: 2,
             adena: 3,
-            items: Vec::new(),
+            items: vec![l2_net::game::ManufactureItem { recipe_id: 10, unknown: 0, cost: 700 }],
         }));
         world.apply_world(&WorldEvent::RecipeShopItemInfo(RecipeShopItemInfo {
             manufacturer_id: 7,
@@ -6349,13 +6349,16 @@ mod siege_and_recipe_tests {
             mp: 1,
             max_mp: 2,
             status: 1,
-            cost: 0,
+            cost: None,
         }));
         world.apply_world(&WorldEvent::RecipeShopMsg(RecipeShopMsg { object_id: 7, message: "crafting".into() }));
         assert_eq!(world.recipes.book.as_ref().unwrap().recipes, vec![(10, 1)]);
         assert_eq!(world.recipes.make_info.unwrap().recipe_id, 10);
         assert!(world.recipes.shop_manage.is_some() && world.recipes.shop_sell.is_some());
-        assert_eq!(world.recipes.shop_item.unwrap().manufacturer_id, 7);
+        let info = world.recipes.shop_item.unwrap();
+        assert_eq!((info.manufacturer_id, world.recipes.price(&info)), (7, 700));
+        assert_eq!(world.recipes.price(&RecipeShopItemInfo { cost: Some(9), ..info }), 9);
+        assert_eq!(world.recipes.price(&RecipeShopItemInfo { manufacturer_id: 8, ..info }), 0);
         assert_eq!(world.recipes.shop_messages[&7], "crafting");
         world.apply_world(&WorldEvent::ShowCalculator(ShowCalculator { calculator_id: 4393 }));
         world.apply_world(&WorldEvent::MonRaceInfo(MonRaceInfo { state: 0, second: 0, monsters: Vec::new() }));
