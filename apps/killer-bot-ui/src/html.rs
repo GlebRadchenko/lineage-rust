@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn known_actions_get_the_object_id_and_unknown_ones_are_dropped() {
-        let document = killer_ui::html::parse("<html><body><a action=\"bypass -h npc_%objectId%_Chat 1\">Ir</a><a action=\"nada\">x</a><button value=\"Fechar\" action=\"link a.htm\" width=60 height=15></body></html>");
+        let document = killer_ui::html::parse("<html><body><a action=\"bypass -h npc_%objectId%_Chat 1\">Go</a><a action=\"nothing\">x</a><button value=\"Close\" action=\"link a.htm\" width=60 height=15></body></html>");
         let nodes = convert(&document.body, 77);
         let actions: Vec<Option<String>> = nodes
             .iter()
@@ -88,7 +88,7 @@ mod tests {
         assert_eq!(user_command("bypass -h npc_1_Chat 1"), Some(UserCommand::Bypass("npc_1_Chat 1".to_owned())));
         assert_eq!(user_command("link teleport.htm"), Some(UserCommand::LinkHtml("teleport.htm".to_owned())));
         assert!(matches!(user_command("\u{1}cmd:/loc"), Some(UserCommand::Say { .. })));
-        assert_eq!(user_command("nada"), None);
+        assert_eq!(user_command("nothing"), None);
     }
 
     #[test]

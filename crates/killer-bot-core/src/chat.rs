@@ -130,11 +130,11 @@ mod tests {
     #[test]
     fn each_chat_kind_goes_to_its_channel() {
         let boxes = ChatBoxes::from_log(&log(&[
-            (CHAT_ALL, "a", "oi"),
-            (CHAT_SHOUT, "b", "grito"),
+            (CHAT_ALL, "a", "hi"),
+            (CHAT_SHOUT, "b", "shout"),
             (CHAT_TELL, "c", "pm"),
-            (CHAT_PARTY, "d", "grupo"),
-            (CHAT_TRADE, "e", "vendo"),
+            (CHAT_PARTY, "d", "party"),
+            (CHAT_TRADE, "e", "selling"),
             (CHAT_SYSTEM, "", "#1"),
         ]));
         assert_eq!(boxes.lines(Channel::All).len(), 1);
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn unknown_kind_goes_to_unknown_channel_instead_of_being_dropped() {
-        let boxes = ChatBoxes::from_log(&log(&[(99, "x", "estranho")]));
+        let boxes = ChatBoxes::from_log(&log(&[(99, "x", "odd")]));
         assert_eq!(boxes.lines(Channel::Unknown(99)).len(), 1);
         assert_eq!(boxes.all().len(), 1);
     }

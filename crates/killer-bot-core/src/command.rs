@@ -486,15 +486,15 @@ mod tests {
         }
     }
 
-    const PROFILE: &str = "account = \"a\"\ncharacter = \"Wender\"\n[server]\nhost = \"h\"\nport = 1\n[options.attack]\nactive_target = true\nactive_attack = true\n";
+    const PROFILE: &str = "account = \"a\"\ncharacter = \"Carol\"\n[server]\nhost = \"h\"\nport = 1\n[options.attack]\nactive_target = true\nactive_attack = true\n";
 
     fn in_world() -> (BotSession, Wire, ManualClock) {
         let wire = Wire::default();
         let clock = ManualClock::new();
         let mut session = BotSession::new(Profile::parse(PROFILE).unwrap(), Box::new(wire.clone()), Arc::new(clock.clone()));
         let mut inbox = wire.0.lock().unwrap();
-        inbox.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Wender")])));
-        inbox.push(NetEvent::Session(user_info(1, "Wender", &Vitals::full(), [0, 0, 0])));
+        inbox.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Carol")])));
+        inbox.push(NetEvent::Session(user_info(1, "Carol", &Vitals::full(), [0, 0, 0])));
         inbox.push(NetEvent::Session(SessionEvent::World(WorldEvent::SkillList(l2_net::game::SkillList {
             skills: vec![SkillEntry { passive: false, level: 1, id: 56 }, SkillEntry { passive: true, level: 1, id: 7 }],
         }))));
@@ -557,18 +557,18 @@ mod tests {
         let profile = Profile::parse("account = \"a\"\n[server]\nhost = \"h\"\nport = 1\n").unwrap();
         let mut session = BotSession::new(profile, Box::new(wire.clone()), Arc::new(ManualClock::new()));
         let new = |name: &str| Box::new(l2_net::game::NewCharacter { name: name.to_owned(), race: 0, sex: 0, class_id: 0, int_: 0, str_: 0, con: 0, men: 0, dex: 0, wit: 0, hair_style: 0, hair_color: 0, face: 0 });
-        assert_eq!(session.command(UserCommand::CreateCharacter(new("Novo"))), Err(Refusal::WrongStage));
+        assert_eq!(session.command(UserCommand::CreateCharacter(new("Newbie"))), Err(Refusal::WrongStage));
         assert_eq!(session.command(UserCommand::RequestNewCharacter), Err(Refusal::WrongStage));
-        wire.0.lock().unwrap().push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Wender")])));
+        wire.0.lock().unwrap().push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Carol")])));
         session.tick();
         assert_eq!(session.state(), BotState::ChoosingCharacter);
         assert_eq!(session.command(UserCommand::CreateCharacter(new("  "))), Err(Refusal::BadName));
-        assert_eq!(session.command(UserCommand::CreateCharacter(new("DezesseisLetrasXX"))), Err(Refusal::BadName));
+        assert_eq!(session.command(UserCommand::CreateCharacter(new("SeventeenLettersX"))), Err(Refusal::BadName));
         assert_eq!(session.command(UserCommand::RequestNewCharacter), Ok(()));
-        assert_eq!(session.command(UserCommand::CreateCharacter(new(" Novo "))), Ok(()));
+        assert_eq!(session.command(UserCommand::CreateCharacter(new(" Newbie "))), Ok(()));
         let sent = sent(&wire);
         assert_eq!(sent[0], NetCommand::NewCharacter);
-        assert!(matches!(&sent[1], NetCommand::CharacterCreate(created) if created.name == "Novo"));
+        assert!(matches!(&sent[1], NetCommand::CharacterCreate(created) if created.name == "Newbie"));
     }
 
     #[test]
@@ -587,11 +587,11 @@ mod tests {
         session.tick();
         assert_eq!(session.command(UserCommand::StoreBuy { orders: vec![(6, 2)] }), Err(Refusal::BadCount));
         assert_eq!(session.command(UserCommand::StoreSell { orders: vec![(5, 1)] }), Err(Refusal::NoShop));
-        assert_eq!(session.command(UserCommand::StoreMessage { buy: false, text: "vendo".into() }), Ok(()));
+        assert_eq!(session.command(UserCommand::StoreMessage { buy: false, text: "selling".into() }), Ok(()));
         assert_eq!(session.command(UserCommand::StoreSetSell { package_sale: false, offers: vec![(1, 1, 1)] }), Err(Refusal::NoShop));
         session.close_store();
         assert_eq!(session.command(UserCommand::StoreBuy { orders: vec![(5, 1)] }), Err(Refusal::NoShop));
-        assert!(matches!(sent(&wire).last(), Some(NetCommand::SetPrivateStoreMsgSell { message }) if message == "vendo"));
+        assert!(matches!(sent(&wire).last(), Some(NetCommand::SetPrivateStoreMsgSell { message }) if message == "selling"));
     }
 
     #[test]
@@ -639,7 +639,7 @@ mod tests {
         session.tick();
         assert_eq!(session.command(UserCommand::MoveTo([1, 1, 1])), Err(Refusal::Dead));
         assert_eq!(session.command(UserCommand::UseSkill(56)), Err(Refusal::Dead));
-        assert_eq!(session.command(UserCommand::Say { channel: Channel::All, target: String::new(), text: "oi".into() }), Ok(()));
+        assert_eq!(session.command(UserCommand::Say { channel: Channel::All, target: String::new(), text: "hi".into() }), Ok(()));
     }
 
     #[test]
@@ -664,11 +664,11 @@ mod tests {
     #[test]
     fn say_maps_each_channel_to_the_net_command_and_validates_the_text() {
         let (mut session, wire, _) = in_world();
-        session.command(UserCommand::Say { channel: Channel::Whisper, target: "Luzal".into(), text: "oi".into() }).unwrap();
-        assert_eq!(sent(&wire), vec![NetCommand::Say { text: "oi".into(), kind: l2_net::game::packets::CHAT_TELL, target: "Luzal".into() }]);
+        session.command(UserCommand::Say { channel: Channel::Whisper, target: "Alice".into(), text: "hi".into() }).unwrap();
+        assert_eq!(sent(&wire), vec![NetCommand::Say { text: "hi".into(), kind: l2_net::game::packets::CHAT_TELL, target: "Alice".into() }]);
         assert_eq!(session.command(UserCommand::Say { channel: Channel::System, target: String::new(), text: "x".into() }), Err(Refusal::ChannelNotSendable));
         assert_eq!(session.command(UserCommand::Say { channel: Channel::All, target: String::new(), text: "  ".into() }), Err(Refusal::EmptyText));
-        assert_eq!(session.command(UserCommand::Say { channel: Channel::Whisper, target: String::new(), text: "oi".into() }), Err(Refusal::NoTarget));
+        assert_eq!(session.command(UserCommand::Say { channel: Channel::Whisper, target: String::new(), text: "hi".into() }), Err(Refusal::NoTarget));
     }
 
     #[test]

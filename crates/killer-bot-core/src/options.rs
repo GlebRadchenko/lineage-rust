@@ -643,7 +643,7 @@ mod tests {
         let text = toml::to_string_pretty(&options).unwrap();
         let back: BotOptions = toml::from_str(&text).unwrap();
         assert_eq!(back, options);
-        assert!(toml::from_str::<BotOptions>("campo_inexistente = 1").is_err());
+        assert!(toml::from_str::<BotOptions>("no_such_field = 1").is_err());
     }
 
     #[test]

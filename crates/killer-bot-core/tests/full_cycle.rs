@@ -36,8 +36,8 @@ impl Wire {
 }
 
 const PROFILE: &str = r#"
-account = "conta"
-character = "Wender"
+account = "alice"
+character = "Carol"
 
 [server]
 host = "server.l2killer.com"
@@ -72,8 +72,8 @@ fn login_attack_loot_die_revive() {
         bot.tick()
     };
 
-    wire.push(SessionEvent::Characters(vec![char_entry("Outro"), char_entry("Wender")]));
-    wire.push(user_info(1, "Wender", &Vitals::full(), [0, 0, 0]));
+    wire.push(SessionEvent::Characters(vec![char_entry("Other"), char_entry("Carol")]));
+    wire.push(user_info(1, "Carol", &Vitals::full(), [0, 0, 0]));
     wire.push(SessionEvent::World(WorldEvent::SkillList(SkillList { skills: vec![SkillEntry { passive: false, level: 1, id: 56 }] })));
     wire.push(SessionEvent::World(WorldEvent::ShortCutInit(ShortCutInit { shortcuts: vec![Shortcut { slot: 0, kind: ShortcutKind::Skill { skill_id: 56, level: 1 }, character_type: 1 }] })));
     wire.push(npc_info(9, 20001, "Wolf", true, [200, 0, 0]));

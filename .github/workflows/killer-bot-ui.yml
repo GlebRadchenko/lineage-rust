@@ -32,11 +32,11 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
-      - name: Testes
+      - name: Tests
         run: cargo test -p killer-bot-ui -p killer-bot-core -p killer-bot-script -j2
         env:
           CARGO_INCREMENTAL: "0"
-      - name: Empacotar
+      - name: Bundle
         working-directory: apps/killer-bot-ui
         run: ui/node_modules/.bin/tauri build --bundles ${{ matrix.bundles }}
         env:

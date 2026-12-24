@@ -416,9 +416,9 @@ mod tests {
 
     #[test]
     fn snapshot_reads_vitals_and_percent_without_dividing_by_zero() {
-        let world = world_of(&[user_info(1, "Wender", &Vitals { hp: 250, max_hp: 1000, mp: 0, max_mp: 0, cp: 10, max_cp: 10 }, [1, 2, 3])]);
+        let world = world_of(&[user_info(1, "Carol", &Vitals { hp: 250, max_hp: 1000, mp: 0, max_mp: 0, cp: 10, max_cp: 10 }, [1, 2, 3])]);
         let snapshot = Snapshot::of(BotState::InWorld, &world);
-        assert_eq!(snapshot.name, "Wender");
+        assert_eq!(snapshot.name, "Carol");
         assert_eq!(snapshot.hp, Gauge { current: 250, max: 1000, percent: Some(25) });
         assert_eq!(snapshot.mp.percent, None);
         assert_eq!(snapshot.position, [1, 2, 3]);
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn snapshot_lists_nearby_sorted_by_distance_and_marks_kind() {
-        let mut world = world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])]);
+        let mut world = world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])]);
         world.apply(&npc_info(10, 1, "Wolf", true, [300, 0, 0]));
         world.apply(&npc_info(11, 2, "Guard", false, [100, 0, 0]));
         world.apply(&character(12, "Rival", [200, 0, 0]));
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn snapshot_exposes_death_options_and_pending_questions() {
-        let mut world = world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])]);
+        let mut world = world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])]);
         assert!(Snapshot::of(BotState::InWorld, &world).death.is_none());
         world.death = Some(l2_net::game::Die { object_id: 1, to_village: true, to_hideout: false, to_castle: true, to_siege_hq: false, sweepable: false, to_fixed_spot: false });
         world.dialogs.push(Dialog::JoinParty(l2_net::game::AskJoinParty { requestor_name: "Tank".into(), item_distribution: 0 }));

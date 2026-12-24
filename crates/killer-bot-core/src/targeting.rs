@@ -129,7 +129,7 @@ mod tests {
     use std::collections::HashSet;
 
     fn base() -> World {
-        world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])])
+        world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])])
     }
 
     fn env<'a>(world: &'a World, sets: &'a HashSet<i32>) -> Env<'a> {
@@ -164,7 +164,7 @@ mod tests {
         let mut world = base();
         world.apply(&npc_info(10, 1, "Treasure Chest", true, [100, 0, 0]));
         world.apply(&npc_info(11, 2, "Pet", true, [150, 0, 0]));
-        world.entities.get_mut(&11).unwrap().title = "Wender".into();
+        world.entities.get_mut(&11).unwrap().title = "Carol".into();
         world.apply(&npc_info(12, 3, "Wolf", true, [400, 0, 0]));
         let none = HashSet::new();
         let mut options = BotOptions::default();

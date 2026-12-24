@@ -36,13 +36,13 @@ pub enum BotEvent {
 
 pub fn create_failure(reason: i32) -> &'static str {
     match reason {
-        0 => "criação falhou",
-        1 => "muitos personagens",
-        2 => "nome já existe",
-        3 => "nome com 16 caracteres ou menos",
-        4 => "nome incorreto",
-        5 => "não pode criar personagem",
-        _ => "recusado",
+        0 => "creation failed",
+        1 => "too many characters",
+        2 => "the name already exists",
+        3 => "a name of 16 characters or less",
+        4 => "incorrect name",
+        5 => "cannot create a character",
+        _ => "refused",
     }
 }
 
@@ -224,7 +224,7 @@ impl BotSession {
             out.push(BotEvent::Log(format!("script: {line}")));
         }
         if let Status::Failed(error) = &status {
-            out.push(BotEvent::Log(format!("script parou: {error}")));
+            out.push(BotEvent::Log(format!("script stopped: {error}")));
         }
         if !run.queue.is_empty() && self.pacing.allow(now)
             && let Some(command) = run.queue.pop_front()
@@ -375,7 +375,7 @@ impl BotSession {
                 Ok(())
             }
             Some(Err(error)) => Err(error.to_string()),
-            None => Err("pacote desconhecido para o mundo".to_owned()),
+            None => Err("packet unknown to the world".to_owned()),
         }
     }
 
@@ -450,10 +450,10 @@ impl BotSession {
                 if self.profile.accept_notice {
                     self.send(NetCommand::NoticeAnswer(true));
                 } else {
-                    out.push(BotEvent::Log("o servidor pediu aceite dos termos e o perfil não aceita".into()));
+                    out.push(BotEvent::Log("the server asked to accept the terms and the profile does not accept them".into()));
                 }
             }
-            NetEvent::CardCheck { .. } => out.push(BotEvent::Log("o login server pediu o cartão de segurança; o bot não o digita".into())),
+            NetEvent::CardCheck { .. } => out.push(BotEvent::Log("the login server asked for the security card; the bot does not enter it".into())),
             NetEvent::ServerList(servers) => {
                 let chosen = match self.profile.server_id {
                     Some(id) => servers.iter().find(|server| server.id == id).map(|server| server.id),
@@ -463,7 +463,7 @@ impl BotSession {
                 match chosen {
                     Some(id) => self.send(NetCommand::ChooseServer(id)),
                     None => {
-                        out.push(BotEvent::Log("escolha o servidor (ou defina server_id no perfil)".into()));
+                        out.push(BotEvent::Log("choose the server (or set server_id in the profile)".into()));
                         self.set_state(BotState::ChoosingServer, out);
                     }
                 }
@@ -492,13 +492,13 @@ impl BotSession {
             SessionEvent::Characters(list) => {
                 self.characters = list.clone();
                 if self.profile.character.trim().is_empty() {
-                    out.push(BotEvent::Log("escolha o personagem (ou defina character no perfil)".into()));
+                    out.push(BotEvent::Log("choose the character (or set character in the profile)".into()));
                     self.set_state(BotState::ChoosingCharacter, out);
                 } else {
                     match list.iter().position(|entry| entry.name.eq_ignore_ascii_case(&self.profile.character)) {
                         Some(slot) => self.send(NetCommand::Select(slot as i32)),
                         None => {
-                            out.push(BotEvent::Refused(format!("personagem {} não existe na conta", self.profile.character)));
+                            out.push(BotEvent::Refused(format!("character {} does not exist on the account", self.profile.character)));
                             self.set_state(BotState::Disconnected, out);
                         }
                     }
@@ -510,11 +510,11 @@ impl BotSession {
                 return;
             }
             SessionEvent::CharCreated => {
-                out.push(BotEvent::Log("personagem criado".into()));
+                out.push(BotEvent::Log("character created".into()));
                 return;
             }
             SessionEvent::CharCreateFailed(reason) => {
-                out.push(BotEvent::Log(format!("criação recusada: {}", create_failure(*reason))));
+                out.push(BotEvent::Log(format!("creation refused: {}", create_failure(*reason))));
                 return;
             }
             SessionEvent::UserInfo(_) | SessionEvent::UserInfoHighFive { .. } => {
@@ -621,7 +621,7 @@ impl BotSession {
                     out.push(BotEvent::BottingStopped);
                 }
                 BrainEvent::Alert(alert) => out.push(BotEvent::Alert(alert.text(self.english))),
-                BrainEvent::LoggedOut(reason) => out.push(BotEvent::Log(format!("saindo do jogo: {reason}"))),
+                BrainEvent::LoggedOut(reason) => out.push(BotEvent::Log(format!("leaving the game: {reason}"))),
             }
         }
         if let Some(command) = decision.command
@@ -708,7 +708,7 @@ mod tests {
         }
     }
 
-    const PROFILE: &str = "account = \"a\"\ncharacter = \"Wender\"\n[server]\nhost = \"h\"\nport = 1\n[options.attack]\nactive_target = true\nactive_attack = true\n";
+    const PROFILE: &str = "account = \"a\"\ncharacter = \"Carol\"\n[server]\nhost = \"h\"\nport = 1\n[options.attack]\nactive_target = true\nactive_attack = true\n";
 
     fn session(text: &str) -> (BotSession, Shared, ManualClock) {
         let shared = Shared::default();
@@ -718,15 +718,15 @@ mod tests {
     }
 
     fn enter(shared: &Shared, session: &mut BotSession) {
-        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Outro"), char_entry("Wender")])));
-        shared.push(NetEvent::Session(user_info(1, "Wender", &Vitals::full(), [0, 0, 0])));
+        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Other"), char_entry("Carol")])));
+        shared.push(NetEvent::Session(user_info(1, "Carol", &Vitals::full(), [0, 0, 0])));
         session.tick();
     }
 
     #[test]
     fn choosing_the_character_by_name_sends_select_with_its_slot() {
         let (mut session, shared, _) = session(PROFILE);
-        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Outro"), char_entry("wender")])));
+        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Other"), char_entry("carol")])));
         session.tick();
         assert_eq!(shared.sent(), vec![NetCommand::Select(1)]);
     }
@@ -735,7 +735,7 @@ mod tests {
     fn without_a_character_in_the_profile_it_waits_for_the_choice() {
         let text = "account = \"a\"\n[server]\nhost = \"h\"\nport = 1\n";
         let (mut session, shared, _) = session(text);
-        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Um"), char_entry("Dois")])));
+        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("One"), char_entry("Two")])));
         session.tick();
         assert_eq!(session.state(), BotState::ChoosingCharacter);
         assert!(shared.sent().is_empty());
@@ -770,7 +770,7 @@ mod tests {
     #[test]
     fn unknown_character_emits_refused_and_never_selects() {
         let (mut session, shared, _) = session(PROFILE);
-        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Outro")])));
+        shared.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Other")])));
         let events = session.tick();
         assert!(events.iter().any(|event| matches!(event, BotEvent::Refused(_))));
         assert!(shared.sent().is_empty());
@@ -782,7 +782,7 @@ mod tests {
         let (mut session, shared, _) = session(PROFILE);
         enter(&shared, &mut session);
         assert_eq!(session.state(), BotState::InWorld);
-        shared.push(NetEvent::Session(user_info(1, "Wender", &Vitals::full(), [5, 5, 5])));
+        shared.push(NetEvent::Session(user_info(1, "Carol", &Vitals::full(), [5, 5, 5])));
         session.tick();
         assert_eq!(shared.sent().iter().filter(|c| **c == NetCommand::Appearing).count(), 1);
     }
@@ -792,7 +792,7 @@ mod tests {
         let (mut session, shared, _) = session(PROFILE);
         enter(&shared, &mut session);
         for _ in 0..2 {
-            let mut event = character(50, "Gatoso", [10, 0, 0]);
+            let mut event = character(50, "Bob", [10, 0, 0]);
             if let SessionEvent::World(WorldEvent::CharInfo(info)) = &mut event {
                 info.clan_id = 45269;
             }

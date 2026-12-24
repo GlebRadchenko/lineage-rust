@@ -67,7 +67,7 @@ impl DataLoader {
                 Ok(Ok(data)) => Some(DataState::Ready(Box::new(data))),
                 Ok(Err(message)) => Some(DataState::Failed(message)),
                 Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(DataState::Failed("a carga dos dados do jogo terminou sem resposta".into())),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(DataState::Failed("loading the game data ended without an answer".into())),
             },
             _ => None,
         };
@@ -339,10 +339,10 @@ mod tests {
         for (name, icon) in &actions {
             if data.texture_png(icon).is_none() {
                 miss += 1;
-                eprintln!("ACTION sem icone: {name} -> {icon:?}");
+                eprintln!("ACTION without icon: {name} -> {icon:?}");
             }
         }
-        eprintln!("ACTIONS {}/{} sem icone", miss, actions.len());
+        eprintln!("ACTIONS {}/{} without icon", miss, actions.len());
         for n in 1..=7 {
             let name = format!("L2UI.MacroWnd.Macro_Icon{n}");
             eprintln!("MACRO {name}: {}", data.texture_png(&name).is_some());
@@ -356,13 +356,13 @@ mod tests {
                     if data.texture_png(&name).is_none() {
                         none_tex += 1;
                         if none_tex < 6 {
-                            eprintln!("ITEM {id} textura {name:?} nao resolve");
+                            eprintln!("ITEM {id} texture {name:?} not resolved");
                         }
                     }
                 }
             }
         }
-        eprintln!("ITEMS total {} sem nome de icone {} sem textura {}", ids.len(), none_name, none_tex);
+        eprintln!("ITEMS total {} without icon name {} without texture {}", ids.len(), none_name, none_tex);
         let skills: Vec<(u32, u32)> = data.tables.skillname.keys().copied().collect();
         let (mut s_none, mut s_tex) = (0, 0);
         for (id, level) in skills.iter().take(3000) {
@@ -372,14 +372,14 @@ mod tests {
                     if data.texture_png(&name).is_none() {
                         s_tex += 1;
                         if s_tex < 6 {
-                            eprintln!("SKILL {id}/{level} textura {name:?} nao resolve");
+                            eprintln!("SKILL {id}/{level} texture {name:?} not resolved");
                         }
                     }
                 }
             }
         }
-        eprintln!("PACOTES FALTANDO {:?}", data.missing_packages(Path::new(&root)));
-        eprintln!("SKILLS amostra {} sem nome {} sem textura {}", skills.len().min(3000), s_none, s_tex);
+        eprintln!("MISSING PACKAGES {:?}", data.missing_packages(Path::new(&root)));
+        eprintln!("SKILLS sample {} without name {} without texture {}", skills.len().min(3000), s_none, s_tex);
     }
 
     #[test]
@@ -393,12 +393,12 @@ mod tests {
     fn the_data_folder_is_inside_the_config_folder_unless_a_full_client_is_given() {
         let config = Path::new("/c/killer-bot");
         assert_eq!(data_dir(config, |_| None), config.join("dados"));
-        assert_eq!(data_dir(config, |name| (name == "KILLER_CLIENT_DIR").then(|| "/jogo".to_owned())), PathBuf::from("/jogo"));
+        assert_eq!(data_dir(config, |name| (name == "KILLER_CLIENT_DIR").then(|| "/game".to_owned())), PathBuf::from("/game"));
     }
 
     #[test]
     fn tables_are_detected_by_their_files_and_a_missing_folder_starts_a_download() {
-        let dir = std::env::temp_dir().join(format!("killer-bot-dados-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("killer-bot-data-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!has_tables(&dir));
         std::fs::create_dir_all(dir.join("system")).unwrap();
@@ -412,8 +412,8 @@ mod tests {
 
     #[test]
     fn a_failed_load_reports_and_can_be_retried_without_losing_the_message() {
-        let mut loader = DataLoader { state: DataState::Failed("sem rede".into()), root: std::env::temp_dir().join("killer-bot-inexistente-xyz"), url: "http://127.0.0.1:1/x".into(), extra: None, reload: None, extras_checked: false };
-        assert!(loader.status(false).contains("sem rede"));
+        let mut loader = DataLoader { state: DataState::Failed("no network".into()), root: std::env::temp_dir().join("killer-bot-missing-xyz"), url: "http://127.0.0.1:1/x".into(), extra: None, reload: None, extras_checked: false };
+        assert!(loader.status(false).contains("no network"));
         assert!(loader.status(true).contains("failed"));
         loader.retry();
         assert!(matches!(loader.state, DataState::Downloading(_)));

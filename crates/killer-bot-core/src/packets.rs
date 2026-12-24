@@ -164,7 +164,7 @@ mod tests {
         log.add(record(true, &[0x09]), Duration::from_millis(9));
         let text = log.save();
         let mut other = PacketLog::default();
-        assert_eq!(other.load(&format!("{text}\nlixo\n3\tS\tx\t00")), 2);
+        assert_eq!(other.load(&format!("{text}\njunk\n3\tS\tx\t00")), 2);
         assert_eq!(other.entries().map(|entry| entry.body.clone()).collect::<Vec<_>>(), vec![vec![7, 1, 0, 0, 0], vec![9]]);
     }
 

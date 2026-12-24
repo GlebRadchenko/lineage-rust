@@ -50,11 +50,11 @@ function nearby(): Nearby[] {
 
 function chat(): ChatLine[] {
   return [
-    { at: 1761148080, channel: "trade", sender: "AnnunciO", text: "3 AM+10 = 2 DKH" },
-    { at: 1761148140, channel: "local", sender: "JmPlayerOf", text: "EU ANAZINHA BOPE BASE MAESTRO FOR PM" },
-    { at: 1761148140, channel: "trade", sender: "ArochaJxAnuncio", text: "SB+15FC EN CANTIDAD = L+20/H+20/BOS+20 OU (PIX-NEQUI-BINANCE-ZELLE) SOLO RESPONDO WhatsApp" },
-    { at: 1761148200, channel: "bot", sender: "Bot", text: "Rota de farm pausada. Aguardando comando." },
-    { at: 1761148200, channel: "system", sender: "", text: "Você ganhou 1 840 de experiência." },
+    { at: 1761148080, channel: "trade", sender: "Alice", text: "3 AM+10 = 2 DKH" },
+    { at: 1761148140, channel: "local", sender: "Bob", text: "Maestro base looking for a party, PM" },
+    { at: 1761148140, channel: "trade", sender: "Eve", text: "SB+15FC in quantity = L+20/H+20/BOS+20, whisper me with your offer for the whole lot or for a part of it" },
+    { at: 1761148200, channel: "bot", sender: "Bot", text: "Farm route paused. Waiting for a command." },
+    { at: 1761148200, channel: "system", sender: "", text: "You have earned 1 840 experience." },
   ];
 }
 
@@ -65,15 +65,15 @@ export function demoFrame(): Frame {
     sessions: [
       { id: 1, label: "unk", state: "offline" },
       { id: 2, label: "unk_buffs", state: "offline" },
-      { id: 3, label: "Wender", state: "world" },
+      { id: 3, label: "Carol", state: "world" },
     ],
     selected: 3,
     status: "",
-    saved: [{ label: "conta1", account: "conta1", character: "", host: "server.l2killer.com", port: 2106, hasPassword: true, online: false }],
+    saved: [{ label: "alice1", account: "alice1", character: "", host: "server.l2killer.com", port: 2106, hasPassword: true, online: false }],
     dataStatus: "",
     dataReady: true,
     servers: [{ id: 1, name: "Killer 70x", address: "192.0.2.10", players: 312, maxPlayers: 2000, online: true }],
-    characters: [{ slot: 0, name: "Wender", className: "Fortune Seeker", level: 78 }, { slot: 1, name: "Luzal", className: "Spellsinger", level: 40 }],
+    characters: [{ slot: 0, name: "Carol", className: "Fortune Seeker", level: 78 }, { slot: 1, name: "Alice", className: "Spellsinger", level: 40 }],
     world: screen && screen !== "world" ? null : demoWorld(),
   };
 }
@@ -81,7 +81,7 @@ export function demoFrame(): Frame {
 function demoWorld(): World {
   return {
     packets: { recording: false, total: 0, shown: 0, rows: [], selected: null, detail: "", status: "...", filters: { server: [], client: [], whitelist: false }, filterOn: false, hideServer: false, hideClient: false, converter: [], help: "" },
-    script: typeof window !== "undefined" && new URLSearchParams(window.location.search).has("script") ? { tasks: [{ handler: false, line: 3, waitLeftMs: 7200 }], kind: "waiting", status: "Esperando", paused: false, message: "rodando", variables: [], files: [], loaded: null, log: ["[00:00:01] script iniciado", "[00:00:01] › use_skill 1323", "[00:00:01] Blessing enviado"] } : { tasks: [], kind: "none", status: "Sem script", paused: false, message: "", variables: [], files: [], loaded: null, log: [] },
+    script: typeof window !== "undefined" && new URLSearchParams(window.location.search).has("script") ? { tasks: [{ handler: false, line: 3, waitLeftMs: 7200 }], kind: "waiting", status: "Waiting", paused: false, message: "running", variables: [], files: [], loaded: null, log: ["[00:00:01] script started", "[00:00:01] › use_skill 1323", "[00:00:01] Blessing sent"] } : { tasks: [], kind: "none", status: "No script", paused: false, message: "", variables: [], files: [], loaded: null, log: [] },
     options: { attack: { active_attack: true, move_range: 150 }, follow: { distance: 150, style: "walker" }, combat: [], buffs_heals: [], toggles: [], items: [], auto_shots: { item_id: 0, active: false }, polygon: { points: [], z_range: 1000 }, do_not: { npcs: [], items: [] }, rest: {}, party: {}, pickup: {}, no_mobs: {}, pet: {}, dead: {}, spoil: {}, advanced: {}, targeting: {}, alerts: {}, logout: {}, player_sorting: { priorities: [] } },
     savedOptions: null,
     catalog: { skills: [[56, "Power Shot"], [1204, "Wind Walk"]], items: [[1060, "Lesser Healing Potion"], [1463, "Soulshot: D-grade"]], npcs: [], listedItems: [], classes: [] },
@@ -105,11 +105,11 @@ function demoWorld(): World {
     party: [],
     friends: [],
     ping: 42,
-    macros: [{ id: 1, name: "Buff rápido", description: "", acronym: "BF", icon: 3, lines: ["/useskill Blessing of Noblesse", "/delay 2", "/useshortcut 1 2"] }],
+    macros: [{ id: 1, name: "Quick buff", description: "", acronym: "BF", icon: 3, lines: ["/useskill Blessing of Noblesse", "/delay 2", "/useshortcut 1 2"] }],
     macroRun: null,
     shortcuts: [
       { slot: 0, kind: "skill", id: 1204, itemId: 0, level: 2, name: "Wind Walk", icon: "", count: null, ready: true, acronym: "", shot: false, auto: false },
-      { slot: 1, kind: "macro", id: 1, itemId: 0, level: 3, name: "Buff rápido", icon: "", count: null, ready: true, acronym: "BF", shot: false, auto: false },
+      { slot: 1, kind: "macro", id: 1, itemId: 0, level: 3, name: "Quick buff", icon: "", count: null, ready: true, acronym: "BF", shot: false, auto: false },
     ],
     henna: { slots: 3, used: 2, bonuses: [["STR", 3], ["CON", -3]] },
     clan: null,
@@ -120,7 +120,7 @@ function demoWorld(): World {
     questions: [],
     botOn: true,
     character: {
-      name: "Wender",
+      name: "Carol",
       title: "Weeeee",
       className: "Fortune Seeker",
       level: 78,

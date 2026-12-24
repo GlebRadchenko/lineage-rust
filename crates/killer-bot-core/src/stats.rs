@@ -114,7 +114,7 @@ mod tests {
     use killer_world::World;
 
     fn world_with(items: &[(i32, i32, i32)]) -> World {
-        let mut world = crate::testkit::world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])]);
+        let mut world = crate::testkit::world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])]);
         world.inventory.items = items
             .iter()
             .map(|(object_id, item_id, count)| l2_net::game::InventoryItem { type1: 0, object_id: *object_id, item_id: *item_id, count: *count, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0 })

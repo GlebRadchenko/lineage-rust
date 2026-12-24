@@ -241,7 +241,7 @@ mod tests {
     }
 
     fn base() -> World {
-        let mut world = world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])]);
+        let mut world = world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])]);
         world.skills = vec![SkillEntry { passive: false, level: 1, id: 254 }, SkillEntry { passive: false, level: 1, id: 42 }];
         world
     }

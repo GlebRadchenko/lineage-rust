@@ -61,7 +61,7 @@ mod tests {
     use std::collections::HashSet;
 
     fn dead_world(town: bool, castle: bool) -> World {
-        let mut world = world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])]);
+        let mut world = world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])]);
         world.me.as_mut().unwrap().dead = true;
         world.death = Some(l2_net::game::Die { object_id: 1, to_village: town, to_hideout: false, to_castle: castle, to_siege_hq: false, sweepable: false, to_fixed_spot: false });
         world
@@ -93,7 +93,7 @@ mod tests {
         let mut dead = Dead::default();
         assert_eq!(dead.step(&env(&world, &none, 0), &options), None);
         assert_eq!(dead.step(&env(&world, &none, 5), &options), None);
-        let alive = world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])]);
+        let alive = world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])]);
         assert_eq!(dead.step(&env(&alive, &none, 6), &options), None);
         let castle = dead_world(true, true);
         assert_eq!(dead.step(&env(&castle, &none, 7), &options), None);

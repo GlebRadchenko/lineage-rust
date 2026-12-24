@@ -13,8 +13,8 @@ pub enum ProfileError {
 impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ProfileError::Parse(text) => write!(f, "perfil ilegível: {text}"),
-            ProfileError::Invalid(text) => write!(f, "perfil inválido: {text}"),
+            ProfileError::Parse(text) => write!(f, "unreadable profile: {text}"),
+            ProfileError::Invalid(text) => write!(f, "invalid profile: {text}"),
         }
     }
 }
@@ -67,7 +67,7 @@ impl Profile {
     pub fn check(&self) -> Result<(), ProfileError> {
         let invalid = |text: &str| Err(ProfileError::Invalid(text.to_owned()));
         if self.account.trim().is_empty() {
-            return invalid("a conta não pode ser vazia");
+            return invalid("the account cannot be empty");
         }
         let options = &self.options;
         let percents = [
@@ -83,16 +83,16 @@ impl Profile {
             options.logout.cp_below,
         ];
         if percents.into_iter().flatten().any(|value| value > 100) {
-            return invalid("porcentagem acima de 100");
+            return invalid("percentage above 100");
         }
         if options.buffs_heals.iter().any(|row| row.below_percent > 100) || options.items.iter().any(|row| row.below_percent > 100) || options.toggles.iter().any(|row| row.below_percent > 100 || row.above_percent > 100) || options.combat.iter().any(|row| row.percent > 100) {
-            return invalid("porcentagem acima de 100 em uma tabela de regras");
+            return invalid("percentage above 100 in a rule table");
         }
         if options.combat.iter().any(|row| row.page == 0 || row.slot == 0 || row.slot > 12) {
-            return invalid("atalho fora da barra (página a partir de 1, posição de 1 a 12)");
+            return invalid("shortcut outside the bar (page from 1, position 1 to 12)");
         }
         if options.dead.return_point > 4 {
-            return invalid("ponto de retorno desconhecido");
+            return invalid("unknown return point");
         }
         Ok(())
     }
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn a_full_profile_round_trips_with_every_option_table() {
         let mut profile = Profile::parse(MINIMAL).unwrap();
-        profile.character = "Wender".into();
+        profile.character = "Carol".into();
         profile.server_id = Some(2);
         profile.options.attack.active_attack = true;
         profile.options.buffs_heals.push(BuffHeal { skill_id: 1204, trait_: Trait::Hp, ..Default::default() });
@@ -129,8 +129,8 @@ mod tests {
 
     #[test]
     fn rejects_a_password_field_and_unknown_option_keys() {
-        assert!(matches!(Profile::parse(&format!("password = \"segredo\"\n{MINIMAL}")), Err(ProfileError::Parse(_))));
-        assert!(matches!(Profile::parse(&format!("{MINIMAL}[options.attack]\nnao_existe = true\n")), Err(ProfileError::Parse(_))));
+        assert!(matches!(Profile::parse(&format!("password = \"secret\"\n{MINIMAL}")), Err(ProfileError::Parse(_))));
+        assert!(matches!(Profile::parse(&format!("{MINIMAL}[options.attack]\nno_such_key = true\n")), Err(ProfileError::Parse(_))));
     }
 
     #[test]

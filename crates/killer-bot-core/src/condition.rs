@@ -65,7 +65,7 @@ mod tests {
     use l2_net::game::{Buff, SkillEntry, SkillReuse};
 
     fn hurt() -> World {
-        world_of(&[user_info(1, "Wender", &Vitals { hp: 300, max_hp: 1000, ..Vitals::full() }, [0, 0, 0])])
+        world_of(&[user_info(1, "Carol", &Vitals { hp: 300, max_hp: 1000, ..Vitals::full() }, [0, 0, 0])])
     }
 
     #[test]

@@ -101,11 +101,11 @@ mod tests {
 
     #[test]
     fn malformed_html_does_not_panic_and_keeps_readable_text() {
-        for html in ["<html><body><a action=\"bypass -h x\">sem fim", "<<<>>>", "<a", "", "</a></b><br1><font color=>oi"] {
+        for html in ["<html><body><a action=\"bypass -h x\">no end", "<<<>>>", "<a", "", "</a></b><br1><font color=>hi"] {
             let dialog = parse_npc_html(1, html);
             let _ = dialog.text.len();
         }
-        assert!(parse_npc_html(1, "<b>texto<").text.contains("texto"));
+        assert!(parse_npc_html(1, "<b>text<").text.contains("text"));
     }
 
     #[test]

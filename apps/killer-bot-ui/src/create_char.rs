@@ -28,14 +28,14 @@ pub struct Choice {
 pub fn build(name: &str, choice: Choice) -> Result<NewCharacter, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("digite o nome".to_owned());
+        return Err("enter the name".to_owned());
     }
     if name.len() > 16 {
-        return Err("nome com 16 caracteres ou menos".to_owned());
+        return Err("a name of 16 characters or less".to_owned());
     }
-    let class_id = class_id(choice.race, choice.mage).ok_or("anão só pode ser Fighter")?;
+    let class_id = class_id(choice.race, choice.mage).ok_or("a dwarf can only be a Fighter")?;
     if !choice.female && choice.hair_style >= 5 {
-        return Err("os estilos F e G são só para personagens femininos".to_owned());
+        return Err("styles F and G are for female characters only".to_owned());
     }
     Ok(NewCharacter {
         name: name.to_owned(),
@@ -69,12 +69,12 @@ mod tests {
 
     #[test]
     fn building_a_character_checks_name_class_and_female_only_styles() {
-        let ok = build(" Novo ", Choice { race: 2, female: true, mage: true, hair_style: 6, hair_color: 3, face: 2 }).unwrap();
-        assert_eq!((ok.name.as_str(), ok.race, ok.sex, ok.class_id, ok.hair_style, ok.hair_color, ok.face), ("Novo", 2, 1, 38, 6, 3, 2));
-        assert_eq!(build("", BASE).unwrap_err(), "digite o nome");
-        assert!(build("DezesseisLetrasXX", BASE).unwrap_err().contains("16"));
-        assert!(build("Anao", Choice { race: 4, mage: true, ..BASE }).unwrap_err().contains("anão"));
-        assert!(build("Homem", Choice { hair_style: 5, ..BASE }).unwrap_err().contains("femininos"));
-        assert!(build("Mulher", Choice { female: true, hair_style: 5, ..BASE }).is_ok());
+        let ok = build(" Newbie ", Choice { race: 2, female: true, mage: true, hair_style: 6, hair_color: 3, face: 2 }).unwrap();
+        assert_eq!((ok.name.as_str(), ok.race, ok.sex, ok.class_id, ok.hair_style, ok.hair_color, ok.face), ("Newbie", 2, 1, 38, 6, 3, 2));
+        assert_eq!(build("", BASE).unwrap_err(), "enter the name");
+        assert!(build("SeventeenLettersX", BASE).unwrap_err().contains("16"));
+        assert!(build("Dwarf", Choice { race: 4, mage: true, ..BASE }).unwrap_err().contains("dwarf"));
+        assert!(build("Man", Choice { hair_style: 5, ..BASE }).unwrap_err().contains("female"));
+        assert!(build("Woman", Choice { female: true, hair_style: 5, ..BASE }).is_ok());
     }
 }

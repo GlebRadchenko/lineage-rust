@@ -16,9 +16,9 @@ impl ScriptError {
 impl fmt::Display for ScriptError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.column == 0 {
-            write!(f, "linha {}: {}", self.line, self.message)
+            write!(f, "line {}: {}", self.line, self.message)
         } else {
-            write!(f, "linha {}, coluna {}: {}", self.line, self.column, self.message)
+            write!(f, "line {}, column {}: {}", self.line, self.column, self.message)
         }
     }
 }
@@ -69,7 +69,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, ScriptError> {
                 i += 1;
                 loop {
                     match chars.get(i) {
-                        None | Some('\n') => return Err(ScriptError::new(line, column, "texto sem aspas de fechamento")),
+                        None | Some('\n') => return Err(ScriptError::new(line, column, "text without a closing quote")),
                         Some('"') => {
                             i += 1;
                             break;
@@ -88,7 +88,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, ScriptError> {
                     i += 1;
                 }
                 let text: String = chars[start..i].iter().collect();
-                let value = text.parse::<i64>().map_err(|_| ScriptError::new(line, column, "número grande demais"))?;
+                let value = text.parse::<i64>().map_err(|_| ScriptError::new(line, column, "number too large"))?;
                 tokens.push(Token { kind: TokenKind::Number(value), line, column });
             }
             c if c.is_alphabetic() || c == '_' => {
@@ -105,7 +105,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, ScriptError> {
                         tokens.push(Token { kind: TokenKind::Op(op), line, column });
                         i += op.len();
                     }
-                    None => return Err(ScriptError::new(line, column, format!("caractere inesperado {c:?}"))),
+                    None => return Err(ScriptError::new(line, column, format!("unexpected character {c:?}"))),
                 }
             }
         }
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn lexes_numbers_text_idents_and_operators() {
         assert_eq!(
-            kinds("set x = 10 + hp >= \"oi\""),
+            kinds("set x = 10 + hp >= \"hi\""),
             vec![
                 TokenKind::Ident("set".into()),
                 TokenKind::Ident("x".into()),
@@ -135,7 +135,7 @@ mod tests {
                 TokenKind::Op("+"),
                 TokenKind::Ident("hp".into()),
                 TokenKind::Op(">="),
-                TokenKind::Text("oi".into()),
+                TokenKind::Text("hi".into()),
                 TokenKind::Newline,
                 TokenKind::End,
             ]
@@ -144,22 +144,22 @@ mod tests {
 
     #[test]
     fn identifiers_are_case_insensitive_but_text_is_kept() {
-        assert_eq!(kinds("HP \"Maiúscula\"")[..2], [TokenKind::Ident("hp".into()), TokenKind::Text("Maiúscula".into())]);
+        assert_eq!(kinds("HP \"Upper\"")[..2], [TokenKind::Ident("hp".into()), TokenKind::Text("Upper".into())]);
     }
 
     #[test]
     fn comments_and_blank_lines_are_skipped() {
-        let tokens = kinds("# começo\n\nwait 5 # depois\n");
+        let tokens = kinds("# start\n\nwait 5 # after\n");
         assert_eq!(tokens.iter().filter(|kind| **kind == TokenKind::Newline).count(), 4);
         assert!(tokens.contains(&TokenKind::Number(5)));
-        assert!(!tokens.iter().any(|kind| matches!(kind, TokenKind::Ident(name) if name == "depois")));
+        assert!(!tokens.iter().any(|kind| matches!(kind, TokenKind::Ident(name) if name == "after")));
     }
 
     #[test]
     fn unterminated_text_reports_line_and_column() {
-        let error = lex("wait 1\nsay \"oi").unwrap_err();
+        let error = lex("wait 1\nsay \"hi").unwrap_err();
         assert_eq!((error.line, error.column), (2, 5));
-        assert_eq!(error.to_string(), "linha 2, coluna 5: texto sem aspas de fechamento");
+        assert_eq!(error.to_string(), "line 2, column 5: text without a closing quote");
     }
 
     #[test]
