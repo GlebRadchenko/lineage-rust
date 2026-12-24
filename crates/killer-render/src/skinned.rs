@@ -2,6 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Mat4};
 use killer_assets::characters::{CharacterMesh, CharacterSection};
 use killer_assets::scene::lights::{MAX_HARDWARE_LIGHTS, PointLight};
+use std::sync::Arc;
 use ue2_assets::SkinVertex;
 
 #[repr(C)]
@@ -32,7 +33,8 @@ pub struct CharacterInstance {
     pub light_sphere: [f32; 4],
     pub mesh: CharacterId,
     pub world: Mat4,
-    pub palette: Vec<Mat4>,
+    /// Goes to the GPU once for all instances that hold the same `Arc`.
+    pub palette: Arc<[Mat4]>,
     pub zone: u8,
     pub lights: Vec<PointLight>,
     pub pawn_lights: Vec<PointLight>,
@@ -178,7 +180,7 @@ mod tests {
     }
 
     fn instance(id: CharacterId, x: f32, palette: Vec<Mat4>) -> CharacterInstance {
-        CharacterInstance { overlay: [0.0; 4], actor_id: 1, actor_position: Vec3::new(x, 0.0, 0.0), collision_height: 22.0, shadow_caster: true, light_sphere: [x, 0.0, 0.0, 78.1025], mesh: id, world: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)), palette, zone: 0, ambient: [0; 3], sun_affect: true, lights: Vec::new(), pawn_lights: Vec::new() }
+        CharacterInstance { overlay: [0.0; 4], actor_id: 1, actor_position: Vec3::new(x, 0.0, 0.0), collision_height: 22.0, shadow_caster: true, light_sphere: [x, 0.0, 0.0, 78.1025], mesh: id, world: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)), palette: palette.into(), zone: 0, ambient: [0; 3], sun_affect: true, lights: Vec::new(), pawn_lights: Vec::new() }
     }
 
     const LIFT: f32 = 1000.0;

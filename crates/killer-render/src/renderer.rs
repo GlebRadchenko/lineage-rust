@@ -1674,6 +1674,7 @@ impl Renderer {
         let mut palette = std::mem::take(&mut self.palette_matrices);
         objects.clear();
         palette.clear();
+        let mut uploaded = rustc_hash::FxHashMap::default();
         self.instances.clear();
         for instance in instances {
             let known = self.characters.get(instance.mesh.0).is_some_and(Option::is_some);
@@ -1688,14 +1689,19 @@ impl Renderer {
             let level = &instance.lights[..instance.lights.len().min(limit)];
             let first = level.len() + usize::from(sun_visible);
             let lights: Vec<PointLight> = level.iter().chain(instance.pawn_lights.iter().take(MAX_HARDWARE_LIGHTS.saturating_sub(first))).copied().collect();
-            let mut uniform = ObjectUniform::new(instance.world, palette.len() as u32, instance.palette.len() as u32, zone, sun_affect, &lights);
+            let bones = instance.palette.len();
+            let first_bone = *uploaded.entry(instance.palette.as_ptr()).or_insert_with(|| {
+                palette.extend(instance.palette.iter().map(Mat4::to_cols_array_2d));
+                palette.len() - bones
+            });
+            let mut uniform =
+                ObjectUniform::new(instance.world, first_bone as u32, bones as u32, zone, sun_affect, &lights);
             uniform.sun_visible = u32::from(sun_visible);
             uniform.ambient = [f32::from(instance.ambient[0]) / 255.0, f32::from(instance.ambient[1]) / 255.0, f32::from(instance.ambient[2]) / 255.0, 0.0];
             uniform.overlay = instance.overlay;
             uniform.set_visibility(self.character_visibility.get(&instance.actor_id).copied().unwrap_or(1.0));
             uniform.set_light_sphere(instance.light_sphere, &lights);
             uniforms.push(uniform);
-            palette.extend(instance.palette.iter().map(Mat4::to_cols_array_2d));
             let radius = self.characters[instance.mesh.0].as_ref().map_or(0.0, |character| {
                 character.radius * instance.world.x_axis.truncate().length().max(instance.world.y_axis.truncate().length()).max(instance.world.z_axis.truncate().length())
             });
@@ -1709,7 +1715,7 @@ impl Renderer {
                 shadow_caster: instance.shadow_caster,
                 radius,
                 world: instance.world,
-                palette: (palette.len() - instance.palette.len(), instance.palette.len()),
+                palette: (first_bone, bones),
             });
         }
         // The objects go to the GPU grouped by mesh, so `draw_characters` draws each mesh's instances in one call.
@@ -2687,6 +2693,34 @@ mod shared_material_tests {
             tint: None,
             actor: None,
         }
+    }
+
+    #[test]
+    fn instances_that_share_a_palette_upload_it_once() {
+        let Ok(mut headless) = crate::headless::Headless::new(1, 1) else { return };
+        let renderer = headless.renderer_mut();
+        let mesh = renderer.upload_character(&killer_assets::characters::CharacterMesh::empty(), &mut White);
+        let palettes: [Arc<[Mat4]>; 2] = [vec![Mat4::IDENTITY; 3].into(), vec![Mat4::IDENTITY; 2].into()];
+        let instance = |palette: &Arc<[Mat4]>| CharacterInstance {
+            actor_id: 1,
+            actor_position: glam::Vec3::ZERO,
+            collision_height: 1.0,
+            shadow_caster: false,
+            light_sphere: [0.0; 4],
+            mesh,
+            world: Mat4::IDENTITY,
+            palette: palette.clone(),
+            zone: 0,
+            lights: Vec::new(),
+            pawn_lights: Vec::new(),
+            ambient: [0; 3],
+            sun_affect: false,
+            overlay: [0.0; 4],
+        };
+        renderer.set_instances(&[&palettes[0], &palettes[1], &palettes[0]].map(instance));
+        assert_eq!(renderer.palette_matrices.len(), 5);
+        let places: Vec<_> = renderer.instances.iter().map(|instance| instance.palette).collect();
+        assert_eq!(places, [(0, 3), (3, 2), (0, 3)]);
     }
 
     #[test]

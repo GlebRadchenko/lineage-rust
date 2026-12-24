@@ -158,7 +158,7 @@ fn arrow_instance(
         light_sphere: [center.x, center.y, center.z, radius],
         mesh: arrow.id,
         world,
-        palette: vec![glam::Mat4::IDENTITY; arrow.mesh.bones.len()],
+        palette: vec![glam::Mat4::IDENTITY; arrow.mesh.bones.len()].into(),
         zone: view.zone_at(position),
         lights: lighting.lights,
         pawn_lights: Vec::new(),
