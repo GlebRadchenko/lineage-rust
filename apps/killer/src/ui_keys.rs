@@ -2125,25 +2125,24 @@ impl KeyWindows {
         set_visible(desktop, WindowId::ITEM_ENCHANT, false);
     }
 
-    /// Preenche a grade com o inventário inteiro e põe o nome do pergaminho no título, como o
-    /// abridor do original faz (`0x100666c0`: `Show`, foco, `FUN_10099370` copiando as células do
-    /// inventário e `appSprintf("%s(%s)", …)` no título).
+    /// Fills the grid with the whole inventory and puts the name of the scroll in the title, like the
+    /// opener of the original (`0x100666c0`: `Show`, focus, `FUN_10099370` copying the inventory cells
+    /// and `appSprintf("%s(%s)", ...)` in the title).
     fn sync_enchant(&mut self, tables: Option<&DatTables>, scroll_item_id: Option<i32>) {
-        // O `FUN_10099370` preenche a grade com DOIS laços: primeiro a grade da aba de item do
-        // inventário (`console+0x120 -> +0x10c`), depois o painel de equipamento
-        // (`+0x114` = `NCEquipItemWnd`, os itens EQUIPADOS). Em ambos só adiciona o item cuja
-        // categoria (`+0x1b14`) é 0, 1 ou 2 — arma, armadura, acessório —, descartando 3 (etcitem)
-        // e 4 (quest). Os acessórios de cabelo (Circlet/Tiara) são `armorgrp` com
-        // `body_part == HAIR (16)` e caem fora de {0,1,2}: não encantam. Por isso a arma equipada
-        // (ex.: dual) precisa entrar também. Item fora do catálogo carregado fica na grade (não
-        // escondemos um encantável só porque o ícone não foi achado).
+        // `FUN_10099370` fills the grid in two loops: first the item tab of the inventory
+        // (`console+0x120 -> +0x10c`), then the equipment panel (`+0x114` = `NCEquipItemWnd`, the
+        // equipped items). Both add only items of category (`+0x1b14`) 0, 1 or 2 (weapon, armor,
+        // accessory) and leave out 3 (etcitem) and 4 (quest). Hair accessories (circlet, tiara) are in
+        // `armorgrp` under the hair body parts, outside {0,1,2}: they cannot be enchanted. An item that
+        // is missing from the loaded tables stays in the grid.
+        use l2_dat::armorgrp::body_part;
         let excluded = |item: &killer_ui::inventory::InventoryItemView| {
             let Some(tables) = tables else { return false };
             let Ok(id) = u32::try_from(item.item_id) else { return false };
             if tables.item_icons.get(id).is_some_and(|icon| icon.kind == l2_dat::itemicons::ItemKind::Etc) {
                 return true;
             }
-            tables.armorgrp.get(&id).is_some_and(|armor| armor.body_part == l2_dat::armorgrp::body_part::HAIR)
+            tables.armorgrp.get(&id).is_some_and(|armor| matches!(armor.body_part, body_part::HAIR | body_part::HAIR2 | body_part::HAIR_ALL))
         };
         let to_entry = |item: &killer_ui::inventory::InventoryItemView| killer_ui::item_grid::GridEntry {
             object_id: item.object_id,

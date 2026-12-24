@@ -25,6 +25,17 @@ pub mod body_part {
     pub const ONEPIECE: u32 = 15;
     pub const HAIR: u32 = 16;
     pub const ALLDRESS: u32 = 17;
+    pub const HAIR2: u32 = 18;
+    pub const HAIR_ALL: u32 = 19;
+}
+
+/// The numbers above are those of C4. Interlude swaps the full dress and the hair, and adds the last two.
+fn body_part_as(value: u32, chronicle: crate::Chronicle) -> u32 {
+    match (chronicle, value) {
+        (crate::Chronicle::Interlude, 16) => body_part::ALLDRESS,
+        (crate::Chronicle::Interlude, 17) => body_part::HAIR,
+        _ => value,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -163,7 +174,7 @@ fn row_high_five(r: &mut DatReader<'_>) -> Result<ArmorRow, Error> {
 
 pub fn body_as(r: &mut DatReader<'_>, id: u32, chronicle: crate::Chronicle) -> Result<Armor, Error> {
     let high_five = chronicle == crate::Chronicle::HighFive;
-    let body_part = r.u32()?;
+    let body_part = body_part_as(r.u32()?, chronicle);
     let mut rows = Vec::with_capacity(ROWS_HIGH_FIVE);
     if high_five {
         for _ in 0..ROWS_HIGH_FIVE {
@@ -281,6 +292,15 @@ mod tests {
         );
         assert_eq!(dress.texture(0, 3), Some("MFighter.MFighter_m013_t2000_b"));
         assert_eq!(dress.rows[0].ex_meshes, ["", "", "", ""]);
+    }
+
+    #[test]
+    fn interlude_numbers_the_full_dress_before_the_hair() {
+        let armors = read_as(include_bytes!("../tests/fixtures/armorgrp-head.bin"), crate::Chronicle::Interlude).unwrap();
+        assert_eq!(armors[1].body_part, body_part::ONEPIECE);
+        assert_eq!(armors[2].body_part, body_part::HAIR);
+        assert_eq!(body_part_as(16, crate::Chronicle::Interlude), body_part::ALLDRESS);
+        assert_eq!(body_part_as(16, crate::Chronicle::C4), body_part::HAIR);
     }
 
     #[test]
