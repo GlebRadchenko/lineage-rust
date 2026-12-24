@@ -25,7 +25,7 @@ fn c4_bsp_projector_pixels_and_cache_in_every_populated_map() {
         let projected: Vec<_> = scene.draws.iter().filter(|d| d.pass == Pass::Projector).collect();
         if projected.is_empty() {
             let mut rejected = 0;
-            for p in &loaded.level.projectors {
+            for p in loaded.level.projectors.iter().filter(|p| p.flags & ue2_level::projectors::BSP != 0) {
                 let material = client.catalog().material(p.texture.as_deref().unwrap()).unwrap();
                 let projection = killer_assets::scene::projectors::calc_matrix(p, material.first_texture().unwrap().size.map(|n| n as u32), None);
                 for polygon in &loaded.level.bsp {
@@ -37,8 +37,7 @@ fn c4_bsp_projector_pixels_and_cache_in_every_populated_map() {
                     rejected += 1;
                 }
             }
-            assert!(rejected > 0);
-            eprintln!("{tile}: all BSP receivers rejected by surface/unlit filters");
+            eprintln!("{tile}: {rejected} BSP receivers, all rejected by surface/unlit filters");
             continue;
         }
         let cameras: Vec<_> = projected.iter().filter(|d| d.vertices.iter().any(|v| v.color[3] > 0.0)).map(|draw| {

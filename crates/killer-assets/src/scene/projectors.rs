@@ -5,7 +5,7 @@ use crate::client::Client;
 use glam::{Mat4, Vec3, Vec4};
 use l2_catalog::{AlphaOp, BlendFactor, ColorOp, CoordSource, DynamicProjectorParameters, FogMode, Material, Stage, StageSource};
 use ue2_level::projectors::Projector;
-use ue2_level::projectors::{GRADIENT, ON_BACKFACES, STATIC_MESH, TERRAIN};
+use ue2_level::projectors::{BSP, GRADIENT, ON_BACKFACES, STATIC_MESH, TERRAIN};
 use std::collections::HashMap;
 
 pub const MAX_DYNAMIC_PROJECTORS: usize = 256;
@@ -284,7 +284,7 @@ pub fn build_with_states(
     neighbours: Neighbours<'_>,
 ) -> (Vec<MeshDraw>, Vec<ProjectorState>) {
     let (mut draws, mut states) = build_terrain_with_states(client, level, neighbours);
-    for (index, p) in level.projectors.iter().enumerate() {
+    for (index, p) in level.projectors.iter().enumerate().filter(|(_, p)| p.flags & BSP != 0) {
         let Some(path) = &p.texture else { continue };
         let Some(projected) = client.catalog().material(path) else { continue };
         let Some(texture) = projected.first_texture() else { continue };
