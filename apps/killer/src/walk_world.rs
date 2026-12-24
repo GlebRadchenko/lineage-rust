@@ -2,7 +2,7 @@ use glam::Vec3;
 use std::sync::Arc;
 use killer_assets::client::Client;
 use killer_assets::collision::resources::Resources;
-use killer_assets::collision::world::{Spawned, Target, View, physics_volume_at, trace_spawned};
+use killer_assets::collision::world::{Spawned, Target, View, ground_loaded, physics_volume_at, trace_spawned};
 use killer_assets::pickup::TraceQuery;
 use killer_world::walk::{ControllerCall, HitActor, Sweep, SweepHit, WORLD_FLAGS};
 
@@ -270,6 +270,8 @@ pub struct WalkState {
     pub foot: std::collections::HashMap<i32, FootVolume>,
     pub swim: std::collections::HashMap<i32, f32>,
     grounded: std::collections::HashSet<i32>,
+    /// The pawns whose ground is not loaded: the physics leaves them where the world puts them.
+    waiting: std::collections::HashSet<i32>,
     swimming: std::collections::HashSet<i32>,
     surfaced: std::collections::HashSet<i32>,
     pub calls: Vec<(i32, ControllerCall)>,
@@ -282,6 +284,7 @@ impl WalkState {
         self.falling.remove(&object_id);
         self.fell_from.remove(&object_id);
         self.grounded.remove(&object_id);
+        self.waiting.remove(&object_id);
         self.swimming.remove(&object_id);
         self.surfaced.remove(&object_id);
     }
@@ -293,6 +296,7 @@ impl WalkState {
         self.foot.retain(|id, _| present(id));
         self.swim.retain(|id, _| present(id));
         self.grounded.retain(|id| present(id));
+        self.waiting.retain(|id| present(id));
         self.swimming.retain(|id| present(id));
         self.surfaced.retain(|id| present(id));
     }
@@ -364,6 +368,26 @@ pub fn step_sound_name(names: Option<&[String]>, mut rand: impl FnMut() -> i32) 
     names.get(usize::try_from(rand().rem_euclid(count)).ok()?)
 }
 
+/// Stands a pawn on the floor that the collision has under it, searched as `GroundGrid::placement_floor` searches
+/// the drawn one. A swimmer stays where it floats.
+fn stand_on_collision(sweep: &mut WorldSweep<'_>, entity: &mut killer_world::Entity) {
+    use crate::ground::{ENGINE_PLACE_ABOVE, ENGINE_PLACE_BELOW, ENGINE_PLACE_RETRIES, ENGINE_PLACE_STEP};
+    let at = entity.position;
+    if physics_volume_at(sweep.client, sweep.resources, sweep.views, at).is_ok_and(|volume| volume.l2_water) {
+        return;
+    }
+    let extent = Vec3::new(entity.collision_radius, entity.collision_radius, entity.collision_height);
+    let rest = (0..ENGINE_PLACE_RETRIES).find_map(|retry| {
+        let widen = ENGINE_PLACE_STEP * retry as f32;
+        let top = at.with_z(at.z + ENGINE_PLACE_ABOVE + widen);
+        let bottom = at.with_z(at.z - ENGINE_PLACE_BELOW - entity.collision_height - widen);
+        sweep.line_check(top, bottom, extent, WORLD_FLAGS).filter(|(hit, _)| hit.time > 0.0).map(|(_, rest)| rest.z)
+    });
+    if let Some(rest) = rest {
+        entity.position.z = rest;
+    }
+}
+
 fn volume_of(props: &killer_assets::collision::resources::PhysicsProps) -> killer_world::walk::Volume {
     killer_world::walk::Volume {
         gravity: Vec3::from(props.gravity),
@@ -418,6 +442,22 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
             continue;
         }
         entity.anim.falling = false;
+        // Where its ground is not loaded a pawn has nothing to walk on or to fall to: it keeps the place the world
+        // gives it. When the ground comes it is stood on it like a spawned pawn, and then the physics has it.
+        let mut loaded = ground_loaded(sweep.client, sweep.resources, views, entity.position);
+        if loaded == Ok(true) && from.truncate() != entity.position.truncate() {
+            loaded = ground_loaded(sweep.client, sweep.resources, views, from);
+        }
+        if loaded != Ok(true) {
+            sweep.error = sweep.error.take().or(loaded.err());
+            state.forget(object_id);
+            state.waiting.insert(object_id);
+            continue;
+        }
+        if state.waiting.remove(&object_id) {
+            stand_on_collision(&mut sweep, entity);
+            continue;
+        }
         let fell_from = state.fell_from.remove(&object_id).unwrap_or(from.z);
         let velocity = (entity.position - from).with_z(0.0) / dt;
         if velocity.length() > MAX_PLANAR_SPEED {
@@ -628,6 +668,41 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_pawn_keeps_its_place_until_the_ground_under_it_is_loaded() {
+        let root = std::env::temp_dir().join(format!("killer-unloaded-ground-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut client = Client::open(&root).unwrap();
+        let mut resources = Resources::default();
+        let options = killer_assets::options::ClientOptions::default();
+        let view = |name: &str| View { name: name.into(), level: Default::default(), poses: Default::default() };
+        // The middle of 22_22 and of its neighbour 23_22; neither level has a floor.
+        let here = Vec3::new(81920.0, 147456.0, 0.0);
+        let there = here + Vec3::X * 32768.0;
+        let mut world = crate::characters::demo_world(here, 0, 0);
+        let me = world.me.as_mut().unwrap();
+        (me.position, me.collision_radius, me.collision_height) = (here, 9.0, 23.0);
+        let kind = killer_world::EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true };
+        let mut npc = crate::characters::demo_entity(7, kind, there, 0, 23.0);
+        npc.collision_radius = 9.0;
+        world.entities.insert(7, npc);
+        let mut state = WalkState::default();
+        let mut step = |world: &mut killer_world::World, state: &mut WalkState, views: &[View]| {
+            for _ in 0..10 {
+                let before = state.snapshot(world);
+                world.tick(1.0 / 60.0);
+                let frame = Frame { before: &before, views, spawned: &[], dt: 1.0 / 60.0, options: &options };
+                assert_eq!(walk_entities(&mut client, &mut resources, state, world, frame).1, None);
+            }
+        };
+        step(&mut world, &mut state, &[view("22_22")]);
+        assert!(world.me.as_ref().unwrap().position.z < here.z, "over a loaded tile with no floor a pawn falls");
+        assert_eq!(world.entities[&7].position, there, "over a tile that is not loaded there is nothing to fall to");
+        step(&mut world, &mut state, &[view("22_22"), view("23_22")]);
+        assert!(world.entities[&7].position.z < there.z, "the tile is loaded and the physics has the pawn");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_pawn_shows_a_fall_only_when_it_is_lower_than_a_step() {
