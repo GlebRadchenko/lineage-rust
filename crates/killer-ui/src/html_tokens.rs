@@ -231,18 +231,6 @@ fn collapse(text: &mut Vec<char>, markers: bool) {
     }
 }
 
-fn replace_range(text: &mut Vec<char>, start: usize, count: usize, with: &[char]) {
-    if start > text.len() {
-        return;
-    }
-    let end = start.saturating_add(count).min(text.len());
-    text.splice(start..end, with.iter().copied());
-}
-
-fn erase(text: &mut Vec<char>, start: usize, count: usize) {
-    replace_range(text, start, count, &[]);
-}
-
 /// Takes the font tags out of `text`. A coloured run also goes to `colors`, behind its colour between markers.
 /// Interlude reads the tag as any other, so the quotes are optional and the attributes stand in any order.
 fn split_fonts(text: &[char], colors: &mut Vec<char>) -> Vec<char> {
