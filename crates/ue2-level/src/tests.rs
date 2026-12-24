@@ -45,6 +45,8 @@ const NAMES: &[&str] = &[
     "L2GameEvent",
     "EventID",
     "EventCmd",
+    "bDeleteMe",
+    "Removed",
 ];
 
 fn name(text: &str) -> i32 {
@@ -164,6 +166,11 @@ fn map_with_mesh(mesh: i32) -> Vec<u8> {
     property(&mut point, "Location", 10, Some("Vector"), &floats(&[148_959.1, -252_862.6, -5817.1]));
     property(&mut point, "Rotation", 10, Some("Rotator"), &ints(&[2200, -42971, 0]));
     objects.push((-12, "Point", point));
+
+    let mut removed = Vec::new();
+    level(&mut removed);
+    flag(&mut removed, "bDeleteMe", true);
+    objects.push((-13, "Removed", removed));
 
     // Imports: (class package, class, outer, name).
     let imports = [
@@ -311,4 +318,14 @@ fn l2_event_trigger_walks_every_entry_with_a_command_and_the_id() {
     assert_eq!(l2_event_commands(&events, 8).collect::<Vec<_>>(), [LEC_SHOW]);
     assert_eq!(l2_event_commands(&events, 0).count(), 0);
     assert_eq!(l2_event_commands(&[], 7).count(), 0);
+}
+
+#[test]
+fn an_actor_deleted_in_the_editor_is_not_read() {
+    let file = map();
+    let package = Package::parse(&file).unwrap();
+    assert!(package.exports().iter().any(|export| package.name(export.name) == "Removed"));
+    let level = read_level(&package, &file).unwrap();
+    assert!(level.actors.iter().all(|actor| actor.name != "Removed"));
+    assert!(level.lights.iter().all(|light| light.name != "Removed"));
 }
