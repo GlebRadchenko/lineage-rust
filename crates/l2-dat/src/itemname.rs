@@ -9,7 +9,7 @@ pub struct ItemName {
     pub popup: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemNameSet {
     pub set_ids: String,
     pub set_effect: String,
@@ -28,10 +28,15 @@ pub fn read(body: &[u8]) -> Result<Vec<ItemName>, Error> {
 }
 
 pub fn read_as(body: &[u8], chronicle: crate::Chronicle) -> Result<Vec<ItemName>, Error> {
+    read_with_sets(body, chronicle).map(|rows| rows.into_iter().map(|(item, _)| item).collect())
+}
+
+/// The names with the set of each item. C4 has no sets in this table.
+pub fn read_with_sets(body: &[u8], chronicle: crate::Chronicle) -> Result<Vec<(ItemName, ItemNameSet)>, Error> {
     match chronicle {
-        crate::Chronicle::C4 => read(body),
-        crate::Chronicle::Interlude => read_interlude(body).map(|rows| rows.into_iter().map(|(item, _)| item).collect()),
-        crate::Chronicle::HighFive => read_high_five(body).map(|rows| rows.into_iter().map(|(item, _)| item).collect()),
+        crate::Chronicle::C4 => read(body).map(|rows| rows.into_iter().map(|item| (item, ItemNameSet::default())).collect()),
+        crate::Chronicle::Interlude => read_interlude(body),
+        crate::Chronicle::HighFive => read_high_five(body),
     }
 }
 
