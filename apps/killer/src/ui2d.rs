@@ -2723,28 +2723,7 @@ impl GameUi {
         if let killer_world::WorldEvent::TeleportToLocation(teleport) = event
             && world.is_me(teleport.target_id)
         {
-            let left_behind = |dialog: &ActiveDialog| {
-                matches!(
-                    dialog.answer,
-                    DialogAnswer::Shop
-                        | DialogAnswer::ShopPreview
-                        | DialogAnswer::PrivateShop
-                        | DialogAnswer::RecipeShop
-                        | DialogAnswer::Warehouse
-                        | DialogAnswer::ManorShop
-                        | DialogAnswer::Delivery
-                        | DialogAnswer::MultiSellCount
-                )
-            };
-            if self.parked_dialog.as_ref().is_some_and(left_behind)
-                && let Some(parked) = self.parked_dialog.take()
-                && let Some(window) = self.desktop.window_mut(parked.window)
-            {
-                window.visible = false;
-            }
-            if self.dialog.as_ref().is_some_and(left_behind) {
-                self.close_dialog();
-            }
+            self.close_item_dialogs();
             self.close_npc_html();
             self.keys.teleported(&mut self.desktop);
         }
@@ -3181,11 +3160,42 @@ impl GameUi {
 
     pub fn macro_key(&mut self, key: killer_ui::chat::InputKey) -> bool { self.keys.macro_key(key, &mut self.desktop) }
 
+    /// Closes the count dialogs of the windows that `KeyWindows::close_item_windows` closes.
+    fn close_item_dialogs(&mut self) {
+        let of_items = |dialog: &ActiveDialog| {
+            matches!(
+                dialog.answer,
+                DialogAnswer::Shop
+                    | DialogAnswer::ShopPreview
+                    | DialogAnswer::PrivateShop
+                    | DialogAnswer::RecipeShop
+                    | DialogAnswer::Warehouse
+                    | DialogAnswer::ManorShop
+                    | DialogAnswer::Delivery
+                    | DialogAnswer::MultiSellCount
+            )
+        };
+        if self.parked_dialog.as_ref().is_some_and(of_items)
+            && let Some(parked) = self.parked_dialog.take()
+            && let Some(window) = self.desktop.window_mut(parked.window)
+        {
+            window.visible = false;
+        }
+        if self.dialog.as_ref().is_some_and(of_items) {
+            self.close_dialog();
+        }
+    }
+
     pub fn trade_event(&mut self, event: &killer_world::WorldEvent, world: &World, tables: Option<&DatTables>) {
         if self.keys.trade.world_event(event, world, tables, &mut self.desktop)
             && self.dialog.as_ref().is_some_and(|d| d.answer == DialogAnswer::TradeCount)
         {
             self.close_dialog();
+        }
+        // Interlude's TradeWnd.HandleStartTrade hides the shop, warehouse, private store and multisell windows.
+        if matches!(event, killer_world::WorldEvent::TradeStart(_)) && self.desktop.window(WindowId::TRADE).is_some_and(|window| window.visible) {
+            self.close_item_dialogs();
+            self.keys.close_item_windows(&mut self.desktop);
         }
     }
 
@@ -9391,6 +9401,26 @@ pub(crate) mod tests {
         assert!(ui.mouse_down(close.0, close.1));
         assert!(ui.take_commands().contains(&crate::ui_keys::UiCommand::Net(killer_world::NetCommand::EnchantItem { object_id: -1 })));
         assert!(!ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible);
+    }
+
+    #[test]
+    fn a_trade_takes_the_place_of_the_other_windows_with_items() {
+        let mut ui = game_ui((1280, 720));
+        let mut world = world();
+        let start = |partner_id| killer_world::WorldEvent::TradeStart(l2_net::game::TradeStart { partner_id, items: vec![] });
+        let windows = [WindowId::PRIVATE_SHOP, WindowId::SHOP, WindowId::WAREHOUSE, WindowId::MULTISELL];
+        for id in windows.into_iter().chain([WindowId::TRAIN]) {
+            ui.desktop.window_mut(id).unwrap().visible = true;
+        }
+        ui.show_dialog_view(DialogView::new(DialogKind::OkCancel, ""), DialogAnswer::Warehouse, WindowId::DIALOG, Instant::now());
+        ui.trade_event(&start(77), &world, Some(&tables()));
+        assert!(windows.iter().all(|id| ui.desktop.window(*id).unwrap().visible), "nobody to trade with");
+        world.entities.insert(77, killer_world::Entity { object_id: 77, name: "Bob".into(), ..me() });
+        ui.trade_event(&start(77), &world, Some(&tables()));
+        assert!(ui.desktop.window(WindowId::TRADE).unwrap().visible);
+        assert!(windows.iter().all(|id| !ui.desktop.window(*id).unwrap().visible));
+        assert!(ui.dialog.is_none());
+        assert!(ui.desktop.window(WindowId::TRAIN).unwrap().visible);
     }
 
     #[test]
