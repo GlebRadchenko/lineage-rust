@@ -247,7 +247,9 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     s.keep_rest();
     let mut info = c4::read_char_info(&s.out)?;
     info.weapon_augmentation = weapon_augmentation;
+    // the int C4 reads as the heading is the vehicle here;
     // Interlude appends heading, pledge class, pledge type, title colour and cursed weapon level to the C4 tail.
+    info.vehicle_id = info.heading;
     let tail = 5 * 4;
     if body.len() >= tail {
         info.heading = s.peek_d_at(body.len() - tail)?;
@@ -944,7 +946,7 @@ mod tests {
     fn char_info_drops_the_twelfth_slot_and_the_augmentation_block() {
         let mut w = Writer::new();
         w.write_c(0x03);
-        for v in [10, 20, 30, 0, 777] {
+        for v in [10, 20, 30, 268, 777] {
             w.write_d(v);
         }
         w.write_s("Bot");
@@ -995,6 +997,7 @@ mod tests {
         assert_eq!(info.equipped, [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111]);
         assert_eq!((info.m_atk_speed, info.p_atk_speed, info.run_speed, info.walk_speed), (333, 444, 120, 80));
         assert_eq!((info.title.as_str(), info.clan_id, info.heading), ("Title", 5, 4096));
+        assert_eq!(info.vehicle_id, 268);
         assert_eq!((info.active_class_id, info.mount_npc_id, info.enchant_effect), (12, 0, 3));
         assert_eq!((info.name_color, info.title_color), (0x00ff_ffff, 0x00ff_ff77));
         assert_eq!(info.weapon_augmentation, 0x38f1_0bb8);

@@ -1,3 +1,4 @@
+use glam::Vec3;
 use std::collections::{HashMap, VecDeque};
 use killer_platform::time::Instant;
 
@@ -260,13 +261,11 @@ pub struct StaticTarget {
     pub hp: Option<(i32, i32)>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vehicle {
-    pub x: i32,
-    pub y: i32,
-    pub z: i32,
+    pub position: Vec3,
     pub heading: i32,
-    pub dest: Option<[i32; 3]>,
+    pub dest: Option<Vec3>,
     pub move_speed: i32,
     pub rotation_speed: i32,
     pub state: i32,
@@ -275,9 +274,7 @@ pub struct Vehicle {
 impl Vehicle {
     pub fn from_info(info: &VehicleInfo) -> Vehicle {
         Vehicle {
-            x: info.x,
-            y: info.y,
-            z: info.z,
+            position: Vec3::new(info.x as f32, info.y as f32, info.z as f32),
             heading: info.heading,
             dest: None,
             move_speed: 0,
@@ -289,8 +286,33 @@ impl Vehicle {
     pub fn depart(&mut self, departure: &VehicleDeparture) {
         self.move_speed = departure.move_speed;
         self.rotation_speed = departure.rotation_speed;
-        self.dest = Some([departure.to_x, departure.to_y, departure.to_z]);
+        self.dest = Some(Vec3::new(departure.to_x as f32, departure.to_y as f32, departure.to_z as f32));
     }
+
+    /// Sails to the destination of the last departure. The server sends no position on the way.
+    pub fn tick(&mut self, dt: f32) {
+        let Some(dest) = self.dest else { return };
+        let way = dest - self.position;
+        if way.x != 0.0 || way.y != 0.0 {
+            let desired = crate::movement::heading_of(way);
+            self.heading = killer_assets::pawn_rotation::turn_yaw(self.heading, desired, self.rotation_speed, dt);
+        }
+        let (remaining, advance) = (way.length(), self.move_speed as f32 * dt);
+        if advance >= remaining {
+            self.position = dest;
+            self.dest = None;
+        } else {
+            self.position += way * (advance / remaining);
+        }
+    }
+}
+
+/// Where a pawn stands and walks to on a vehicle, in the coordinates of the deck.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Passenger {
+    pub vehicle_id: i32,
+    pub position: Vec3,
+    pub dest: Option<Vec3>,
 }
 
 /// Reuse times of item groups. The client files do not say which items share a group: an item is known to belong to one

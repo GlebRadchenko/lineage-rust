@@ -831,9 +831,12 @@ pub const SYSTEM_MESSAGE_TEXT_MAX_CHARS: usize = 0x400 / 2 - 1;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CharInfo {
+    /// Place on the deck when `vehicle_id` is set, in the world otherwise.
     pub x: i32,
     pub y: i32,
     pub z: i32,
+    /// 0 when not aboard; C4 does not send it.
+    pub vehicle_id: i32,
     pub heading: i32,
     pub object_id: i32,
     pub name: String,
@@ -971,6 +974,7 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
         x,
         y,
         z,
+        vehicle_id: 0,
         heading,
         object_id,
         name,

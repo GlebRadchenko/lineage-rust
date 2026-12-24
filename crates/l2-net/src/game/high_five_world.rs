@@ -849,7 +849,6 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CharInfoExtrasHighFive {
-    pub vehicle_id: i32,
     pub paperdoll_items: Vec<i32>,
     pub paperdoll_augmentations: Vec<i32>,
     pub talisman_slots: i32,
@@ -951,6 +950,7 @@ pub fn read_char_info(body: &[u8]) -> Result<(CharInfo, CharInfoExtrasHighFive)>
         x,
         y,
         z,
+        vehicle_id,
         heading,
         object_id,
         name,
@@ -1010,7 +1010,6 @@ pub fn read_char_info(body: &[u8]) -> Result<(CharInfo, CharInfoExtrasHighFive)>
         name_color,
     };
     let extras = CharInfoExtrasHighFive {
-        vehicle_id,
         paperdoll_items,
         paperdoll_augmentations,
         talisman_slots,
@@ -2819,7 +2818,7 @@ mod tests {
     fn char_info_body() -> Vec<u8> {
         let mut w = Writer::new();
         w.write_c(OP_CHAR_INFO);
-        for v in [10, 20, 30, 0, 555] {
+        for v in [10, 20, 30, 268, 555] {
             w.write_d(v);
         }
         w.write_s("Outro");
@@ -2874,7 +2873,7 @@ mod tests {
         assert_eq!(char_info_body().len(), 247 + 21 * 8 + 12 + 8 + 2);
         let (info, extras) = read_char_info(&char_info_body()).unwrap();
         assert_eq!((info.x, info.y, info.z, info.object_id), (10, 20, 30, 555));
-        assert_eq!(info.heading, 49152);
+        assert_eq!((info.vehicle_id, info.heading), (268, 49152));
         assert_eq!((info.name.as_str(), info.race, info.sex, info.class_id), ("Outro", 1, 0, 10));
         assert_eq!(info.equipped, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         assert_eq!(extras.paperdoll_augmentations[0], 101);

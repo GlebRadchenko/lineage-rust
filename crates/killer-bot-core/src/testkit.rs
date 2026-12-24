@@ -122,6 +122,7 @@ pub fn character(object_id: i32, name: &str, at: [i32; 3]) -> SessionEvent {
         x: at[0],
         y: at[1],
         z: at[2],
+        vehicle_id: 0,
         heading: 0,
         object_id,
         name: name.to_owned(),

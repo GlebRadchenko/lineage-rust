@@ -42,7 +42,7 @@ pub use inventory::Inventory;
 pub use net::{NetCommand, NetEvent, NetHandle, PacketRecord, ReplayCommand, ReplayLink, encode, now_seconds, spawn, spawn_choosing, spawn_choosing_for, spawn_replay, spawn_tapped};
 pub use replay::{PlayEvent, ReplayPlayer, RecordStart, Recorder, RecorderNotice, ReplayError, ReplayFile};
 pub use session::{Session, SessionEvent, SessionState};
-pub use state::{CameraCommand, Combat, Dialog, Dialogs, ItemDropKind, Door, Effects, StaticTarget, Gauge, HitEvent, Party, Pet, PledgeRecord, Vehicle};
+pub use state::{CameraCommand, Combat, Dialog, Dialogs, ItemDropKind, Door, Effects, StaticTarget, Gauge, HitEvent, Party, Pet, Passenger, PledgeRecord, Vehicle};
 pub use world::{
     Casting, Entity, EntityKind, ItemOrigin, MacroList, Mount, Player, Rotation, Stats, UserExtras, UserSocial, World, WorldEvent,
 };
