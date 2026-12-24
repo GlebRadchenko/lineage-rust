@@ -278,6 +278,12 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
         match command {
             NetCommand::CursedWeaponList => return Some(l2_net::game::interlude::request_cursed_weapon_list()),
             NetCommand::CursedWeaponLocation => return Some(l2_net::game::interlude::request_cursed_weapon_location()),
+            NetCommand::JoinPartyRoom { room_id } => {
+                return Some(l2_net::game::interlude::request_join_party_room(*room_id, 0));
+            }
+            NetCommand::JoinPartyRoomAt { room_id, location } => {
+                return Some(l2_net::game::interlude::request_join_party_room(*room_id, *location));
+            }
             _ => {}
         }
     }
@@ -1483,6 +1489,8 @@ mod tests {
             Some(request_manage_party_room(1, 9, 1, 80, 0, "S"))
         );
         assert_eq!(encode(&NetCommand::JoinPartyRoom { room_id: 1 }), Some(request_join_party_room(1, 0)));
+        let interlude = encode_for(l2_dat::Chronicle::Interlude, &NetCommand::JoinPartyRoomAt { room_id: 1, location: 4 });
+        assert_eq!(interlude, Some(vec![0x71, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
     }
 
     #[test]

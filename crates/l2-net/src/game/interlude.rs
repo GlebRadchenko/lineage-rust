@@ -432,6 +432,47 @@ pub fn dlg_answer(message_id: i32, answer: i32, requester: i32) -> Vec<u8> {
     body
 }
 
+/// L2J Mobius writes the room's limit before its member count, the reverse of the original order. The limit is never
+/// the smaller one.
+pub fn read_party_match_list(body: &[u8]) -> Result<c4::PartyMatchList> {
+    let mut list = c4::read_party_match_list(body)?;
+    for room in &mut list.rooms {
+        (room.members, room.max_members) =
+            (room.members.min(room.max_members), room.members.max(room.max_members));
+    }
+    Ok(list)
+}
+
+/// L2J Mobius ends every member with a fifth int that is always 0; the original packet has four. The form that fits the
+/// body to its end is the right one.
+pub fn read_ex_party_room_member(body: &[u8]) -> Result<c4::PartyRoomMember> {
+    let read = |ints: usize| {
+        let mut r = Reader::new(body);
+        r.read_c()?;
+        r.read_h()?;
+        let header = [r.read_d()?, r.read_d()?];
+        let count = counted(&r, header[1], 4 + 2 + ints * 4)?;
+        let mut entries = Vec::with_capacity(count);
+        for _ in 0..count {
+            let id = r.read_d()?;
+            let name = r.read_s()?;
+            let values = [r.read_d()?, r.read_d()?, r.read_d()?, r.read_d()?];
+            r.read_b((ints - 4) * 4)?;
+            entries.push(c4::PartyRoomMemberEntry { id, name, values });
+        }
+        Ok::<_, WireError>((c4::PartyRoomMember { header, entries }, r.remaining()))
+    };
+    let whole = |ints| read(ints).ok().filter(|(_, rest)| *rest == 0);
+    whole(5).or_else(|| whole(4)).map(|(room, _)| room).ok_or(WireError::Short)
+}
+
+/// Interlude sends two ints more than C4; both are 0 when a room is picked from the list.
+pub fn request_join_party_room(room_id: i32, location: i32) -> Vec<u8> {
+    let mut body = c4::request_join_party_room(room_id, location);
+    body.extend_from_slice(&[0; 8]);
+    body
+}
+
 /// The game time in minutes: the value before the count that ends the fixed part of `CharacterSelectedPacket`
 /// (engine 1040fde0), which hands it to `OnReceiveServerTime`.
 pub fn read_char_selected_time(body: &[u8]) -> Result<i32> {
@@ -1035,6 +1076,38 @@ mod tests {
         let info = read_gm_view_skill_info(&w.into_bytes()).unwrap();
         assert_eq!(info.name, "Kelf07");
         assert_eq!(info.entries, [[0, 2, 1177], [0, 2, 1184]]);
+    }
+
+    #[test]
+    fn a_party_room_is_read_in_both_forms() {
+        for counters in [[9, 3], [3, 9]] {
+            let mut w = Writer::new();
+            w.write_c(c4::OP_PARTY_MATCH_LIST);
+            [1, 1, 7].into_iter().for_each(|v| w.write_d(v));
+            w.write_s("Catacombs");
+            [4, 40, 52].into_iter().for_each(|v| w.write_d(v));
+            counters.into_iter().for_each(|v| w.write_d(v));
+            w.write_s("Alice");
+            let list = read_party_match_list(&w.into_bytes()).unwrap();
+            assert_eq!((list.rooms[0].id, list.rooms[0].members, list.rooms[0].max_members), (7, 3, 9));
+        }
+        for tail in [&[0][..], &[]] {
+            let mut w = Writer::new();
+            w.write_c(c4::OP_EX_PACKET);
+            w.write_h(c4::EX_PARTY_ROOM_MEMBER);
+            [1, 2].into_iter().for_each(|v| w.write_d(v));
+            for (id, name, values) in [(101, "Alice", [12, 40, 1, 1]), (102, "Bob", [16, 42, 1, 2])] {
+                w.write_d(id);
+                w.write_s(name);
+                values.iter().chain(tail).for_each(|v| w.write_d(*v));
+            }
+            let body = w.into_bytes();
+            let room = read_ex_party_room_member(&body).unwrap();
+            assert_eq!(room.header, [1, 2]);
+            let rows: Vec<_> = room.entries.iter().map(|m| (m.id, m.name.as_str(), m.values)).collect();
+            assert_eq!(rows, [(101, "Alice", [12, 40, 1, 1]), (102, "Bob", [16, 42, 1, 2])]);
+            assert!(read_ex_party_room_member(&body[..body.len() - 1]).is_err());
+        }
     }
 
     #[test]
