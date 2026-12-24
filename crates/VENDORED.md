@@ -88,3 +88,6 @@ Local changes (kept minimal; describe each one here):
   `Notify.import` is the path of a notify that another package holds, with its class taken from the import.
 - `l2-catalog`: `mesh_animation` reads the properties of such a notify from the object in its own package.
 - The remaining Portuguese comments, messages and test texts of these crates are translated to English, and so is this file.
+- `ue2-level`: `ambient.rs` reads `AmbientSoundObject` into `Level.ambient_sounds`, with the class defaults of the
+  Interlude `Engine.u` (`AmbientRandom` 100, `SoundRadius` 64, `SoundVolume` 190, `SoundPitch` 64). It is a
+  `LevelObject` without a `Level` reference, so it is recognised by its class.

@@ -1,4 +1,5 @@
 use super::{AudioVolumes, SourceIdentity};
+use crate::world_sound::AMBIENT_FLAG;
 
 pub trait AudioConfigReader {
     fn float(&self, file: &str, section: &str, key: &str) -> Option<f32>;
@@ -34,11 +35,18 @@ impl InitConfig {
     }
 }
 
-pub fn source_slot(config: InitConfig, sources: impl ExactSizeIterator<Item=Option<(u32,f32)>>, priority: f32) -> Option<usize> {
-    let start=if config.use_ambient_slot {config.ambient_sound_slot.clamp(0,sources.len() as i32) as usize}else{0};
+/// With `UseAmbientSlot` the first `AmbientSoundSlot` sources belong to the ambient sounds and the rest to the others.
+pub fn source_slot(config: InitConfig, sources: impl ExactSizeIterator<Item=Option<(u32,f32)>>, priority: f32, flags: u32) -> Option<usize> {
+    let count=sources.len();
+    let ambient_slots=config.ambient_sound_slot.clamp(0,count as i32) as usize;
+    let slots=match (config.use_ambient_slot,flags&AMBIENT_FLAG!=0) {
+        (false,_)=>0..count,
+        (true,true)=>0..ambient_slots,
+        (true,false)=>ambient_slots..count,
+    };
     let mut candidate=None;
     let mut lowest=priority;
-    for (index,existing) in sources.enumerate().skip(start) {
+    for (index,existing) in sources.enumerate().take(slots.end).skip(slots.start) {
         let existing_priority=existing.map_or(0.0,|(_,priority)|priority);
         if config.use_ambient_slot && existing.is_some_and(|(flags,_)|flags&8!=0) {continue;}
         if existing_priority<lowest {candidate=Some(index);lowest=existing_priority;}
@@ -248,6 +256,20 @@ pub fn sound_priority(frame: AudioFrame, position: [f32;3], radius: f32, gain: f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ambient_sounds_and_the_others_do_not_take_each_others_sources() {
+        let config = InitConfig { use_ambient_slot: true, ambient_sound_slot: 2, ..InitConfig::read(&EmptyConfig) };
+        let slot = |sources: [Option<(u32, f32)>; 4], flags| source_slot(config, sources.into_iter(), 0.5, flags);
+        let (free, taken) = (None, Some((0, 0.9)));
+        assert_eq!(slot([free; 4], AMBIENT_FLAG), Some(0));
+        assert_eq!(slot([free; 4], 0), Some(2));
+        assert_eq!(slot([taken, taken, free, free], AMBIENT_FLAG), None);
+        assert_eq!(slot([free, free, taken, taken], 0), None);
+        assert_eq!(slot([taken, Some((AMBIENT_FLAG, 0.2)), free, free], AMBIENT_FLAG), Some(1));
+        let shared = InitConfig { use_ambient_slot: false, ..config };
+        assert_eq!(source_slot(shared, [taken, taken, free].into_iter(), 0.5, AMBIENT_FLAG), Some(2));
+    }
 
     struct EmptyConfig;
     impl AudioConfigReader for EmptyConfig {

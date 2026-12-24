@@ -4,6 +4,7 @@ pub mod lobby;
 pub mod ogg;
 #[path = "../../killer/src/ui_audio/spatial_state.rs"]
 pub mod spatial_state;
+use crate::world_sound::LOOP_FLAG;
 use glam::{Mat4,Vec3};
 #[path = "../../killer/src/ui_audio/music_state.rs"]
 pub mod music_state;
@@ -25,6 +26,7 @@ pub struct Voice {
     gain: SourceGain,
     priority: f32,
     output: f32,
+    pitch: f32,
     spatial: Option<(Vec3,(f32,f32))>,
 }
 
@@ -112,14 +114,14 @@ impl Audio {
         if self.sources.iter().flatten().filter(|voice|voice.identity.flags&4!=0).count()>=8 {return Ok(0);}
         let mut gain=SourceGain::new(native_clamp(self.config.volumes.music,0.0,1.0),request.fade);
         let priority=nonspatial_priority(frame,1000.0,gain.base,0x1c);
-        let Some(index)=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority) else {return Ok(0);};
+        let Some(index)=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,0x1c) else {return Ok(0);};
         if let Some(old)=self.sources[index].take() {self.commands.push(Command::Stop(old.id));}
         self.next=self.next.wrapping_add(1);
         let id=self.next;
         let flags=0x1c | if request.looping!=0 {0x80}else{0} | if request.voice!=0 {0x100}else{0};
         let output=gain.initial_gain();
         gain.play_music_adjustment(request.volume);
-        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:None,sound:Some(u64::from(id))},gain,priority,output,spatial:None});
+        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:None,sound:Some(u64::from(id))},gain,priority,output,pitch:1.0,spatial:None});
         self.commands.push(Command::Play {id,encoded,gain:output,spatial:None,looping:request.looping!=0,stream:true});
         Ok(index as i32+1)
     }
@@ -155,12 +157,12 @@ impl Audio {
         let gain=native_clamp(self.config.volumes.sound*self.config.volumes.sound,0.0,1.0);
         if gain==0.0 {return 0;}
         let priority=nonspatial_priority(frame,80.0,gain,0x10);
-        let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority);
+        let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,0x10);
         let Some(index)=candidate else{return 0;};
         if let Some(previous)=self.sources[index].take() {self.commands.push(Command::Stop(previous.id));}
         self.next=self.next.wrapping_add(1);
         let id=self.next;
-        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags:0x10,actor:None,sound:Some(u64::from(id))},gain:SourceGain::new(gain,0.0),priority,output:gain,spatial:None});
+        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags:0x10,actor:None,sound:Some(u64::from(id))},gain:SourceGain::new(gain,0.0),priority,output:gain,pitch:1.0,spatial:None});
         self.commands.push(Command::Play {id,encoded,gain,spatial:None,looping:false,stream:false});
         index as i32+1
     }
@@ -174,11 +176,11 @@ impl Audio {
     }
 
     pub fn pickup(&mut self,actor: u64,encoded: &[u8],position: Vec3,volume: f32,frame: Option<AudioFrame>) -> Result<i32,AudioError> {
-        self.spatial(actor,None,encoded,position,volume,50.0,1.0,frame)
+        self.spatial(actor,None,encoded,position,volume,50.0,1.0,0,frame)
     }
 
     pub fn world(&mut self,sound: &crate::world_sound::WorldSound,frame: Option<AudioFrame>) -> Result<i32,AudioError> {
-        self.spatial(sound.actor,Some(sound.key),&sound.encoded,sound.position,sound.volume,sound.radius,sound.pitch,frame)
+        self.spatial(sound.actor,Some(sound.key),&sound.encoded,sound.position,sound.volume,sound.radius,sound.pitch,sound.flags,frame)
     }
 
     pub fn is_playing(&self,actor: u64,sound: u64) -> bool {
@@ -186,13 +188,13 @@ impl Audio {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn spatial(&mut self,actor: u64,key: Option<u64>,encoded: &[u8],position: Vec3,volume: f32,radius: f32,pitch: f32,frame: Option<AudioFrame>) -> Result<i32,AudioError> {
+    fn spatial(&mut self,actor: u64,key: Option<u64>,encoded: &[u8],position: Vec3,volume: f32,radius: f32,pitch: f32,flags: u32,frame: Option<AudioFrame>) -> Result<i32,AudioError> {
         if !self.available {return Ok(0);}
         let Some(frame)=frame else {return Ok(0);};
         let gain=native_clamp(volume*self.config.volumes.sound,0.0,1.0);
         if gain==0.0 {return Ok(0);}
-        let priority=state::sound_priority(frame,position.to_array(),radius,gain,0);
-        let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority);
+        let priority=state::sound_priority(frame,position.to_array(),radius,gain,flags);
+        let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,flags);
         let Some(index)=candidate else{return Ok(0);};
         if let Some(previous)=self.sources[index].take() {self.commands.push(Command::Stop(previous.id));}
         let config=self.spatial_config.ok_or_else(||std::io::Error::other("backend espacial indisponível"))?;
@@ -201,8 +203,9 @@ impl Audio {
         let initial=native_clamp((scaled-distance)*gain/scaled,0.0,1.0);
         self.next=self.next.wrapping_add(1);
         let id=self.next;
-        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags:0,actor:Some(actor),sound:Some(key.unwrap_or(u64::from(id)))},gain:SourceGain::new(gain,0.0),priority,output:initial,spatial:Some((position,(distance,scaled)))});
-        self.commands.push(Command::Play {id,encoded:encoded.to_vec(),gain:initial,looping:false,stream:false,spatial:Some(SpatialParams {position:spatial_state::coordinates(position),reference:radius.max(1.0)*0.04,rolloff:if config.rolloff<=0.0 {1.0}else{config.rolloff},pitch:pitch.clamp(0.5,2.0)})});
+        let pitch=pitch.clamp(0.5,2.0);
+        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:Some(actor),sound:Some(key.unwrap_or(u64::from(id)))},gain:SourceGain::new(gain,0.0),priority,output:initial,pitch,spatial:Some((position,(distance,scaled)))});
+        self.commands.push(Command::Play {id,encoded:encoded.to_vec(),gain:initial,looping:flags&LOOP_FLAG!=0,stream:false,spatial:Some(SpatialParams {position:spatial_state::coordinates(position),reference:radius.max(1.0)*0.04,rolloff:if config.rolloff<=0.0 {1.0}else{config.rolloff},pitch})});
         Ok(index as i32+1)
     }
 
@@ -223,13 +226,13 @@ impl Audio {
             self.commands.push(Command::Listener {position:spatial_state::coordinates(listener),front,up});
         }
         for slot in &mut self.sources {
-            let Some(voice)=slot.as_mut().filter(|voice|voice.spatial.is_some()) else {continue;};
+            let Some((voice,scaled))=slot.as_mut().and_then(|voice|{let (_,(_,scaled))=voice.spatial?;Some((voice,scaled))}) else {continue;};
             let Some(position)=voice.identity.actor.and_then(|id|positions.get(&id)).copied() else {
                 self.commands.push(Command::Stop(voice.id));
                 *slot=None;
                 continue;
             };
-            voice.spatial=Some((position,(listener.distance(position),50.0*frame.max_radius_multiplier)));
+            voice.spatial=Some((position,(listener.distance(position),scaled)));
             let pitch=match crate::doppler::pitch(spatial_state::coordinates(listener),spatial_state::coordinates(position),spatial_state::source_velocity(velocity),config.doppler) {
                 Ok(pitch)=>pitch,
                 Err(error)=>{
@@ -238,7 +241,7 @@ impl Audio {
                     return Err(std::io::Error::other(error).into());
                 }
             };
-            self.commands.push(Command::Position {id:voice.id,position:spatial_state::coordinates(position),pitch});
+            self.commands.push(Command::Position {id:voice.id,position:spatial_state::coordinates(position),pitch:pitch*voice.pitch});
         }
         Ok(())
     }
@@ -262,7 +265,9 @@ impl Audio {
                     continue;
                 }
             }
-            voice.priority=state::sound_priority(frame,voice.spatial.map_or(Vec3::ZERO,|(position,_)|position).to_array(),if voice.spatial.is_some(){50.0}else if voice.identity.flags&8!=0 {1000.0}else{80.0},voice.gain.base,voice.identity.flags);
+            let other=if voice.identity.flags&8!=0 {1000.0}else{80.0};
+            let (position,radius)=voice.spatial.map_or((Vec3::ZERO,other),|(position,(_,scaled))|(position,scaled/frame.max_radius_multiplier));
+            voice.priority=state::sound_priority(frame,position.to_array(),radius,voice.gain.base,voice.identity.flags);
         }
     }
 
@@ -286,6 +291,14 @@ impl Audio {
     pub fn set_sound_volume(&mut self,value: f32) {
         let old=self.config.volumes.sound;
         self.config.volumes.sound=value;
+        if value<=0.0 {
+            // A gain of zero cannot be scaled back: a loop starts again when the volume returns.
+            for slot in &mut self.sources {
+                if let Some(voice)=slot.take_if(|voice|voice.identity.is_sound() && voice.identity.flags&LOOP_FLAG!=0) {
+                    self.commands.push(Command::Stop(voice.id));
+                }
+            }
+        }
         for voice in self.sources.iter_mut().flatten() {
             if voice.identity.is_sound() {
                 voice.gain.base=types::rescaled_sound_gain(old,value,voice.gain.base);
@@ -296,6 +309,27 @@ impl Audio {
     }
 }
 
+
+/// Where the ambient sounds of the maps are played.
+pub struct AmbientDevice<'a> {
+    pub audio: &'a mut Audio,
+    pub frame: AudioFrame,
+}
+
+impl crate::ambient_sound::AmbientOut for AmbientDevice<'_> {
+    fn is_playing(&self,actor: u64,sound: u64) -> bool {
+        self.audio.is_playing(actor,sound)
+    }
+    fn priority(&self,position: Vec3,radius: f32,volume: f32) -> f32 {
+        state::sound_priority(self.frame,position.to_array(),radius,volume,crate::world_sound::AMBIENT_FLAG)
+    }
+    fn play(&mut self,sound: &crate::world_sound::WorldSound) -> bool {
+        match self.audio.world(sound,Some(self.frame)) {
+            Ok(source)=>source!=0,
+            Err(error)=>{log::warn!("sound {}: {error}",sound.name);true}
+        }
+    }
+}
 
 struct MusicBackend<'a> {
     audio: &'a mut Audio,

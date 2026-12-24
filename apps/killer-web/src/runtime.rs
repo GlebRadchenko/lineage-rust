@@ -18,6 +18,8 @@ use std::sync::Arc;
 const CARRY_TRACE_EXTENT: f32 = 0.1;
 const CHARACTER_INFLIGHT: usize = 16;
 const CHARACTER_BUDGET_MS: f64 = 4.0;
+/// Until the server sends its time.
+const DEFAULT_HOUR: f32 = 12.0;
 
 #[derive(Default)]
 struct Marks {
@@ -42,6 +44,7 @@ pub struct Runtime {
     items: crate::items::Items,
     fences: crate::server_objects::Fences,
     sound_bank: crate::world_sound::SoundBank,
+    ambient_sounds: crate::ambient_sound::AmbientSounds,
     shakes: killer_world::camera_shake::ShakeSet,
     fade: killer_world::screen_fade::ScreenFade,
     fade_shown: bool,
@@ -109,7 +112,7 @@ impl Runtime {
         let alaudio=killer_ui::ini::parse_ini(&client.read_system_text("alaudio.int").map_err(|e|e.to_string())?);
         let sound_config=crate::world_sound::SoundConfig::read(&alaudio);
         let mut audio=crate::audio::Audio::new(crate::audio::InitConfig::read(&crate::audio::config::AudioIni {option:&option,alaudio:&alaudio}),system.int("ALAudio.ALAudioSubsystem","Channels").unwrap_or(0));
-        if let Err(error)=crate::audio::spatial_state::Config::read(&system).and_then(|config|audio.configure_spatial(config)) {log::warn!("áudio espacial: {error}");}
+        if let Err(error)=crate::audio::spatial_state::Config::read(&system).and_then(|config|audio.configure_spatial(config)) {log::warn!("spatial audio: {error}");}
         let display = DisplaySettings::from_ini(&system, &option);
         let (anchor,heading) = spawn.unwrap_or((Vec3::new(83400.0,148000.0,-3400.0),16384));
         let orbit = crate::camera::OrbitCamera::behind(anchor,heading,crate::camera::CameraSettings::from_ini(&user));
@@ -166,7 +169,7 @@ impl Runtime {
         let mut shared=Shared::default();
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("colisão do tile: {error}");}
-        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),sound_bank:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
+        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),sound_bank:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
             bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),fishing_target:None,appendix:Default::default(),level_ups:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
@@ -819,9 +822,17 @@ impl Runtime {
         let camera = crate::camera::apply_shake(unshaken,self.shakes.rotation_offset());
         self.audio_time+=f64::from(dt);
         self.audio_frame=self.world.me.as_ref().map(|me|crate::audio::AudioFrame {time:self.audio_time,view_actor_location:me.position.to_array(),max_radius_multiplier:50.0,realtime:false,replay_recording:false});
-        if let Err(error)=self.audio.update_spatial(self.audio_frame,camera.view().inverse(),&{let mut positions=self.items.audio_positions(&self.world);positions.extend(crate::world_sound::pawn_positions(&self.world));positions}) {log::warn!("áudio espacial: {error}");}
+        let audible=self.world.me.as_ref().map_or_else(Vec::new,|me|{
+            let hour=self.world.clock.map_or(DEFAULT_HOUR,|clock|clock.hour(killer_platform::time::Instant::now()));
+            let listener=crate::ambient_sound::Listener {position:me.position,under_water:self.walk_state.is_swimming(me.object_id),hour};
+            crate::ambient_sound::audible(crate::ambient_sound::levels(&self.neighbours),&listener)
+        });
+        if let Err(error)=self.audio.update_spatial(self.audio_frame,camera.view().inverse(),&{let mut positions=self.items.audio_positions(&self.world);positions.extend(crate::world_sound::pawn_positions(&self.world));positions.extend(crate::ambient_sound::positions(&audible));positions}) {log::warn!("spatial audio: {error}");}
         self.audio.update(self.audio_frame);
         if let Some(frame)=self.audio_frame {
+            let (client,bank,cache)=(&mut self.client,&mut self.sound_bank,&mut self.cache);
+            let mut out=crate::audio::AmbientDevice {audio:&mut self.audio,frame};
+            self.ambient_sounds.play(audible,frame.time,|name|bank.load(client,name),||cache.crt_rand(),&mut out);
             if std::mem::take(&mut self.world.music_stop) {self.audio.stop_channel(killer_ui::option_audio::AudioChannel::Music);}
             if std::mem::take(&mut self.world.music_reset) {self.audio.controller.reset_music_controll();self.zone_music.reset();}
             let pawn=self.world.me.as_ref().map(|me|crate::zone_music::Pawn {location:[me.position.x,me.position.y,me.position.z],zone:self.music_zone.clone(),on_vehicle:me.vehicle.is_some()});

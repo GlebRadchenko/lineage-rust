@@ -35,7 +35,8 @@ impl Spatial {
         Ok(())
     }
 
-    pub fn voice(&mut self, name: &str, encoded: &[u8], position: Vec3, gain: f32, radius: f32, pitch: f32) -> Result<StaticSource,AudioError> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn voice(&mut self, name: &str, encoded: &[u8], position: Vec3, gain: f32, radius: f32, pitch: f32, looping: bool) -> Result<StaticSource,AudioError> {
         self.buffers.retain(|_,buffer| buffer.strong_count() > 0);
         let buffer = match self.buffers.get(name).and_then(Weak::upgrade) {
             Some(buffer) => buffer,
@@ -57,6 +58,7 @@ impl Spatial {
         let mut voice = self.context.new_static_source()?;
         voice.set_buffer(buffer)?;
         voice.set_relative(false);
+        voice.set_looping(looping);
         voice.set_gain(gain)?;
         voice.set_reference_distance(radius.max(1.0)*0.04)?;
         voice.set_rolloff_factor(if self.config.rolloff <= 0.0 { 1.0 } else { self.config.rolloff })?;
@@ -151,8 +153,8 @@ mod tests {
         let (_,encoded) = client.sound(name).unwrap();
         let location = Vec3::new(83400.0,148000.0,-3430.0);
         spatial.listener(location,Mat4::IDENTITY).unwrap();
-        let mut first = spatial.voice(name,&encoded,location,0.0,50.0,1.0).unwrap();
-        let mut second = spatial.voice(name,&encoded,location+Vec3::X*50.0,0.0,50.0,1.0).unwrap();
+        let mut first = spatial.voice(name,&encoded,location,0.0,50.0,1.0,false).unwrap();
+        let mut second = spatial.voice(name,&encoded,location+Vec3::X*50.0,0.0,50.0,1.0,false).unwrap();
         assert_eq!(first.position::<[f32;3]>(),coordinates(location));
         assert_eq!(first.reference_distance(),2.0);
         assert_eq!(first.rolloff_factor(),config.rolloff);

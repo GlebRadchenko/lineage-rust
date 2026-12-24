@@ -309,6 +309,7 @@ pub struct App {
     items: crate::items::Items,
     fences: crate::server_objects::Fences,
     sound_bank: crate::world_sound::SoundBank,
+    ambient_sounds: crate::ambient_sound::AmbientSounds,
     pick_ticket: u64,
     pending_pick: Option<PendingPick>,
     hover_ticket: u64,
@@ -488,6 +489,7 @@ impl App {
             items: crate::items::Items::default(),
             fences: crate::server_objects::Fences::default(),
             sound_bank: Default::default(),
+            ambient_sounds: Default::default(),
             pick_ticket: 0,
             pending_pick: None,
             hover_ticket: 0,
@@ -3600,14 +3602,30 @@ impl App {
         };
         let credits = self.lobby_c4.as_ref().is_some_and(|c4| c4.credits_visible());
         let roll = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        let listener = self.world.me.as_ref().filter(|_| in_world).map(|me| crate::ambient_sound::Listener {
+            position: me.position,
+            under_water: self.walk.is_swimming(me.object_id),
+            hour: self.game_hour(Instant::now()),
+        });
+        let audible = match (&self.world_view, listener) {
+            (Some(view), Some(listener)) => crate::ambient_sound::audible(crate::ambient_sound::levels(&view.neighbours), &listener),
+            _ => Vec::new(),
+        };
         let Some(host) = &mut self.audio else { return };
         let camera_to_world = if in_world { self.world_view.as_ref().map(WorldView::current) } else { Some(self.lobby.camera()) }
             .map_or(Mat4::IDENTITY,|camera| camera.view().inverse());
         if let Some(device) = &mut host.device
-            && let Err(error) = device.update_spatial(frame,camera_to_world,&{ let mut positions = self.items.audio_positions(&self.world); positions.extend(crate::world_sound::pawn_positions(&self.world)); positions }) {
-                log::warn!("áudio espacial: {error}");
+            && let Err(error) = device.update_spatial(frame,camera_to_world,&{ let mut positions = self.items.audio_positions(&self.world); positions.extend(crate::world_sound::pawn_positions(&self.world)); positions.extend(crate::ambient_sound::positions(&audible)); positions }) {
+                log::warn!("spatial audio: {error}");
             }
         host.update(frame);
+        if let (Some(device), Some(frame)) = (&mut host.device, frame)
+            && let Ok(client) = open_uploader(&mut self.uploader, &self.client_root)
+        {
+            let (bank, cache) = (&mut self.sound_bank, &mut self.cache);
+            let mut out = AmbientDevice { device, frame };
+            self.ambient_sounds.play(audible, frame.time, |name| bank.load(client, name), || cache.crt_rand(), &mut out);
+        }
         if frame.is_some() && !host.intro_started {
             host.intro_started = true;
             host.play_intro_music(&self.client_root);
@@ -4687,6 +4705,31 @@ fn sync_landmark(renderer: &mut Renderer, requests: Vec<crate::landmark::Request
 
 fn chronicle_to_adopt(forced: Option<l2_dat::Chronicle>, detected: l2_dat::Chronicle) -> Option<l2_dat::Chronicle> {
     (forced.is_none() && detected == l2_dat::Chronicle::Interlude).then_some(detected)
+}
+
+struct AmbientDevice<'a> {
+    device: &'a mut crate::ui_audio::AudioDevice,
+    frame: crate::ui_audio::AudioFrame,
+}
+
+impl crate::ambient_sound::AmbientOut for AmbientDevice<'_> {
+    fn is_playing(&self, actor: u64, sound: u64) -> bool {
+        self.device.is_playing(actor, sound)
+    }
+
+    fn priority(&self, position: Vec3, radius: f32, volume: f32) -> f32 {
+        crate::ui_audio::sound_priority(self.frame, position.to_array(), radius, volume, crate::world_sound::AMBIENT_FLAG)
+    }
+
+    fn play(&mut self, sound: &crate::world_sound::WorldSound) -> bool {
+        match self.device.play_world(sound, Some(self.frame)) {
+            Ok(source) => source != 0,
+            Err(error) => {
+                log::warn!("sound {}: {error}", sound.name);
+                true
+            }
+        }
+    }
 }
 
 fn open_uploader<'a>(uploader: &'a mut Option<Client>, root: &Path) -> std::io::Result<&'a mut Client> {

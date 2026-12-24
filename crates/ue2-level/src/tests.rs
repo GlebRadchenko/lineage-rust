@@ -52,6 +52,18 @@ const NAMES: &[&str] = &[
     "Spot",
     "bDeleteMe",
     "Removed",
+    "AmbientSoundObject",
+    "Sound",
+    "wind_04",
+    "WindSound",
+    "BirdSound",
+    "AmbientSound",
+    "AmbientSoundType",
+    "AmbientRandom",
+    "AmbientSoundStartTime",
+    "SoundRadius",
+    "SoundVolume",
+    "SoundPitch",
 ];
 
 fn name(text: &str) -> i32 {
@@ -113,6 +125,7 @@ const LEVEL_INFO: i32 = 1;
 const WARP: i32 = 4;
 const POINT: i32 = 6;
 const TREE_MESH: i32 = -8;
+const WIND_SOUND: i32 = -17;
 
 fn map() -> Vec<u8> {
     map_with_mesh(TREE_MESH)
@@ -186,6 +199,25 @@ fn map_with_mesh(mesh: i32) -> Vec<u8> {
     flag(&mut removed, "bDeleteMe", true);
     objects.push((-13, "Removed", removed));
 
+    let mut wind = Vec::new();
+    property(&mut wind, "AmbientSound", 5, None, &compacts(&[WIND_SOUND]));
+    property(&mut wind, "Location", 10, Some("Vector"), &floats(&[4.0, 5.0, 6.0]));
+    objects.push((-16, "WindSound", wind));
+
+    let mut bird = Vec::new();
+    property(&mut bird, "AmbientSoundType", 1, None, &[2]);
+    property(&mut bird, "AmbientRandom", 2, None, &ints(&[40]));
+    property(&mut bird, "AmbientSoundStartTime", 4, None, &floats(&[16_844_484.0]));
+    property(&mut bird, "AmbientSound", 5, None, &compacts(&[WIND_SOUND]));
+    property(&mut bird, "SoundRadius", 4, None, &floats(&[80.0]));
+    property(&mut bird, "SoundVolume", 1, None, &[250]);
+    property(&mut bird, "SoundPitch", 1, None, &[70]);
+    objects.push((-16, "BirdSound", bird));
+
+    let mut silent = Vec::new();
+    property(&mut silent, "AmbientSoundType", 1, None, &[1]);
+    objects.push((-16, "AmbientSound", silent));
+
     // Imports: (class package, class, outer, name).
     let imports = [
         ("Core", "Package", 0, "Engine"),
@@ -203,6 +235,8 @@ fn map_with_mesh(mesh: i32) -> Vec<u8> {
         ("Core", "Class", -1, "Light"),
         ("Core", "Class", -1, "ZoneInfo"),
         ("Core", "Class", -1, "Spotlight"),
+        ("Core", "Class", -1, "AmbientSoundObject"),
+        ("Engine", "Sound", -2, "wind_04"),
     ];
 
     let mut file = vec![0; 36];
@@ -375,4 +409,32 @@ fn an_actor_deleted_in_the_editor_is_not_read() {
     let level = read_level(&package, &file).unwrap();
     assert!(level.actors.iter().all(|actor| actor.name != "Removed"));
     assert!(level.lights.iter().all(|light| light.name != "Removed"));
+}
+
+#[test]
+fn ambient_sounds_are_read_with_the_defaults_of_their_class() {
+    let file = map();
+    let package = Package::parse(&file).unwrap();
+    let level = read_level(&package, &file).unwrap();
+    let wind = AmbientSound {
+        sound: "L2_Lobby.wind_04".into(),
+        location: [4.0, 5.0, 6.0],
+        kind: AmbientSoundKind::Always,
+        chance: None,
+        start_time: 0.0,
+        radius: 64.0,
+        volume: 190,
+        pitch: 64,
+    };
+    let bird = AmbientSound {
+        location: [0.0; 3],
+        kind: AmbientSoundKind::Night,
+        chance: Some(40),
+        start_time: 16_844_484.0,
+        radius: 80.0,
+        volume: 250,
+        pitch: 70,
+        ..wind.clone()
+    };
+    assert_eq!(level.ambient_sounds, [wind, bird]);
 }

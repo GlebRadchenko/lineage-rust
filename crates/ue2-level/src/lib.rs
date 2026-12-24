@@ -3,6 +3,7 @@
 //! Only what the client draws from is extracted: where each actor sits and what it shows. Property
 //! values stay in the package; nothing is converted.
 
+mod ambient;
 mod bsp;
 mod emitters;
 mod fog;
@@ -20,6 +21,7 @@ use std::collections::BTreeMap;
 use ue2_assets::{Error, Property, find, object_properties};
 use ue2_package::{ObjectRef, Package};
 
+pub use ambient::{AmbientSound, AmbientSoundKind};
 pub use bsp::{BspModel, read as read_model, HIDDEN as HIDDEN_SURFACE_FLAGS, PF_L2WATER, BspNode, BspPolygon, BspRender, BspSection, BspTree, BspVertex, Leaf, LightBitmapRecord, LightMap, LightMapGroup, NodeDraw, RenderSurface, StaticLightMap, Zone};
 pub use emitters::{BeamEndpoint, BeamShape, DrawStyle, Emitter, MeshShape, RibbonShape, Range, SpriteEmitter, class_emitter};
 pub use fog::{FOG_RANGE_LEVELS, FogColorInfo, L2FogInfo};
@@ -185,6 +187,7 @@ pub struct Level {
     pub sky: SkyActors,
     /// Local fogs, in actor order (the order their `Tick` registers them).
     pub fog_infos: Vec<L2FogInfo>,
+    pub ambient_sounds: Vec<AmbientSound>,
 }
 
 const WORLD_LIGHT_RADIUS_STEP: f32 = 25.0;
@@ -246,6 +249,10 @@ pub fn read_level_in(package: &Package, file: &[u8], package_name: Option<&str>)
             continue;
         }
         let properties = object_properties(package, file, export)?;
+        if package.class_name(export).eq_ignore_ascii_case("AmbientSoundObject") {
+            level.ambient_sounds.extend(ambient::read(package, &properties));
+            continue;
+        }
         if find(&properties, "Level").is_none() {
             continue;
         }
