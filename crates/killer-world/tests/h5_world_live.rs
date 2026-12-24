@@ -20,7 +20,7 @@ fn event_name(event: &SessionEvent) -> String {
 #[ignore]
 fn live_high_five_enters_the_world_and_decodes_the_packets_with_account_from_environment() {
     let (Ok(user), Ok(password)) = (std::env::var("KILLER_TEST_USER"), std::env::var("KILLER_TEST_PASS")) else {
-        eprintln!("KILLER_TEST_USER / KILLER_TEST_PASS não definidas: passo com conta ignorado");
+        eprintln!("KILLER_TEST_USER / KILLER_TEST_PASS not set: the step with an account is skipped");
         return;
     };
     let slot: i32 = std::env::var("KILLER_TEST_SLOT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -61,16 +61,16 @@ fn live_high_five_enters_the_world_and_decodes_the_packets_with_account_from_env
         let Some(event) = event else { continue };
         match &event {
             SessionEvent::Characters(characters) => {
-                eprintln!("personagens: {}", characters.len());
+                eprintln!("characters: {}", characters.len());
                 if selected_at.is_none() {
-                    assert!(!characters.is_empty(), "a conta não tem personagem");
+                    assert!(!characters.is_empty(), "the account has no character");
                     game.send(session.select(slot)).unwrap();
                     selected_at = Some(Instant::now());
                 }
             }
             SessionEvent::UserInfo(head) | SessionEvent::UserInfoHighFive { head, .. } => {
                 got_user_info = true;
-                eprintln!("UserInfo: {} nível {} em ({}, {}, {})", head.name, head.level, head.x, head.y, head.z);
+                eprintln!("UserInfo: {} level {} at ({}, {}, {})", head.name, head.level, head.x, head.y, head.z);
             }
             SessionEvent::Unknown { opcode, size } => {
                 let entry = unknown.entry(*opcode).or_default();
@@ -82,21 +82,21 @@ fn live_high_five_enters_the_world_and_decodes_the_packets_with_account_from_env
                 entry.0 += 1;
                 entry.1 = *size;
             }
-            SessionEvent::Refused(reason) => panic!("sessão recusada: {reason}"),
+            SessionEvent::Refused(reason) => panic!("session refused: {reason}"),
             _ => {}
         }
         *events.entry(event_name(&event)).or_default() += 1;
     }
     for (name, count) in &events {
-        eprintln!("evento {name}: {count}");
+        eprintln!("event {name}: {count}");
     }
     for (opcode, (count, size)) in &unknown {
-        eprintln!("sem leitor {opcode:#04x}: {count} pacote(s), último com {size} bytes");
+        eprintln!("no reader {opcode:#04x}: {count} packet(s), the last of {size} bytes");
     }
     for (opcode, (count, size)) in &malformed {
-        eprintln!("malformado {opcode:#04x}: {count} pacote(s), último com {size} bytes");
+        eprintln!("malformed {opcode:#04x}: {count} packet(s), the last of {size} bytes");
     }
     game.send(session.logout_packet()).unwrap();
-    assert!(got_user_info, "o mundo não chegou ao UserInfo");
-    assert!(malformed.is_empty(), "pacotes malformados: {malformed:?}");
+    assert!(got_user_info, "the world did not reach UserInfo");
+    assert!(malformed.is_empty(), "malformed packets: {malformed:?}");
 }

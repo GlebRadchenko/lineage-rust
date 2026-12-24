@@ -1503,8 +1503,8 @@ mod tests {
             walker.acceleration = safe_normal(walker.destination.unwrap() - walker.location);
             phys_swimming(&mut world, &mut walker, 1.0 / 60.0);
         }
-        assert!(walker.location.z < -2.0 - 20.0, "mergulhou até {:?}", walker.location);
-        assert!(walker.location.z - bed >= 20.0 - 1e-3, "atravessou o leito: {:?}", walker.location);
+        assert!(walker.location.z < -2.0 - 20.0, "dived to {:?}", walker.location);
+        assert!(walker.location.z - bed >= 20.0 - 1e-3, "went through the bed: {:?}", walker.location);
     }
     #[test]
     fn a_water_current_pushes_a_walking_human_and_only_a_strong_one_pushes_others() {

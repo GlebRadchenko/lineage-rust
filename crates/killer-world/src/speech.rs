@@ -35,7 +35,7 @@ mod tests {
         for kind in 0..=255 {
             for store in std::iter::once(None).chain((0..=8).map(Some)) {
                 let mut speech = Speech::default();
-                speech.receive(1, kind, store, "Olá mundo");
+                speech.receive(1, kind, store, "Hello world");
                 assert_eq!(speech.text(1).is_some(), !matches!(kind, 6 | 7) && store.is_none_or(|kind| kind == 0));
             }
         }
@@ -52,14 +52,14 @@ mod tests {
     #[test]
     fn timer_1005f140_expires_after_five_strict_ticks_and_replaces_by_id() {
         let mut speech = Speech::default();
-        speech.receive(1, 0, None, "primeira");
+        speech.receive(1, 0, None, "first");
         speech.tick(5.0);
-        assert_eq!(speech.text(1), Some("primeira"));
-        speech.receive(2, 0, None, "vizinho");
-        speech.receive(1, 0, None, "segunda");
+        assert_eq!(speech.text(1), Some("first"));
+        speech.receive(2, 0, None, "neighbour");
+        speech.receive(1, 0, None, "second");
         speech.tick(5.0);
-        assert_eq!(speech.text(1), Some("segunda"));
-        assert_eq!(speech.text(2), Some("vizinho"));
+        assert_eq!(speech.text(1), Some("second"));
+        assert_eq!(speech.text(2), Some("neighbour"));
         speech.tick(1.0);
         assert_eq!(speech.text(1), None);
         assert_eq!(speech.text(2), None);

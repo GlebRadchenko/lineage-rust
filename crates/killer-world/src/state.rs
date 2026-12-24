@@ -150,10 +150,10 @@ pub enum Dialog {
     GmText { text: String },
     GmNotice { message_id: i32 },
     WithdrawPledge { pledge_name: String },
-    /// Confirmação dos comandos de macro `/allyleave` e `/allydissolve`: o original só manda o
-    /// pacote depois de o jogador aceitar o diálogo (`FUN_10007b70(0x200)` e `(0x202)` em
-    /// `FUN_10058330`, cujas mensagens são "Do you really wish to withdraw from the alliance?" e
-    /// "Do you really wish to dissolve the alliance?").
+    /// Confirmation of the macro commands `/allyleave` and `/allydissolve`: the original sends the packet only
+    /// after the player accepts the dialog (`FUN_10007b70(0x200)` and `(0x202)` in `FUN_10058330`, whose messages
+    /// are "Do you really wish to withdraw from the alliance?" and "Do you really wish to dissolve the
+    /// alliance?").
     AllyConfirm { message_id: u32, dissolve: bool },
     AllyDismissName,
     AllyDismissConfirm { pledge_name: String },
@@ -792,29 +792,29 @@ mod pledge_rows_tests {
     #[test]
     fn add_member_1004dc50_on_an_existing_row_keeps_param1_and_only_moves_level_class_and_icon() {
         let mut pledge = Pledge::default();
-        pledge.upsert(&member("Luzal", 10, 3, 77));
+        pledge.upsert(&member("Alice", 10, 3, 77));
         assert_eq!((pledge.members[0].online_object_id, pledge.listed_online(0)), (77, true));
-        pledge.upsert(&member("LUZAL", 11, -1, 0));
+        pledge.upsert(&member("ALICE", 11, -1, 0));
         assert_eq!(pledge.members.len(), 1);
         assert_eq!((pledge.members[0].level, pledge.members[0].class_id), (11, 3));
         assert_eq!((pledge.members[0].online_object_id, pledge.listed_online(0)), (77, false));
-        pledge.upsert(&member("luzal", 12, 5, 90));
+        pledge.upsert(&member("alice", 12, 5, 90));
         assert_eq!((pledge.members[0].class_id, pledge.members[0].online_object_id, pledge.listed_online(0)), (5, 77, true));
     }
 
     #[test]
     fn update_member_1004df30_offline_keeps_class_and_params_online_replaces_them() {
         let mut pledge = Pledge::default();
-        pledge.upsert(&member("Luzal", 10, 3, 77));
-        pledge.update_existing(&member("luzal", 20, 9, 0));
+        pledge.upsert(&member("Alice", 10, 3, 77));
+        pledge.update_existing(&member("alice", 20, 9, 0));
         assert_eq!((pledge.members[0].level, pledge.members[0].class_id, pledge.members[0].online_object_id), (20, 3, 77));
         assert!(!pledge.listed_online(0));
-        pledge.update_existing(&member("Luzal", 21, -1, 91));
+        pledge.update_existing(&member("Alice", 21, -1, 91));
         assert_eq!((pledge.members[0].class_id, pledge.members[0].online_object_id, pledge.listed_online(0)), (3, 91, true));
-        pledge.update_existing(&member("Outro", 5, 1, 4));
+        pledge.update_existing(&member("Other", 5, 1, 4));
         assert_eq!(pledge.members.len(), 1);
-        pledge.upsert(&member("Amigo", 5, 1, 0));
-        pledge.remove("LUZAL");
+        pledge.upsert(&member("Friend", 5, 1, 0));
+        pledge.remove("ALICE");
         assert_eq!(pledge.members.len(), 1);
         assert!(!pledge.listed_online(0));
     }

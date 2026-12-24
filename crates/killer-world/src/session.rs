@@ -137,7 +137,7 @@ pub enum SessionState {
     InWorld,
 }
 
-pub const PROTOCOL_MISMATCH: &str = "versão do protocolo diferente";
+pub const PROTOCOL_MISMATCH: &str = "different protocol version";
 
 pub struct Session {
     account: String,
@@ -207,7 +207,7 @@ impl Session {
                         self.state = SessionState::AwaitingCharacters;
                         (None, vec![hf::auth_login(&self.account, auth, hf::LANGUAGE_ENGLISH)], Some(crypt))
                     }
-                    (Err(_), _) => (Some(SessionEvent::Refused(format!("pacote {opcode:#04x} malformado"))), Vec::new(), None),
+                    (Err(_), _) => (Some(SessionEvent::Refused(format!("malformed packet {opcode:#04x}"))), Vec::new(), None),
                     (Ok(_), None) => (Some(SessionEvent::Unknown { opcode, size: body.len() }), Vec::new(), None),
                 }
             }
@@ -220,7 +220,7 @@ impl Session {
                 Err(_) => malformed(),
             },
             hf::OP_AUTH_LOGIN_FAIL => {
-                (Some(SessionEvent::Refused("game server recusou o AuthLogin".into())), Vec::new(), None)
+                (Some(SessionEvent::Refused("the game server refused AuthLogin".into())), Vec::new(), None)
             }
             hf::OP_CHAR_SELECTED => match hf::read_character_selected(body) {
                 Ok(_) => (Some(SessionEvent::Selected { minutes: None }), vec![hw::enter_world()], None),
@@ -275,15 +275,15 @@ impl Session {
                     }
                     Ok(HighFiveDecoded::World(event)) => (Some(SessionEvent::World(event)), Vec::new(), None),
                     Ok(HighFiveDecoded::Discarded(what)) => {
-                        log::debug!("pacote H5 {what} ({opcode:#04x}, {} bytes) lido e descartado", body.len());
+                        log::debug!("H5 packet {what} ({opcode:#04x}, {} bytes) read and dropped", body.len());
                         (None, Vec::new(), None)
                     }
                     Ok(HighFiveDecoded::Unknown) => {
-                        log::info!("opcode H5 {opcode:#04x} sem leitor ({} bytes); início {:02x?}", body.len(), &body[..body.len().min(48)]);
+                        log::info!("H5 opcode {opcode:#04x} without a reader ({} bytes); start {:02x?}", body.len(), &body[..body.len().min(48)]);
                         (Some(SessionEvent::Unknown { opcode, size: body.len() }), Vec::new(), None)
                     }
                     Err(why) => {
-                        log::warn!("pacote H5 {opcode:#04x} ({} bytes) malformado: {why}; início {:02x?}", body.len(), &body[..body.len().min(64)]);
+                        log::warn!("malformed H5 packet {opcode:#04x} ({} bytes): {why}; start {:02x?}", body.len(), &body[..body.len().min(64)]);
                         malformed()
                     }
                 }
@@ -295,7 +295,7 @@ impl Session {
     fn on_body_interlude(&mut self, opcode: u8, body: &[u8]) -> Option<InterludeOutcome> {
         use l2_net::game::interlude as il;
         let malformed = |why: l2_net::wire::WireError| {
-            log::warn!("pacote Interlude {opcode:#04x} ({} bytes) malformado: {why}; início {:02x?}", body.len(), &body[..body.len().min(64)]);
+            log::warn!("malformed Interlude packet {opcode:#04x} ({} bytes): {why}; start {:02x?}", body.len(), &body[..body.len().min(64)]);
             (Some(SessionEvent::Malformed { opcode, size: body.len() }), Vec::new(), None)
         };
         let in_world = matches!(self.state, SessionState::Entering | SessionState::InWorld);
@@ -313,7 +313,7 @@ impl Session {
                         self.state = SessionState::AwaitingCharacters;
                         (None, vec![auth_login(&self.account, auth)], Some(crypt))
                     }
-                    (Err(_), _) => (Some(SessionEvent::Refused(format!("pacote {opcode:#04x} malformado"))), Vec::new(), None),
+                    (Err(_), _) => (Some(SessionEvent::Refused(format!("malformed packet {opcode:#04x}"))), Vec::new(), None),
                     (Ok(_), None) => (Some(SessionEvent::Unknown { opcode, size: body.len() }), Vec::new(), None),
                 }
             }
@@ -426,7 +426,7 @@ impl Session {
                 Err(_) if body.len() == 14 && body[1] == 0 && body[6..10] == [1, 0, 0, 0] => {
                     (Some(SessionEvent::Refused(PROTOCOL_MISMATCH.into())), vec![l2_net::game::packets::logout()], None)
                 }
-                Err(_) => (Some(SessionEvent::Refused(format!("pacote {opcode:#04x} malformado"))), Vec::new(), None),
+                Err(_) => (Some(SessionEvent::Refused(format!("malformed packet {opcode:#04x}"))), Vec::new(), None),
             },
             OP_CHAR_SELECT_INFO => match read_char_select_info(body) {
                 Ok(characters) => {
@@ -436,7 +436,7 @@ impl Session {
                 Err(_) => (Some(SessionEvent::Malformed { opcode, size: body.len() }), Vec::new(), None),
             },
             OP_AUTH_LOGIN_FAIL => {
-                (Some(SessionEvent::Refused("game server recusou o AuthLogin".into())), Vec::new(), None)
+                (Some(SessionEvent::Refused("the game server refused AuthLogin".into())), Vec::new(), None)
             }
             OP_CHAR_SELECTED => (Some(SessionEvent::Selected { minutes: None }), vec![enter_world()], None),
             OP_USER_INFO if matches!(self.state, SessionState::Entering | SessionState::InWorld) => match read_user_info_head(body) {
@@ -500,11 +500,11 @@ impl Session {
                 let event = match decode_world(body) {
                     Some(Ok(event)) => SessionEvent::World(event),
                     Some(Err(why)) => {
-                        log::warn!("pacote {opcode:#04x} ({} bytes) malformado: {why}; início {:02x?}", body.len(), &body[..body.len().min(64)]);
+                        log::warn!("malformed packet {opcode:#04x} ({} bytes): {why}; start {:02x?}", body.len(), &body[..body.len().min(64)]);
                         SessionEvent::Malformed { opcode, size: body.len() }
                     }
                     None => {
-                        log::info!("opcode {opcode:#04x} sem leitor ({} bytes); início {:02x?}", body.len(), &body[..body.len().min(48)]);
+                        log::info!("opcode {opcode:#04x} without a reader ({} bytes); start {:02x?}", body.len(), &body[..body.len().min(48)]);
                         SessionEvent::Unknown { opcode, size: body.len() }
                     }
                 };
@@ -897,7 +897,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [127, 0, 0, 1], port: 7777, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         let (ev, out, crypt) = s.on_body(&[0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
         assert!(matches!(ev, Some(SessionEvent::Refused(ref text)) if text == PROTOCOL_MISMATCH) && crypt.is_none());
         assert_eq!(out, vec![l2_net::game::packets::logout()]);
@@ -912,7 +912,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [127, 0, 0, 1], port: 7777, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         assert!(matches!(s.state(), SessionState::AwaitingKey));
         let (ev, out, crypt) = s.on_body(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
         assert!(ev.is_none() && crypt.is_some());
@@ -957,7 +957,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [127, 0, 0, 1], port: 7777, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         s.on_body(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
         let state_before = s.state();
         let mut body = vec![0x13u8];
@@ -975,7 +975,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [0; 4], port: 0, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         let body = [0xec, 0x68, 0x01, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00];
         let (ev, out, crypt) = s.on_body(&body);
         assert!(matches!(ev, Some(SessionEvent::Time(t)) if t.minutes == 360 && t.ratio == 6));
@@ -990,7 +990,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [0; 4], port: 0, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         s.on_body(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
         let (ev, _, _) = s.on_body(&[0x14, 0, 0, 0, 0]);
         assert!(matches!(ev, Some(SessionEvent::Refused(_))));
@@ -1004,7 +1004,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [0; 4], port: 0, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         s.on_body(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
         s.select(0);
         let mut w = Writer::new();
@@ -1069,7 +1069,7 @@ mod tests {
         w.write_d(1);
         w.write_s("Elf");
         w.write_d(0x1000_0001);
-        w.write_s("conta");
+        w.write_s("alice");
         for v in [0, 0, 0, 1, 1, 25, 1, 100, 200, -300] {
             w.write_d(v);
         }
@@ -1127,7 +1127,7 @@ mod tests {
         assert!(out.is_empty());
         assert_eq!(s.state(), SessionState::AwaitingCharacters);
         let (event, _, _) = s.on_body(&interlude_char_select_info(76, 0, 2407));
-        let Some(SessionEvent::Characters(list)) = event else { panic!("esperava a lista, veio {event:?}") };
+        let Some(SessionEvent::Characters(list)) = event else { panic!("expected the list, got {event:?}") };
         assert_eq!((list[0].level, list[0].karma, list[0].paperdoll_items[10]), (76, 0, 2407));
         assert_eq!(s.state(), SessionState::Selecting);
     }
@@ -1137,7 +1137,7 @@ mod tests {
         let mut s = in_world();
         s.interlude = true;
         let (event, _, _) = s.on_body(&interlude_char_select_info(76, 0, 2407));
-        let Some(SessionEvent::Characters(list)) = event else { panic!("esperava a lista, veio {event:?}") };
+        let Some(SessionEvent::Characters(list)) = event else { panic!("expected the list, got {event:?}") };
         assert_eq!((list[0].level, list[0].karma, list[0].paperdoll_items[10]), (76, 0, 2407));
     }
 
@@ -1177,7 +1177,7 @@ mod tests {
         assert!(out.is_empty() && crypt.is_none());
         match ev {
             Some(SessionEvent::World(WorldEvent::MoveToLocation(m))) => assert_eq!((m.object_id, m.to_x), (7, 100)),
-            other => panic!("esperava MoveToLocation, veio {other:?}"),
+            other => panic!("expected MoveToLocation, got {other:?}"),
         }
         let (ev, _, _) = s.on_body(&ds(0x12, &[7, 0]));
         assert!(matches!(ev, Some(SessionEvent::World(WorldEvent::DeleteObject(d))) if d.object_id == 7));
@@ -1187,10 +1187,10 @@ mod tests {
         w.write_c(0x4a);
         w.write_d(5);
         w.write_d(0);
-        w.write_s("Luzal");
-        w.write_s("oi");
+        w.write_s("Alice");
+        w.write_s("hi");
         let (ev, _, _) = s.on_body(&w.into_bytes());
-        assert!(matches!(ev, Some(SessionEvent::World(WorldEvent::Say2(ref say))) if say.name() == "Luzal"));
+        assert!(matches!(ev, Some(SessionEvent::World(WorldEvent::Say2(ref say))) if say.name() == "Alice"));
         assert_eq!(s.state(), SessionState::InWorld);
     }
 
@@ -1250,7 +1250,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [0; 4], port: 0, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         s.on_body(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
         let (ev, _, _) = s.on_body(&ds(0x01, &[7, 100, 200, -30, 10, 20, -3]));
         assert!(matches!(ev, Some(SessionEvent::Unknown { opcode: 0x01, size: 29 })));
@@ -1268,7 +1268,7 @@ mod tests {
             session.state = state;
             let mut world = crate::world::World { inventory_limit: 80, ..Default::default() };
             let (event, _, _) = session.on_body(&body);
-            let event = event.expect("evento estendido");
+            let event = event.expect("extended event");
             assert!(matches!(&event, SessionEvent::World(WorldEvent::StorageMaxCount(limits)) if limits.values == values));
             world.apply(&event);
             assert_eq!(world.inventory_limit, 80);
@@ -1292,7 +1292,7 @@ mod tests {
             play_key: [3, 4],
             server: GameServer { id: 1, ip: [0; 4], port: 0, players: 0, max_players: 0, online: true, extra: Default::default() },
         };
-        let mut s = Session::new("conta".into(), auth);
+        let mut s = Session::new("alice".into(), auth);
         s.on_body(&[0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
         let (ev, _, _) = s.on_body(&ds(0x17, &[0]));
         assert!(matches!(ev, Some(SessionEvent::CharTemplates(t)) if t.templates.is_empty()));
@@ -1318,7 +1318,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_world_covers_the_frente_p_world_opcodes() {
+    fn decode_world_covers_the_world_opcodes() {
         let mut party = vec![0x4eu8];
         party.extend_from_slice(&1i32.to_le_bytes());
         party.extend_from_slice(&2i32.to_le_bytes());
@@ -1365,7 +1365,7 @@ mod tests {
             (ds(0xee, &[0, 1, 0]), "PartySpelled"),
             (ds(0xf4, &[1, 1, 1]), "ShortBuffStatusUpdate"),
         ] {
-            let event = decode_world(&body).expect("opcode do mundo").expect("corpo valido");
+            let event = decode_world(&body).expect("world opcode").expect("valid body");
             assert!(format!("{event:?}").starts_with(expect), "{expect}: {event:?}");
         }
         let mut w = Writer::new();
@@ -1385,7 +1385,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_world_covers_the_frente_p_window_opcodes() {
+    fn decode_world_covers_the_window_opcodes() {
         let mut pledge_all = vec![0x53u8, 1, 0, 0, 0, 0, 0, 0, 0];
         for _ in 0..9 {
             pledge_all.extend_from_slice(&0i32.to_le_bytes());
@@ -1535,7 +1535,7 @@ mod tests {
             (ds(0xfa, &[0]), "FriendList"),
             (vec![0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "FriendRecvMsg"),
         ] {
-            let event = decode_world(&body).expect("opcode do mundo").expect("corpo valido");
+            let event = decode_world(&body).expect("world opcode").expect("valid body");
             assert!(format!("{event:?}").starts_with(expect), "{expect}: {event:?}");
         }
         assert!(matches!(decode_world(&[0xe3, 1]), Some(Err(_))));
@@ -1543,7 +1543,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_world_covers_the_frente_p_rare_opcodes() {
+    fn decode_world_covers_the_rare_opcodes() {
         for (body, expect) in [
             (
                 vec![0xc9, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -1564,7 +1564,7 @@ mod tests {
             (ds(0xf7, &[21]), "AgitDecoInfo"),
             (vec![0xf8, 1, 1], "SsqInfo"),
         ] {
-            let event = decode_world(&body).expect("opcode do mundo").expect("corpo valido");
+            let event = decode_world(&body).expect("world opcode").expect("valid body");
             assert!(format!("{event:?}").starts_with(expect), "{expect}: {event:?}");
         }
         assert!(matches!(decode_world(&[0xc9, 1]), Some(Err(_))));
@@ -1609,7 +1609,7 @@ mod tests {
             (ds(0xc1, &[0]), "SkillCoolTime"),
             (vec![0x25], "ActionFailed"),
         ] {
-            let event = decode_world(&body).expect("opcode do mundo").expect("corpo valido");
+            let event = decode_world(&body).expect("world opcode").expect("valid body");
             assert!(format!("{event:?}").starts_with(expect), "{expect}: {event:?}");
         }
         let mut w = Writer::new();
@@ -1648,7 +1648,7 @@ mod tests {
         let mut w = Writer::new();
         w.write_s(name);
         w.write_d(7);
-        w.write_s("conta");
+        w.write_s("alice");
         for v in [1, 0, 0, 0, 3, 1, 1, 10, 20, 30] {
             w.write_d(v);
         }
@@ -1685,27 +1685,27 @@ mod tests {
 
     #[test]
     fn high_five_session_opens_with_0e_authorises_with_2b_and_lists_characters() {
-        let mut s = Session::new_for(l2_dat::Chronicle::HighFive, "conta".into(), high_five_auth());
+        let mut s = Session::new_for(l2_dat::Chronicle::HighFive, "alice".into(), high_five_auth());
         assert_eq!(s.opening(), l2_net::game::high_five::protocol_version(273));
         assert_eq!(s.logout_packet(), vec![0]);
         let (ev, out, crypt) = s.on_body(&high_five_key_packet());
         assert!(ev.is_none() && crypt.is_some());
-        assert_eq!(out, vec![l2_net::game::high_five::auth_login("conta", &high_five_auth(), 1)]);
+        assert_eq!(out, vec![l2_net::game::high_five::auth_login("alice", &high_five_auth(), 1)]);
         assert_eq!(s.state(), SessionState::AwaitingCharacters);
         let mut list = Writer::new();
         list.write_c(0x09);
         list.write_d(1);
         list.write_d(7);
         list.write_c(0);
-        list.write_b(&high_five_character("Luz"));
+        list.write_b(&high_five_character("Eve"));
         let (ev, out, _) = s.on_body(&list.into_bytes());
         match ev {
             Some(SessionEvent::Characters(characters)) => {
                 assert_eq!(characters.len(), 1);
-                assert_eq!(characters[0].name, "Luz");
+                assert_eq!(characters[0].name, "Eve");
                 assert_eq!(characters[0].exp, 1 << 33);
             }
-            other => panic!("esperava Characters, veio {other:?}"),
+            other => panic!("expected Characters, got {other:?}"),
         }
         assert!(out.is_empty());
         assert_eq!(s.state(), SessionState::Selecting);
@@ -1715,7 +1715,7 @@ mod tests {
 
     #[test]
     fn high_five_session_reports_refusals_and_lobby_answers() {
-        let mut s = Session::new_for(l2_dat::Chronicle::HighFive, "conta".into(), high_five_auth());
+        let mut s = Session::new_for(l2_dat::Chronicle::HighFive, "alice".into(), high_five_auth());
         let mut refused = vec![0x2e, 0];
         refused.extend_from_slice(&[0; 21]);
         let (ev, out, crypt) = s.on_body(&refused);
@@ -1740,7 +1740,7 @@ mod tests {
     fn high_five_selected_body() -> Vec<u8> {
         let mut w = Writer::new();
         w.write_c(0x0b);
-        w.write_s("Luz");
+        w.write_s("Eve");
         w.write_d(5);
         w.write_s("");
         for v in [0x1234, 0, 0, 1, 3, 4, 1, 10, 20, 30] {
@@ -1766,14 +1766,14 @@ mod tests {
     }
 
     fn high_five_entered_session() -> Session {
-        let mut s = Session::new_for(l2_dat::Chronicle::HighFive, "conta".into(), high_five_auth());
+        let mut s = Session::new_for(l2_dat::Chronicle::HighFive, "alice".into(), high_five_auth());
         s.on_body(&high_five_key_packet());
         let mut list = Writer::new();
         list.write_c(0x09);
         list.write_d(1);
         list.write_d(7);
         list.write_c(0);
-        list.write_b(&high_five_character("Luz"));
+        list.write_b(&high_five_character("Eve"));
         s.on_body(&list.into_bytes());
         s.select(0);
         s
@@ -1790,7 +1790,7 @@ mod tests {
         let (ev, out, _) = s.on_body(&high_five_user_info_body(268_480_001));
         match ev {
             Some(SessionEvent::UserInfoHighFive { head, .. }) => assert_eq!(head.object_id, 268_480_001),
-            other => panic!("esperava UserInfoHighFive, veio {other:?}"),
+            other => panic!("expected UserInfoHighFive, got {other:?}"),
         }
         assert!(out.is_empty());
         assert_eq!(s.state(), SessionState::InWorld);
@@ -1849,7 +1849,7 @@ mod tests {
         let (ev, _, _) = s.on_body(&[0x71, 1, 0, 0, 0]);
         match ev {
             Some(SessionEvent::RestartResponse(response)) => assert_eq!(response.result, 1),
-            other => panic!("esperava RestartResponse, veio {other:?}"),
+            other => panic!("expected RestartResponse, got {other:?}"),
         }
         assert_eq!(s.state(), SessionState::AwaitingCharacters);
         let (ev, _, _) = s.on_body(&[0x1f]);

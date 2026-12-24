@@ -173,11 +173,11 @@ pub enum ReplayError {
 impl std::fmt::Display for ReplayError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ReplayError::Truncated => write!(f, "arquivo de replay truncado"),
-            ReplayError::BadHeader => write!(f, "cabeçalho de replay inválido"),
-            ReplayError::NotSafe => write!(f, "arquivo de replay sem a marca SafePackage"),
-            ReplayError::NewerVersion(version) => write!(f, "replay da revisão {version}, mais nova que {REVISION}"),
-            ReplayError::NegativeCount => write!(f, "contagem negativa no replay"),
+            ReplayError::Truncated => write!(f, "truncated replay file"),
+            ReplayError::BadHeader => write!(f, "invalid replay header"),
+            ReplayError::NotSafe => write!(f, "replay file without the SafePackage mark"),
+            ReplayError::NewerVersion(version) => write!(f, "replay of revision {version}, newer than {REVISION}"),
+            ReplayError::NegativeCount => write!(f, "negative count in the replay"),
         }
     }
 }

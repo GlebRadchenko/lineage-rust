@@ -357,19 +357,19 @@ mod tests {
     fn update_104ef7d0_equals_the_original_on_random_states_and_steps() {
         let cases: serde_json::Value = serde_json::from_str(include_str!("../tests/data/view_shake_oracle.json")).expect("fixture");
         let words = |value: &serde_json::Value| -> [u32; STATE_WORDS] {
-            let list: Vec<u32> = value.as_array().expect("lista").iter().map(|word| word.as_u64().expect("inteiro") as u32).collect();
-            list.try_into().expect("tamanho")
+            let list: Vec<u32> = value.as_array().expect("list").iter().map(|word| word.as_u64().expect("integer") as u32).collect();
+            list.try_into().expect("size")
         };
         let mut checked = 0;
-        for (index, case) in cases.as_array().expect("casos").iter().enumerate() {
+        for (index, case) in cases.as_array().expect("cases").iter().enumerate() {
             let mut shake = ViewShake::from_words(words(&case["initial"]));
-            for (step, expected) in case["steps"].as_array().expect("passos").iter().enumerate() {
+            for (step, expected) in case["steps"].as_array().expect("steps").iter().enumerate() {
                 let dt = f32::from_bits(expected["dt"].as_u64().expect("dt") as u32);
                 let alive = shake.update(dt);
-                assert_eq!(u64::from(alive), expected["result"].as_u64().expect("resultado"), "caso {index} passo {step}");
+                assert_eq!(u64::from(alive), expected["result"].as_u64().expect("result"), "case {index} step {step}");
                 let want = words(&expected["state"]);
                 for (slot, (got, want)) in shake.words().iter().zip(want).enumerate() {
-                    assert_eq!(*got, want, "caso {index} passo {step} palavra {slot:#x}: {} != {}", f32::from_bits(*got), f32::from_bits(want));
+                    assert_eq!(*got, want, "case {index} step {step} word {slot:#x}: {} != {}", f32::from_bits(*got), f32::from_bits(want));
                 }
                 checked += 1;
             }

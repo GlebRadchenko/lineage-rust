@@ -1052,14 +1052,13 @@ pub struct MacroList {
 }
 
 impl MacroList {
-    /// O servidor manda um macro por pacote e sobe a revisão a cada mudança, então um pacote de
-    /// revisão nova costuma trazer só o macro que mudou — apagar a lista inteira nesse caso
-    /// perdia todos os outros. Quem diz quantos existem é o `total_count` do próprio pacote: só
-    /// quando ele é zero a lista fica vazia. Fora isso o macro é mesclado pelo id.
+    /// The server sends one macro per packet and raises the revision with every change, so a packet of a new
+    /// revision usually carries only the macro that changed and must not clear the others. The packet's
+    /// `total_count` tells how many there are: the list is empty only when it is zero; otherwise the macro is
+    /// merged by its id.
     ///
-    /// Em aberto: o campo `flag` do pacote, que é lido mas ainda não usado — ele deve dizer se o
-    /// pacote é uma inclusão, uma alteração ou uma remoção, e é o que falta pra tratar a remoção
-    /// de um macro sem depender do `total_count`.
+    /// Open: the `flag` field is read but not used. It should tell whether the packet adds, changes or removes a
+    /// macro, which is needed to remove one without relying on `total_count`.
     fn apply(&mut self, list: &SendMacroList) {
         self.revision = list.revision;
         self.total_count = list.total_count;
@@ -1399,7 +1398,7 @@ impl World {
                     if let Some(me) = self.me.as_mut()
                         && let Some(delta) = movement::validate_me(me, position, v.heading)
                     {
-                        log::debug!("ValidateLocation corrige o personagem em {delta:.1} u (xy)");
+                        log::debug!("ValidateLocation corrects the character by {delta:.1} u (xy)");
                     }
                 } else {
                     self.update(v.object_id, |e| movement::validate_other(e, position));
@@ -1486,7 +1485,7 @@ impl World {
                 self.update(d.object_id, |e| {
                     // `dead` alone does not say the body is down: the server may send the NpcInfo of a dead actor before its Die.
                     if e.dead {
-                        log::debug!("Die para {}, que já está morto", e.object_id);
+                        log::debug!("Die for {}, which is already dead", e.object_id);
                     }
                     e.anim.push(Trigger::Die);
                     e.dead = true;
@@ -2152,7 +2151,7 @@ impl World {
             WorldEvent::PackageSendableList(list) => self.windows.package_items = Some(list.clone()),
             WorldEvent::MultiSellList(list) => {
                 if let Err(error) = self.windows.multisell.get_or_insert_default().receive(list) {
-                    log::warn!("multisell: oferta {} excede os 50 slots de produto do C4", error.entry_id);
+                    log::warn!("multisell: offer {} exceeds the 50 product slots of C4", error.entry_id);
                 }
             }
             WorldEvent::ShowTownMap(map) => self.windows.town_map = Some(map.clone()),
@@ -2864,7 +2863,7 @@ mod tests {
             z: -3400,
             heading: 16384,
             object_id: 268481001,
-            name: "Wender".into(),
+            name: "Carol".into(),
             race: 0,
             sex: 1,
             class_id: 109,
@@ -2888,7 +2887,7 @@ mod tests {
             hair_color: 1,
             face: 3,
             builder_level: 0,
-            title: "Titulo".into(),
+            title: "Legend".into(),
             title_color: 0xffffff,
             max_cp: 500,
             cp: 450,
@@ -3087,7 +3086,7 @@ mod tests {
             z: 3,
             heading: 4,
             object_id,
-            name: "Luzal".into(),
+            name: "Alice".into(),
             race: 1,
             sex: 0,
             class_id: 20,
@@ -3111,7 +3110,7 @@ mod tests {
             hair_style: 2,
             hair_color: 1,
             face: 3,
-            title: "Titulo".into(),
+            title: "Legend".into(),
             title_color: 0xffffff,
             clan_id: 0,
             clan_crest_id: 0,
@@ -3201,9 +3200,9 @@ mod tests {
         assert_eq!(world.pledge_name(33), None);
         world.apply_world(&WorldEvent::CharInfo(Box::new(info.clone())));
         assert!(world.take_requests().is_empty());
-        world.apply_world(&WorldEvent::PledgeInfo(PledgeInfo { pledge_id: 33, name: "Canastra".into(), ally_name: "Baralho".into() }));
-        assert_eq!(world.pledge_name(33), Some("Canastra"));
-        assert_eq!(world.ally_name(33), Some("Baralho"));
+        world.apply_world(&WorldEvent::PledgeInfo(PledgeInfo { pledge_id: 33, name: "Falcons".into(), ally_name: "Allies".into() }));
+        assert_eq!(world.pledge_name(33), Some("Falcons"));
+        assert_eq!(world.ally_name(33), Some("Allies"));
         info.ally_id = 45;
         world.apply_world(&WorldEvent::CharInfo(Box::new(info.clone())));
         assert_eq!(world.take_requests(), vec![NetCommand::RequestPledgeInfo { pledge_id: 33 }]);
@@ -3322,9 +3321,9 @@ mod tests {
     fn entering_world_fills_me_with_position_vitals_and_speed() {
         let mut world = World::default();
         world.apply(&SessionEvent::UserInfo(Box::new(head())));
-        let me = world.me.as_ref().expect("me deveria estar preenchido");
+        let me = world.me.as_ref().expect("me is set");
         assert_eq!(me.object_id, 268481001);
-        assert_eq!(me.name, "Wender");
+        assert_eq!(me.name, "Carol");
         assert_eq!(me.heading, 16384);
         assert_eq!(me.position, Vec3::new(83400.0, 148000.0, -3400.0));
         assert_eq!(me.hp, Some((400, 900)));
@@ -3338,7 +3337,7 @@ mod tests {
         ));
         assert_eq!(me.collision_height, 23.0);
         assert_eq!((me.karma, me.pvp_flag), (0, 0));
-        assert_eq!(me.title, "Titulo");
+        assert_eq!(me.title, "Legend");
         assert!(world.entities.is_empty());
     }
 
@@ -3383,7 +3382,7 @@ mod tests {
         assert!(
             matches!(p.kind, EntityKind::Player { class_id: 20, race: 1, sex: 0, equipped, hair_style: 2, hair_color: 1, face: 3, .. } if equipped == [7; 11])
         );
-        assert_eq!(p.title, "Titulo");
+        assert_eq!(p.title, "Legend");
         assert_eq!((p.karma, p.pvp_flag), (30, 1));
         assert_eq!(p.collision_height, 23.0);
         assert!(p.sitting && !p.running);
@@ -4090,7 +4089,7 @@ mod tests {
         let mut world = World::default();
         assert!(world.clock.is_none());
         world.apply(&SessionEvent::Time(ClientSetTime { minutes: 360, ratio: 6 }));
-        let clock = world.clock.expect("clock deveria estar preenchido");
+        let clock = world.clock.expect("clock is set");
         assert_eq!(clock.minutes_at_sync, 360);
         assert_eq!(clock.ratio, 6);
     }
@@ -4387,7 +4386,7 @@ mod tests {
         assert_eq!((casting.skill_id, casting.hit_time, casting.target_id), (1204, 4000, ME));
         assert!(casting.started >= before);
         assert_eq!(e.position, Vec3::new(10.0, 20.0, 30.0));
-        assert!(e.dest.is_some(), "0x10480220 só chama AdjustPawnLocation; a parada vem do lançamento");
+        assert!(e.dest.is_some(), "0x10480220 only calls AdjustPawnLocation; the stop comes with the launch");
         world.apply_world(&WorldEvent::NpcInfo(npc(1)));
         assert!(world.entities[&1].casting.is_some());
         world.apply_world(&WorldEvent::MagicSkillLaunched(MagicSkillLaunched {
@@ -4416,7 +4415,7 @@ mod tests {
         world.apply_world(&WorldEvent::MagicSkillUse(cast(1, 404)));
         let e = &world.entities[&1];
         assert!(e.casting.is_none() && world.last_cast.is_none());
-        assert_eq!(e.position, Vec3::new(10.0, 20.0, 30.0), "sem alvo o AdjustPawnLocation nem roda");
+        assert_eq!(e.position, Vec3::new(10.0, 20.0, 30.0), "without a target AdjustPawnLocation does not run");
         world.entities.get_mut(&1).unwrap().dead = true;
         world.apply_world(&WorldEvent::MagicSkillUse(cast(1, ME)));
         assert!(world.entities[&1].casting.is_none() && world.last_cast.is_none());
@@ -4426,7 +4425,7 @@ mod tests {
         assert_eq!((accepted.caster_is_me, accepted.variant, accepted.reuse_delay), (false, CastVariant::Pawn, 10000));
         world.apply_world(&WorldEvent::MagicSkillUse(cast(ME, 1)));
         assert!(world.cast_accepted(&cast(ME, 1)).is_some_and(|cast| cast.caster_is_me));
-        assert!(world.cast_accepted(&cast(1, ME)).is_none(), "só vale o último");
+        assert!(world.cast_accepted(&cast(1, ME)).is_none(), "only the last one counts");
     }
 
     #[test]
@@ -4485,7 +4484,7 @@ mod tests {
         world.pawn_clipping = 0.7;
         place(&mut world, 100.0);
         world.apply_world(&WorldEvent::MagicSkillUse(cast(1, 1)));
-        assert!(world.last_cast.is_none(), "fora da tela e o alvo não é o jogador");
+        assert!(world.last_cast.is_none(), "off screen and the target is not the player");
         world.apply_world(&WorldEvent::MagicSkillUse(cast(1, ME)));
         assert!(world.last_cast.is_some());
         world.rendered.insert(1);
@@ -4494,7 +4493,7 @@ mod tests {
         assert!(world.last_cast.is_some());
         place(&mut world, 2000.0);
         world.apply_world(&WorldEvent::MagicSkillUse(cast(1, 1)));
-        assert!(world.last_cast.is_none(), "além de 0,7 × 2048 unidades");
+        assert!(world.last_cast.is_none(), "beyond 0.7 × 2048 units");
     }
 
     #[test]
@@ -4577,12 +4576,12 @@ mod tests {
         world.apply_world(&WorldEvent::SendMacroList(macro_packet(1, 10, "A2")));
         assert_eq!(world.macros.macros.len(), 2);
         assert_eq!(world.macros.macros[0].name, "A2");
-        // revisão nova com um macro só é uma alteração: os outros continuam na lista
+        // a new revision with one macro is a change: the others stay in the list
         world.apply_world(&WorldEvent::SendMacroList(macro_packet(2, 11, "B2")));
         assert_eq!(world.macros.macros.iter().map(|m| m.id).collect::<Vec<_>>(), vec![10, 11]);
         assert_eq!(world.macros.macros[1].name, "B2");
         assert_eq!(world.macros.revision, 2);
-        // só o total zerado esvazia
+        // only a total of zero empties it
         world.apply_world(&WorldEvent::SendMacroList(SendMacroList {
             flag: 0,
             revision: 3,
@@ -4661,7 +4660,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod frente_g_tests {
+mod inventory_and_skill_tests {
     use super::*;
     use l2_net::game::packets::{
         ATTRIBUTE_CAST_SPD, ATTRIBUTE_CURRENT_CP, ATTRIBUTE_MAX_CP, ATTRIBUTE_P_ATK, ATTRIBUTE_STR, BODY_PART_R_HAND,
@@ -4683,7 +4682,7 @@ mod frente_g_tests {
             z: 0,
             heading: 0,
             object_id: 1,
-            name: "Wender".into(),
+            name: "Carol".into(),
             race: 0,
             sex: 1,
             class_id: 109,
@@ -4707,7 +4706,7 @@ mod frente_g_tests {
             hair_color: 1,
             face: 3,
             builder_level: 0,
-            title: "Titulo".into(),
+            title: "Legend".into(),
             title_color: 0xffffff,
             max_cp: 500,
             cp: 450,
@@ -4855,7 +4854,7 @@ mod frente_g_tests {
 }
 
 #[cfg(test)]
-mod frente_p_tests {
+mod party_and_vehicle_tests {
     use super::tests::{char_info, npc};
     use super::*;
     use crate::state::Dialog;
@@ -4869,7 +4868,7 @@ mod frente_p_tests {
     fn world_with(ids: &[i32]) -> World {
         let mut world = World::default();
         let mut me = npc(ME);
-        me.name = "Wender".into();
+        me.name = "Carol".into();
         world.apply_world(&WorldEvent::NpcInfo(me));
         world.me = world.entities.remove(&ME);
         for id in ids {
@@ -4960,7 +4959,7 @@ mod frente_p_tests {
         world.apply_world(&WorldEvent::AutoSoulShot(AutoSoulShot { values: [1463, 1] }));
         world.apply_world(&WorldEvent::AutoSoulShot(AutoSoulShot { values: [2509, 1] }));
         world.apply_world(&WorldEvent::AutoSoulShot(AutoSoulShot { values: [0, 0] }));
-        assert!(world.combat.auto_soulshots.values().all(|on| !on), "0x1006e2d0: (0, 0) desliga todos");
+        assert!(world.combat.auto_soulshots.values().all(|on| !on), "0x1006e2d0: (0, 0) turns all of them off");
     }
 
     #[test]
@@ -5034,11 +5033,11 @@ mod frente_p_tests {
         let mut world = World::default();
         world.apply_world(&WorldEvent::CharInfo(Box::new(char_info(7))));
         world.apply_world(&WorldEvent::AskJoinParty(AskJoinParty {
-            requestor_name: "Luzal".into(),
+            requestor_name: "Alice".into(),
             item_distribution: 2,
         }));
         world
-            .apply_world(&WorldEvent::AskJoinPledge(AskJoinPledge { requestor_id: 7, pledge_name: "Canastra".into() }));
+            .apply_world(&WorldEvent::AskJoinPledge(AskJoinPledge { requestor_id: 7, pledge_name: "Falcons".into() }));
         world.apply_world(&WorldEvent::AskJoinAlliance(AskJoinAlliance {
             requestor_id: 7,
             requestor_name: "L".into(),
@@ -5046,13 +5045,13 @@ mod frente_p_tests {
             requestor_ally_name: "A".into(),
         }));
         world.apply_world(&WorldEvent::ConfirmDlg(
-            SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Luzal".into())] },
+            SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Alice".into())] },
             268_480_001,
             30_000,
         ));
         assert_eq!(world.dialogs.pending.len(), 4);
-        assert!(matches!(world.dialogs.take(), Some(Dialog::JoinParty(ask)) if ask.requestor_name == "Luzal"));
-        assert!(matches!(world.dialogs.take(), Some(Dialog::JoinPledge(ask)) if ask.pledge_name == "Canastra"));
+        assert!(matches!(world.dialogs.take(), Some(Dialog::JoinParty(ask)) if ask.requestor_name == "Alice"));
+        assert!(matches!(world.dialogs.take(), Some(Dialog::JoinPledge(ask)) if ask.pledge_name == "Falcons"));
         assert!(matches!(world.dialogs.take(), Some(Dialog::JoinAlliance(_))));
         assert!(matches!(world.dialogs.take(), Some(Dialog::Confirm(m, 268_480_001, 30_000)) if m.id == 1510));
         assert!(world.dialogs.take().is_none());
@@ -5085,7 +5084,7 @@ mod frente_p_tests {
     #[test]
     fn showing_the_pet_status_window_clears_its_buffs_but_a_refresh_keeps_them() {
         let mut world = World { me: Some(Entity::from_char_info(&char_info(1))), ..Default::default() };
-        let pet = |object_id: i32| pet_info(object_id, "Luzal");
+        let pet = |object_id: i32| pet_info(object_id, "Alice");
         world.party.spelled.insert(5, vec![l2_net::game::packets::PartyBuff { skill_id: 1, level: 1, duration: 10 }]);
         world.apply_world(&WorldEvent::PetInfo(Box::new(pet(5))));
         assert!(!world.party.spelled.contains_key(&5));
@@ -5376,7 +5375,7 @@ mod frente_p_tests {
     fn setup_gauge_ride_chair_nickname_and_fly() {
         let mut world = world_with(&[1]);
         world.apply_world(&WorldEvent::SetupGauge(SetupGauge { color: GAUGE_BLUE, time: 5000, max_time: 5000 }));
-        let gauge = world.gauge.expect("gauge ligada");
+        let gauge = world.gauge.expect("gauge on");
         assert_eq!(gauge.setup.time, 5000);
         assert!(gauge.remaining(gauge.started) <= 5000);
         assert_eq!(gauge.remaining(gauge.started + killer_platform::time::Duration::from_secs(9)), 0);
@@ -5398,8 +5397,8 @@ mod frente_p_tests {
             z: 30,
         }));
         assert!(!world.entities[&1].sitting && world.entities[&1].chair.is_none());
-        world.apply_world(&WorldEvent::NicknameChanged(NicknameChanged { object_id: 1, title: "Herói".into() }));
-        assert_eq!(world.entities[&1].title, "Herói");
+        world.apply_world(&WorldEvent::NicknameChanged(NicknameChanged { object_id: 1, title: "H\u{e9}ro".into() }));
+        assert_eq!(world.entities[&1].title, "H\u{e9}ro");
         world.apply_world(&WorldEvent::FlyToLocation(FlyToLocation {
             object_id: 1,
             to_x: 1,
@@ -5480,7 +5479,7 @@ mod frente_p_tests {
         world.target = Some(11);
         assert_eq!(action(&world, 4), Some(NetCommand::Action { object_id: 12, origin: [0, 0, 0], shift: true }));
         assert_eq!(action(&world, 5), Some(NetCommand::Action { object_id: 20, origin: [0, 0, 0], shift: true }));
-        assert_eq!(action(&world, 6), None, "o alvo sem alvo próprio não dá assist");
+        assert_eq!(action(&world, 6), None, "a target without a target of its own gives no assist");
         world.entities.get_mut(&11).unwrap().target = Some(12);
         assert_eq!(action(&world, 6), Some(NetCommand::Action { object_id: 12, origin: [0, 0, 0], shift: true }));
         world.entities.get_mut(&11).unwrap().target = Some(99);
@@ -5668,13 +5667,13 @@ mod frente_p_tests {
     #[test]
     fn my_pet_is_kept_and_updated_and_other_pets_are_only_entities() {
         let mut world = world_with(&[]);
-        world.apply_world(&WorldEvent::PetInfo(Box::new(pet_info(700, "Alguem"))));
+        world.apply_world(&WorldEvent::PetInfo(Box::new(pet_info(700, "Bob"))));
         assert!(world.pet.is_none());
         assert!(matches!(world.entities[&700].kind, EntityKind::Npc { npc_id: 12077, .. }));
         world.apply_world(&WorldEvent::PetStatusShow(PetStatusShow { summon_type: SUMMON_PET }));
         assert_eq!(world.pet_window, Some(SUMMON_PET));
-        world.apply_world(&WorldEvent::PetInfo(Box::new(pet_info(600, "Wender"))));
-        let pet = world.pet.as_ref().expect("pet meu");
+        world.apply_world(&WorldEvent::PetInfo(Box::new(pet_info(600, "Carol"))));
+        let pet = world.pet.as_ref().expect("my pet");
         assert_eq!((pet.info.object_id, pet.info.hp, pet.info.max_hp), (600, 500, 600));
         assert_eq!(world.entities[&600].hp, Some((500, 600)));
         world
@@ -5702,7 +5701,7 @@ mod frente_p_tests {
         assert_eq!((pet.info.fed, pet.info.hp, pet.info.level, pet.info.x), (70, 450, 26, 1));
         assert_eq!(world.entities[&600].hp, Some((450, 600)));
         assert_eq!(world.entities[&600].level, 26);
-        world.apply_world(&WorldEvent::PetInfo(Box::new(pet_info(600, "Wender"))));
+        world.apply_world(&WorldEvent::PetInfo(Box::new(pet_info(600, "Carol"))));
         assert_eq!(world.pet.as_ref().unwrap().remaining_time, 600);
         world.apply_world(&WorldEvent::PetDelete(PetDelete { summon_type: SUMMON_PET, object_id: 700 }));
         assert!(world.pet.is_some());
@@ -5743,7 +5742,7 @@ mod frente_p_tests {
 }
 
 #[cfg(test)]
-mod frente_p_window_tests {
+mod window_tests {
     use super::*;
     use super::tests::char_info;
     use crate::state::Dialog;
@@ -5834,8 +5833,8 @@ mod frente_p_window_tests {
         let mut world = World::default();
         let all = PledgeShowMemberListAll {
             pledge_id: 33,
-            name: "Canastra".into(),
-            leader_name: "Luzal".into(),
+            name: "Falcons".into(),
+            leader_name: "Alice".into(),
             crest_id: 5,
             level: 3,
             castle_id: 0,
@@ -5850,7 +5849,7 @@ mod frente_p_window_tests {
         };
         world.apply_world(&WorldEvent::PledgeShowMemberListAll(all));
         assert_eq!(world.pledge_window.members.len(), 1);
-        assert_eq!(world.pledge_window.info.as_ref().unwrap().name, "Canastra");
+        assert_eq!(world.pledge_window.info.as_ref().unwrap().name, "Falcons");
         world.apply_world(&WorldEvent::PledgeShowMemberListAdd(member("B", 41)));
         world.apply_world(&WorldEvent::PledgeShowMemberListUpdate(member("A", 42)));
         assert_eq!(world.pledge_window.members.len(), 2);
@@ -5865,7 +5864,7 @@ mod frente_p_window_tests {
         assert_eq!(world.pledge_window.ally_crests[&6], vec![3]);
         world.apply_world(&WorldEvent::PledgeInfo(PledgeInfo {
             pledge_id: 33,
-            name: "Canastra".into(),
+            name: "Falcons".into(),
             ally_name: String::new(),
         }));
         assert_eq!(world.pledge_window.summary.as_ref().unwrap().pledge_id, 33);
@@ -5909,7 +5908,7 @@ mod frente_p_window_tests {
         PledgeShowMemberListAll {
             pledge_id,
             name: name.into(),
-            leader_name: "Luzal".into(),
+            leader_name: "Alice".into(),
             crest_id: 5,
             level: 3,
             castle_id: 2,
@@ -5917,7 +5916,7 @@ mod frente_p_window_tests {
             my_level: 52,
             dissolving: 1,
             ally_id,
-            ally_name: "Aliança".into(),
+            ally_name: "All\u{ee}ance".into(),
             ally_crest_id: 8,
             at_war: false,
             members: vec![member("A", 40), member("A", 41), member("B", 30)],
@@ -5927,10 +5926,10 @@ mod frente_p_window_tests {
     #[test]
     fn the_member_list_needs_a_clan_and_a_name_registers_the_clan_and_merges_rows_by_name() {
         let mut world = World::default();
-        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(0, "Canastra", 0)));
+        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(0, "Falcons", 0)));
         world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(33, "", 0)));
         assert!(world.pledge_window.info.is_none() && world.pledge_window.members.is_empty() && world.pledges.is_empty());
-        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(33, "Canastra", 7)));
+        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(33, "Falcons", 7)));
         assert_eq!(world.pledge_window.members.iter().map(|m| (m.name.as_str(), m.level)).collect::<Vec<_>>(), [("A", 41), ("B", 30)]);
         assert_eq!((world.pledges[&33].crest_id, world.pledges[&33].ally_id, world.pledges[&33].ally_crest_id), (5, 7, 8));
         assert!(world.requests.contains(&NetCommand::RequestPledgeInfo { pledge_id: 33 }));
@@ -5940,7 +5939,7 @@ mod frente_p_window_tests {
     #[test]
     fn the_info_update_zeroes_the_ally_of_the_clan_record_and_refreshes_the_window_header() {
         let mut world = World::default();
-        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(33, "Canastra", 7)));
+        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(33, "Falcons", 7)));
         world.requests.clear();
         world.apply_world(&WorldEvent::PledgeShowInfoUpdate(PledgeShowInfoUpdate {
             pledge_id: 33,
@@ -5960,13 +5959,13 @@ mod frente_p_window_tests {
         assert!(world.requests.contains(&NetCommand::RequestPledgeInfo { pledge_id: 33 }));
         let info = world.pledge_window.info.as_ref().unwrap();
         assert_eq!((info.crest_id, info.level, info.castle_id, info.hideout_id, info.my_level, info.dissolving), (6, 4, 0, 9, 60, 0));
-        assert_eq!((info.name.as_str(), info.leader_name.as_str(), info.pledge_id), ("Canastra", "Luzal", 33));
+        assert_eq!((info.name.as_str(), info.leader_name.as_str(), info.pledge_id), ("Falcons", "Alice", 33));
     }
 
     #[test]
     fn delete_all_clears_the_rows_and_the_window_header() {
         let mut world = World::default();
-        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(33, "Canastra", 0)));
+        world.apply_world(&WorldEvent::PledgeShowMemberListAll(pledge_all(33, "Falcons", 0)));
         world.apply_world(&WorldEvent::PledgeShowMemberListDeleteAll(PledgeShowMemberListDeleteAll));
         let info = world.pledge_window.info.as_ref().unwrap();
         assert!(world.pledge_window.members.is_empty());
@@ -6048,18 +6047,18 @@ mod frente_p_window_tests {
         assert!(world.windows.skill_info.is_some());
         world.apply_world(&WorldEvent::AcquireSkillDone(AcquireSkillDone));
         assert!(world.windows.skill_info.is_none());
-        world.apply_world(&WorldEvent::TutorialShowHtml(TutorialShowHtml { html: "oi".into() }));
+        world.apply_world(&WorldEvent::TutorialShowHtml(TutorialShowHtml { html: "hi".into() }));
         world.apply_world(&WorldEvent::TutorialShowQuestionMark(TutorialShowQuestionMark { mark_id: 1 }));
         world.apply_world(&WorldEvent::TutorialEnableClientEvent(TutorialEnableClientEvent { event_id: 8 }));
         assert_eq!(
             (world.tutorial.html.as_deref(), world.tutorial.question_mark, world.tutorial.client_event),
-            (Some("oi"), Some(1), Some(8))
+            (Some("hi"), Some(1), Some(8))
         );
         world.apply_world(&WorldEvent::TutorialCloseHtml(TutorialCloseHtml));
         assert!(world.tutorial.html.is_none());
-        world.apply_world(&WorldEvent::FriendAddRequest(FriendAddRequest { requestor_name: "Luzal".into() }));
+        world.apply_world(&WorldEvent::FriendAddRequest(FriendAddRequest { requestor_name: "Alice".into() }));
         assert!(
-            matches!(world.dialogs.take(), Some(Dialog::FriendRequest { requestor_name }) if requestor_name == "Luzal")
+            matches!(world.dialogs.take(), Some(Dialog::FriendRequest { requestor_name }) if requestor_name == "Alice")
         );
         world.apply_world(&WorldEvent::FriendList(FriendList {
             friends: vec![Friend { object_id: 11, name: "A".into(), online: true, tail: 0 }],
@@ -6069,18 +6068,18 @@ mod frente_p_window_tests {
             unknown: 0,
             receiver: "Eu".into(),
             sender: "A".into(),
-            message: "oi".into(),
+            message: "hi".into(),
         }));
-        assert_eq!(world.friends.messages[0].message, "oi");
+        assert_eq!(world.friends.messages[0].message, "hi");
     }
 
     #[test]
     fn stores_party_rooms_maps_henna_and_pet_inventory() {
         let mut world = World::default();
-        world.apply_world(&WorldEvent::PrivateStoreMsgSell(PrivateStoreMsg { object_id: 7, message: "vendo".into() }));
-        world.apply_world(&WorldEvent::PrivateStoreMsgBuy(PrivateStoreMsg { object_id: 8, message: "compro".into() }));
-        assert_eq!(world.stores.sell_messages[&7], "vendo");
-        assert_eq!(world.stores.buy_messages[&8], "compro");
+        world.apply_world(&WorldEvent::PrivateStoreMsgSell(PrivateStoreMsg { object_id: 7, message: "selling".into() }));
+        world.apply_world(&WorldEvent::PrivateStoreMsgBuy(PrivateStoreMsg { object_id: 8, message: "buying".into() }));
+        assert_eq!(world.stores.sell_messages[&7], "selling");
+        assert_eq!(world.stores.buy_messages[&8], "buying");
         world.apply_world(&WorldEvent::PrivateStoreListSell(PrivateStoreListSell {
             object_id: 7,
             package_sale: false,
@@ -6196,7 +6195,7 @@ mod frente_p_window_tests {
 }
 
 #[cfg(test)]
-mod frente_p_rare_tests {
+mod siege_and_recipe_tests {
     use super::*;
     use l2_net::game::SsqPage;
     use l2_net::game::packets::SSQ_SKY_DAWN;
@@ -6256,12 +6255,12 @@ mod frente_p_rare_tests {
             status: 1,
             cost: 0,
         }));
-        world.apply_world(&WorldEvent::RecipeShopMsg(RecipeShopMsg { object_id: 7, message: "crafto".into() }));
+        world.apply_world(&WorldEvent::RecipeShopMsg(RecipeShopMsg { object_id: 7, message: "crafting".into() }));
         assert_eq!(world.recipes.book.as_ref().unwrap().recipes, vec![(10, 1)]);
         assert_eq!(world.recipes.make_info.unwrap().recipe_id, 10);
         assert!(world.recipes.shop_manage.is_some() && world.recipes.shop_sell.is_some());
         assert_eq!(world.recipes.shop_item.unwrap().manufacturer_id, 7);
-        assert_eq!(world.recipes.shop_messages[&7], "crafto");
+        assert_eq!(world.recipes.shop_messages[&7], "crafting");
         world.apply_world(&WorldEvent::ShowCalculator(ShowCalculator { calculator_id: 4393 }));
         world.apply_world(&WorldEvent::MonRaceInfo(MonRaceInfo { state: 0, second: 0, monsters: Vec::new() }));
         world.apply_world(&WorldEvent::ShowXMasSeal(ShowXMasSeal { item_id: 5555 }));

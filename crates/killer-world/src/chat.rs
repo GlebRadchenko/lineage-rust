@@ -165,8 +165,8 @@ mod tests {
 
     #[test]
     fn say2_npc_say_and_system_message_become_lines() {
-        let say = ChatLine::from_event(&WorldEvent::Say2(Say2::text(1, CHAT_SHOUT, "Luzal", "oi"))).unwrap();
-        assert_eq!((say.kind, say.sender.as_str(), say.text.as_str()), (CHAT_SHOUT, "Luzal", "oi"));
+        let say = ChatLine::from_event(&WorldEvent::Say2(Say2::text(1, CHAT_SHOUT, "Alice", "hi"))).unwrap();
+        assert_eq!((say.kind, say.sender.as_str(), say.text.as_str()), (CHAT_SHOUT, "Alice", "hi"));
         let boat = ChatLine::from_event(&WorldEvent::Say2(Say2 {
             object_id: 1,
             kind: CHAT_BOAT,
@@ -178,14 +178,14 @@ mod tests {
             object_id: 1,
             kind: CHAT_ALL,
             npc_id: 30001,
-            text: "bem-vindo".into(),
+            text: "welcome".into(),
         }))
         .unwrap();
-        assert_eq!((npc.kind, npc.sender.as_str(), npc.text.as_str()), (CHAT_ALL, "npc 30001", "bem-vindo"));
+        assert_eq!((npc.kind, npc.sender.as_str(), npc.text.as_str()), (CHAT_ALL, "npc 30001", "welcome"));
         let system = ChatLine::from_event(&WorldEvent::SystemMessage(SystemMessage {
             id: 30,
             args: vec![
-                SystemMessageArg::Text("Luzal".into()),
+                SystemMessageArg::Text("Alice".into()),
                 SystemMessageArg::Number(42),
                 SystemMessageArg::SkillName { id: 3, level: 2 },
                 SystemMessageArg::CastleName(1),
@@ -197,7 +197,7 @@ mod tests {
         .unwrap();
         assert_eq!(system.kind, CHAT_SYSTEM);
         assert_eq!(system.sender, "");
-        assert_eq!(system.text, "#30 Luzal 42 skill 3 level 2 castle 1 item 57 npc 1 ?9");
+        assert_eq!(system.text, "#30 Alice 42 skill 3 level 2 castle 1 item 57 npc 1 ?9");
         assert_eq!(
             ChatLine::from_event(&WorldEvent::SystemMessage(SystemMessage { id: 7, args: vec![] })).unwrap().text,
             "#7"
