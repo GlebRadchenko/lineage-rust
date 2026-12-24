@@ -313,7 +313,7 @@ impl Vehicle {
             self.wave = wave;
             return;
         };
-        let way = dest - self.position;
+        let way = (dest - self.position).with_z(0.0);
         let advance = self.move_speed as f32 * dt;
         if way.length() < advance {
             self.position = dest.with_z(self.position.z);
