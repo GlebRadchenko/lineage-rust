@@ -93,17 +93,17 @@ pub enum UiCommand {
     SystemMessage(u32),
     ColoredSystemMessage { id: u32, color: u32 },
     WarningMessage { id: u32, numbers: Vec<i32> },
-    /// `FLandMark::DeleteLandMark(0)` que o `NConsoleWnd::ActionOnTarget` (`0x10071cb0`) chama
-    /// depois de pedir `Action`/`Attack` (macros `/attack` e `/attackstand`).
+    /// `FLandMark::DeleteLandMark(0)`, which `NConsoleWnd::ActionOnTarget` (`0x10071cb0`) calls after it
+    /// asks for `Action`/`Attack` (macros `/attack` and `/attackstand`).
     DeleteLandMark,
-    /// Macro arrastado pra lixeira da janela de lista: pede a confirmação `0x33c` antes de
-    /// mandar o `RequestDeleteMacro`, como `NCMacroArrayWnd::OnLButtonUp @ 0x100a9b47` faz.
+    /// A macro dragged to the trash of the list window: asks for the confirmation `0x33c` before it sends
+    /// `RequestDeleteMacro`, like `NCMacroArrayWnd::OnLButtonUp @ 0x100a9b47`.
     ConfirmDeleteMacro { id: i32, name: String },
     ConfirmDeleteRecipe { recipe_id: i32, name: String },
     OpenPetNameDialog,
     ItemDrop { object_id: i32, item_id: i32, count: i32, name: String, target: ItemDropTarget },
-    /// OK da janela de opções: grava no `option.ini` os campos que o cliente modela ali
-    /// (transparência, enter-chat, janela/dano/consumíveis das mensagens de sistema).
+    /// OK of the options window: writes to `option.ini` the fields that the client models there
+    /// (transparency, enter-chat, window/damage/consumables of the system messages).
     ApplyOptions { close: bool },
     InitializeInterface,
     OptionResolutionChanged(i32),
@@ -112,15 +112,15 @@ pub enum UiCommand {
 }
 
 
-/// Atraso de cada comando de macro (`FUN_100a8120` @ `0x100a8120`, `nwindow.dll`): o campo
-/// `+0xf0` do comando atual, que o stepper (`FUN_100ab100`) usa pra decidir quando avançar.
-/// Para `kind == 2` (ação) o valor sai de `APawn::GetSocialAnimDuration(<anim>)` — resolvido via
-/// tabela de import (`0x1019e428` -> entrada 26 do bloco `Engine.dll`) — com o `<anim>` vindo da
-/// tabela de bytes em `0x100a87cc` (36 entradas, indexada pelo id de ação de `actionname-e.dat`)
-/// somada à tabela de saltos em `0x100a8794`. Só ações que tocam animação social têm atraso;
-/// todo o resto mapeia pro salto 13, que deixa o atraso zerado. Cada par abaixo confere com o id
-/// social que o próprio dispatcher usa (ex.: ação 12 "socialhello" -> anim 2, e
-/// `FUN_10058330` faz `FUN_10068550(2)` pro `/socialhello`).
+/// Delay of each macro command (`FUN_100a8120` @ `0x100a8120`, `nwindow.dll`): the field `+0xf0` of the
+/// current command, by which the stepper (`FUN_100ab100`) decides when to advance. For `kind == 2`
+/// (action) the value comes from `APawn::GetSocialAnimDuration(<anim>)`, resolved through the import
+/// table (`0x1019e428` -> entry 26 of the `Engine.dll` block), with `<anim>` from the byte table at
+/// `0x100a87cc` (36 entries, indexed by the action id of `actionname-e.dat`) and the jump table at
+/// `0x100a8794`. Only actions that play a social animation have a delay; all others map to jump 13,
+/// which leaves the delay at zero. Each pair below agrees with the social id that the dispatcher itself
+/// uses (e.g. action 12 "socialhello" -> anim 2, and `FUN_10058330` calls `FUN_10068550(2)` for
+/// `/socialhello`).
 const MACRO_ACTION_SOCIAL_ANIM: &[(i32, usize)] = &[
     (12, 2),  // socialhello
     (13, 3),  // socialvictory
@@ -136,13 +136,14 @@ const MACRO_ACTION_SOCIAL_ANIM: &[(i32, usize)] = &[
     (35, 13), // socialsad
 ];
 
-/// Ação 0 ("sitstand") é o caso especial do `0x100a8247`: o atraso depende do estado atual —
-/// de pé toca a animação de sentar (social 0), sentado toca a de levantar (social 1).
+/// Action 0 ("sitstand") is the special case of `0x100a8247`: the delay depends on the current state.
+/// Standing plays the animation of sitting down (social 0), sitting plays that of standing up (social
+/// 1).
 const MACRO_ACTION_SITSTAND: i32 = 0;
 
-/// Execução de macro em andamento. O original roda **um comando por vez**: dispara o primeiro na
-/// hora e só avança pro próximo quando o atraso do atual termina (`FUN_100ab100`, campos `+0xa48`
-/// índice atual, `+0xf8` tempo acumulado, `+0xf0` limite).
+/// A macro being run. The original runs **one command at a time**: it fires the first at once and
+/// advances to the next only when the delay of the current one ends (`FUN_100ab100`, fields `+0xa48`
+/// current index, `+0xf8` accumulated time, `+0xf0` limit).
 #[derive(Debug, Clone, PartialEq)]
 struct MacroRun {
     macro_id: i32,
@@ -152,31 +153,29 @@ struct MacroRun {
     waiting_skill: Option<i32>,
 }
 
-/// Raio das buscas por proximidade dos comandos de macro `/targetnext`, `/pickup` e
-/// `/petcollect` — o dispatcher original passa 200 literal nas três (`FUN_10071a70(200, …)`,
-/// `FUN_100719e0(200, …)`, `FUN_10069110(200, …)` em `FUN_10058330`).
+/// Radius of the proximity searches of the macro commands `/targetnext`, `/pickup` and `/petcollect`:
+/// the original dispatcher passes a literal 200 in all three (`FUN_10071a70(200, …)`,
+/// `FUN_100719e0(200, …)`, `FUN_10069110(200, …)` in `FUN_10058330`).
 pub const MACRO_SEARCH_RADIUS: f32 = 200.0;
 
-/// Comandos de texto de macro que no original são `FUN_1007e980(<id>, 0, 0)` — ou seja, usar a
-/// ação de `actionname-e.dat` com esse id. Cada par foi conferido contra o campo `cmd` da ação
-/// correspondente na tabela real (ex.: token `0x39` "sitstand" -> ação 0, cujo `cmd` é
-/// "sitstand"). Token esquerdo: `commandname-e.dat`. Id direito: `actionname-e.dat`.
-/// Texto que a janela de macro mostra pra cada comando. O original remonta a linha no
-/// `NCMacroArrayWnd::OnLButtonUp @ 0x100a9a40`, um ramo por `kind`, sempre com a `/` de
-/// `0x1019f24c` na frente e o verbo tirado da tabela de `commandname-e.dat` (o array de `FString`
-/// indexado pelo token: `useskill` = `0x18` em `+0xa14e8`, `useshortcut` = `0x1b` em `+0xa150c`,
-/// `delay` = `0x4c` em `+0xa1758`):
+/// Macro text commands that are `FUN_1007e980(<id>, 0, 0)` in the original: use the action of `actionname-e.dat` with
+/// that id. Each pair was checked against the `cmd` field of the action in the real table (e.g. token `0x39`
+/// "sitstand" -> action 0, whose `cmd` is "sitstand"). Left token: `commandname-e.dat`. Right id: `actionname-e.dat`.
+/// Text that the macro window shows for each command. The original rebuilds the line in `NCMacroArrayWnd::OnLButtonUp
+/// @ 0x100a9a40`, one branch per `kind`, always with the `/` of `0x1019f24c` in front and the verb taken from the
+/// table of `commandname-e.dat` (the array of `FString` indexed by the token: `useskill` = `0x18` at `+0xa14e8`,
+/// `useshortcut` = `0x1b` at `+0xa150c`, `delay` = `0x4c` at `+0xa1758`):
 ///
-/// - `kind 1`: `"%s%s %s"` (`0x101bb20c`) — `/useskill <nome da skill>`, com o nome vindo da
-///   `skillname-e.dat` pelo par id+nível (`0x100a9d46`);
-/// - `kind 2`: `"%s%s"` (`0x101abd74`) — `/<verbo da ação>`;
-/// - `kind 3`: `"%s"` (`0x1019f34c`) — o texto cru, do jeito que veio;
-/// - `kind 4`: `"%s%s %d %d"` (`0x101bb1f4`) — `/useshortcut <página+1> <slot+1>`;
-/// - `kind 6`: `"%s%s %d"` (`0x101bb1e4`) — `/delay <segundos>`.
+/// - `kind 1`: `"%s%s %s"` (`0x101bb20c`): `/useskill <skill name>`, with the name from `skillname-e.dat` by the pair
+///   id+level (`0x100a9d46`);
+/// - `kind 2`: `"%s%s"` (`0x101abd74`): `/<verb of the action>`;
+/// - `kind 3`: `"%s"` (`0x1019f34c`): the raw text, as it came;
+/// - `kind 4`: `"%s%s %d %d"` (`0x101bb1f4`): `/useshortcut <page+1> <slot+1>`;
+/// - `kind 6`: `"%s%s %d"` (`0x101bb1e4`): `/delay <seconds>`.
 ///
-/// O verbo do `kind 2` é o de `FL2GameData::GetCmdStringByActionID` (engine.dll 0x1045ebc0): o `cmd`
-/// da ação passa pela tabela estática de 110 nomes do engine (`l2_dat::actionname::COMMAND_TOKENS`)
-/// e o token achado indexa o verbo de `commandname-e.dat`. Ação sem token fica com o id cru.
+/// The verb of `kind 2` is the one of `FL2GameData::GetCmdStringByActionID` (engine.dll 0x1045ebc0): the `cmd` of the
+/// action goes through the static table of 110 names of the engine (`l2_dat::actionname::COMMAND_TOKENS`) and the
+/// token found indexes the verb of `commandname-e.dat`. An action without a token keeps the raw id.
 const SHORTCUT_OWNER_PET: i32 = 2;
 
 pub fn is_dwarven_class(class_id: i32) -> bool {
@@ -209,22 +208,22 @@ fn macro_line(
     }
 }
 
-/// Transforma uma linha de texto do editor no comando que vai no `RequestMakeMacro`. É o porte
-/// de `FUN_100aa7a0` (chamado pelo Save, `NCMacroEditWnd` slot `0x128` = `0x100aba70`), lido
-/// ramo a ramo. O verbo é tokenizado com a mesma tabela `commandname-e.dat` do dispatcher, e o
-/// `switch` sobre o token é:
+/// Turns a text line of the editor into the command that goes into `RequestMakeMacro`. It is the port
+/// of `FUN_100aa7a0` (called by Save, `NCMacroEditWnd` slot `0x128` = `0x100aba70`), read branch by
+/// branch. The verb is tokenized with the same `commandname-e.dat` table as the dispatcher, and the
+/// `switch` over the token is:
 ///
-/// - `0x18` `useskill` (`0x100aa8a7`): junta o resto das palavras com espaço, procura o nome na
-///   tabela de skills e grava `kind 1` com o id achado e nível 1; nome desconhecido vira id 0 e
-///   nível 0.
-/// - `0x19` `useskillforce` e `0x1a` `useskillstand`: caem no ramo de texto livre.
-/// - `0x1b` `useshortcut` (`0x100aa964`): dois números, o primeiro de 1 a 10 e o segundo de 1 a
-///   12; grava `kind 4` com os dois menos um. Fora da faixa, a linha é descartada.
-/// - `0x4c` `delay` (`0x100aa9fa`): um número maior ou igual a 1, gravado no campo de 4 bytes —
-///   `kind 6`. Sem número, a linha é descartada.
-/// - qualquer outro token abaixo de `0x6e`, e o texto que o tokenizador não reconhece
-///   (`0x100aaa53`): `kind 3`, com a linha inteira como texto.
-/// - token `0x6e` ou acima: a linha é descartada.
+/// - `0x18` `useskill` (`0x100aa8a7`): joins the other words with spaces, looks the name up in the
+///   skill table and writes `kind 1` with the id found and level 1; an unknown name becomes id 0 and
+///   level 0.
+/// - `0x19` `useskillforce` and `0x1a` `useskillstand`: fall into the free text branch.
+/// - `0x1b` `useshortcut` (`0x100aa964`): two numbers, the first from 1 to 10 and the second from 1 to
+///   12; writes `kind 4` with both minus one. Out of range, the line is dropped.
+/// - `0x4c` `delay` (`0x100aa9fa`): a number of 1 or more, written to the 4-byte field: `kind 6`.
+///   Without a number, the line is dropped.
+/// - any other token below `0x6e`, and text that the tokenizer does not know (`0x100aaa53`): `kind 3`,
+///   with the whole line as text.
+/// - token `0x6e` or above: the line is dropped.
 pub fn macro_command_from_line(
     line: &str,
     index: u8,
@@ -409,8 +408,8 @@ pub fn macro_save_records(
     (count, records)
 }
 
-/// Procura a skill pelo nome exato, sem diferenciar maiúsculas, como o original faz no Save
-/// (`*0x1019e530` sobre a `GL2GameData`).
+/// Looks the skill up by its exact name, ignoring case, as the original does on Save (`*0x1019e530`
+/// over `GL2GameData`).
 fn skill_by_name(skillname: &HashMap<(u32, u32), l2_dat::skillname::SkillName>, name: &str) -> Option<i32> {
     skillname
         .values()
@@ -419,10 +418,10 @@ fn skill_by_name(skillname: &HashMap<(u32, u32), l2_dat::skillname::SkillName>, 
         .min()
 }
 
-/// Token a partir do qual o Save descarta a linha (`cmpl $0x6e` em `0x100aaa53`).
+/// Token from which on Save drops the line (`cmpl $0x6e` at `0x100aaa53`).
 const MACRO_TOKEN_MAX: u32 = 0x6e;
 
-/// Tokens de `commandname-e.dat` que o original usa pra montar as linhas da janela de macro.
+/// Tokens of `commandname-e.dat` that the original uses to build the lines of the macro window.
 const MACRO_VERB_USESKILL: u32 = 0x18;
 const MACRO_VERB_USESHORTCUT: u32 = 0x1b;
 const MACRO_VERB_DELAY: u32 = 0x4c;
@@ -455,8 +454,8 @@ const MACRO_ACTION_COMMANDS: &[(u32, i32)] = &[
     (0x6c, 0x34), // unsummon               -> "unsummon"
 ];
 
-/// Comandos de texto de macro que no original são `FUN_10068550(<id>)` — a ação social com esse
-/// id. Os ids saem direto do dispatcher (`FUN_10058330`), não de tabela nenhuma.
+/// Macro text commands that are `FUN_10068550(<id>)` in the original: the social action with that id.
+/// The ids come straight from the dispatcher (`FUN_10058330`), not from a table.
 const MACRO_SOCIAL_COMMANDS: &[(u32, i32)] = &[
     (0x15, 2),  // socialhello
     (0x16, 3),  // socialvictory
@@ -476,19 +475,19 @@ pub const DEFAULT_LINE_HEIGHT: i32 = 13;
 pub const INVITE_NEEDS_TARGET_SYSMSG: u32 = 186;
 pub const TARGET_NOT_FOUND_SYSMSG: u32 = 50;
 pub const PLEDGE_PENALTY_USER_COMMAND: i32 = 100;
-/// Mensagens do `/allyinvite` no original (`FUN_1007d430(0x1fe/0x1ff, …)` em `FUN_10058330`):
-/// a primeira confirma o convite enviado, a segunda reclama que não há alvo válido.
+/// Messages of `/allyinvite` in the original (`FUN_1007d430(0x1fe/0x1ff, …)` in `FUN_10058330`): the
+/// first confirms the invitation sent, the second says that there is no valid target.
 pub const ALLY_INVITE_SENT_SYSMSG: u32 = 0x1fe;
 pub const ALLY_INVITE_NEEDS_TARGET_SYSMSG: u32 = 0x1ff;
-/// Perguntas dos diálogos de `/allyleave` e `/allydissolve` (`FUN_10007b70(0x200)` e `(0x202)`).
+/// Questions of the `/allyleave` and `/allydissolve` dialogs (`FUN_10007b70(0x200)` and `(0x202)`).
 pub const ALLY_LEAVE_SYSMSG: u32 = 0x200;
 pub const ALLY_DISSOLVE_SYSMSG: u32 = 0x202;
 pub const ALLY_DISMISS_SYSMSG: u32 = 0x201;
 pub const ALLY_DISMISS_CONFIRM_SYSMSG: u32 = 0x4e3;
-/// Confirmações de `clanwarstart` e `clanwarstop` (`0x5fb` e `0x5fc`, casos `0x56` e `0x57`).
+/// Confirmations of `clanwarstart` and `clanwarstop` (`0x5fb` and `0x5fc`, cases `0x56` and `0x57`).
 pub const PLEDGE_WAR_START_SYSMSG: u32 = 0x5fb;
 pub const PLEDGE_WAR_STOP_SYSMSG: u32 = 0x5fc;
-/// Mensagem dourada quando `channelinvite`/`channelkick` não têm nome nem alvo (`0x5fa`).
+/// Golden message when `channelinvite`/`channelkick` have neither a name nor a target (`0x5fa`).
 pub const CHANNEL_NEEDS_TARGET_SYSMSG: u32 = 0x5fa;
 pub const SELECT_MEMBER_SYSMSG: u32 = 259;
 pub const LEADER_CANNOT_WITHDRAW_SYSMSG: u32 = 239;
@@ -613,10 +612,10 @@ pub struct KeyWindows {
     action_social: HashMap<i32, i32>,
     action_commands: HashMap<i32, String>,
     pub party_looting: i32,
-    /// Duração de cada animação social do personagem (índice = id social 0..13), usada como
-    /// atraso entre comandos de macro. Preenchida por `App` a partir do `AnimSet` do jogador
-    /// (`social_anim_duration`, o mesmo cálculo de `APawn::GetSocialAnimDuration`); enquanto
-    /// vazia, as ações sociais avançam sem espera.
+    /// Duration of each social animation of the character (index = social id 0..13), used as the delay
+    /// between macro commands. `App` fills it from the `AnimSet` of the player (`social_anim_duration`, the
+    /// same calculation as `APawn::GetSocialAnimDuration`); while it is empty, social actions advance
+    /// without a wait.
     pub social_durations: Vec<f32>,
     macro_run: Option<MacroRun>,
     pub abnormal: AbnormalView,
@@ -1887,14 +1886,13 @@ impl KeyWindows {
         }
     }
 
-    /// Um comando de macro de skill não avança por tempo: o stepper do original volta sem
-    /// avançar enquanto o atraso do comando (`+0xf0`) for zero e o comando for de skill
-    /// (`0x100ab2bb`..`0x100ab2f7`). Quem destrava é o `UGameEngine::OnReceiveMagicSkillUse`
-    /// (`0x10480220`, `0x10480aa5`) quando o conjurador é o jogador local: ele chama o slot
-    /// `0x3dc` do console (`0x10068580` → `0x100a89f0`) com `(skill_id, hit_time)`; o macro
-    /// em execução cujo comando atual resolve para a mesma skill recebe a espera
-    /// `hit_time / 1000 + 1` (divisão inteira; `hit_time == 0` dá `1.0`). Ver
-    /// `docs/evidence/magic-skill-use.md`.
+    /// A skill command of a macro does not advance by time: the original stepper returns without advancing
+    /// while the delay of the command (`+0xf0`) is zero and the command is a skill
+    /// (`0x100ab2bb`..`0x100ab2f7`). What releases it is `UGameEngine::OnReceiveMagicSkillUse`
+    /// (`0x10480220`, `0x10480aa5`) when the caster is the local player: it calls slot `0x3dc` of the
+    /// console (`0x10068580` → `0x100a89f0`) with `(skill_id, hit_time)`; the running macro whose current
+    /// command resolves to the same skill gets the wait `hit_time / 1000 + 1` (integer division; `hit_time
+    /// == 0` gives `1.0`). See `docs/evidence/magic-skill-use.md`.
     pub fn macro_skill_started(&mut self, event: &WorldEvent, world: &World) {
         let WorldEvent::MagicSkillUse(use_skill) = event else { return };
         let Some(cast) = world.cast_accepted(use_skill) else { return };
@@ -1912,14 +1910,14 @@ impl KeyWindows {
         run.waiting_skill = None;
         run.started = Instant::now();
         run.delay = killer_world::magic::macro_wait_seconds(cast.hit_time);
-        log::info!("macro: magia {} começou, espera {:.2}s", cast.skill_id, run.delay);
+        log::info!("macro: skill {} started, waits {:.2}s", cast.skill_id, run.delay);
     }
 
-    /// `ReceiveInventoryUpdate` (`0x10402460`) chama, para as mudanças tipo 2 e 3, o slot
-    /// `0x328` do engine → console `0x280` (`0x10068430`) → `0x10106180`: cada atalho de item
-    /// com o `objectId` da mudança busca o item na janela de inventário; se não acha, o atalho
-    /// é esvaziado (`0x10105aa0`: ocupado, recarga e realce a zero). Item que volta a existir
-    /// (tipo 1 ou 2 com o mesmo `objectId`) deixa o atalho valer de novo.
+    /// `ReceiveInventoryUpdate` (`0x10402460`) calls, for changes of type 2 and 3, slot `0x328` of the
+    /// engine → console `0x280` (`0x10068430`) → `0x10106180`: each item shortcut with the `objectId` of
+    /// the change looks the item up in the inventory window; if it is not there, the shortcut is emptied
+    /// (`0x10105aa0`: occupied, cooldown and highlight to zero). An item that exists again (type 1 or 2
+    /// with the same `objectId`) makes the shortcut valid again.
     fn shortcut_item_refresh(&mut self, event: &WorldEvent) {
         match event {
             WorldEvent::InventoryUpdate(update) => {
@@ -1939,9 +1937,9 @@ impl KeyWindows {
         }
     }
 
-    /// Slot `0x3d4` do console (`0x100748d0`): com `reuse_delay / 1000 > 0` (truncado) o
-    /// engine manda `(skill_id, level, segundos, 0)` e os atalhos de skill com o mesmo id e
-    /// nível começam a contagem de recarga do zero.
+    /// Slot `0x3d4` of the console (`0x100748d0`): with `reuse_delay / 1000 > 0` (truncated) the engine
+    /// sends `(skill_id, level, seconds, 0)` and the skill shortcuts with the same id and level start their
+    /// cooldown from zero.
     pub fn skill_reuse_started(&mut self, event: &WorldEvent, world: &World, now: Instant) {
         let WorldEvent::MagicSkillUse(use_skill) = event else { return };
         let Some(cast) = world.cast_accepted(use_skill).filter(|cast| cast.caster_is_me) else { return };
@@ -1950,13 +1948,12 @@ impl KeyWindows {
         self.cooldowns.insert(cast.skill_id, Cooldown { level: cast.skill_level, started: now, reuse: seconds, remaining: seconds, flash: None, stopped: false });
     }
 
-    /// Comando de macro correspondente a um slot da barra de atalhos, pra quando ele é solto
-    /// numa linha do editor. O original monta **sempre** `"/useskill <nome do slot>"`
-    /// (`0x100ae1b9`..`0x100ae1f2`): o verbo é fixo, o token `0x18`, e o nome vem de
-    /// `célula + 0x14`. O campo `+0x1b14`, que decidiria pular a linha, nunca recebe valor
-    /// diferente de zero em lugar nenhum do binário — só cópias e zeragem —, então não há
-    /// restrição de tipo de slot. Quem resolve o que a linha vira é o Save, que procura o nome
-    /// na tabela de skills: nome que não é skill vira `kind 1` com id 0.
+    /// Macro command for a slot of the shortcut bar that is dropped on a line of the editor. The original
+    /// **always** builds `"/useskill <slot name>"` (`0x100ae1b9`..`0x100ae1f2`): the verb is fixed, token
+    /// `0x18`, and the name comes from `cell + 0x14`. The field `+0x1b14`, which would decide to skip the
+    /// line, never gets a value other than zero anywhere in the binary, only copies and zeroing, so there
+    /// is no restriction on the type of the slot. What the line becomes is up to Save, which looks the name
+    /// up in the skill table: a name that is no skill becomes `kind 1` with id 0.
     pub fn macro_command_from_shortcut(
         &self,
         world: &World,
@@ -2072,9 +2069,9 @@ impl KeyWindows {
         }
     }
 
-    /// Solta o botão da janela de encantar. O `OK` (`0xf0f012`, tratador `0x10095e90`) manda o
-    /// id do item escolhido e **não** fecha a janela — quem fecha é o resultado do servidor. O
-    /// `Cancel` (`0xf0f013`, `0x100940c0`) manda `-1` e fecha na hora.
+    /// Release of a button of the enchant window. `OK` (`0xf0f012`, handler `0x10095e90`) sends the id of
+    /// the chosen item and does **not** close the window; the result from the server closes it. `Cancel`
+    /// (`0xf0f013`, `0x100940c0`) sends `-1` and closes at once.
     fn enchant_mouse_up(&mut self, over: Option<(WindowId, i32, i32)>, desktop: &mut Desktop) {
         let Some(pressed) = self.enchant.pressed.take() else { return };
         let released = match over {
@@ -2117,8 +2114,8 @@ impl KeyWindows {
         }
     }
 
-    /// `NCItemEnchantWnd::Hide @ 0x100940f0` esvazia a grade (`FUN_100fe5e0`) antes de chamar o
-    /// `Hide` da base, então fechar a janela sempre larga o que estava escolhido.
+    /// `NCItemEnchantWnd::Hide @ 0x100940f0` empties the grid (`FUN_100fe5e0`) before it calls the `Hide`
+    /// of the base, so closing the window always drops the choice.
     fn hide_enchant(&mut self, desktop: &mut Desktop) {
         self.enchant.set_entries(Vec::new());
         self.enchant.pressed = None;
@@ -2273,8 +2270,8 @@ impl KeyWindows {
         self.shortcut_item_refresh(event);
         self.recipes.world_event(event);
         self.pet.world_event(event, desktop);
-        // `ChooseInventoryItem` abre a janela de encantar; o `EnchantResult` só a fecha
-        // (`NConsoleWnd::OnEnchantResult @ 0x100667f0` chama `Hide` e mais nada).
+        // `ChooseInventoryItem` opens the enchant window; `EnchantResult` only closes it
+        // (`NConsoleWnd::OnEnchantResult @ 0x100667f0` calls `Hide` and nothing else).
         match event {
             WorldEvent::ChooseInventoryItem(_) => {
                 self.enchant.grid.selected = None;
@@ -2387,9 +2384,9 @@ impl KeyWindows {
         if let Some((id, name)) = self.macros.confirm_delete.take() {
             self.pending.push(UiCommand::ConfirmDeleteMacro { id, name });
         }
-        // O original preenche a grade de encantar só no abridor (`0x100666c0` chama o
-        // `FUN_10099370` uma vez); refazer isso a cada quadro apagava a escolha e a rolagem,
-        // porque o `ItemGrid::clear` zera as duas.
+        // The original fills the enchant grid only when the window opens (`0x100666c0` calls `FUN_10099370`
+        // once). `ItemGrid::clear` resets the choice and the scroll position, so it is not filled again every
+        // frame.
         if std::mem::take(&mut self.enchant_refill) {
             self.sync_enchant(tables, world.windows.chosen_item_id);
         }
@@ -2808,7 +2805,7 @@ impl KeyWindows {
         self.item_order = positions.iter().map(|&index| self.inventory.items[index].item_id).collect();
         let file = killer_ui::item_order::file_name(&self.character_name);
         if let Err(error) = killer_platform::write_item_order(&file, &killer_ui::item_order::encode(&self.item_order)) {
-            log::warn!("ordem do inventário: {error}");
+            log::warn!("inventory order: {error}");
         }
     }
 
@@ -2827,10 +2824,10 @@ impl KeyWindows {
             l_finger: world.paperdoll[PAPERDOLL_L_FINGER].object_id,
         };
         self.inventory.dwarven_craft = world.social.dwarven_craft;
-        // A coluna de símbolos do `NCEquipItemWnd`: as molduras vêm dos espaços da classe
-        // (`0x10074500`), não do campo `slots` do pacote, e os ícones do `symbol_icon` do
-        // `hennagrp` pela `symbol_id` (`0x10098880` chama `GetHennaData` e descarta o que não
-        // existir). Ver `docs/evidence/ui-henna.md` §7.
+        // The symbol column of `NCEquipItemWnd`: the frames come from the slots of the class (`0x10074500`),
+        // not from the `slots` field of the packet, and the icons from the `symbol_icon` of `hennagrp` by
+        // `symbol_id` (`0x10098880` calls `GetHennaData` and drops what does not exist). See
+        // `docs/evidence/ui-henna.md` §7.
         self.inventory.henna_slots = world
             .me
             .as_ref()
@@ -3174,11 +3171,11 @@ impl KeyWindows {
 
     fn use_shortcut(&mut self, world: &World, slot: usize) {
         let Some(shortcut) = world.shortcut(slot as i32) else {
-            log::info!("atalho {slot}: nenhum registro em world.shortcuts");
+            log::info!("shortcut {slot}: no entry in world.shortcuts");
             self.sound(interface_sound::CLICK_FAILED);
             return;
         };
-        log::info!("atalho {slot}: {:?}", shortcut.kind);
+        log::info!("shortcut {slot}: {:?}", shortcut.kind);
         match shortcut.kind {
             ShortcutKind::Item { object_id } if shortcut.character_type == SHORTCUT_OWNER_PET => {
                 self.send(NetCommand::PetUseItem { object_id })
@@ -3191,66 +3188,30 @@ impl KeyWindows {
             ShortcutKind::Macro { id } => self.run_macro(world, id),
             ShortcutKind::Recipe { id } => self.send(NetCommand::RecipeItemMakeInfo { recipe_id: id }),
             ShortcutKind::Other { kind } => {
-                self.pending.push(UiCommand::Log(format!("atalho de tipo {kind} desconhecido")))
+                self.pending.push(UiCommand::Log(format!("unknown shortcut kind {kind}")))
             }
         }
     }
 
-    /// Executa os comandos de um macro em sequência (`SendMacroList`/`Macro.commands`, campo
-    /// `kind`). A versão anterior deste método chutava o significado de `kind` a partir de um
-    /// cliente C# de terceiros (`gawric/Unity-Client-for-L2J`) sem confirmar contra o `.asm` do
-    /// C4 — **estava errada**, achada via teste ao vivo do usuário (macro com "/TARGET nome"
-    /// não fazia nada visível, e a skill do mesmo macro parecia ser "o único comando que
-    /// funciona"). Desta vez o `.asm` real do stepper foi lido inteiro (`objdump` em
-    /// `nwindow.dll`, sem Ghidra):
-    /// - `NConsoleWnd::Tick @ 0x1007fa90`: a cada frame, para cada macro com a flag "rodando"
-    ///   (`+0xa34 != 0`), chama o stepper `FUN_100ab100(macro_entry, deltaTime)`.
-    /// - O stepper (`0x100ab100`) executa **um comando por vez**, não todos de uma vez: o campo
-    ///   `+0xf8` (por comando, array em `+0xd8`, stride `0x70`) acumula `deltaTime` até estourar
-    ///   um limite por comando (`+0xf0`), só então avança `+0xa48` (índice atual) pro próximo.
-    ///   Ordem e atraso real NÃO estão portados aqui — os comandos ainda disparam todos de uma
-    ///   vez nesta função, o que é uma aproximação sabidamente diferente do original.
-    /// - O `kind` de cada comando (campo em `+0xd8` do array, ligado ao byte `kind` do pacote
-    ///   `"ccdcS"`, `ReceiveMacroList @ 0x10409230`) só tem dois ramos explícitos no dispatcher:
-    ///   `kind == 1` despacha a skill direto (`skill_id`) — **isso bate** com o que já estava
-    ///   portado. `kind == 3` **não é uma "ação" com id numérico** como o oráculo externo
-    ///   sugeria — é texto livre: o cliente chama um tokenizer (`FUN_1004bc10`/`FUN_1004bc70`
-    ///   @ `0x1004bc10`/`0x1004bc70`) sobre a string do comando (ex.: "/TARGET loqiita"), que
-    ///   por sua vez resolve placeholders de nome via uma tabela achada em `0x1023a910`
-    ///   (`%target`, `%self`, `%pet`, `%party1`..`%party8`) antes de despachar o comando de
-    ///   verdade. Esse tokenizer de texto (o que decide o que "/TARGET", "/DELAY" etc. fazem)
-    ///   NÃO está decompilado/entendido ainda — precisa de mais engenharia reversa dedicada.
-    ///   `kind == 4` também tem ramo próprio (`0x100ab585`), lido por completo: indexa um array
-    ///   com o mesmo layout (stride `0x1cc0`, campo `+0x1b18`) da barra de atalhos (visto em
-    ///   `NCShortCutWnd_PaintSlots_10106b10.c`), então a suposição antiga "kind 4 = índice de
-    ///   atalho" tinha a ideia certa — mas o que exatamente esse ramo FAZ com a célula achada
-    ///   ainda não foi seguido até o fim, então não virou código aqui (evitando reintroduzir o
-    ///   mesmo tipo de chute que causou o bug original).
-    ///
-    /// Por isso, comandos de texto (a maioria dos macros com `/comando args`, exatamente o caso
-    /// relatado) ficam com log explícito em vez de disparar uma ação errada (que era o bug real:
-    /// o "único comando que funcionava" era sempre a skill de `kind == 1`, e os outros
-    /// comandos, silenciosamente mal despachados como `UseAction`, não tinham efeito visível).
-    /// Começa a rodar um macro: dispara o primeiro comando na hora e deixa o resto pro
-    /// `tick_macro`, que avança um comando por vez. É o que o original faz — `NConsoleWnd::
-    /// RunMacro @ 0x10074eb0` só liga a flag "rodando", e o stepper `FUN_100ab100` dispara o
-    /// comando 0 no primeiro tick e depois espera o atraso de cada um pra passar pro próximo.
-    /// Rodar um macro novo cancela o anterior, como no original (a flag é por macro e o
-    /// `FUN_100a7860` zera tudo a cada tecla).
+    /// Starts a macro: fires the first command at once and leaves the rest to `tick_macro`, which advances
+    /// one command at a time. `NConsoleWnd::RunMacro @ 0x10074eb0` only sets the "running" flag (`+0xa34`);
+    /// `NConsoleWnd::Tick @ 0x1007fa90` then calls the stepper `FUN_100ab100` every frame, which fires
+    /// command 0 on the first tick and waits the delay of each command before the next. Starting a macro
+    /// cancels the previous one, as in the original (the flag is per macro and `FUN_100a7860` clears
+    /// everything on each key).
     pub(crate) fn run_macro(&mut self, world: &World, id: i32) {
         let Some(entry) = world.macros.macros.iter().find(|m| m.id == id) else {
-            log::info!("macro {id} não está na lista recebida do servidor ({} conhecidos)", world.macros.macros.len());
+            log::info!("macro {id} is not in the list from the server ({} known)", world.macros.macros.len());
             return;
         };
-        log::info!("macro {id} \"{}\": {} comandos", entry.name, entry.commands.len());
+        log::info!("macro {id} \"{}\": {} commands", entry.name, entry.commands.len());
         self.macro_run =
             Some(MacroRun { macro_id: id, index: 0, started: Instant::now(), delay: 0.0, waiting_skill: None });
         self.fire_macro_command(world, 0);
     }
 
-    /// Avança a execução do macro em andamento: enquanto o atraso do comando atual não estoura,
-    /// não faz nada; quando estoura, dispara o próximo. Chamado uma vez por frame pelo `sync`,
-    /// como o `NConsoleWnd::Tick @ 0x1007fa90` faz com o stepper.
+    /// Advances the running macro: does nothing until the delay of the current command ends, then fires the
+    /// next. `sync` calls it once per frame, as `NConsoleWnd::Tick @ 0x1007fa90` calls the stepper.
     fn tick_macro(&mut self, world: &World, now: Instant) {
         let Some(run) = self.macro_run.as_ref() else { return };
         if run.waiting_skill.is_some() {
@@ -3274,14 +3235,12 @@ impl KeyWindows {
     }
 
 
-    /// Dispara o comando de índice `index` do macro em andamento e guarda o atraso dele.
-    /// `kind` conferido contra `FUN_100a8120`, que lê o mesmo campo `+0xd8` do comando:
-    /// `1` = skill (id no campo `+0xe0`, o nosso `skill_id`), `2` = ação (mesmo campo, id de
-    /// `actionname-e.dat` — era isso que o oráculo externo chamava de "3 = action", errado),
-    /// `3` = texto livre, `6` = espera pura (`fildl 0xe4(%edi); fstps 0xf0(%edi)` — converte o
-    /// inteiro do campo `+0xe4`, o nosso `shortcut_id`, direto pra atraso em segundos).
-    /// `4` (atalho) e `5` seguem sem porte: os dois leem campos cujo significado exato ainda não
-    /// foi rastreado até o fim.
+    /// Fires the command `index` of the running macro and stores its delay. `kind` was checked against
+    /// `FUN_100a8120`, which reads the same field `+0xd8` of the command: `1` = skill (id in the field
+    /// `+0xe0`, our `skill_id`), `2` = action (same field, id of `actionname-e.dat`), `3` = free text, `6`
+    /// = plain wait (`fildl 0xe4(%edi); fstps 0xf0(%edi)`: converts the integer of the field `+0xe4`, our
+    /// `shortcut_id`, straight into a delay in seconds). `4` (shortcut) and `5` are not ported: both read
+    /// fields whose exact meaning has not been traced to the end.
     fn fire_macro_command(&mut self, world: &World, index: usize) {
         let Some(command) = world
             .macros
@@ -3291,11 +3250,11 @@ impl KeyWindows {
             .and_then(|m| m.commands.get(index))
             .cloned()
         else {
-            log::info!("macro: comando {index} não existe");
+            log::info!("macro: command {index} does not exist");
             return;
         };
         log::info!(
-            "macro: comando {index} tipo {} skill {} atalho {} texto {:?}",
+            "macro: command {index} kind {} skill {} shortcut {} text {:?}",
             command.kind, command.skill_id, command.shortcut_id, command.command
         );
         let delay = match command.kind {
@@ -3314,12 +3273,12 @@ impl KeyWindows {
                 self.run_macro_text_command(world, &command.command);
                 0.0
             }
-            // O atraso vai no campo de 4 bytes do comando: o parser do Save grava
-            // `índice, 6, <segundos>, 0, ""` (`0x100aaa24`..`0x100aaa3a`).
+            // The delay goes in the 4-byte field of the command: the Save parser writes `index, 6, <seconds>, 0,
+            // ""` (`0x100aaa24`..`0x100aaa3a`).
             6 => command.skill_id.max(0) as f32,
             kind => {
                 self.pending.push(UiCommand::Log(format!(
-                    "comando de macro \"{}\" (tipo {kind}) ainda não portado",
+                    "macro command \"{}\" (kind {kind}) is not ported",
                     command.command
                 )));
                 0.0
@@ -3330,9 +3289,9 @@ impl KeyWindows {
         }
     }
 
-    /// Atraso de um comando de ação: só as ações que tocam animação social esperam, e o tempo é a
-    /// duração da animação (ver `MACRO_ACTION_SOCIAL_ANIM`). "sitstand" escolhe a animação pelo
-    /// estado atual — de pé toca sentar (social 0), sentado toca levantar (social 1).
+    /// Delay of an action command: only actions that play a social animation wait, for the duration of the
+    /// animation (see `MACRO_ACTION_SOCIAL_ANIM`). "sitstand" chooses the animation by the current state:
+    /// standing plays sitting down (social 0), sitting plays standing up (social 1).
     fn macro_action_delay(&self, world: &World, action: i32) -> f32 {
         let sitting = world.me.as_ref().is_some_and(|me| me.sitting);
         let anim = match action {
@@ -3342,19 +3301,18 @@ impl KeyWindows {
         anim.and_then(|anim| self.social_durations.get(anim).copied()).filter(|d| *d > 0.0).unwrap_or(0.0)
     }
 
-    /// Porte do despachante de comandos de texto do cliente original, `FUN_10058330`
-    /// (`nwindow.dll`, já decompilado em `docs/evidence/decompiled/ui/FUN_10058330.c`) — é a
-    /// mesma função que `NConsoleWnd::ExecuteCommand @ 0x1006d7d0` chama pra comandos digitados
-    /// no chat e que o executor de macro chama pra comandos de `kind == 3`.
+    /// Port of the text command dispatcher of the original client, `FUN_10058330` (`nwindow.dll`,
+    /// decompiled in `docs/evidence/decompiled/ui/FUN_10058330.c`). It is the function that
+    /// `NConsoleWnd::ExecuteCommand @ 0x1006d7d0` calls for commands typed in the chat and that the macro
+    /// runner calls for commands of `kind == 3`.
     ///
-    /// O verbo (primeira palavra, sem a `/`) vira um token pela tabela real `commandname-e.dat`
-    /// (`self.commandname`, 110 comandos), exatamente como `FL2GameData::GetCommandType`
-    /// (`FL2GameData_GetCommandType_1044c310.asm`) faz. O `switch` sobre esse token abaixo segue
-    /// caso a caso o do original; cada grupo está anotado com a chamada que ele faz lá.
+    /// The verb (first word, without the `/`) becomes a token through the real table `commandname-e.dat`
+    /// (`self.commandname`, 110 commands), exactly as in `FL2GameData::GetCommandType`
+    /// (`FL2GameData_GetCommandType_1044c310.asm`). The `switch` over that token below follows the original
+    /// case by case; each group is annotated with the call it makes there.
     ///
-    /// Os argumentos são o resto dos tokens com os placeholders de nome resolvidos e juntados
-    /// por espaço — o original faz isso mesmo (`FUN_1004bc70` em cada token + `appStrcat`), por
-    /// isso nomes com espaço funcionam.
+    /// The arguments are the remaining tokens with the name placeholders resolved, joined by spaces, as in
+    /// the original (`FUN_1004bc70` on each token + `appStrcat`), so names with spaces work.
     pub fn chat_command(&mut self, world: &World, line: &str) {
         let mut chars = line.chars();
         chars.next();
@@ -3382,7 +3340,7 @@ impl KeyWindows {
         }
         let Some(token) = self.commandname.get(&key).copied() else {
             self.pending.push(UiCommand::Log(format!(
-                "comando de macro \"{command}\" — verbo \"{key}\" desconhecido pro cliente original também"
+                "macro command \"{command}\": the original client does not know the verb \"{key}\" either"
             )));
             return;
         };
@@ -3402,45 +3360,45 @@ impl KeyWindows {
             return;
         }
         match token {
-            // FUN_10068560(0/1): sentar / levantar.
+            // FUN_10068560(0/1): sit down / stand up.
             0x4 => self.send(NetCommand::ChangeWaitType { standing: false }),
             0x5 => self.send(NetCommand::ChangeWaitType { standing: true }),
-            // FUN_10068570(0/1): andar / correr.
+            // FUN_10068570(0/1): walk / run.
             0x6 => self.send(NetCommand::ChangeMoveType { running: false }),
             0x7 => self.send(NetCommand::ChangeMoveType { running: true }),
-            // attack/attackforce/attackstand: atacam o alvo atual; o original passa a posição do
-            // jogador e difere só nos dois últimos flags (força / parado).
+            // attack/attackforce/attackstand: attack the current target; the original passes the position of the
+            // player and differs only in the last two flags (force / stand).
             0x8 | 0xa => self.action_on_target(world, token == 0xa),
             0x9 => self.attack_current_target(world, true, false),
-            // FUN_100668e0(alvo->0x60): pedido de troca com o alvo atual.
+            // FUN_100668e0(target->0x60): trade request to the current target.
             0xb => {
                 if let Some(target) = world.target {
                     self.send(NetCommand::Trade { object_id: target });
                 }
             }
-            // target (0xc): `FUN_1006a8d0` acha o `User` pelo nome e `FUN_10071960` manda `Action` com o
-            // Shift, sem tocar no alvo local (o servidor confirma com `MyTargetSelected`).
+            // target (0xc): `FUN_1006a8d0` finds the `User` by name and `FUN_10071960` sends `Action` with Shift,
+            // without touching the local target (the server confirms with `MyTargetSelected`).
             0xc => {
                 if let Some(name) = name() {
                     match world.me.iter().chain(world.entities.values()).find(|entity| entity.name.eq_ignore_ascii_case(&name)) {
                         Some(entity) => self.action_on(world, entity.object_id),
-                        None => self.pending.push(UiCommand::Log(format!("comando de macro /target: \"{name}\" não está visível"))),
+                        None => self.pending.push(UiCommand::Log(format!("macro command /target: \"{name}\" is not visible"))),
                     }
                 }
             }
-            // assist (0xf): `FUN_1007a2c0`, o alvo do alvo (ou o objeto estático correspondente).
+            // assist (0xf): `FUN_1007a2c0`, the target of the target (or its static object).
             0xf => {
                 if let Some(object_id) = world.assist_target() {
                     self.action_on(world, object_id);
                 }
             }
-            // FUN_10071a70(200, alvo_atual): pega o pawn mais próximo dentro do raio, pulando o
-            // que já está selecionado.
+            // FUN_10071a70(200, current_target): takes the nearest pawn within the radius, skipping the one
+            // already selected.
             0xd => self.target_next(world),
-            // FUN_100719e0(200, -1): pega o item no chão mais próximo (no original o passo
-            // seguinte é o mesmo pacote `Action` de clicar nele).
+            // FUN_100719e0(200, -1): takes the nearest item on the ground (in the original the next step is the
+            // same `Action` packet as a click on it).
             0xe => self.pick_up(world),
-            // Invite: convida pelo nome dado, ou pelo alvo atual quando vem sem argumento.
+            // Invite: invites by the given name, or the current target when it comes without an argument.
             0x10 => match target_name() {
                 Some(name) => self.send(NetCommand::JoinParty { name, item_distribution: self.party_looting }),
                 None => self.pending.push(UiCommand::SystemMessage(INVITE_NEEDS_TARGET_SYSMSG)),
@@ -3450,13 +3408,13 @@ impl KeyWindows {
                 Some(name) => self.send(NetCommand::OustPartyMember { name }),
                 None => self.pending.push(UiCommand::SystemMessage(SELECT_MEMBER_SYSMSG)),
             },
-            // FUN_10069a00() / FUN_10069be0(): abrem a loja privada de venda / de compra.
+            // FUN_10069a00() / FUN_10069be0(): open the private store for selling / buying.
             0x13 => self.send(NetCommand::PrivateStoreManageSell),
             0x27 => self.send(NetCommand::PrivateStoreManageBuy),
-            // FUN_100692c0(): lista de GMs online.
+            // FUN_100692c0(): list of the GMs online.
             0x3 => self.send(NetCommand::RequestGmList),
-            // allyinvite: convida o ALVO atual (o original empilha o object_id dele e avisa por
-            // mensagem de sistema quando não há alvo válido — ids 0x1fe/0x1ff).
+            // allyinvite: invites the current TARGET (the original pushes its object_id and shows a system message
+            // when there is no valid target, ids 0x1fe/0x1ff).
             0x1e => match world.target {
                 Some(object_id) => {
                     self.pending.push(UiCommand::SystemMessage(ALLY_INVITE_SENT_SYSMSG));
@@ -3464,19 +3422,18 @@ impl KeyWindows {
                 }
                 None => self.pending.push(UiCommand::SystemMessage(ALLY_INVITE_NEEDS_TARGET_SYSMSG)),
             },
-            // allyleave/allydissolve: o original abre um diálogo de confirmação antes de mandar
-            // qualquer coisa (mensagens 0x200 "Do you really wish to withdraw from the
-            // alliance?" e 0x202 "Do you really wish to dissolve the alliance?").
+            // allyleave/allydissolve: the original opens a confirmation dialog before it sends anything (messages
+            // 0x200 "Do you really wish to withdraw from the alliance?" and 0x202 "Do you really wish to dissolve
+            // the alliance?").
             0x1f => self.dialogs.push(Dialog::AllyConfirm { message_id: ALLY_LEAVE_SYSMSG, dissolve: false }),
             0x21 => self.dialogs.push(Dialog::AllyConfirm { message_id: ALLY_DISSOLVE_SYSMSG, dissolve: true }),
-            // partymatching: o original empilha (1, -1, 1) e abre a janela de salas
-            // (`FUN_1006e030` em `FUN_10058330`) — a mesma ordem de `RequestPartyMatchList`.
-            // (a janela de salas abre sozinha quando a resposta `PartyMatchList` chega, em
-            // `world_event` — o mesmo que o original faz ao abrir a janela depois do pedido)
+            // partymatching: the original pushes (1, -1, 1) and opens the room window (`FUN_1006e030` in
+            // `FUN_10058330`), the same order as `RequestPartyMatchList`. The room window opens by itself when the
+            // answer `PartyMatchList` arrives, in `world_event`.
             0x14 => self.send(NetCommand::PartyMatchList { level: 1, location: -1, mode: 1 }),
-            // FUN_10068610(): manda o crest da aliança com (null, 0), ou seja, apaga.
+            // FUN_10068610(): sends the alliance crest with (null, 0), that is, deletes it.
             0x5b => self.send(NetCommand::SetAllyCrest { data: Vec::new() }),
-            // FUN_10068920(): informação da aliança.
+            // FUN_10068920(): alliance information.
             0x23 => self.send(NetCommand::RequestAllyInfo),
             // friendinvite/friendlist/frienddel (FUN_10068af0/FUN_10068b20/FUN_10068b00).
             0x24 => {
@@ -3490,26 +3447,26 @@ impl KeyWindows {
                     self.send(NetCommand::FriendDel { name });
                 }
             }
-            // dwarvenmanufacture/generalmanufacture: `FUN_10068500(<id>, 0, 0)` é a mesma coisa
-            // que `FUN_1007e980` — usar a ação de `actionname-e.dat` com esse id (0x25 = 37
-            // "manufacture"/Dwarven Manufacture, 0x33 = 51 "manufacture2"/General Manufacture).
+            // dwarvenmanufacture/generalmanufacture: `FUN_10068500(<id>, 0, 0)` is the same as `FUN_1007e980`: use
+            // the action of `actionname-e.dat` with that id (0x25 = 37 "manufacture"/Dwarven Manufacture, 0x33 =
+            // 51 "manufacture2"/General Manufacture).
             0x3b => self.send(NetCommand::UseAction { id: 0x25, ctrl: self.ctrl, shift: self.shift }),
             0x65 => self.send(NetCommand::UseAction { id: 0x33, ctrl: self.ctrl, shift: self.shift }),
-            // useskill/useskillforce/useskillstand: o original resolve o NOME da skill por
-            // `FL2GameData::GetMSCommandData` e usa o id achado, com os flags força/parado.
+            // useskill/useskillforce/useskillstand: the original resolves the NAME of the skill with
+            // `FL2GameData::GetMSCommandData` and uses the id found, with the force/stand flags.
             0x18..=0x1a => match name().and_then(|name| self.skill_id_by_name(&name)) {
                 Some(skill_id) => self.send(NetCommand::UseSkill { skill_id, ctrl: token == 0x19, shift: token == 0x1a }),
-                None => self.pending.push(UiCommand::Log(format!("macro: skill \"{command}\" não encontrada"))),
+                None => self.pending.push(UiCommand::Log(format!("macro: skill \"{command}\" not found"))),
             },
-            // useshortcut*: dois números (página 1..10, slot 1..12) viram o índice achatado
-            // `(página - 1) * 12 + (slot - 1)`, exatamente a conta do original.
+            // useshortcut*: two numbers (page 1..10, slot 1..12) become the flat index `(page - 1) * 12 + (slot -
+            // 1)`, exactly as the original computes it.
             0x1b..=0x1d => {
                 if let Some(slot) = macro_shortcut_slot(&args) {
                     self.use_shortcut(world, slot);
                 }
             }
-            // equip: mesma conta de página+slot do `/useshortcut`, mas `FUN_1007a1e0` só age se a
-            // célula da barra guardar um ITEM (checa `+0x1b14 == 1` antes de usar).
+            // equip: the same page+slot calculation as `/useshortcut`, but `FUN_1007a1e0` acts only if the cell of
+            // the bar holds an ITEM (it checks `+0x1b14 == 1` before using it).
             0x50 => {
                 if let Some(slot) = macro_shortcut_slot(&args)
                     && let Some(shortcut) = world.shortcut(slot as i32)
@@ -3518,7 +3475,7 @@ impl KeyWindows {
                     self.send(NetCommand::UseItem { object_id, ctrl: self.ctrl });
                 }
             }
-            // FUN_10068b30(kind): lista/bloqueia/desbloqueia. Os ids vêm do próprio dispatcher.
+            // FUN_10068b30(kind): lists/blocks/unblocks. The ids come from the dispatcher itself.
             0x2b => self.send(NetCommand::Block { kind: 2, name: String::new() }),
             0x2c | 0x2d => {
                 if let Some(name) = name() {
@@ -3527,23 +3484,23 @@ impl KeyWindows {
             }
             0x4e => self.send(NetCommand::Block { kind: 3, name: String::new() }),
             0x4f => self.send(NetCommand::Block { kind: 4, name: String::new() }),
-            // changepartyleader: pelo nome dado ou pelo alvo atual.
+            // changepartyleader: by the given name or by the current target.
             0x55 => {
                 if let Some(name) = target_name() {
                     self.send(NetCommand::ChangePartyLeader { name });
                 }
             }
-            // FUN_1006a160(): tempo restante (item de tempo limitado).
+            // FUN_1006a160(): remaining time (item with a time limit).
             0x35 => self.send(NetCommand::RequestRemainTime),
-            // FUN_10069110(200, -1): o pet cata o item mais próximo. Sem pet não há o que fazer.
+            // FUN_10069110(200, -1): the pet picks up the nearest item. Without a pet there is nothing to do.
             0x42 => self.pet_pick_up(world),
-            // `Gmcancel`: encaminha pro slot `0x160` do handler de rede
-            // (`FUN_100692b0`), que é o `RequestPetitionCancel` (`0x80`, `cS`).
+            // `Gmcancel`: forwards to slot `0x160` of the network handler (`FUN_100692b0`), which is
+            // `RequestPetitionCancel` (`0x80`, `cS`).
             0x2 => self.send(NetCommand::PetitionCancel { content: name().unwrap_or_default() }),
             0x20 => self.dialogs.push(Dialog::AllyDismissName),
-            // `clanwarstart`/`clanwarstop`: confirmação `0x5fb`/`0x5fc` e, no sim,
-            // `RequestStartPledgeWar` (`0x4d`, `cS`) / `RequestStopPledgeWar` (`0x4f`, `cS`),
-            // os dois com o nome do clã. Sem nome não há o que mandar.
+            // `clanwarstart`/`clanwarstop`: confirmation `0x5fb`/`0x5fc` and, on yes, `RequestStartPledgeWar`
+            // (`0x4d`, `cS`) / `RequestStopPledgeWar` (`0x4f`, `cS`), both with the name of the clan. Without a
+            // name there is nothing to send.
             0x56 | 0x57 => match target_name() {
                 Some(pledge_name) => self.dialogs.push(Dialog::PledgeWarConfirm {
                     message_id: if token == 0x56 { PLEDGE_WAR_START_SYSMSG } else { PLEDGE_WAR_STOP_SYSMSG },
@@ -3552,10 +3509,10 @@ impl KeyWindows {
                 }),
                 None => self.pending.push(UiCommand::SystemMessage(SELECT_MEMBER_SYSMSG)),
             },
-            // `channelinvite`/`channelkick`: o argumento, ou o nome do alvo quando vem vazio
-            // (`FUN_10073f80`); sem os dois, a mensagem dourada `0x5fa`. Vão pros slots `0x2f4`
-            // e `0x2fc` do handler de rede, que são `RequestExAskJoinMPCC` (`0xd0:0x0d`) e
-            // `RequestExOustFromMPCC` (`0xd0:0x0f`), os dois `chS`.
+            // `channelinvite`/`channelkick`: the argument, or the name of the target when it is empty
+            // (`FUN_10073f80`); without both, the golden message `0x5fa`. They go to slots `0x2f4` and `0x2fc` of
+            // the network handler, which are `RequestExAskJoinMPCC` (`0xd0:0x0d`) and `RequestExOustFromMPCC`
+            // (`0xd0:0x0f`), both `chS`.
             0x5e | 0x5f => match target_name() {
                 Some(name) if token == 0x5e => self.send(NetCommand::ExAskJoinMpcc { name }),
                 Some(name) => self.send(NetCommand::ExOustFromMpcc { name }),
@@ -3564,14 +3521,14 @@ impl KeyWindows {
                     color: killer_ui::color::GOLD.0,
                 }),
             },
-            // Casos que o próprio cliente original deixa vazios nesta build (`break;` puro).
+            // Cases that the original client itself leaves empty in this build (a plain `break;`).
             0x28 | 0x29 | 0x2a | 0x44 | 0x61 => {}
-            // Verbos que no original abrem janela ou mexem em coisa só do cliente, e que não
-            // podem virar pacote: `GM` (abre a janela de GM com o texto, `console + 0x110`),
-            // `allycrest` (confirmação `0x203` e diálogo de arquivo do brasão),
-            // `findprivatestore` (janela de busca, `+0x94` da janela em `DAT[0x15] + 100`) e
-            // Mandar user command aqui seria pacote errado. `start_videorecording`/`end_videorecording`/
-            // `startend_videorecording` chamam `FL2ReplayManager::OnSaveStart/OnSaveStop/OnSaveStartStop`.
+            // Verbs that open a window or touch only client state in the original, and so must not become a packet:
+            // `GM` (opens the GM window with the text, `console + 0x110`), `allycrest` (confirmation `0x203` and the
+            // file dialog of the crest), `findprivatestore` (search window, `+0x94` of the window at `DAT[0x15] +
+            // 100`). A user command would be the wrong packet here.
+            // `start_videorecording`/`end_videorecording`/`startend_videorecording` call
+            // `FL2ReplayManager::OnSaveStart/OnSaveStop/OnSaveStartStop`.
             0x1 => {
                 let text = args.join(" ");
                 self.pending.push(UiCommand::OpenPetition((!text.is_empty()).then_some(text)));
@@ -3580,18 +3537,18 @@ impl KeyWindows {
             0x68 => self.pending.push(UiCommand::ReplayRecord(ReplayRecord::Stop)),
             0x69 => self.pending.push(UiCommand::ReplayRecord(ReplayRecord::Toggle)),
             0x22 | 0x54 => self.pending.push(UiCommand::Log(format!(
-                "comando de macro \"{command}\": no original abre janela do cliente, não portada"
+                "macro command \"{command}\": opens a client window in the original, not ported"
             ))),
-            // `default:` do original: empilha o token e manda pro servidor como user command —
-            // é assim que /loc, /time, /unstuck, /partyinfo, /siegestatus etc. funcionam.
+            // `default:` of the original: pushes the token and sends it to the server as a user command; that is
+            // how /loc, /time, /unstuck, /partyinfo, /siegestatus etc. work.
             _ => self.send(NetCommand::UserCommand { command: token as i32 }),
         }
     }
 
-    /// attack/attackforce/attackstand (`FUN_10071cb0`/`FUN_10068510` no dispatcher original):
-    /// todos atacam o alvo atual; `force` ignora a checagem de alvo amigável e `stand` ataca sem
-    /// sair do lugar. No nosso protocolo isso é o mesmo par `AttackRequest`/`Action` já usado
-    /// pelo clique com ctrl.
+    /// attack/attackforce/attackstand (`FUN_10071cb0`/`FUN_10068510` in the original dispatcher): all
+    /// attack the current target; `force` ignores the check for a friendly target and `stand` attacks
+    /// without moving. In our protocol that is the same pair `AttackRequest`/`Action` that a click with
+    /// ctrl uses.
     fn attack_current_target(&mut self, world: &World, force: bool, stand: bool) {
         let Some(object_id) = world.target else { return };
         let Some(me) = world.me.as_ref() else { return };
@@ -3602,8 +3559,8 @@ impl KeyWindows {
         }
     }
 
-    /// `NConsoleWnd::ActionOnTarget` (`0x10071cb0`): Ctrl pressionado vira ataque forçado, Shift
-    /// pressionado vira o flag de ficar parado; depois o marcador de destino é apagado.
+    /// `NConsoleWnd::ActionOnTarget` (`0x10071cb0`): Ctrl held means a forced attack, Shift held means the
+    /// stand flag; then the destination mark is deleted.
     fn action_on_target(&mut self, world: &World, stand: bool) {
         self.attack_current_target(world, self.ctrl, stand || self.shift);
         if world.target.is_some() && world.me.is_some() {
@@ -3611,8 +3568,8 @@ impl KeyWindows {
         }
     }
 
-    /// `NConsoleWnd::RequestTargetNext` (`0x10071a70`): `GetNextEnemy` (`0x103f9a60`, rotação por
-    /// distância de `GetNextObject` `0x104211d0`) e `Action` com a posição do jogador e o Shift.
+    /// `NConsoleWnd::RequestTargetNext` (`0x10071a70`): `GetNextEnemy` (`0x103f9a60`, rotation by distance
+    /// of `GetNextObject` `0x104211d0`) and `Action` with the position of the player and Shift.
     fn target_next(&mut self, world: &World) {
         let current = world.targeted().map_or(-1, |target| target.object_id);
         if let Some(object_id) = world.next_enemy(MACRO_SEARCH_RADIUS, current) {
@@ -3627,8 +3584,8 @@ impl KeyWindows {
         }
     }
 
-    /// `NConsoleWnd::PetPickUp` (`0x10069110`): `GetPetNearestItem` (`0x103f9960`, medido a partir do
-    /// pet) e `RequestPetGetItem` com o id do item.
+    /// `NConsoleWnd::PetPickUp` (`0x10069110`): `GetPetNearestItem` (`0x103f9960`, measured from the pet) and
+    /// `RequestPetGetItem` with the id of the item.
     fn pet_pick_up(&mut self, world: &World) {
         if let Some(object_id) = world.pet_nearest_item(MACRO_SEARCH_RADIUS, -1) {
             self.send(NetCommand::PetGetItem { object_id });
@@ -3641,9 +3598,9 @@ impl KeyWindows {
         self.send(NetCommand::Action { object_id, origin, shift: self.shift });
     }
 
-    /// `/useskill <nome>`: o original resolve o nome por `FL2GameData::GetMSCommandData`; aqui a
-    /// busca é na `skillname-e.dat` já carregada, pelo nome exato (sem diferenciar maiúsculas),
-    /// preferindo o maior nível conhecido — que é o que o jogador espera ao digitar o nome.
+    /// `/useskill <name>`: the original resolves the name with `FL2GameData::GetMSCommandData`; here the
+    /// search is in the loaded `skillname-e.dat`, by the exact name (ignoring case), and prefers the
+    /// highest known level, which is what the player expects from the name.
     fn skill_id_by_name(&self, name: &str) -> Option<i32> {
         self.skillname
             .values()
@@ -3879,7 +3836,7 @@ impl KeyWindows {
                 Some(killer_ui::option::OptionHit::Tab(index)) => {
                     for event in self.option.press_tab(index) {
                         if let killer_ui::tab_control::TabEvent::Sound(id) = event {
-                            log::debug!("Settings: som de UI {id} pendente de backend de áudio");
+                            log::debug!("Settings: UI sound {id} waits for an audio backend");
                         }
                     }
                 }
@@ -4150,7 +4107,7 @@ impl KeyWindows {
                 return;
             }
             other => {
-                self.pending.push(UiCommand::Log(format!("botão do clã do GM sem porte: {other:?}")));
+                self.pending.push(UiCommand::Log(format!("GM clan button not ported: {other:?}")));
                 return;
             }
         }
@@ -5000,11 +4957,10 @@ impl KeyWindows {
         self.abnormal_tooltip(&killer_ui::abnormal::BuffIcon { skill_id, level: i32::try_from(level).ok()?, ..Default::default() })
     }
 
-    /// Diferente de `skill_tooltip` (que resolve pela lista de skills conhecidas do próprio
-    /// jogador, `self.skills.skills`), buffs vistos na barra de status podem ter sido lançados
-    /// por outra classe ou por um inimigo (debuffs) e não estar nessa lista — por isso o nome
-    /// vem direto da tabela `skillname-e.dat` (`self.skillname`, id+level), igual ao que
-    /// `sync_skills` já faz para popular `SkillView::name`.
+    /// Unlike `skill_tooltip` (which looks in the skills the player knows, `self.skills.skills`), buffs on
+    /// the status bar may come from another class or from an enemy (debuffs) and be missing there, so the
+    /// name comes straight from the table `skillname-e.dat` (`self.skillname`, id+level), as `sync_skills`
+    /// does for `SkillView::name`.
     fn abnormal_tooltip(&self, icon: &killer_ui::abnormal::BuffIcon) -> Option<Tooltip> {
         let key = (u32::try_from(icon.skill_id).ok()?, u32::try_from(icon.level).ok()?);
         let name = self.skillname.get(&key)?;
@@ -5643,8 +5599,8 @@ impl KeyWindows {
         }
     }
 
-    /// Sincroniza os checkboxes da janela de opções com os valores atuais do `option.ini`
-    /// carregado, para a janela abrir refletindo o estado real (não tudo desmarcado).
+    /// Sets the checkboxes of the options window to the current values of the loaded `option.ini`, so that
+    /// the window opens with the real state.
     pub fn sync_options(&mut self, options: &killer_ui::ini::Options) {
         self.option.set_checked(0xf0f01475, options.transparency);
         self.option.set_checked(0xf0f01459, options.show_my_name);
@@ -5763,9 +5719,9 @@ pub fn detail_status_view(world: &World) -> DetailStatusView {
         speed: me.map_or(0, |m| (m.run_speed as f64 * m.speed_multiplier) as i32),
         cast_spd: stats.cast_spd,
         stats: [stats.str_, stats.dex, stats.con, stats.int_, stats.wit, stats.men],
-        // Os modificadores dos símbolos, que o `HennaInfo` (`0xe4`) manda: o
-        // `NCDetailStatusWnd::OnPaint @ 0x10111790` lê `+0x14c` ao lado do `STR`, `+0x164` do
-        // `DEX`, `+0x154` do `CON`, `+0x144` do `INT`, `+0x16c` do `WIT` e `+0x15c` do `MEN`.
+        // The modifiers of the symbols, which `HennaInfo` (`0xe4`) sends: `NCDetailStatusWnd::OnPaint @
+        // 0x10111790` reads `+0x14c` next to `STR`, `+0x164` to `DEX`, `+0x154` to `CON`, `+0x144` to `INT`,
+        // `+0x16c` to `WIT` and `+0x15c` to `MEN`.
         stat_bonus: world.henna.info.as_ref().map_or([0; 6], |h| {
             [h.str_, h.dex, h.con, h.int_, h.wit, h.men].map(i32::from)
         }),
@@ -5927,10 +5883,10 @@ pub fn demo_fill(world: &mut World) {
     let _ = SHORTCUT_SLOTS_PER_PAGE;
 }
 
-/// `/useshortcut <página> <slot>` (e as variantes force/stand): o original lê os dois números,
-/// valida página em 1..=10 e slot em 1..=12, e acha o índice achatado com
-/// `slot + -0xd + página * 0xc`, isto é `(página - 1) * 12 + (slot - 1)`
-/// (`FUN_10058330`, casos `0x1b`/`0x1c`/`0x1d`). Fora dessas faixas o original não faz nada.
+/// `/useshortcut <page> <slot>` (and the force/stand variants): the original reads both numbers,
+/// accepts a page in 1..=10 and a slot in 1..=12, and finds the flat index with `slot + -0xd + page *
+/// 0xc`, that is `(page - 1) * 12 + (slot - 1)` (`FUN_10058330`, cases `0x1b`/`0x1c`/`0x1d`). Outside
+/// those ranges the original does nothing.
 fn macro_shortcut_slot(args: &[&str]) -> Option<usize> {
     let page: i64 = args.first()?.parse().ok()?;
     let slot: i64 = args.get(1)?.parse().ok()?;
@@ -5938,10 +5894,10 @@ fn macro_shortcut_slot(args: &[&str]) -> Option<usize> {
     inside.then(|| usize::try_from((page - 1) * 12 + (slot - 1)).ok())?
 }
 
-/// Tabela de placeholders de nome achada em `0x1023a910` (`nwindow.dll`), usada pelo tokenizer
-/// de comandos de texto de macro (`FUN_1004bc10`/`FUN_1004bc70` @ `0x1004bc10`/`0x1004bc70`)
-/// para resolver o argumento de comandos como `/target`: `%target`, `%self`, `%pet`,
-/// `%party1`..`%party8`. Qualquer outro texto é tratado como nome literal.
+/// Table of name placeholders found at `0x1023a910` (`nwindow.dll`), used by the tokenizer of macro
+/// text commands (`FUN_1004bc10`/`FUN_1004bc70` @ `0x1004bc10`/`0x1004bc70`) to resolve the argument of
+/// commands like `/target`: `%target`, `%self`, `%pet`, `%party1`..`%party8`. Any other text is taken
+/// as a literal name.
 pub const CHAT_WARNING_COLOR: u32 = 0xFFB09B79;
 
 const COMMAND_TOKEN_NAMES: [&str; 11] =
@@ -6129,23 +6085,23 @@ mod tests {
         let mut world = World { me: Some(crate::ui2d::tests::me()), ..World::default() };
         let mut target = crate::ui2d::tests::me();
         target.object_id = 42;
-        target.name = "Alvo".into();
+        target.name = "Target".into();
         world.entities.insert(42, target);
         world.target = Some(42);
         world.party.members.push(l2_net::game::packets::PartyMember {
-            object_id: 5, name: "Membro".into(), cp: 0, max_cp: 0, hp: 0, max_hp: 0, mp: 0, max_mp: 0, level: 1, class_id: 0,
+            object_id: 5, name: "Member".into(), cp: 0, max_cp: 0, hp: 0, max_hp: 0, mp: 0, max_mp: 0, level: 1, class_id: 0,
         });
         world.pet = Some(killer_world::Pet { info: l2_net::game::packets::PetInfo { name: "Fido".into(), object_id: 9, ..Default::default() }, max_time: 0, remaining_time: 0 });
         let me = world.me.as_ref().unwrap().name.clone();
-        assert_eq!(expand_name_token(&world, "%TARGET").as_deref(), Some("Alvo"));
+        assert_eq!(expand_name_token(&world, "%TARGET").as_deref(), Some("Target"));
         assert_eq!(expand_name_token(&world, "%Self"), Some(me));
         assert_eq!(expand_name_token(&world, "%pet").as_deref(), Some("Fido"));
-        assert_eq!(expand_name_token(&world, "%party1").as_deref(), Some("Membro"));
+        assert_eq!(expand_name_token(&world, "%party1").as_deref(), Some("Member"));
         assert_eq!(expand_name_token(&world, "%party2"), None);
         assert_eq!(expand_name_token(&world, "%party+1"), None);
         assert_eq!(expand_name_token(&world, "%party01"), None);
         assert_eq!(expand_name_token(&world, "%party9"), None);
-        assert_eq!(expand_name_token(&world, "alvo"), None);
+        assert_eq!(expand_name_token(&world, "target"), None);
     }
 
     #[test]
@@ -6154,7 +6110,7 @@ mod tests {
         world.me = Some(crate::ui2d::tests::me());
         let mut target = crate::ui2d::tests::me();
         target.object_id = 42;
-        target.name = "Parceiro".into();
+        target.name = "Partner".into();
         world.entities.insert(42, target);
         world.target = Some(42);
         keys.main.tab = MainTab::Actions;
@@ -6166,7 +6122,7 @@ mod tests {
             keys.party_looting = distribution;
             for (id, rect, expected) in [
                 (3, actions::LIST_RECTS[0], NetCommand::Trade { object_id: 42 }),
-                (7, actions::LIST_RECTS[1], NetCommand::JoinParty { name: "Parceiro".into(), item_distribution: distribution }),
+                (7, actions::LIST_RECTS[1], NetCommand::JoinParty { name: "Partner".into(), item_distribution: distribution }),
             ] {
                 let x = PAGE_RECT.x + rect.x + 4;
                 let y = PAGE_RECT.y + rect.y + 4;
@@ -6218,7 +6174,7 @@ mod tests {
         world.me = Some(crate::ui2d::tests::me());
         let mut target = crate::ui2d::tests::me();
         target.object_id = 42;
-        target.name = "Parceiro".into();
+        target.name = "Partner".into();
         world.entities.insert(42, target);
         world.target = Some(42);
         for action in &actions {
@@ -6244,7 +6200,7 @@ mod tests {
             total_count: 1,
             macros: vec![l2_net::game::packets::Macro {
                 id: 10,
-                name: "Meu macro".into(),
+                name: "My macro".into(),
                 description: "desc".into(),
                 acronym: "MM".into(),
                 icon: 1,
@@ -6255,7 +6211,7 @@ mod tests {
                 ],
             }],
         };
-        // a janela monta e reconstrói os comandos pelo texto, então precisa das duas tabelas
+        // the window builds and rebuilds the commands from the text, so it needs both tables
         keys.commandname = [("useskill".to_string(), 0x18), ("delay".to_string(), 0x4c)].into_iter().collect();
         keys.skillname.insert(
             (1177, 1),
@@ -6273,67 +6229,67 @@ mod tests {
         keys.macros_event(&event, &world, &mut desktop);
         keys.macros.open(&mut desktop);
         assert!(desktop.window(WindowId::MACRO_LIST).unwrap().visible);
-        assert_eq!(keys.macros.list.macros.len(), 1, "macro list deveria ter 1 macro depois do SendMacroList");
+        assert_eq!(keys.macros.list.macros.len(), 1, "the macro list has 1 macro after SendMacroList");
 
-        // clica na primeira célula da grade de macros (linha 0, coluna 0)
+        // click the first cell of the macro grid (row 0, column 0)
         let (cx, cy) = (killer_ui::macros::ARRAY_RECT.x + 6, killer_ui::macros::ARRAY_RECT.y + 6);
         keys.mouse_down(WindowId::MACRO_LIST, cx, cy, &mut desktop);
-        assert_eq!(keys.macros.list.selected, Some(0), "clique na célula devia selecionar o macro");
+        assert_eq!(keys.macros.list.selected, Some(0), "a click on the cell selects the macro");
         assert!(
             !desktop.window(WindowId::MACRO_INFO).unwrap().visible,
-            "apertar na célula não abre janela nenhuma (0x100a9760 só seleciona)"
+            "a press on the cell opens no window (0x100a9760 only selects)"
         );
-        assert!(!desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "nem o editor, ainda");
-        assert_eq!(keys.macros.info.macro_entry.as_ref().map(|m| m.name.as_str()), Some("Meu macro"));
+        assert!(!desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "nor the editor, yet");
+        assert_eq!(keys.macros.info.macro_entry.as_ref().map(|m| m.name.as_str()), Some("My macro"));
 
-        // soltar sobre a MESMA célula executa o macro (0x100a9aec liga a flag +0xa34)
+        // a release over the SAME cell runs the macro (0x100a9aec sets the flag +0xa34)
         keys.macros.mouse_up(WindowId::MACRO_LIST, cx, cy, &crate::ui_macros::MacroTables { skillname: &keys.skillname, commandname: &keys.commandname }, &mut desktop);
-        assert_eq!(keys.macros.run, Some(10), "clicar na célula executa o macro");
-        assert!(!desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "e não abre janela nenhuma");
+        assert_eq!(keys.macros.run, Some(10), "a click on the cell runs the macro");
+        assert!(!desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "and opens no window");
         assert!(!desktop.window(WindowId::MACRO_INFO).unwrap().visible);
         keys.macros.run = None;
 
-        // arrastar pro ícone de edição é o que abre o editor (0x100a9e96)
+        // a drag to the edit icon opens the editor (0x100a9e96)
         let icon = killer_ui::macros::EDIT_ICON_RECT;
         keys.mouse_down(WindowId::MACRO_LIST, cx, cy, &mut desktop);
         keys.macros.mouse_up(WindowId::MACRO_LIST, icon.x + 2, icon.y + 2, &crate::ui_macros::MacroTables { skillname: &keys.skillname, commandname: &keys.commandname }, &mut desktop);
-        assert_eq!(keys.macros.run, None, "arrastar não executa");
-        assert!(desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "o ícone de edição abre MACRO_EDIT");
+        assert_eq!(keys.macros.run, None, "a drag does not run it");
+        assert!(desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "the edit icon opens MACRO_EDIT");
 
-        // arrastar pra lixeira pede confirmação antes de apagar (0x100a9b47, mensagem 0x33c)
+        // a drag to the trash asks before deleting (0x100a9b47, message 0x33c)
         let trash = killer_ui::macros::TRASH_ICON_RECT;
         keys.mouse_down(WindowId::MACRO_LIST, cx, cy, &mut desktop);
         keys.macros.mouse_up(WindowId::MACRO_LIST, trash.x + 2, trash.y + 2, &crate::ui_macros::MacroTables { skillname: &keys.skillname, commandname: &keys.commandname }, &mut desktop);
-        assert_eq!(keys.macros.confirm_delete, Some((10, "Meu macro".to_string())));
-        assert_eq!(keys.macros.edit.name.get_text().as_deref(), Some("Meu macro"), "editor devia vir com o nome do macro selecionado");
+        assert_eq!(keys.macros.confirm_delete, Some((10, "My macro".to_string())));
+        assert_eq!(keys.macros.edit.name.get_text().as_deref(), Some("My macro"), "the editor has the name of the selected macro");
         assert_eq!(keys.macros.edit.acronym.get_text().as_deref(), Some("MM"));
 
-        assert_eq!(keys.macros.edit.focus, killer_ui::macros::EditFocus::Command(0), "o editor abre com a primeira linha focada (0x100aaad0)");
+        assert_eq!(keys.macros.edit.focus, killer_ui::macros::EditFocus::Command(0), "the editor opens with the focus on the first line (0x100aaad0)");
         keys.macros.edit.focus(killer_ui::macros::EditFocus::Name);
-        // digita no campo nome e salva com Enter
+        // type in the name field and save with Enter
         keys.macros.edit.set_font(&crate::ui2d::tests::small_font());
         keys.macros.edit.key(killer_ui::chat::InputKey::Backspace);
         keys.macros.edit.key(killer_ui::chat::InputKey::Char('X'));
-        assert_eq!(keys.macros.edit.name.get_text().as_deref(), Some("Meu macrX"), "digitar devia alterar o texto do campo ativo");
+        assert_eq!(keys.macros.edit.name.get_text().as_deref(), Some("My macrX"), "typing changes the text of the active field");
         keys.macro_key(killer_ui::chat::InputKey::Enter, &mut desktop);
-        assert!(desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "Enter nas caixas só avisa o pai, que não o trata");
+        assert!(desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "Enter in the boxes only tells the parent, which ignores it");
         assert!(keys.take_commands().is_empty());
         let save = killer_ui::macros::EDIT_SAVE_RECT;
         keys.macros.mouse_down(WindowId::MACRO_EDIT, save.x + 2, save.y + 2, &mut desktop);
-        assert!(keys.take_commands().is_empty(), "o botão age ao soltar");
+        assert!(keys.take_commands().is_empty(), "the button acts on release");
         let tables = crate::ui_macros::MacroTables { skillname: &keys.skillname, commandname: &keys.commandname };
         keys.macros.mouse_up(WindowId::MACRO_EDIT, save.x + 2, save.y + 2, &tables, &mut desktop);
-        assert!(!desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "Salvar fecha o editor");
+        assert!(!desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "Save closes the editor");
         let commands = keys.take_commands();
         assert_eq!(commands.len(), 1, "{commands:?}");
-        assert!(matches!(&commands[0], UiCommand::Net(NetCommand::MakeMacro(m)) if m.name == "Meu macrX"), "{commands:?}");
-        // O que o editor devolve pro servidor tem que ser o mesmo comando que veio dele: o
-        // `RequestMakeMacro` (`ccdcS` por comando) leva tipo, skill e atalho, não só o texto.
+        assert!(matches!(&commands[0], UiCommand::Net(NetCommand::MakeMacro(m)) if m.name == "My macrX"), "{commands:?}");
+        // What the editor gives back to the server has to be the command that came from it: `RequestMakeMacro`
+        // (`ccdcS` per command) carries kind, skill and shortcut, not only the text.
         let UiCommand::Net(NetCommand::MakeMacro(saved)) = &commands[0] else { panic!("{commands:?}") };
         let sent: Vec<(u8, i32, u8, &str)> =
             saved.commands.iter().map(|c| (c.kind, c.skill_id, c.shortcut_id, c.command.as_str())).collect();
         assert_eq!(sent, [(1, 1177, 1, ""), (3, 0, 0, "/target %self"), (6, 5, 0, "")]);
-        assert_eq!(saved.commands.iter().map(|c| c.index).collect::<Vec<_>>(), [1, 2, 3], "o número do comando começa em 1");
+        assert_eq!(saved.commands.iter().map(|c| c.index).collect::<Vec<_>>(), [1, 2, 3], "the number of a command starts at 1");
     }
 
     #[test]
@@ -6346,13 +6302,13 @@ mod tests {
             total_count: 1,
             macros: vec![l2_net::game::packets::Macro {
                 id: 10,
-                name: "Meu macro".into(),
+                name: "My macro".into(),
                 description: String::new(),
                 acronym: "MM".into(),
                 icon: 1,
                 commands: vec![
                     l2_net::game::packets::MacroCommand { index: 0, kind: 1, skill_id: 1177, shortcut_id: 0, command: String::new() },
-                    l2_net::game::packets::MacroCommand { index: 1, kind: 3, skill_id: 0, shortcut_id: 0, command: "/TARGET loqiita".into() },
+                    l2_net::game::packets::MacroCommand { index: 1, kind: 3, skill_id: 0, shortcut_id: 0, command: "/TARGET Alice".into() },
                     l2_net::game::packets::MacroCommand { index: 2, kind: 3, skill_id: 0, shortcut_id: 0, command: "/DELAY 5".into() },
                     l2_net::game::packets::MacroCommand { index: 3, kind: 5, skill_id: 0, shortcut_id: 0, command: String::new() },
                 ],
@@ -6367,11 +6323,11 @@ mod tests {
             commands,
             vec![
                 UiCommand::Net(NetCommand::UseSkill { skill_id: 1177, ctrl: false, shift: false }),
-                UiCommand::Log("comando de macro /target: \"loqiita\" não está visível".into()),
-                // "/delay" não tem caso próprio no dispatcher original: cai no `default:`, que
-                // manda o token cru como user command.
+                UiCommand::Log("macro command /target: \"Alice\" is not visible".into()),
+                // "/delay" has no case of its own in the original dispatcher: it falls into `default:`, which sends
+                // the raw token as a user command.
                 UiCommand::Net(NetCommand::UserCommand { command: 0x4c }),
-                UiCommand::Log("comando de macro \"\" (tipo 5) ainda não portado".into()),
+                UiCommand::Log("macro command \"\" (kind 5) is not ported".into()),
             ]
         );
     }
@@ -6382,10 +6338,10 @@ mod tests {
         keys.commandname = [("target".to_string(), 0xc)].into_iter().collect();
         world.me = Some(crate::ui2d::tests::me());
         world.target = Some(9);
-        world.entities.insert(9, killer_world::Entity { object_id: 9, name: "Inimigo".into(), ..crate::ui2d::tests::me() });
+        world.entities.insert(9, killer_world::Entity { object_id: 9, name: "Enemy".into(), ..crate::ui2d::tests::me() });
         world.party.members = vec![l2_net::game::packets::PartyMember {
             object_id: 3,
-            name: "Companheiro".into(),
+            name: "Companion".into(),
             cp: 0,
             max_cp: 0,
             hp: 1,
@@ -6401,7 +6357,7 @@ mod tests {
             total_count: 1,
             macros: vec![l2_net::game::packets::Macro {
                 id: 11,
-                name: "Alvo".into(),
+                name: "Target".into(),
                 description: String::new(),
                 acronym: "AL".into(),
                 icon: 1,
@@ -6421,7 +6377,7 @@ mod tests {
             vec![
                 UiCommand::Net(NetCommand::Action { object_id: 9, origin: [0, 0, 0], shift: false }),
                 UiCommand::Net(NetCommand::Action { object_id: world.me.as_ref().unwrap().object_id, origin: [0, 0, 0], shift: false }),
-                UiCommand::Log("comando de macro /target: \"Companheiro\" não está visível".into()),
+                UiCommand::Log("macro command /target: \"Companion\" is not visible".into()),
             ]
         );
     }
@@ -6439,10 +6395,10 @@ mod tests {
         assert_eq!(keys.take_commands(), vec![UiCommand::Net(NetCommand::ShortcutDel { slot: 3 })]);
     }
 
-    /// Caminho real de produção do macro, do jeito que o jogo roda: o `sync` monta a barra a
-    /// partir de `world.shortcuts`, o clique vira `BarEvent::Use`, o `drain_bar` chama o
-    /// `run_macro` e os `sync` seguintes avançam os comandos. Os outros testes de macro montavam
-    /// `bar.slots` na mão e chamavam `bar.use_slot`, pulando justamente esse trecho.
+    /// The path of a macro as the game runs it: `sync` builds the bar from `world.shortcuts`, the click
+    /// becomes `BarEvent::Use`, `drain_bar` calls `run_macro` and the following `sync` calls advance the
+    /// commands. The other macro tests fill `bar.slots` by hand and call `bar.use_slot`, which skips this
+    /// part.
     #[test]
     fn a_click_on_a_macro_slot_of_the_bar_runs_the_whole_macro() {
         let (mut keys, _desktop, mut bar, mut world) = setup();
@@ -6453,7 +6409,7 @@ mod tests {
             total_count: 1,
             macros: vec![l2_net::game::packets::Macro {
                 id: 42,
-                name: "Buffar".into(),
+                name: "Buffs".into(),
                 description: String::new(),
                 acronym: "BF".into(),
                 icon: 1,
@@ -6466,7 +6422,7 @@ mod tests {
         world.shortcuts = vec![l2_net::game::Shortcut { slot: 0, kind: ShortcutKind::Macro { id: 42 }, character_type: 1 }];
         let now = Instant::now();
         keys.sync(&world, None, &mut bar, now);
-        let slot = bar.slot(0).cloned().expect("o sync tem que pôr o macro na barra");
+        let slot = bar.slot(0).cloned().expect("sync puts the macro on the bar");
         assert_eq!(slot.kind, Some(SlotKind::Macro { id: 42 }));
         assert_eq!(slot.macro_acronym, "BF");
         assert!(slot.icon.starts_with(killer_ui::macros::ICON_PREFIX));
@@ -6477,7 +6433,7 @@ mod tests {
         keys.sync(&world, None, &mut bar, now);
         bar.mouse_up(killer_ui::shortcut::DropTarget::Bar(point.0, point.1));
         keys.drain_bar(&mut bar, &world);
-        assert!(keys.macro_run.is_some(), "o clique tinha que começar o macro");
+        assert!(keys.macro_run.is_some(), "the click starts the macro");
         let mut out = keys.take_commands();
         let mut now = now;
         for _ in 0..8 {
@@ -6498,9 +6454,8 @@ mod tests {
         );
     }
 
-    /// Avança o macro em andamento até acabar, juntando tudo que ele emitiu. Cada passo pula um
-    /// minuto pra frente, então qualquer atraso já expirou — o objetivo aqui é a ORDEM, não o
-    /// tempo (o tempo tem teste próprio).
+    /// Advances the running macro to its end and collects all it emits. Each step jumps a minute ahead, so
+    /// every delay has expired: the subject here is the ORDER, not the time (which has its own test).
     fn run_until_macro_ends(keys: &mut KeyWindows, world: &World) -> Vec<UiCommand> {
         let mut out = keys.take_commands();
         let mut now = Instant::now();
@@ -6513,12 +6468,12 @@ mod tests {
             keys.tick_macro(world, now);
             out.extend(keys.take_commands());
         }
-        assert!(keys.macro_run.is_none(), "o macro devia ter terminado");
+        assert!(keys.macro_run.is_none(), "the macro has ended");
         out
     }
 
-    /// O servidor confirmando a magia que o comando de skill pediu — é o que destrava o macro,
-    /// como a `0x100748d0` faz no original.
+    /// The server confirms the skill that the command asked for, which releases the macro, as `0x100748d0`
+    /// does in the original.
     fn cast_pending_skill(keys: &mut KeyWindows, world: &World) {
         let Some(skill_id) = keys.macro_run.as_ref().and_then(|run| run.waiting_skill) else { return };
         let caster_id = world.me.as_ref().map_or(0, |me| me.object_id);
@@ -6538,8 +6493,8 @@ mod tests {
         }
     }
 
-    /// Roda um comando de texto de macro isolado, com a tabela `commandname-e.dat` real do
-    /// cliente quando ela estiver disponível (senão cai nos tokens fixos do teste).
+    /// Runs one macro text command, with the real `commandname-e.dat` of the client when it is available
+    /// (otherwise with the fixed tokens of the test).
     fn text_command(keys: &mut KeyWindows, world: &World, command: &str) -> Vec<UiCommand> {
         keys.run_macro_text_command(world, command);
         keys.take_commands()
@@ -6599,32 +6554,32 @@ mod tests {
         let (mut keys, _desktop, _bar, mut world) = setup();
         keys.commandname = command_tokens();
         world.me = Some(crate::ui2d::tests::me());
-        // FUN_10068560/FUN_10068570: sentar/levantar e andar/correr.
+        // FUN_10068560/FUN_10068570: sit down/stand up and walk/run.
         assert_eq!(text_command(&mut keys, &world, "/sit"), vec![UiCommand::Net(NetCommand::ChangeWaitType { standing: false })]);
         assert_eq!(text_command(&mut keys, &world, "/stand"), vec![UiCommand::Net(NetCommand::ChangeWaitType { standing: true })]);
         assert_eq!(text_command(&mut keys, &world, "/walk"), vec![UiCommand::Net(NetCommand::ChangeMoveType { running: false })]);
         assert_eq!(text_command(&mut keys, &world, "/run"), vec![UiCommand::Net(NetCommand::ChangeMoveType { running: true })]);
-        // FUN_1007e980(id, 0, 0): ação de actionname-e.dat com o id da tabela de evidência.
+        // FUN_1007e980(id, 0, 0): action of actionname-e.dat with the id of the evidence table.
         assert_eq!(text_command(&mut keys, &world, "/sitstand"), vec![UiCommand::Net(NetCommand::UseAction { id: 0, ctrl: false, shift: false })]);
         assert_eq!(text_command(&mut keys, &world, "/unsummon"), vec![UiCommand::Net(NetCommand::UseAction { id: 0x34, ctrl: false, shift: false })]);
-        // FUN_10068550(id): ação social.
+        // FUN_10068550(id): social action.
         assert_eq!(text_command(&mut keys, &world, "/socialhello"), vec![UiCommand::Net(NetCommand::SocialAction { action: 2 })]);
-        // Party e loja.
+        // Party and store.
         assert_eq!(text_command(&mut keys, &world, "/leave"), vec![UiCommand::Net(NetCommand::WithdrawParty)]);
         assert_eq!(text_command(&mut keys, &world, "/vendor"), vec![UiCommand::Net(NetCommand::PrivateStoreManageSell)]);
         assert_eq!(
-            text_command(&mut keys, &world, "/invite Fulano"),
-            vec![UiCommand::Net(NetCommand::JoinParty { name: "Fulano".into(), item_distribution: 0 })]
+            text_command(&mut keys, &world, "/invite Alice"),
+            vec![UiCommand::Net(NetCommand::JoinParty { name: "Alice".into(), item_distribution: 0 })]
         );
         assert_eq!(
-            text_command(&mut keys, &world, "/block Fulano"),
-            vec![UiCommand::Net(NetCommand::Block { kind: 0, name: "Fulano".into() })]
+            text_command(&mut keys, &world, "/block Alice"),
+            vec![UiCommand::Net(NetCommand::Block { kind: 0, name: "Alice".into() })]
         );
         assert_eq!(
-            text_command(&mut keys, &world, "/unblock Fulano"),
-            vec![UiCommand::Net(NetCommand::Block { kind: 1, name: "Fulano".into() })]
+            text_command(&mut keys, &world, "/unblock Alice"),
+            vec![UiCommand::Net(NetCommand::Block { kind: 1, name: "Alice".into() })]
         );
-        // Casos que o próprio original deixa vazios nesta build.
+        // Cases that the original itself leaves empty in this build.
         assert_eq!(text_command(&mut keys, &world, "/allywarstart"), vec![]);
         assert_eq!(text_command(&mut keys, &world, "//gmspeed 3"), vec![]);
         world.builder_level = 1;
@@ -6633,7 +6588,7 @@ mod tests {
             vec![UiCommand::Net(NetCommand::BypassBuildCmd { command: "gmspeed 3".into() })]
         );
         world.builder_level = 0;
-        // `default:` do original — vira user command com o token cru.
+        // `default:` of the original: becomes a user command with the raw token.
         assert_eq!(text_command(&mut keys, &world, "/loc"), vec![UiCommand::Net(NetCommand::UserCommand { command: 0 })]);
         assert_eq!(text_command(&mut keys, &world, "/time"), vec![UiCommand::Net(NetCommand::UserCommand { command: 0x4d })]);
     }
@@ -6658,9 +6613,9 @@ mod tests {
         l2_net::game::packets::MacroCommand { index, kind, skill_id, shortcut_id, command: String::new() }
     }
 
-    /// O original roda um comando por vez e só avança quando o atraso do atual acaba
-    /// (`FUN_100ab100`). `kind == 6` é a espera pura: o inteiro do campo `+0xe4` vira o atraso em
-    /// segundos (`fildl 0xe4(%edi); fstps 0xf0(%edi)` em `FUN_100a8120`).
+    /// The original runs one command at a time and advances only when the delay of the current one ends
+    /// (`FUN_100ab100`). `kind == 6` is the plain wait: the integer of the field `+0xe4` becomes the delay
+    /// in seconds (`fildl 0xe4(%edi); fstps 0xf0(%edi)` in `FUN_100a8120`).
     #[test]
     fn a_macro_waits_the_delay_command_before_running_the_next_one() {
         let (mut keys, _desktop, mut bar, mut world) = setup();
@@ -6675,39 +6630,39 @@ mod tests {
         bar.use_slot(0);
         keys.drain_bar(&mut bar, &world);
         let start = Instant::now();
-        // o primeiro comando sai na hora, sozinho
+        // the first command goes out at once, alone
         assert_eq!(
             keys.take_commands(),
             vec![UiCommand::Net(NetCommand::UseSkill { skill_id: 1177, ctrl: false, shift: false })]
         );
-        // o comando 0 é uma skill: o macro fica parado até o servidor confirmar a magia
+        // command 0 is a skill: the macro stands still until the server confirms the cast
         keys.tick_macro(&world, start + Duration::from_secs(60));
-        assert!(keys.macro_run.as_ref().unwrap().waiting_skill.is_some(), "esperando a magia começar");
-        assert_eq!(keys.take_commands(), vec![], "nada avança enquanto a magia não começa");
+        assert!(keys.macro_run.as_ref().unwrap().waiting_skill.is_some(), "waits for the cast to start");
+        assert_eq!(keys.take_commands(), vec![], "nothing advances until the cast starts");
         cast_pending_skill(&mut keys, &world);
         let start = Instant::now();
         keys.tick_macro(&world, start);
-        assert_eq!(keys.take_commands(), vec![], "o /delay em si não manda nada");
-        // 1 s da espera do lançamento (hit_time 0 → 0 / 1000 + 1) e então os 3 s do /delay
+        assert_eq!(keys.take_commands(), vec![], "/delay itself sends nothing");
+        // 1 s of wait for the cast (hit_time 0 → 0 / 1000 + 1) and then the 3 s of /delay
         keys.tick_macro(&world, start + Duration::from_millis(1_100));
         assert_eq!(keys.take_commands(), vec![]);
         keys.tick_macro(&world, start + Duration::from_millis(4_000));
         assert_eq!(keys.take_commands(), vec![]);
-        assert!(keys.macro_run.is_some(), "ainda esperando");
+        assert!(keys.macro_run.is_some(), "still waiting");
         keys.tick_macro(&world, start + Duration::from_millis(4_200));
         assert_eq!(
             keys.take_commands(),
             vec![UiCommand::Net(NetCommand::UseSkill { skill_id: 1204, ctrl: false, shift: false })]
         );
         keys.tick_macro(&world, start + Duration::from_secs(10));
-        assert!(keys.macro_run.is_some(), "a última skill também espera a confirmação");
+        assert!(keys.macro_run.is_some(), "the last skill waits for its confirmation too");
         cast_pending_skill(&mut keys, &world);
         keys.tick_macro(&world, start + Duration::from_secs(20));
-        assert!(keys.macro_run.is_none(), "acabaram os comandos");
+        assert!(keys.macro_run.is_none(), "no commands are left");
     }
 
-    /// Os onze verbos que faltavam dos 110 do `commandname-e.dat`, comparando caso a caso com o
-    /// `switch` de `FUN_10058330`. Os que no original abrem janela do cliente não viram pacote.
+    /// Eleven more verbs of the 110 of `commandname-e.dat`, compared case by case with the `switch` of
+    /// `FUN_10058330`. Those that open a client window in the original do not become a packet.
     #[test]
     fn the_last_eleven_macro_verbs_follow_the_original_case_by_case() {
         let (mut keys, _desktop, _bar, mut world) = setup();
@@ -6721,65 +6676,65 @@ mod tests {
         .into_iter()
         .collect();
         world.me = Some(crate::ui2d::tests::me());
-        world.entities.insert(9, killer_world::Entity { object_id: 9, name: "Inimigo".into(), ..crate::ui2d::tests::me() });
+        world.entities.insert(9, killer_world::Entity { object_id: 9, name: "Enemy".into(), ..crate::ui2d::tests::me() });
         world.target = Some(9);
 
         // Gmcancel -> RequestPetitionCancel
         assert_eq!(
-            text_command(&mut keys, &world, "/gmcancel motivo"),
-            vec![UiCommand::Net(NetCommand::PetitionCancel { content: "motivo".into() })]
+            text_command(&mut keys, &world, "/gmcancel reason"),
+            vec![UiCommand::Net(NetCommand::PetitionCancel { content: "reason".into() })]
         );
         assert!(text_command(&mut keys, &world, "/allydismiss").is_empty());
         assert_eq!(keys.dialogs.pop(), Some(Dialog::AllyDismissName));
-        // clanwarstart/stop -> confirmação 0x5fb/0x5fc com o nome do alvo
+        // clanwarstart/stop -> confirmation 0x5fb/0x5fc with the name of the target
         assert!(text_command(&mut keys, &world, "/clanwarstart").is_empty());
         assert_eq!(
             keys.dialogs.pop(),
             Some(Dialog::PledgeWarConfirm {
                 message_id: PLEDGE_WAR_START_SYSMSG,
-                pledge_name: "Inimigo".into(),
+                pledge_name: "Enemy".into(),
                 start: true
             })
         );
-        assert!(text_command(&mut keys, &world, "/clanwarstop Outro").is_empty());
+        assert!(text_command(&mut keys, &world, "/clanwarstop Other").is_empty());
         assert_eq!(
             keys.dialogs.pop(),
             Some(Dialog::PledgeWarConfirm {
                 message_id: PLEDGE_WAR_STOP_SYSMSG,
-                pledge_name: "Outro".into(),
+                pledge_name: "Other".into(),
                 start: false
             })
         );
-        // channelinvite/kick usam o argumento, ou o alvo quando vem vazio
+        // channelinvite/kick use the argument, or the target when it is empty
         assert_eq!(
-            text_command(&mut keys, &world, "/channelinvite Fulano"),
-            vec![UiCommand::Net(NetCommand::ExAskJoinMpcc { name: "Fulano".into() })]
+            text_command(&mut keys, &world, "/channelinvite Alice"),
+            vec![UiCommand::Net(NetCommand::ExAskJoinMpcc { name: "Alice".into() })]
         );
         assert_eq!(
             text_command(&mut keys, &world, "/channelkick"),
-            vec![UiCommand::Net(NetCommand::ExOustFromMpcc { name: "Inimigo".into() })]
+            vec![UiCommand::Net(NetCommand::ExOustFromMpcc { name: "Enemy".into() })]
         );
         world.target = None;
         assert_eq!(
             text_command(&mut keys, &world, "/channelinvite"),
             vec![UiCommand::ColoredSystemMessage { id: CHANNEL_NEEDS_TARGET_SYSMSG, color: killer_ui::color::GOLD.0 }]
         );
-        // os que abrem janela do cliente não viram pacote nenhum
-        assert_eq!(text_command(&mut keys, &world, "/gm texto"), vec![UiCommand::OpenPetition(Some("texto".into()))]);
+        // those that open a client window become no packet
+        assert_eq!(text_command(&mut keys, &world, "/gm text"), vec![UiCommand::OpenPetition(Some("text".into()))]);
         assert_eq!(text_command(&mut keys, &world, "/gm"), vec![UiCommand::OpenPetition(None)]);
         assert_eq!(text_command(&mut keys, &world, "/start_videorecording"), vec![UiCommand::ReplayRecord(ReplayRecord::Start)]);
         assert_eq!(text_command(&mut keys, &world, "/end_videorecording"), vec![UiCommand::ReplayRecord(ReplayRecord::Stop)]);
-        for verb in ["/allycrest", "/findprivatestore Fulano"] {
+        for verb in ["/allycrest", "/findprivatestore Alice"] {
             let out = text_command(&mut keys, &world, verb);
             assert!(
                 matches!(out.as_slice(), [UiCommand::Log(_)]),
-                "{verb} devia só registrar, saiu {out:?}"
+                "{verb} only logs, got {out:?}"
             );
         }
     }
 
-    /// Porte do parser do Save (`FUN_100aa7a0`), ramo a ramo. O editor guarda só texto; é ele
-    /// que decide o que cada linha vira no `RequestMakeMacro`.
+    /// Port of the Save parser (`FUN_100aa7a0`), branch by branch. The editor holds only text; the parser
+    /// decides what each line becomes in `RequestMakeMacro`.
     #[test]
     fn the_save_parser_turns_each_line_into_the_command_of_the_original() {
         let commandname: HashMap<String, u32> = [
@@ -6808,24 +6763,24 @@ mod tests {
             macro_command_from_line(line, 0, &skillname, &commandname)
                 .map(|c| (c.kind, c.skill_id, c.shortcut_id, c.command))
         };
-        // 0x18: junta o resto das palavras e procura o nome na tabela de skills
+        // 0x18: joins the other words and looks the name up in the skill table
         assert_eq!(parse("/useskill Chant of Victory"), Some((1, 1397, 1, String::new())));
-        assert_eq!(parse("/useskill Nao Existe"), Some((1, 0, 0, String::new())), "nome desconhecido vira id 0");
-        // 0x19 e 0x1a caem no texto livre
+        assert_eq!(parse("/useskill No Such Skill"), Some((1, 0, 0, String::new())), "an unknown name becomes id 0");
+        // 0x19 and 0x1a fall into the free text
         assert_eq!(parse("/useskillforce Chant of Victory"), Some((3, 0, 0, "/useskillforce Chant of Victory".into())));
-        // 0x1b: duas faixas, 1..10 e 1..12, gravadas menos um
+        // 0x1b: two ranges, 1..10 and 1..12, stored minus one
         assert_eq!(parse("/useshortcut 2 3"), Some((4, 1, 2, String::new())));
-        assert_eq!(parse("/useshortcut 11 3"), None, "página fora da faixa descarta a linha");
-        assert_eq!(parse("/useshortcut 2 13"), None, "slot fora da faixa também");
-        // 0x4c: um número maior ou igual a 1, no campo de 4 bytes
+        assert_eq!(parse("/useshortcut 11 3"), None, "a page out of range drops the line");
+        assert_eq!(parse("/useshortcut 2 13"), None, "and so does a slot");
+        // 0x4c: a number of 1 or more, in the 4-byte field
         assert_eq!(parse("/delay 5"), Some((6, 5, 0, String::new())));
         assert_eq!(parse("/delay 0"), None);
         assert_eq!(parse("/delay"), None);
-        // token abaixo de 0x6e vira texto livre, daí pra cima a linha é descartada
+        // a token below 0x6e becomes free text, from there on the line is dropped
         assert_eq!(parse("/attack"), Some((3, 0, 0, "/attack".into())));
         assert_eq!(parse("/logout"), None);
-        // verbo que a tabela não conhece também é texto livre
-        assert_eq!(parse("/nada disso"), Some((3, 0, 0, "/nada disso".into())));
+        // a verb that the table does not know is free text too
+        assert_eq!(parse("/no such verb"), Some((3, 0, 0, "/no such verb".into())));
         assert_eq!(parse(""), Some((3, 0, 0, String::new())));
     }
 
@@ -6846,49 +6801,48 @@ mod tests {
     fn macro_validate_lines_100aa260_follows_the_branches_of_the_dll() {
         let names = save_commandname();
         let none = |_: i32, _: i32| false;
-        assert!(!macro_validate_lines(&lines(&[]), &names, &none, false), "a primeira linha não pode ser vazia");
-        assert!(!macro_validate_lines(&lines(&["/delay 3", "", "/delay 3"]), &names, &none, false), "sem texto depois de linha vazia");
+        assert!(!macro_validate_lines(&lines(&[]), &names, &none, false), "the first line may not be empty");
+        assert!(!macro_validate_lines(&lines(&["/delay 3", "", "/delay 3"]), &names, &none, false), "no text after an empty line");
         assert!(!macro_validate_lines(&lines(&["/delay 0"]), &names, &none, false));
         assert!(!macro_validate_lines(&lines(&["/delay"]), &names, &none, false));
         assert!(macro_validate_lines(&lines(&["/delay 2", "/delay 9"]), &names, &none, false));
         assert!(!macro_validate_lines(&lines(&["/useshortcut 11 1"]), &names, &none, false));
         assert!(!macro_validate_lines(&lines(&["/useshortcut 1 13"]), &names, &none, false));
-        assert!(!macro_validate_lines(&lines(&["/useshortcut 2 3"]), &names, &|page, slot| (page, slot) == (2, 3), false), "atalho que é macro");
+        assert!(!macro_validate_lines(&lines(&["/useshortcut 2 3"]), &names, &|page, slot| (page, slot) == (2, 3), false), "a shortcut that is a macro");
         assert!(macro_validate_lines(&lines(&["/useshortcut 2 3", "/delay 1"]), &names, &none, false));
         assert!(!macro_validate_lines(&lines(&["//gmmenu"]), &names, &none, false));
         assert!(macro_validate_lines(&lines(&["//gmmenu"]), &names, &none, true));
-        assert!(macro_validate_lines(&lines(&["/attack", "/delay 0", "/useshortcut 99 99"]), &names, &none, false), "o primeiro texto simples encerra a checagem com válido");
-        assert!(macro_validate_lines(&lines(&["olá"]), &names, &none, false), "texto sem barra é conversa");
-        assert!(!macro_validate_lines(&lines(&["/logout"]), &names, &none, false), "token 0x6e ou mais");
+        assert!(macro_validate_lines(&lines(&["/attack", "/delay 0", "/useshortcut 99 99"]), &names, &none, false), "the first plain text ends the check as valid");
+        assert!(macro_validate_lines(&lines(&["hello"]), &names, &none, false), "text without a slash is chat");
+        assert!(!macro_validate_lines(&lines(&["/logout"]), &names, &none, false), "token 0x6e or above");
         assert_eq!(macro_line_code("///x", &names), MACRO_CODE_BUILDER_ALT);
         assert_eq!(macro_line_code("//x", &names), MACRO_CODE_BUILDER);
         assert_eq!(macro_line_code("//", &names), MACRO_CODE_NONE);
         assert_eq!(macro_line_code("/", &names), MACRO_CODE_NONE);
-        assert_eq!(macro_line_code("delay 3", &names), MACRO_CODE_CHAT, "sem a barra o verbo não vale");
+        assert_eq!(macro_line_code("delay 3", &names), MACRO_CODE_CHAT, "without the slash the verb does not count");
     }
 
     #[test]
     fn macro_push_lines_100aa600_numbers_from_one_counts_the_filled_prefix_and_keeps_empty_lines() {
         let names = save_commandname();
         let skills = HashMap::new();
-        let (count, records) = macro_save_records(&lines(&["/useshortcut 99 1", "/attack", "/delay 4", "", "olá"]), &skills, &names, false);
+        let (count, records) = macro_save_records(&lines(&["/useshortcut 99 1", "/attack", "/delay 4", "", "hello"]), &skills, &names, false);
         assert_eq!(count, 3);
         let sent: Vec<_> = records.iter().map(|r| (r.index, r.kind, r.skill_id, r.shortcut_id, r.command.as_str())).collect();
-        assert_eq!(sent[0], (2, 3, 0, 0, "/attack"), "o useshortcut inválido sai, mas gasta o número 1");
+        assert_eq!(sent[0], (2, 3, 0, 0, "/attack"), "the invalid useshortcut is dropped but uses up number 1");
         assert_eq!(sent[1], (3, 6, 4, 0, ""));
-        assert_eq!(sent[2], (4, 3, 0, 0, ""), "a linha vazia segue como texto vazio");
+        assert_eq!(sent[2], (4, 3, 0, 0, ""), "the empty line stays as empty text");
         assert_eq!(sent.len(), 11, "{sent:?}");
         let (count, records) = macro_save_records(&lines(&["/attack", "//x", "/logout"]), &skills, &names, false);
         assert_eq!(count, 3);
-        assert!(records.iter().all(|r| r.command != "//x" && r.command != "/logout"), "builder sem nível e token 0x6e saem");
+        assert!(records.iter().all(|r| r.command != "//x" && r.command != "/logout"), "a builder command without the level and token 0x6e are dropped");
         let (_, builder) = macro_save_records(&lines(&["//x"]), &skills, &names, true);
         assert_eq!(builder[0].command, "//x");
     }
 
-    /// A janela de macro não mostra o campo de texto cru: o original remonta cada linha no
-    /// `NCMacroArrayWnd::OnLButtonUp @ 0x100a9a40`, com a `/` de `0x1019f24c` na frente e o verbo
-    /// vindo do `commandname-e.dat`. Um comando de skill não tem texto nenhum — era por isso que
-    /// a lista de comandos aparecia vazia.
+    /// The macro window does not show the raw text field: the original rebuilds each line in
+    /// `NCMacroArrayWnd::OnLButtonUp @ 0x100a9a40`, with the `/` of `0x1019f24c` in front and the verb from
+    /// `commandname-e.dat`. A skill command has no text at all.
     #[test]
     fn the_editor_rebuilds_the_line_of_each_command_like_the_original() {
         let (mut keys, mut desktop, _, mut world) = setup();
@@ -6946,11 +6900,11 @@ mod tests {
         );
     }
 
-    /// Um comando de skill não avança por tempo: o stepper do original volta sem mexer no índice
-    /// enquanto o atraso do comando for zero e o `kind` for 1 (`0x100ab2bb`..`0x100ab2f7`). Quem
-    /// destrava é a magia começando — a `0x100748d0` casa o `skill_id` do comando atual com o da
-    /// magia e só então grava o tempo de espera. Sem isso o macro mandava as doze skills em um
-    /// segundo e o servidor descartava onze.
+    /// A skill command does not advance by time: the original stepper returns without touching the index
+    /// while the delay of the command is zero and the `kind` is 1 (`0x100ab2bb`..`0x100ab2f7`). The start
+    /// of the cast releases it: `0x100748d0` matches the `skill_id` of the current command with that of the
+    /// cast and only then writes the wait. Without that wait the macro would send twelve skills within a
+    /// second and the server would drop eleven.
     #[test]
     fn a_skill_command_waits_for_the_cast_to_start_and_then_for_its_cast_time() {
         let (mut keys, _desktop, mut bar, mut world) = setup();
@@ -6967,17 +6921,17 @@ mod tests {
         );
         let start = Instant::now();
         keys.tick_macro(&world, start + Duration::from_secs(600));
-        assert_eq!(keys.take_commands(), vec![], "o tempo sozinho não avança um comando de skill");
-        // magia de outro jogador, ou de outra skill, não destrava
+        assert_eq!(keys.take_commands(), vec![], "time alone does not advance a skill command");
+        // the cast of another player, or of another skill, does not release it
         keys.macro_cast_started(&accepted_cast(me + 1, me, 1397, 2_000));
         keys.macro_cast_started(&accepted_cast(me, me, 1048, 2_000));
         assert_eq!(keys.macro_run.as_ref().unwrap().waiting_skill, Some(1397));
         keys.macro_cast_started(&accepted_cast(me, me, 1397, 2_000));
         let started = Instant::now();
         assert_eq!(keys.macro_run.as_ref().unwrap().waiting_skill, None);
-        assert!((keys.macro_run.as_ref().unwrap().delay - 3.0).abs() < 0.01, "espera hit_time / 1000 + 1");
+        assert!((keys.macro_run.as_ref().unwrap().delay - 3.0).abs() < 0.01, "waits hit_time / 1000 + 1");
         keys.tick_macro(&world, started + Duration::from_millis(2_900));
-        assert_eq!(keys.take_commands(), vec![], "ainda lançando");
+        assert_eq!(keys.take_commands(), vec![], "still casting");
         keys.tick_macro(&world, started + Duration::from_millis(3_100));
         assert_eq!(
             keys.take_commands(),
@@ -6985,9 +6939,9 @@ mod tests {
         );
     }
 
-    /// `kind == 2` é ação (o oráculo externo chamava isso de "3 = action", errado), e o atraso de
-    /// uma ação social é a duração da animação (`APawn::GetSocialAnimDuration`, mapeada pela
-    /// tabela de `0x100a87cc`): ação 12 "socialhello" -> animação social 2.
+    /// `kind == 2` is an action, and the delay of a social action is the duration of its animation
+    /// (`APawn::GetSocialAnimDuration`, mapped by the table at `0x100a87cc`): action 12 "socialhello" ->
+    /// social animation 2.
     #[test]
     fn a_macro_action_waits_the_social_animation_it_plays() {
         let (mut keys, _desktop, mut bar, mut world) = setup();
@@ -7005,21 +6959,21 @@ mod tests {
             vec![UiCommand::Net(NetCommand::SocialAction { action: 2 })]
         );
         keys.tick_macro(&world, start + Duration::from_millis(2_400));
-        assert_eq!(keys.take_commands(), vec![], "a animação social 2 dura 2.5 s");
+        assert_eq!(keys.take_commands(), vec![], "social animation 2 lasts 2.5 s");
         keys.tick_macro(&world, start + Duration::from_millis(2_600));
         assert_eq!(
             keys.take_commands(),
             vec![UiCommand::Net(NetCommand::UseSkill { skill_id: 1177, ctrl: false, shift: false })]
         );
-        // uma ação que não toca social não espera nada
-        assert_eq!(keys.macro_action_delay(&world, 2), 0.0, "\"attack\" não tem animação social");
-        // sitstand escolhe a animação pelo estado: de pé senta (social 0), sentado levanta (1)
+        // an action that plays no social animation waits for nothing
+        assert_eq!(keys.macro_action_delay(&world, 2), 0.0, "\"attack\" has no social animation");
+        // sitstand chooses the animation by the state: standing sits down (social 0), sitting stands up (1)
         assert_eq!(keys.macro_action_delay(&world, MACRO_ACTION_SITSTAND), 1.0);
     }
 
-    /// Segunda leva de comandos, todos com pacote que o port já tinha: aliança, amigos, lista de
-    /// GMs e as duas fabricações (que no original são `FUN_10068500(<id>,0,0)`, a mesma coisa que
-    /// `FUN_1007e980` — usar a ação de `actionname-e.dat`).
+    /// More commands, all with a packet that the client has: alliance, friends, GM list and the two
+    /// manufactures (in the original `FUN_10068500(<id>,0,0)`, the same as `FUN_1007e980`: use the action
+    /// of `actionname-e.dat`).
     #[test]
     fn macro_ally_friend_and_manufacture_commands_follow_the_dispatcher() {
         let (mut keys, _desktop, _bar, mut world) = setup();
@@ -7037,14 +6991,14 @@ mod tests {
         assert_eq!(text_command(&mut keys, &world, "/allyinfo"), vec![UiCommand::Net(NetCommand::RequestAllyInfo)]);
         assert_eq!(text_command(&mut keys, &world, "/friendlist"), vec![UiCommand::Net(NetCommand::FriendList)]);
         assert_eq!(
-            text_command(&mut keys, &world, "/friendinvite Fulano"),
-            vec![UiCommand::Net(NetCommand::FriendInvite { name: "Fulano".into() })]
+            text_command(&mut keys, &world, "/friendinvite Alice"),
+            vec![UiCommand::Net(NetCommand::FriendInvite { name: "Alice".into() })]
         );
         assert_eq!(
-            text_command(&mut keys, &world, "/frienddel Fulano"),
-            vec![UiCommand::Net(NetCommand::FriendDel { name: "Fulano".into() })]
+            text_command(&mut keys, &world, "/frienddel Alice"),
+            vec![UiCommand::Net(NetCommand::FriendDel { name: "Alice".into() })]
         );
-        // ação 37 "manufacture" e ação 51 "manufacture2" de actionname-e.dat
+        // action 37 "manufacture" and action 51 "manufacture2" of actionname-e.dat
         assert_eq!(
             text_command(&mut keys, &world, "/dwarvenmanufacture"),
             vec![UiCommand::Net(NetCommand::UseAction { id: 37, ctrl: false, shift: false })]
@@ -7053,7 +7007,7 @@ mod tests {
             text_command(&mut keys, &world, "/generalmanufacture"),
             vec![UiCommand::Net(NetCommand::UseAction { id: 51, ctrl: false, shift: false })]
         );
-        // allyinvite usa o alvo atual, e avisa por mensagem de sistema quando não tem alvo
+        // allyinvite uses the current target, and shows a system message when there is none
         assert_eq!(
             text_command(&mut keys, &world, "/allyinvite"),
             vec![UiCommand::SystemMessage(ALLY_INVITE_NEEDS_TARGET_SYSMSG)]
@@ -7074,7 +7028,7 @@ mod tests {
             text_command(&mut keys, &world, "/deletealliancecrest"),
             vec![UiCommand::Net(NetCommand::SetAllyCrest { data: Vec::new() })]
         );
-        // /equip usa a mesma conta de página+slot, mas só quando a célula guarda um item
+        // /equip uses the same page+slot calculation, but only when the cell holds an item
         world.shortcuts = vec![
             l2_net::game::Shortcut { slot: 0, kind: ShortcutKind::Item { object_id: 909 }, character_type: 1 },
             l2_net::game::Shortcut { slot: 1, kind: ShortcutKind::Skill { skill_id: 3, level: 1 }, character_type: 1 },
@@ -7083,9 +7037,9 @@ mod tests {
             text_command(&mut keys, &world, "/equip 1 1"),
             vec![UiCommand::Net(NetCommand::UseItem { object_id: 909, ctrl: false })]
         );
-        assert_eq!(text_command(&mut keys, &world, "/equip 1 2"), vec![], "slot com skill não equipa nada");
+        assert_eq!(text_command(&mut keys, &world, "/equip 1 2"), vec![], "a slot with a skill equips nothing");
 
-        // sair e dissolver a aliança passam por confirmação antes de mandar qualquer pacote
+        // leaving and dissolving the alliance ask for confirmation before any packet is sent
         assert_eq!(text_command(&mut keys, &world, "/allyleave"), vec![]);
         assert_eq!(text_command(&mut keys, &world, "/allydissolve"), vec![]);
         assert_eq!(
@@ -7118,7 +7072,7 @@ mod tests {
         );
         assert_eq!(text_command(&mut keys, &world, "/trade"), vec![UiCommand::Net(NetCommand::Trade { object_id: 42 })]);
         world.target = None;
-        assert_eq!(text_command(&mut keys, &world, "/attack"), vec![], "sem alvo o original não faz nada");
+        assert_eq!(text_command(&mut keys, &world, "/attack"), vec![], "without a target the original does nothing");
     }
 
     #[test]
@@ -7147,9 +7101,9 @@ mod tests {
         world.target = Some(2);
         assert_eq!(text_command(&mut keys, &world, "/targetnext"), action(3));
         world.target = Some(3);
-        assert_eq!(text_command(&mut keys, &world, "/targetnext"), action(2), "sem mais ninguém adiante, volta ao mais próximo");
+        assert_eq!(text_command(&mut keys, &world, "/targetnext"), action(2), "with nobody further away, back to the nearest");
         assert_eq!(text_command(&mut keys, &world, "/pickup"), action(4));
-        assert_eq!(text_command(&mut keys, &world, "/petcollect"), vec![], "sem pet nada é pedido");
+        assert_eq!(text_command(&mut keys, &world, "/petcollect"), vec![], "without a pet nothing is requested");
         world.entities.remove(&4);
         world.entities.remove(&2);
         world.entities.remove(&3);
@@ -7186,7 +7140,7 @@ mod tests {
         assert_eq!(macro_shortcut_slot(&["1", "12"]), Some(11));
         assert_eq!(macro_shortcut_slot(&["2", "1"]), Some(12));
         assert_eq!(macro_shortcut_slot(&["10", "12"]), Some(119));
-        // fora das faixas 1..=10 e 1..=12 o original não faz nada
+        // outside the ranges 1..=10 and 1..=12 the original does nothing
         assert_eq!(macro_shortcut_slot(&["0", "1"]), None);
         assert_eq!(macro_shortcut_slot(&["11", "1"]), None);
         assert_eq!(macro_shortcut_slot(&["1", "13"]), None);
@@ -7213,9 +7167,9 @@ mod tests {
         assert_eq!(
             text_command(&mut keys, &world, "/useskill Wind Strike"),
             vec![UiCommand::Net(NetCommand::UseSkill { skill_id: 1177, ctrl: false, shift: false })],
-            "o nome é o resto da linha inteira, não só a primeira palavra"
+            "the name is the whole rest of the line, not only the first word"
         );
-        assert!(matches!(text_command(&mut keys, &world, "/useskill Nao Existe").as_slice(), [UiCommand::Log(_)]));
+        assert!(matches!(text_command(&mut keys, &world, "/useskill No Such Skill").as_slice(), [UiCommand::Log(_)]));
     }
 
     #[test]
@@ -7342,7 +7296,7 @@ mod tests {
             let (msg, lparam) = key_message(code, true, true, false);
             let state = keys.key_state(&world, false, false);
             let hooked = keys.hook(msg, vk, lparam, &state, &mut bar);
-            assert!(hooked.effects.is_empty(), "{code:?} sem EnterChatting");
+            assert!(hooked.effects.is_empty(), "{code:?} without EnterChatting");
             keys.enter_chatting = true;
             let state = keys.key_state(&world, false, false);
             let hooked = keys.hook(msg, vk, lparam, &state, &mut bar);
@@ -7362,7 +7316,7 @@ mod tests {
         alt(&mut keys, &mut desktop, &mut bar, &world, 0x4b);
         assert!(desktop.window(WindowId::MAIN).unwrap().visible);
         assert_eq!(keys.main.tab, MainTab::Skills);
-        assert!(keys.take_commands().contains(&UiCommand::Net(NetCommand::RequestSkillList)), "abrir a janela de skills pede a lista");
+        assert!(keys.take_commands().contains(&UiCommand::Net(NetCommand::RequestSkillList)), "opening the skill window requests the list");
         alt(&mut keys, &mut desktop, &mut bar, &world, 0x4b);
         assert!(!desktop.window(WindowId::MAIN).unwrap().visible);
         alt(&mut keys, &mut desktop, &mut bar, &world, 0x49);
@@ -7420,7 +7374,7 @@ mod tests {
         assert!(bar.slot(0).is_some_and(|slot| slot.kind == Some(SlotKind::Item { object_id: 107 })));
         apply(&mut keys, &mut desktop, &mut world, l2_net::game::packets::ITEM_REMOVED, 0);
         keys.sync(&world, None, &mut bar, Instant::now());
-        assert!(bar.slot(0).is_none(), "0x10106180 esvazia o atalho do item removido");
+        assert!(bar.slot(0).is_none(), "0x10106180 empties the shortcut of the removed item");
         apply(&mut keys, &mut desktop, &mut world, l2_net::game::packets::ITEM_ADDED, 5);
         keys.sync(&world, None, &mut bar, Instant::now());
         assert!(bar.slot(0).is_some_and(|slot| slot.kind == Some(SlotKind::Item { object_id: 107 })));
@@ -7504,7 +7458,7 @@ mod tests {
         keys.skill_reuse_started(&event, &world, now);
         assert_eq!(keys.cooldowns.get(&3).map(|c| (c.level, c.reuse, c.remaining)), Some((1, 12.0, 12.0)));
         assert_eq!(keys.cooldown_fraction(3, 1, now), Some(1.0));
-        assert_eq!(keys.cooldown_fraction(3, 2, now), None, "o atalho precisa do mesmo nível");
+        assert_eq!(keys.cooldown_fraction(3, 2, now), None, "the shortcut needs the same level");
         keys.cooldowns.clear();
         let stranger = cast(me + 1);
         world.apply_world(&stranger);
@@ -7603,17 +7557,17 @@ mod tests {
         keys.sync(&world, None, &mut bar, now);
         let count = keys.inventory.items.len();
         assert!(count > 0);
-        keys.inventory.items[0].name = "marcado".into();
-        keys.skills.skills[0].name = "marcada".into();
+        keys.inventory.items[0].name = "marked item".into();
+        keys.skills.skills[0].name = "marked skill".into();
         keys.sync(&world, None, &mut bar, now);
-        assert_eq!(keys.inventory.items[0].name, "marcado");
-        assert_eq!(keys.skills.skills[0].name, "marcada");
+        assert_eq!(keys.inventory.items[0].name, "marked item");
+        assert_eq!(keys.skills.skills[0].name, "marked skill");
         world.inventory.items.pop();
         world.skills.pop();
         keys.sync(&world, None, &mut bar, now);
         assert_eq!(keys.inventory.items.len(), count - 1);
-        assert_ne!(keys.inventory.items[0].name, "marcado");
-        assert_ne!(keys.skills.skills[0].name, "marcada");
+        assert_ne!(keys.inventory.items[0].name, "marked item");
+        assert_ne!(keys.skills.skills[0].name, "marked skill");
     }
 
     #[test]
@@ -7664,7 +7618,7 @@ mod tests {
         assert!(keys.mouse_down(SYSMENU_WINDOW, rect.x+1, rect.y+1, &mut desktop));
         keys.mouse_up(Some((SYSMENU_WINDOW, rect.x+1, rect.y+1)), &mut desktop, &mut bar, &world);
         assert_eq!(silent(keys.take_commands()), vec![UiCommand::ToggleHelp { macro_help: false }]);
-        assert!(desktop.window(SYSMENU_WINDOW).unwrap().visible, "o menu de sistema não se esconde ao usar um botão");
+        assert!(desktop.window(SYSMENU_WINDOW).unwrap().visible, "the system menu does not hide when a button is used");
         keys.macros.open(&mut desktop);
         assert!(keys.mouse_down(WindowId::MACRO_LIST, 11, 372, &mut desktop));
         keys.mouse_up(Some((WindowId::MACRO_LIST, 11, 372)), &mut desktop, &mut bar, &world);
@@ -7781,7 +7735,7 @@ mod tests {
         let (mut keys, mut desktop, mut bar, mut world) = setup();
         set_visible(&mut desktop, WindowId::INVENTORY, true);
         keys.sync(&world, None, &mut bar, Instant::now());
-        let item = keys.inventory.grid_item(0).cloned().expect("demo tem item na grade");
+        let item = keys.inventory.grid_item(0).cloned().expect("the demo has an item in the grid");
         let (sx, sy) = killer_ui::inventory::grid_slot_pos(0);
         let (x, y) = (killer_ui::inventory::GRID_RECT.x + sx + 4, killer_ui::inventory::GRID_RECT.y + sy + 4);
         assert!(keys.mouse_down(WindowId::INVENTORY, x, y, &mut desktop));
@@ -7802,7 +7756,7 @@ mod tests {
         let (mut keys, mut desktop, mut bar, world) = setup();
         set_visible(&mut desktop, WindowId::INVENTORY, true);
         keys.sync(&world, None, &mut bar, Instant::now());
-        let item = keys.inventory.grid_item(0).cloned().expect("demo tem item na grade");
+        let item = keys.inventory.grid_item(0).cloned().expect("the demo has an item in the grid");
         let window = desktop.window(WindowId::INVENTORY).unwrap().rect;
         let (sx, sy) = killer_ui::inventory::grid_slot_pos(0);
         let (x, y) = (killer_ui::inventory::GRID_RECT.x + sx + 4, killer_ui::inventory::GRID_RECT.y + sy + 4);
@@ -7817,11 +7771,11 @@ mod tests {
         let recipe = killer_ui::inventory::RECIPE_RECT;
         assert!(keys.mouse_down(WindowId::INVENTORY, x, y, &mut desktop));
         keys.mouse_up(Some((WindowId::INVENTORY, recipe.x + 2, recipe.y + 2)), &mut desktop, &mut bar, &world);
-        assert!(silent(keys.take_commands()).is_empty(), "o botão de cristalizar só existe com o requisito do jogador");
+        assert!(silent(keys.take_commands()).is_empty(), "the crystallize button exists only if the player meets the requirement");
         keys.inventory.dwarven_craft = true;
         assert!(keys.mouse_down(WindowId::INVENTORY, x, y, &mut desktop));
         keys.mouse_up(Some((WindowId::INVENTORY, recipe.x + 2, recipe.y + 2)), &mut desktop, &mut bar, &world);
-        assert!(silent(keys.take_commands()).is_empty(), "e o item precisa ser cristalizável (item+0x74)");
+        assert!(silent(keys.take_commands()).is_empty(), "and the item must be crystallizable (item+0x74)");
         let index = keys.inventory.items.iter().position(|i| i.object_id == item.object_id).unwrap();
         keys.inventory.items[index].crystallizable = true;
         assert!(keys.mouse_down(WindowId::INVENTORY, x, y, &mut desktop));
@@ -7837,10 +7791,10 @@ mod tests {
         set_visible(&mut desktop, WindowId::INVENTORY, true);
         keys.sync(&world, None, &mut bar, Instant::now());
         keys.inventory.dwarven_craft = true;
-        let worn = keys.inventory.items.iter().position(|i| i.equipped).expect("o demo tem item vestido");
+        let worn = keys.inventory.items.iter().position(|i| i.equipped).expect("the demo has a worn item");
         let slot = (0..killer_ui::inventory::PAPERDOLL_SLOTS)
             .find(|slot| keys.inventory.paperdoll_item(*slot).is_some_and(|i| i.object_id == keys.inventory.items[worn].object_id))
-            .expect("o item vestido ocupa uma casa");
+            .expect("the worn item takes a slot");
         let (sx, sy) = killer_ui::inventory::paperdoll_slot_pos(slot);
         let (px, py) = (killer_ui::inventory::PAPERDOLL_RECT.x + sx + 4, killer_ui::inventory::PAPERDOLL_RECT.y + sy + 4);
         let trash = killer_ui::inventory::TRASH_RECT;
@@ -7875,7 +7829,7 @@ mod tests {
         keys.mouse_up(Some((WindowId::PET_WINDOW, tx, ty)), &mut desktop, &mut bar, &world);
         assert_eq!(ids(&keys), [9002, 9003, 9001]);
         keys.sync(&world, None, &mut bar, Instant::now());
-        assert_eq!(ids(&keys), [9002, 9003, 9001], "a ordem do jogador sobrevive à sincronização");
+        assert_eq!(ids(&keys), [9002, 9003, 9001], "the order of the player survives the sync");
         let (x, y) = cell(1);
         assert!(keys.mouse_down(WindowId::PET_WINDOW, x, y, &mut desktop));
         keys.mouse_up(Some((WindowId::SHORTCUT, 7, 225)), &mut desktop, &mut bar, &world);
@@ -7948,14 +7902,14 @@ mod tests {
         let (mut keys, mut desktop, mut bar, world) = setup();
         keys.sync(&world, None, &mut bar, Instant::now());
         open_options(&mut keys, &mut desktop);
-        assert!(desktop.window(WindowId::OPTION).unwrap().visible, "Options abre a janela");
+        assert!(desktop.window(WindowId::OPTION).unwrap().visible, "Options opens the window");
         keys.option.set_checked(0xf0f01475, true);
         let ok = killer_ui::option::OK_RECT;
         assert!(keys.mouse_down(WindowId::OPTION, ok.x + 4, ok.y + 4, &mut desktop));
         keys.mouse_up(Some((WindowId::OPTION, ok.x + 4, ok.y + 4)), &mut desktop, &mut bar, &world);
         let cmds = keys.take_commands();
         assert!(keys.option.checked(0xf0f01475));
-        assert!(desktop.window(WindowId::OPTION).unwrap().visible, "OK aguarda a aplicação no App antes de fechar");
+        assert!(desktop.window(WindowId::OPTION).unwrap().visible, "OK waits until App has applied the options before it closes");
         assert_eq!(cmds, [UiCommand::ApplyOptions { close: true }]);
     }
 
@@ -8036,7 +7990,7 @@ mod tests {
         assert_eq!(keys.skills.listed().iter().map(|s| s.id).collect::<Vec<_>>(), vec![194]);
         let mut list = DrawList::default();
         keys.paint(WindowId::MAIN, &mut list, 0, 0, &world, &crate::ui2d::tests::small_font(), 1.0);
-        assert!(!list.quads.iter().any(|q| q.texture == killer_ui::skills::ICON_BACK), "habilidade passiva não tem moldura");
+        assert!(!list.quads.iter().any(|q| q.texture == killer_ui::skills::ICON_BACK), "a passive skill has no frame");
         keys.skills.tab = killer_ui::skills::SkillTab::Active;
         let mut list = DrawList::default();
         keys.paint(WindowId::MAIN, &mut list, 0, 0, &world, &crate::ui2d::tests::small_font(), 1.0);
@@ -8050,7 +8004,7 @@ mod tests {
         world.inventory.items = vec![item(1), item(2), item(3)];
         keys.rebuild_inventory(&world, None);
         let ids = |keys: &KeyWindows| keys.inventory.listed().iter().map(|i| i.object_id).collect::<Vec<_>>();
-        assert_eq!(ids(&keys), [1, 2, 3], "a lista inicial entra na ordem do servidor");
+        assert_eq!(ids(&keys), [1, 2, 3], "the first list keeps the order of the server");
         assert!(keys.inventory.move_listed(1, 2));
         assert_eq!(ids(&keys), [2, 3, 1]);
         world.inventory.items.push(item(4));
@@ -8072,7 +8026,7 @@ mod tests {
             count: 12,
             enchant: 2,
             name: "Healing Potion".into(),
-            description: "texto longo".into(),
+            description: "long text".into(),
             weight: 3,
             ..Default::default()
         });
@@ -8080,10 +8034,10 @@ mod tests {
             id: 3,
             level: 4,
             name: "Power Strike".into(),
-            description: "texto longo".into(),
+            description: "long text".into(),
             ..Default::default()
         });
-        keys.actions.actions.push(ActionEntry { id: 2, category: 1, name: "Attack".into(), desc: "descricao".into(), ..Default::default() });
+        keys.actions.actions.push(ActionEntry { id: 2, category: 1, name: "Attack".into(), desc: "description".into(), ..Default::default() });
         bar.set(0, ShortcutSlot::new(SlotKind::Item { object_id: 5 }, "icon.potion"));
         bar.set(1, ShortcutSlot::new(SlotKind::Skill { id: 3, level: 4 }, "icon.skill0003"));
         bar.set(2, ShortcutSlot::new(SlotKind::Action { id: 2 }, "icon.action"));
@@ -8162,14 +8116,14 @@ mod tests {
         keys.sync_cooldowns(&world, start + Duration::from_millis(2300));
         assert!(keys.cooldowns[&3].flash.is_some());
         assert_eq!(keys.cool_frame(3, 1, start + Duration::from_millis(2300)), Some(killer_ui::cooltime::CoolFrame::Flash(0)));
-        assert_eq!(keys.take_commands().len(), 1, "o som do fim toca uma vez");
+        assert_eq!(keys.take_commands().len(), 1, "the end sound plays once");
         keys.cooldowns.insert(3, cooldown());
         keys.sync_cooldowns(&world, start + Duration::from_millis(2700));
-        assert!(!keys.cooldowns.contains_key(&3), "sem pintura em meio segundo o ícone só para");
+        assert!(!keys.cooldowns.contains_key(&3), "without a paint within half a second the icon just stops");
         keys.cooldowns.insert(3, cooldown());
         keys.sync_cooldowns(&world, start + Duration::from_millis(2300));
         keys.sync_cooldowns(&world, start + Duration::from_millis(2900));
-        assert!(!keys.cooldowns.contains_key(&3), "o flash dura meio segundo");
+        assert!(!keys.cooldowns.contains_key(&3), "the flash lasts half a second");
     }
 
     #[test]
@@ -8393,7 +8347,7 @@ mod tests {
         world.pledge_window.info = Some(PledgeShowMemberListAll {
             pledge_id: 33,
             name: "Canastra".into(),
-            leader_name: "Chefe".into(),
+            leader_name: "Leader".into(),
             crest_id: 0,
             level: 5,
             castle_id: 0,
@@ -8406,7 +8360,7 @@ mod tests {
             at_war: false,
             members: vec![],
         });
-        world.pledge_window.members = vec![member("Chefe", 5), member("Amigo", 0)];
+        world.pledge_window.members = vec![member("Leader", 5), member("Friend", 0)];
         keys.sync(&world, None, &mut bar, Instant::now());
         assert_eq!(keys.pledge.name.as_deref(), Some("Canastra"));
         assert_eq!(keys.pledge.members.len(), 2);
@@ -8436,7 +8390,7 @@ mod tests {
         keys.mouse_up(Some((WindowId::MAIN, rx, ry)), &mut desktop, &mut bar, &world);
         assert!(keys.mouse_down(WindowId::MAIN, dx, dy, &mut desktop));
         keys.mouse_up(Some((WindowId::MAIN, dx, dy)), &mut desktop, &mut bar, &world);
-        assert_eq!(keys.dialogs, vec![Dialog::OustPledgeMember { name: "Amigo".into() }]);
+        assert_eq!(keys.dialogs, vec![Dialog::OustPledgeMember { name: "Friend".into() }]);
         keys.dialogs.clear();
         let (lx, ly) = page(button_rect(8));
         assert!(keys.mouse_down(WindowId::MAIN, lx, ly, &mut desktop));
@@ -8650,7 +8604,7 @@ mod tests {
         assert_eq!(keys.take_commands(), vec![UiCommand::SystemMessage(TARGET_NOT_FOUND_SYSMSG), UiCommand::SystemMessage(TARGET_NOT_FOUND_SYSMSG)]);
         let mut other = world.me.clone().unwrap();
         other.object_id = 9;
-        other.name = "Amigo".into();
+        other.name = "Friend".into();
         world.entities.insert(9, other);
         world.target = Some(9);
         for button in [PledgeButton::Title, PledgeButton::DeleteTitle, PledgeButton::DeclareWar, PledgeButton::EndWar, PledgeButton::DeleteCrest, PledgeButton::DeleteInsignia] {
@@ -8659,8 +8613,8 @@ mod tests {
         assert_eq!(
             keys.dialogs,
             vec![
-                Dialog::GiveTitle { target: "Amigo".into() },
-                Dialog::DeleteTitle { target: "Amigo".into() },
+                Dialog::GiveTitle { target: "Friend".into() },
+                Dialog::DeleteTitle { target: "Friend".into() },
                 Dialog::PledgeWarName { start: true },
                 Dialog::PledgeWarName { start: false },
                 Dialog::DeleteCrest,
@@ -8753,11 +8707,11 @@ mod tests {
         let font = crate::ui2d::tests::font("f");
         let snoop = |id: i32, kind: i32| killer_world::WorldEvent::Snoop(l2_net::game::packets::Snoop {
             first: id,
-            first_text: format!("alvo{id}"),
+            first_text: format!("target{id}"),
             second: 0,
             third: kind,
-            second_text: "Ana".into(),
-            third_text: "oi".into(),
+            second_text: "Alice".into(),
+            third_text: "hi".into(),
         });
         let visible = |desktop: &Desktop, index: usize| desktop.window(killer_ui::gm_snoop::WINDOW_IDS[index]).is_some_and(|window| window.visible);
         assert!(!visible(&desktop, 0));
@@ -8765,7 +8719,7 @@ mod tests {
         assert!(!visible(&desktop, 0) && keys.snoop.windows[0].snoop_id == 10);
         keys.snoop_event(&snoop(10, 0), &font, &mut desktop);
         assert!(visible(&desktop, 0));
-        assert_eq!(keys.snoop.windows[0].list.lines()[0].text, "Ana: oi");
+        assert_eq!(keys.snoop.windows[0].list.lines()[0].text, "Alice: hi");
         for id in 11..14 {
             keys.snoop_event(&snoop(id, 0), &font, &mut desktop);
         }
@@ -8790,11 +8744,11 @@ mod tests {
             }
         }
         assert!(visible(&desktop) && keys.debug.log_enabled);
-        keys.debug.debug_logf(0, "ola");
+        keys.debug.debug_logf(0, "hello");
         let mut list = DrawList::default();
         keys.paint(killer_ui::debug_wnd::ID, &mut list, 0, 0, &world, &font, 1.0);
         assert_eq!(list.quads[0].texture, killer_ui::debug_wnd::BACK_TEXTURE);
-        assert_eq!(keys.debug.list.items[0].text, "[Net]ola");
+        assert_eq!(keys.debug.list.items[0].text, "[Net]hello");
         keys.debug_command(true, &mut desktop);
         assert!(!visible(&desktop));
     }

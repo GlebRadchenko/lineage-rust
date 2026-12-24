@@ -16,8 +16,8 @@ pub const MACRO_NAME_EMPTY_SYSMSG: u32 = 0x346;
 pub const MACRO_NAME_USED_SYSMSG: u32 = 0x347;
 pub const MACRO_MESSAGE_COLOR: u32 = 0xffb09b79;
 
-/// "You cannot register more than 24 macros." — mensagem que o botão de adicionar manda quando
-/// a lista está cheia (`pushl $0x31d` em `0x100a90c7`).
+/// "You cannot register more than 24 macros.": the message of the add button when the list is full
+/// (`pushl $0x31d` at `0x100a90c7`).
 pub const MACRO_LIMIT_SYSMSG: u32 = 0x31d;
 
 pub struct MacroWindow {
@@ -25,15 +25,15 @@ pub struct MacroWindow {
     pub info: MacroInfoView,
     pub edit: MacroEditView,
     pub commands: Vec<UiCommand>,
-    /// Macro que o clique na lista mandou executar, colhido pelo `sync` do `KeyWindows`.
+    /// Macro that a click on the list asked to run, collected by the `sync` of `KeyWindows`.
     pub run: Option<i32>,
-    /// Macro arrastado pra lixeira, esperando a confirmação `0x33c`.
+    /// Macro dragged to the trash, waiting for the confirmation `0x33c`.
     pub confirm_delete: Option<(i32, String)>,
     pub shortcut_macros: Vec<bool>,
     pub builder: bool,
-    /// Ícone que acompanha o cursor enquanto se arrasta um macro. O original troca a própria
-    /// imagem do cursor (`FUN_1002b5b0(this, 4, ícone)` → `FUN_100399d0`) já no primeiro
-    /// `OnMouseMove` do arrasto, antes de acender os destinos.
+    /// Icon that follows the cursor while a macro is dragged. The original changes the image of the cursor
+    /// itself (`FUN_1002b5b0(this, 4, icon)` → `FUN_100399d0`) on the first `OnMouseMove` of the drag,
+    /// before it highlights the targets.
     pub drag_icon: Option<String>,
     last_tick: Option<killer_platform::time::Instant>,
 }
@@ -100,9 +100,9 @@ impl MacroWindow {
         match id {
             WindowId::MACRO_LIST => {
                 self.list.pressed = self.list.hit(x, y);
-                // `NCMacroArrayWnd::OnLButtonDown @ 0x100a9760`: apertar numa célula só guarda o
-                // índice escolhido, marca o macro (`+0xa38 = 1`, `FUN_100a78a0`) e repinta. O que
-                // acontece de fato é decidido ao soltar, pelo lugar onde o botão foi solto.
+                // `NCMacroArrayWnd::OnLButtonDown @ 0x100a9760`: a press on a cell only stores the chosen index,
+                // marks the macro (`+0xa38 = 1`, `FUN_100a78a0`) and repaints. What happens is decided on release, by
+                // the place where the button is released.
                 if let Some(MacroHit::Macro(index)) = self.list.pressed {
                     self.list.selected = Some(index);
                     self.list.dragging = Some(index);
@@ -139,26 +139,26 @@ impl MacroWindow {
             let released = self.list.hit(x, y);
             match (pressed, released) {
                 (Some(MacroHit::Close), Some(MacroHit::Close)) => show(desktop, id, false),
-                // `NCMacroArrayWnd::OnLButtonUp @ 0x100a9a40`: soltando sobre a MESMA célula em
-                // que apertou, o original põe `+0xa34 = 1` no macro (`0x100a9aec`) — a mesma
-                // flag que o `NConsoleWnd::RunMacro @ 0x10074eb0` liga. Ou seja, clicar executa.
+                // `NCMacroArrayWnd::OnLButtonUp @ 0x100a9a40`: a release over the SAME cell as the press sets `+0xa34
+                // = 1` on the macro (`0x100a9aec`), the flag that `NConsoleWnd::RunMacro @ 0x10074eb0` sets. So a
+                // click runs it.
                 (Some(MacroHit::Macro(from)), Some(MacroHit::Macro(to))) if from == to => {
                     if let Some(macro_entry) = dragged {
                         self.run = Some(macro_entry.id);
                     }
                 }
-                // Soltar sobre o ícone de edição (`FUN_100a79a0`, `0x100a9bc7`) copia nome,
-                // sigla e comandos do macro arrastado e abre o editor (`0x100a9e96`).
+                // A release over the edit icon (`FUN_100a79a0`, `0x100a9bc7`) copies the name, the initials and the
+                // commands of the dragged macro and opens the editor (`0x100a9e96`).
                 (Some(MacroHit::Macro(_)), Some(MacroHit::EditIcon)) => self.open_editor(dragged, desktop),
-                // Soltar sobre a lixeira (`FUN_100a7940`, `0x100a9b01`) pede confirmação com a
-                // mensagem `0x33c` antes de apagar.
+                // A release over the trash (`FUN_100a7940`, `0x100a9b01`) asks for confirmation with the message
+                // `0x33c` before it deletes.
                 (Some(MacroHit::Macro(_)), Some(MacroHit::Trash)) => {
                     if let Some(macro_entry) = dragged {
                         self.confirm_delete = Some((macro_entry.id, macro_entry.name.clone()));
                     }
                 }
-                // O botão de adicionar abre o editor vazio (`0x100a9060`), recusando a partir do
-                // 24º macro (`cmpl $0x18` em `0x100a90b1`, mensagem `0x31d`).
+                // The add button opens the empty editor (`0x100a9060`) and refuses from the 24th macro on (`cmpl
+                // $0x18` at `0x100a90b1`, message `0x31d`).
                 (Some(MacroHit::Add), Some(MacroHit::Add)) => {
                     if self.list.macros.len() >= killer_ui::macros::MACROS_MAX {
                         self.commands.push(UiCommand::SystemMessage(MACRO_LIMIT_SYSMSG));
