@@ -1,5 +1,8 @@
 use glam::Vec3;
-use killer_assets::skill_effects::{Actor, Context, Phase, SELF_TARGET, SITES, Site, Step, TARGET_LIST, evaluate_site, steps};
+use killer_assets::skill_effects::{
+    Actor, Context, Party, Phase, SELF_TARGET, SITES, Site, SiteKind, Step, TARGET_LIST, evaluate_site, plan_with_area,
+    steps,
+};
 use serde_json::Value;
 
 const FIXTURE: &str = include_str!("data/skill_effect_oracle.json");
@@ -9,7 +12,7 @@ fn number(value: &Value, key: &str, default: f64) -> f32 {
 }
 
 fn vec3(value: &Value) -> Vec3 {
-    let array = value.as_array().expect("vetor");
+    let array = value.as_array().expect("vector");
     Vec3::new(array[0].as_f64().expect("x") as f32, array[1].as_f64().expect("y") as f32, array[2].as_f64().expect("z") as f32)
 }
 
@@ -18,7 +21,7 @@ fn phase(name: &str) -> Phase {
         "init" => Phase::Cast,
         "preshot" => Phase::PreShot,
         "shot" => Phase::Shot,
-        other => panic!("fase {other}"),
+        other => panic!("phase {other}"),
     }
 }
 
@@ -35,7 +38,7 @@ fn context(geometry: &Value, bits: u8) -> Context {
         mesh_origin_z: None,
         mover: None,
     };
-    let own = bits & SELF_TARGET != 0 && bits & TARGET_LIST == 0;
+    let own = bits & SELF_TARGET != 0;
     let target = Actor {
         position: vec3(&geometry["target"]),
         rotation: [0, 0, 0],
@@ -47,52 +50,72 @@ fn context(geometry: &Value, bits: u8) -> Context {
         mesh_origin_z: None,
         mover: None,
     };
-    Context { caster: Some(caster), target: Some(if own { caster } else { target }), cast_time: number(geometry, "cast", 1.5), ..Context::default() }
+    Context {
+        caster: Some(caster),
+        target: Some(if own { caster } else { target }),
+        area: (bits & TARGET_LIST != 0).then_some(target),
+        cast_time: number(geometry, "cast", 1.5),
+        ..Context::default()
+    }
 }
 
 #[test]
 fn every_site_expression_equals_the_arguments_the_engine_computed_in_the_oracle() {
     let fixture: Value = serde_json::from_str(FIXTURE).expect("fixture");
-    let geometries = fixture["geometries"].as_array().expect("geometrias");
-    let mut checked = 0;
-    let mut unsupported = 0;
-    let mut worst = 0.0_f32;
-    let mut reasons = std::collections::BTreeSet::new();
-    for (key, per_geometry) in fixture["records"].as_object().expect("registros") {
+    let geometries = fixture["geometries"].as_array().expect("geometries");
+    let (mut checked, mut listed) = (0, 0);
+    let mut unread = std::collections::BTreeSet::new();
+    for (key, per_geometry) in fixture["records"].as_object().expect("records") {
         let parts: Vec<&str> = key.split('/').collect();
+        let phase = phase(parts[0]);
         let skill = i32::from_str_radix(parts[1].trim_start_matches("0x"), 16).expect("skill");
-        let bits: u8 = parts[2].parse().expect("ambiente");
-        let list = steps(phase(parts[0]), skill, bits);
-        let sites: Vec<&Site> = list.iter().filter_map(|step| if let Step::Spawn { site, .. } = step { Some(&SITES[usize::from(*site)]) } else { None }).collect();
+        let bits: u8 = parts[2].parse().expect("environment");
+        let list = steps(phase, skill, bits);
+        let sites: Vec<u16> = list
+            .iter()
+            .filter_map(|step| if let Step::Spawn { site, .. } = step { Some(*site) } else { None })
+            .collect();
+        let all_read = sites.iter().all(|site| !matches!(SITES[usize::from(*site)], Site::Unsupported(_)));
         for (index, geometry) in geometries.iter().enumerate() {
             let Some(expected) = per_geometry.get(index.to_string()).and_then(Value::as_array) else { continue };
-            assert_eq!(sites.len(), expected.len(), "{key} geometria {index}: quantidade de spawns");
+            assert_eq!(sites.len(), expected.len(), "{key} geometry {index}: number of spawns");
             let context = context(geometry, bits);
+            if all_read {
+                let planned = plan_with_area(phase, list, &Context { area: None, ..context }, context.area.as_slice());
+                assert_eq!(planned.len(), expected.len(), "{key} geometry {index}: number of planned spawns");
+            }
             for (site, want) in sites.iter().zip(expected) {
-                if bits & TARGET_LIST != 0 {
+                let at = format!("{key} geometry {index} site {site}");
+                let site_data = &SITES[usize::from(*site)];
+                let Site::Known { kind, parent, .. } = site_data else {
+                    unread.insert(*site);
                     continue;
+                };
+                assert_eq!(want[0], if *kind == SiteKind::SkillEffect { "spawn" } else { "spawn_actor" }, "{at}");
+                if *kind == SiteKind::SkillEffect {
+                    let want_parent = match parent {
+                        Party::Null => "null",
+                        Party::Caster => "self",
+                        Party::Target if bits & SELF_TARGET != 0 => "self",
+                        Party::Target | Party::Area => "target",
+                        other => panic!("{at}: parent {other:?}"),
+                    };
+                    assert_eq!(want[2], want_parent, "{at}: parent");
                 }
-                if let Site::Unsupported(reason) = site {
-                    unsupported += 1;
-                    reasons.insert(*reason);
-                    continue;
-                }
-                let values = evaluate_site(site, &context).unwrap_or_else(|| panic!("{key} geometria {index}: avaliação falhou"));
+                let values = evaluate_site(site_data, &context).unwrap_or_else(|| panic!("{at}: no value"));
                 let want_vector = vec3(&want[3]);
-                let error = (values.vector - want_vector).abs().max_element();
-                worst = worst.max(error);
-                assert!(error < 0.01, "{key} geometria {index}: {:?} != {want_vector:?}", values.vector);
-                let rotator: Vec<i64> = want[4].as_array().expect("rotator").iter().map(|v| v.as_i64().expect("inteiro")).collect();
-                for axis in 0..3 {
-                    assert_eq!(i64::from(values.rotator[axis]), rotator[axis], "{key} geometria {index}: rotação {:?} != {rotator:?}", values.rotator);
-                }
-                checked += 1;
+                assert!(
+                    (values.vector - want_vector).abs().max_element() < 0.01,
+                    "{at}: {:?} != {want_vector:?}",
+                    values.vector
+                );
+                let rotator: Vec<i64> =
+                    want[4].as_array().expect("rotator").iter().map(|v| v.as_i64().expect("integer")).collect();
+                assert_eq!(values.rotator.map(i64::from), rotator[..], "{at}: rotation");
+                if bits & TARGET_LIST != 0 { listed += 1 } else { checked += 1 }
             }
         }
     }
-    eprintln!("{checked} conferidos, {unsupported} sem leitura fora do modo lista, pior erro {worst}");
-    for reason in reasons {
-        eprintln!("  sem leitura: {reason}");
-    }
-    assert!(checked > 3000, "poucos casos conferidos: {checked}");
+    assert_eq!(unread.into_iter().collect::<Vec<_>>(), [275, 286, 287, 382, 694, 695], "sites without an expression");
+    assert!(checked > 3000 && listed > 10000, "{checked} cases without and {listed} with a target list");
 }

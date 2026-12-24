@@ -256,6 +256,8 @@ pub struct Planned {
     pub location: Vec3,
     pub rotation: [i32; 3],
     pub owner: Party,
+    /// The index in the target list of the pawn that `Party::Area` stands for.
+    pub area: Option<usize>,
     pub relative: bool,
     pub pre_pivot: Vec3,
     pub speed_rate: Option<f32>,
@@ -352,6 +354,7 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
         location,
         rotation,
         owner: if by_spawn_skill_effect { *instigator } else { *parent },
+        area: None,
         relative,
         pre_pivot: pivot,
         speed_rate: (by_spawn_skill_effect && flags[1] != 0).then_some(values.scale),
@@ -377,14 +380,101 @@ fn modify(last: Option<&mut Planned>, step: &Step, context: &Context) {
     }
 }
 
-pub fn plan(phase: Phase, steps: &[Step], context: &Context) -> Vec<Planned> {
-    let mut out: Vec<Planned> = Vec::new();
-    for step in steps {
-        match step {
-            Step::Spawn { class, site } => out.extend(spawn_planned(NODES, phase, class, &SITES[usize::from(*site)], context)),
-            _ => modify(out.last_mut(), step, context),
+fn node_reads_area(nodes: &[Node], node: u16) -> bool {
+    match nodes[usize::from(node)] {
+        Node::Slot { party, .. } => party == Party::Area,
+        Node::Op(_, a, b) => node_reads_area(nodes, a) || node_reads_area(nodes, b),
+        Node::Neg(a) | Node::ToF32(a) | Node::IntToFloat(a) | Node::Ftol(a) | Node::Sqrt(a) => {
+            node_reads_area(nodes, a)
         }
+        Node::Tvb { vector, rotator, .. } => {
+            vector.iter().chain(rotator.iter()).any(|node| node_reads_area(nodes, *node))
+        }
+        Node::Rotation { vector, .. } => vector.iter().any(|node| node_reads_area(nodes, *node)),
+        Node::Float(_) | Node::Int(_) | Node::Field { .. } | Node::Normal(_) | Node::Random(_) => false,
     }
+}
+
+fn site_reads_area(nodes: &[Node], site: &Site) -> bool {
+    let any = |list: &[u16]| list.iter().any(|node| node_reads_area(nodes, *node));
+    match site {
+        Site::Known { parent, instigator, vector, rotator, scale, .. } => {
+            *parent == Party::Area || *instigator == Party::Area || any(vector) || any(rotator) || any(&[*scale])
+        }
+        Site::PawnLight { pawn, vector, rotator, .. } => *pawn == Party::Area || any(vector) || any(rotator),
+        Site::LightInit { vector, rotator, plane, float_a, float_b, .. } => {
+            any(vector) || any(rotator) || any(plane) || any(&[*float_a, *float_b])
+        }
+        Site::ViewShake { values, .. } => any(values),
+        Site::Unsupported(_) => false,
+    }
+}
+
+fn step_reads_area(nodes: &[Node], sites: &[Site], step: &Step) -> bool {
+    match step {
+        Step::Spawn { site, .. }
+        | Step::DamageEffect { site }
+        | Step::PawnLight { site }
+        | Step::ViewShake { site } => site_reads_area(nodes, &sites[usize::from(*site)]),
+        Step::DamageAct(party) => *party == Party::Area,
+        _ => false,
+    }
+}
+
+fn modifies_last(step: &Step) -> bool {
+    matches!(
+        step,
+        Step::Attach(_)
+            | Step::Trailer { .. }
+            | Step::Life(_)
+            | Step::Delayed { .. }
+            | Step::SizeScale(_)
+            | Step::TrailerPhysics { .. }
+            | Step::LightInit { .. }
+    )
+}
+
+/// Runs the steps in order. Consecutive steps that read `Party::Area`, with their modifiers, are the body of the
+/// engine's loop over the targets of the skill: they run once for each of `areas`.
+fn run_steps(
+    steps: &[Step],
+    context: &Context,
+    areas: &[Actor],
+    reads_area: impl Fn(&Step) -> bool,
+    mut run: impl FnMut(&Step, &Context, Option<usize>),
+) {
+    let mut rest = steps;
+    while let Some(first) = rest.first() {
+        if !reads_area(first) {
+            run(first, context, None);
+            rest = &rest[1..];
+            continue;
+        }
+        let len = rest.iter().take_while(|step| reads_area(step) || modifies_last(step)).count();
+        let (body, after) = rest.split_at(len);
+        for (index, area) in areas.iter().enumerate() {
+            let context = Context { area: Some(*area), ..*context };
+            for step in body {
+                run(step, &context, Some(index));
+            }
+        }
+        rest = after;
+    }
+}
+
+pub fn plan(phase: Phase, steps: &[Step], context: &Context) -> Vec<Planned> {
+    plan_with_area(phase, steps, context, &[])
+}
+
+pub fn plan_with_area(phase: Phase, steps: &[Step], context: &Context, areas: &[Actor]) -> Vec<Planned> {
+    let mut out: Vec<Planned> = Vec::new();
+    run_steps(steps, context, areas, |step| step_reads_area(NODES, SITES, step), |step, context, area| match step {
+        Step::Spawn { class, site } => {
+            let planned = spawn_planned(NODES, phase, class, &SITES[usize::from(*site)], context);
+            out.extend(planned.map(|planned| Planned { area, ..planned }));
+        }
+        _ => modify(out.last_mut(), step, context),
+    });
     out
 }
 
@@ -451,7 +541,6 @@ pub mod explosion {
     pub struct Spawned {
         pub planned: Planned,
         pub damage_effect: bool,
-        pub area: Option<usize>,
     }
 
     #[derive(Clone, Debug, Default, PartialEq)]
@@ -463,44 +552,8 @@ pub mod explosion {
         pub sounds: Vec<i32>,
     }
 
-    fn node_reads_area(node: u16) -> bool {
-        match NODES[usize::from(node)] {
-            Node::Slot { party, .. } => party == Party::Area,
-            Node::Op(_, a, b) => node_reads_area(a) || node_reads_area(b),
-            Node::Neg(a) | Node::ToF32(a) | Node::IntToFloat(a) | Node::Ftol(a) | Node::Sqrt(a) => node_reads_area(a),
-            Node::Tvb { vector, rotator, .. } => vector.iter().chain(rotator.iter()).any(|node| node_reads_area(*node)),
-            Node::Rotation { vector, .. } => vector.iter().any(|node| node_reads_area(*node)),
-            Node::Float(_) | Node::Int(_) | Node::Field { .. } | Node::Normal(_) | Node::Random(_) => false,
-        }
-    }
-
-    fn site_reads_area(site: u16) -> bool {
-        match SITES[usize::from(site)] {
-            Site::Known { parent, instigator, vector, rotator, scale, .. } => {
-                parent == Party::Area || instigator == Party::Area || vector.iter().chain(rotator.iter()).chain([scale].iter()).any(|node| node_reads_area(*node))
-            }
-            Site::PawnLight { pawn, vector, rotator, .. } => pawn == Party::Area || vector.iter().chain(rotator.iter()).any(|node| node_reads_area(*node)),
-            Site::LightInit { vector, rotator, plane, float_a, float_b, .. } => {
-                vector.iter().chain(rotator.iter()).chain(plane.iter()).chain([float_a, float_b].iter()).any(|node| node_reads_area(*node))
-            }
-            Site::ViewShake { values, .. } => values.iter().any(|node| node_reads_area(*node)),
-            Site::Unsupported(_) => false,
-        }
-    }
-
     pub fn reads_area(step: &Step) -> bool {
-        match step {
-            Step::Spawn { site, .. } | Step::DamageEffect { site } | Step::PawnLight { site } | Step::ViewShake { site } => site_reads_area(*site),
-            Step::DamageAct(party) => *party == Party::Area,
-            _ => false,
-        }
-    }
-
-    fn modifies_last(step: &Step) -> bool {
-        matches!(
-            step,
-            Step::Attach(_) | Step::Trailer { .. } | Step::Life(_) | Step::Delayed { .. } | Step::SizeScale(_) | Step::TrailerPhysics { .. } | Step::LightInit { .. }
-        )
+        step_reads_area(NODES, SITES, step)
     }
 
     fn light_init(site: &Site, context: &Context) -> Option<LightInit> {
@@ -525,7 +578,7 @@ pub mod explosion {
             Step::Spawn { site, .. } | Step::DamageEffect { site } => {
                 let class = if let Step::Spawn { class, .. } = step { *class } else { "" };
                 if let Some(planned) = spawn_planned(NODES, Phase::Explosion, class, &SITES[usize::from(*site)], context) {
-                    out.spawns.push(Spawned { planned, damage_effect, area });
+                    out.spawns.push(Spawned { planned: Planned { area, ..planned }, damage_effect });
                 }
             }
             Step::PawnLight { site } => {
@@ -557,25 +610,7 @@ pub mod explosion {
 
     pub fn plan(steps: &[Step], context: &Context, areas: &[Actor]) -> Explosion {
         let mut out = Explosion::default();
-        let mut index = 0;
-        while index < steps.len() {
-            if !reads_area(&steps[index]) {
-                run(&steps[index], context, None, &mut out);
-                index += 1;
-                continue;
-            }
-            let mut end = index + 1;
-            while end < steps.len() && (reads_area(&steps[end]) || modifies_last(&steps[end])) {
-                end += 1;
-            }
-            for (element, area) in areas.iter().enumerate() {
-                let context = Context { area: Some(*area), ..*context };
-                for step in &steps[index..end] {
-                    run(step, &context, Some(element), &mut out);
-                }
-            }
-            index = end;
-        }
+        run_steps(steps, context, areas, reads_area, |step, context, area| run(step, context, area, &mut out));
         out
     }
 }
@@ -622,6 +657,51 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_steps_of_the_target_list_run_once_for_each_target() {
+        let context = context(20.0);
+        let areas = [Vec3::new(400.0, 500.0, 300.0), Vec3::new(600.0, 800.0, 310.0)]
+            .map(|position| Actor { position, ..actor(18.0) });
+        let planned = |skill: i32, areas: &[Actor]| {
+            plan_with_area(Phase::Shot, steps(Phase::Shot, skill, TARGET_LIST), &context, areas)
+        };
+        let order = |list: &[Planned]| list.iter().map(|planned| (planned.class, planned.area)).collect::<Vec<_>>();
+
+        let chant = planned(0x3ea, &areas);
+        assert_eq!(
+            order(&chant),
+            [
+                ("LineageEffect.m_u024_b", None),
+                ("LineageEffect.m_u024_c", Some(0)),
+                ("LineageEffect.m_u024_c", Some(1))
+            ]
+        );
+        assert_eq!(
+            (chant[1].owner, chant[1].location, chant[2].location),
+            (Party::Area, areas[0].position, areas[1].position)
+        );
+        assert_eq!(order(&planned(0x3ea, &[])), [("LineageEffect.m_u024_b", None)]);
+
+        let buster = planned(0x9, &areas);
+        assert_eq!(
+            buster.iter().map(|planned| planned.bone).collect::<Vec<_>>(),
+            [None, Some(Bone::Index(0)), Some(Bone::Index(0))]
+        );
+
+        let mixed = planned(0x120d, &areas);
+        assert_eq!(
+            order(&mixed),
+            [
+                ("LineageEffect.s_u019_b", Some(0)),
+                ("LineageEffect.s_u019_c", Some(0)),
+                ("LineageEffect.s_u019_b", Some(1)),
+                ("LineageEffect.s_u019_c", Some(1)),
+                ("LineageEffect.s_u019_b", None),
+                ("LineageEffect.s_u019_c", None),
+            ]
+        );
+    }
+
     fn explosion_context() -> Context {
         let caster = actor(20.0);
         let hit = Actor { position: Vec3::new(500.0, 700.0, 300.0), radius: 30.0, height: 60.0, ..actor(30.0) };
@@ -645,11 +725,11 @@ mod tests {
         let single = explosion::plan(list, &context, &areas[..1]);
         let double = explosion::plan(list, &context, &areas);
         assert_eq!(double.spawns.len(), single.spawns.len() + 1);
-        let tail: Vec<_> = double.spawns.iter().filter(|spawned| spawned.area.is_some()).collect();
-        assert_eq!(tail.iter().map(|spawned| spawned.area).collect::<Vec<_>>(), vec![Some(0), Some(1)]);
+        let tail: Vec<_> = double.spawns.iter().filter(|spawned| spawned.planned.area.is_some()).collect();
+        assert_eq!(tail.iter().map(|spawned| spawned.planned.area).collect::<Vec<_>>(), vec![Some(0), Some(1)]);
         assert!(tail.iter().all(|spawned| spawned.planned.bone == Some(Bone::Index(0)) && spawned.planned.owner == Party::Area));
         assert_eq!(double.sounds, vec![3]);
-        assert!(explosion::plan(list, &context, &[]).spawns.iter().all(|spawned| spawned.area.is_none()));
+        assert!(explosion::plan(list, &context, &[]).spawns.iter().all(|spawned| spawned.planned.area.is_none()));
     }
 
     #[test]
