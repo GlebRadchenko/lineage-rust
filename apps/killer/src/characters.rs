@@ -910,19 +910,28 @@ fn run_skill_effects<'a>(
         {
             cache.attach_trailer(object_id, key, (caster.collision_radius, caster.collision_height), (points, time, hand != 0), shot_time);
         }
+        let owner = match planned.owner {
+            Party::Caster => Some((object_id, key)),
+            Party::Target => target_entity.and_then(host_of),
+            Party::Null | Party::Projectile | Party::Hit | Party::Area => None,
+        };
         if let Some(bone) = planned.bone {
+            // an effect without an owner is one the caster holds in the hand before the shot
+            let host = if planned.owner == Party::Null { Some((object_id, key)) } else { owner };
+            let Some((host_id, host_key)) = host else { continue };
             if let killer_assets::skill_effects::Bone::Index(index) = bone {
-                cache.spawn_skill_effect_at_bone_index(object_id, key, planned.class, index, EffectModifiers::of(&planned));
+                cache.spawn_skill_effect_at_bone_index(
+                    host_id,
+                    host_key,
+                    planned.class,
+                    index,
+                    EffectModifiers::of(&planned),
+                );
             } else if let Some(name) = skill_bone_name(bone) {
-                cache.spawn_skill_effect(object_id, key, planned.class, name, EffectModifiers::of(&planned));
+                cache.spawn_skill_effect(host_id, host_key, planned.class, name, EffectModifiers::of(&planned));
             }
             continue;
         }
-        let owner = match planned.owner {
-            Party::Caster => Some((object_id, key)),
-            Party::Target => target_entity.and_then(|entity| Some((entity.object_id, entity_key(entity)?))),
-            Party::Null | Party::Projectile | Party::Hit | Party::Area => None,
-        };
         cache.world_spawns.push(WorldSpawn {
             class: planned.class.to_owned(),
             location: planned.location,
@@ -3876,6 +3885,49 @@ mod tests {
             assert_eq!(spawn_classes(&spawns), ["LineageEffect.visual_shot", "LineageEffect.visual_boom"]);
             assert_eq!(spawns[0].location, target.position);
             assert!(spawns.iter().all(|spawn| spawn.projectile.is_none() && spawn.modifiers.life.is_none()));
+        }
+
+        #[test]
+        fn the_bone_effect_of_a_shot_sits_on_the_pawn_that_owns_it() {
+            use killer_assets::skill_effects::{Party, SHOT_STAGE_TWO, plan, steps};
+            let caster = demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0);
+            let target = demo_entity(8, gremlin_kind(), Vec3::new(0.0, 500.0, 0.0), 0, 24.0);
+            let find = |id: i32| match id {
+                7 => Some(&caster),
+                8 => Some(&target),
+                _ => None,
+            };
+            let key = npc_key(1);
+            let context = killer_assets::skill_effects::Context {
+                caster: Some(killer_assets::skill_effects::Actor::default()),
+                target: Some(killer_assets::skill_effects::Actor::default()),
+                ..killer_assets::skill_effects::Context::default()
+            };
+            for skill in [17, 129, 1160] {
+                let planned = plan(Phase::Shot, steps(Phase::Shot, skill, SHOT_STAGE_TWO), &context);
+                assert!(
+                    planned.iter().any(|planned| planned.bone.is_some() && planned.owner == Party::Target),
+                    "{skill}"
+                );
+                let mut cache = cache_with(&[key]);
+                run_skill_effects(
+                    &mut cache,
+                    &find,
+                    Phase::Shot,
+                    7,
+                    key,
+                    skill,
+                    1,
+                    8,
+                    1.0,
+                    &[],
+                    &|_| 0,
+                    &empty_tables(),
+                    &|_| false,
+                );
+                assert!(!cache.transients.is_empty(), "{skill}");
+                assert!(cache.transients.iter().all(|transient| transient.object_id == 8), "{skill}");
+            }
         }
 
         #[test]
