@@ -142,6 +142,8 @@ pub mod loader;
 #[path = "../../killer/src/notifies.rs"]
 pub mod notifies;
 
+#[path = "../../killer/src/ambient_sound.rs"]
+pub mod ambient_sound;
 #[path = "../../killer/src/world_sound.rs"]
 pub mod world_sound;
 #[path = "../../killer/src/skill_sound.rs"]

@@ -17,6 +17,7 @@ mod input;
 mod wheel;
 mod loader;
 mod notifies;
+mod ambient_sound;
 mod world_sound;
 mod skill_sound;
 mod lobby_c4;

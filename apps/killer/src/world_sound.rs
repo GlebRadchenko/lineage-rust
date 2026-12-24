@@ -6,6 +6,9 @@ use std::sync::Arc;
 pub const PAWN_ACTOR: u64 = 1 << 40;
 pub const VOLUME_SCALE: f32 = f32::from_bits(0x3b808081);
 pub const DEFAULT_RADIUS: f32 = 80.0;
+/// The flags `UALAudioSubsystem::PlaySound` takes for a sound that repeats and for an ambient one.
+pub const LOOP_FLAG: u32 = 0x2;
+pub const AMBIENT_FLAG: u32 = 0x20;
 
 pub fn pawn_actor(object_id: i32) -> u64 {
     PAWN_ACTOR | u64::from(object_id as u32)
@@ -144,6 +147,7 @@ pub struct WorldSound {
     pub radius: f32,
     pub pitch: f32,
     pub skip_if_playing: bool,
+    pub flags: u32,
 }
 
 pub fn pawn_positions(world: &killer_world::World) -> HashMap<u64, Vec3> {
@@ -164,21 +168,24 @@ impl SoundBank {
         self.bytes = self.loaded.values().flatten().map(|encoded| encoded.len()).sum();
     }
 
-    pub fn resolve(&mut self, client: &mut Client, plan: &SoundPlan) -> Option<WorldSound> {
-        let key = plan.name.to_ascii_lowercase();
+    pub fn load(&mut self, client: &mut Client, name: &str) -> Option<Arc<[u8]>> {
+        let key = name.to_ascii_lowercase();
         if !self.loaded.contains_key(&key) && self.bytes > SOUND_BANK_BYTES {
             self.trim();
         }
         let bytes = &mut self.bytes;
-        let encoded = self
-            .loaded
+        self.loaded
             .entry(key)
             .or_insert_with(|| {
-                let encoded = client.sound(&plan.name).map(|(_, encoded)| Arc::<[u8]>::from(encoded));
+                let encoded = client.sound(name).map(|(_, encoded)| Arc::<[u8]>::from(encoded));
                 *bytes += encoded.as_ref().map_or(0, |encoded| encoded.len());
                 encoded
             })
-            .clone()?;
+            .clone()
+    }
+
+    pub fn resolve(&mut self, client: &mut Client, plan: &SoundPlan) -> Option<WorldSound> {
+        let encoded = self.load(client, &plan.name)?;
         Some(WorldSound {
             actor: pawn_actor(plan.actor),
             key: sound_key(&plan.name),
@@ -189,7 +196,24 @@ impl SoundBank {
             radius: plan.radius,
             pitch: 1.0,
             skip_if_playing: plan.skip_if_playing,
+            flags: 0,
         })
+    }
+}
+
+/// The length of a RIFF WAVE file: the size of its `data` over the bytes per second of its `fmt `.
+pub fn wav_seconds(encoded: &[u8]) -> Option<f32> {
+    let word = |bytes: &[u8], at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let mut chunks = encoded.get(12..)?;
+    let mut bytes_per_second = 0;
+    loop {
+        let size = word(chunks, 4)?;
+        match chunks.get(..4)? {
+            b"fmt " => bytes_per_second = word(chunks, 16)?,
+            b"data" => return (size > 0 && bytes_per_second > 0).then(|| size as f32 / bytes_per_second as f32),
+            _ => {}
+        }
+        chunks = chunks.get(8 + (size as usize).next_multiple_of(2)..)?;
     }
 }
 
@@ -206,6 +230,26 @@ mod tests {
         bank.trim();
         assert_eq!(bank.bytes, 8);
         assert!(bank.loaded.contains_key("playing") && bank.loaded.contains_key("missing") && !bank.loaded.contains_key("idle"));
+    }
+
+    #[test]
+    fn the_length_of_a_wav_skips_the_chunks_before_its_data() {
+        let chunk = |id: &[u8; 4], data: &[u8]| {
+            let mut chunk = id.to_vec();
+            chunk.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            chunk.extend_from_slice(data);
+            chunk.resize(chunk.len().next_multiple_of(2), 0);
+            chunk
+        };
+        let mut format = vec![1, 0, 1, 0];
+        format.extend_from_slice(&22050u32.to_le_bytes());
+        format.extend_from_slice(&44100u32.to_le_bytes());
+        format.extend_from_slice(&[2, 0, 16, 0]);
+        let wav = |chunks: &[Vec<u8>]| [b"RIFF\0\0\0\0WAVE".to_vec(), chunks.concat()].concat();
+        let data = chunk(b"data", &[0; 22050]);
+        assert_eq!(wav_seconds(&wav(&[chunk(b"fmt ", &format), chunk(b"LIST", &[0; 5]), data.clone()])), Some(0.5));
+        assert_eq!(wav_seconds(&wav(&[data])), None);
+        assert_eq!(wav_seconds(b"OggS"), None);
     }
 
     #[test]

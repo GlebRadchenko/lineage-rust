@@ -16,12 +16,13 @@ use alto::Source as _;
 use std::cell::RefCell;
 use glam::{Mat4,Vec3};
 
-pub use state::{AudioConfigReader, AudioFrame, InitConfig, PlayingChannels};
+pub use state::{AudioConfigReader, AudioFrame, InitConfig, PlayingChannels, sound_priority};
 use state::{SourceGain, channel_gain, native_clamp, nonspatial_priority, update_delta};
 
 use std::io::Cursor;
 use std::path::Path;
 
+use crate::world_sound::LOOP_FLAG;
 use killer_assets::client::client_file;
 use killer_ui::option_audio::AudioChannel;
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
@@ -200,11 +201,11 @@ impl AudioDevice {
     pub fn play_pickup(&mut self, request: &crate::items::SoundRequest, frame: Option<AudioFrame>) -> Result<i32,AudioError> {
         let key = self.next_sound_id;
         self.next_sound_id = self.next_sound_id.wrapping_add(1);
-        self.play_spatial(request.actor,key,&request.sound.name,&request.sound.encoded,request.position,request.volume,50.0,1.0,frame)
+        self.play_spatial(request.actor,key,&request.sound.name,&request.sound.encoded,request.position,request.volume,50.0,1.0,0,frame)
     }
 
     pub fn play_world(&mut self, sound: &crate::world_sound::WorldSound, frame: Option<AudioFrame>) -> Result<i32,AudioError> {
-        self.play_spatial(sound.actor,sound.key,&sound.name,&sound.encoded,sound.position,sound.volume,sound.radius,sound.pitch,frame)
+        self.play_spatial(sound.actor,sound.key,&sound.name,&sound.encoded,sound.position,sound.volume,sound.radius,sound.pitch,sound.flags,frame)
     }
 
     pub fn is_playing(&self, actor: u64, sound: u64) -> bool {
@@ -212,37 +213,39 @@ impl AudioDevice {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn play_spatial(&mut self, actor: u64, key: u64, name: &str, encoded: &[u8], position: Vec3, volume: f32, radius: f32, pitch: f32, frame: Option<AudioFrame>) -> Result<i32,AudioError> {
+    fn play_spatial(&mut self, actor: u64, key: u64, name: &str, encoded: &[u8], position: Vec3, volume: f32, radius: f32, pitch: f32, flags: u32, frame: Option<AudioFrame>) -> Result<i32,AudioError> {
         let Some(frame) = frame else { return Ok(0); };
         let gain = native_clamp(volume*self.live_volumes().sound,0.0,1.0);
         if gain == 0.0 { return Ok(0); }
-        let priority = state::sound_priority(frame,position.to_array(),radius,gain,0);
-        let Some(index) = self.source_slot(priority) else { return Ok(0); };
+        let priority = state::sound_priority(frame,position.to_array(),radius,gain,flags);
+        let Some(index) = self.source_slot(priority,flags) else { return Ok(0); };
         self.sources[index] = None;
         let scaled = radius*frame.max_radius_multiplier;
         let distance = Vec3::from(frame.view_actor_location).distance(position);
         let initial = native_clamp((scaled-distance)*gain/scaled,0.0,1.0);
+        let looping = flags & LOOP_FLAG != 0;
         // Without OpenAL the sound still plays, flat: its loudness follows the distance through the attenuation below.
         let sink = match &mut self.spatial {
-            Some(spatial) => Playback::Spatial(RefCell::new(spatial.voice(name,encoded,position,initial,radius,pitch)?)),
+            Some(spatial) => Playback::Spatial(RefCell::new(spatial.voice(name,encoded,position,initial,radius,pitch,looping)?)),
             None => {
                 let sink = Sink::connect_new(self.stream.mixer());
                 sink.set_volume(initial);
                 sink.set_speed(pitch.clamp(0.5,2.0));
-                sink.append(Decoder::new(std::io::Cursor::new(encoded.to_vec()))?);
+                let input = Cursor::new(encoded.to_vec());
+                if looping { sink.append(Decoder::new_looped(input)?); } else { sink.append(Decoder::new(input)?); }
                 Playback::Stream(sink)
             }
         };
         self.sources[index] = Some(ActiveSource {
-            identity:SourceIdentity { flags:0,actor:Some(actor),sound:Some(key) },
+            identity:SourceIdentity { flags,actor:Some(actor),sound:Some(key) },
             sink,attenuation:Some((distance,scaled)),spatial_position:Some(position),
             gain:SourceGain::new(gain,0.0),priority,priority_radius:Some(radius),
         });
         Ok(index as i32+1)
     }
 
-    fn source_slot(&self, priority: f32) -> Option<usize> {
-        state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority)
+    fn source_slot(&self, priority: f32, flags: u32) -> Option<usize> {
+        state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,flags)
     }
 
     pub fn config(&self) -> InitConfig {
@@ -341,7 +344,7 @@ impl AudioDevice {
         {
             return Ok(0);
         }
-        let Some(index) = self.source_slot(priority) else {
+        let Some(index) = self.source_slot(priority, identity.flags) else {
             return Ok(0);
         };
         if let Some(previous) = self.sources[index].take() {
@@ -477,7 +480,7 @@ impl AudioDevice {
             let Some(source) = slot else {
                 continue;
             };
-            if source.identity.flags & 2 != 0 {
+            if source.identity.flags & LOOP_FLAG != 0 {
                 continue;
             }
             if source.sink.empty() {
@@ -513,6 +516,12 @@ impl AudioDevice {
                 let previous = self.config.volumes.sound;
                 self.config.volumes.sound = value;
                 let muted = self.muted;
+                if value <= 0.0 {
+                    // A gain of zero cannot be scaled back: a loop starts again when the volume returns.
+                    for slot in &mut self.sources {
+                        if slot.as_ref().is_some_and(|source| source.identity.flags & LOOP_FLAG != 0) { *slot = None; }
+                    }
+                }
                 for source in self.sources.iter_mut().flatten() {
                     if source.identity.is_sound() {
                         source.gain.base = rescaled_sound_gain(previous, value, source.gain.base);
