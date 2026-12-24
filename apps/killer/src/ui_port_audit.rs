@@ -20,24 +20,24 @@ fn populate_new_windows(ui: &mut GameUi, world: &killer_world::World) {
     use l2_net::game::packets::*;
     let events = [
         WorldEvent::PartyMatchList(PartyMatchList { flag: 2, rooms: (1..=15).map(|id| PartyRoom {
-            id, title: format!("Grupo {id}"), location: 3, min_level: 20, max_level: 40,
-            members: 3, max_members: 9, owner_name: format!("Lider {id}"),
+            id, title: format!("Party {id}"), location: 3, min_level: 20, max_level: 40,
+            members: 3, max_members: 9, owner_name: format!("Leader {id}"),
         }).collect() }),
         WorldEvent::CastleSiegeInfo(CastleSiegeInfo {
-            castle_id: 1, owner_flags: 1, owner_id: 8, pledge_name: "Defensores".into(), leader_name: "Lider".into(),
+            castle_id: 1, owner_flags: 1, owner_id: 8, pledge_name: "Defenders".into(), leader_name: "Leader".into(),
             ally_id: 0, ally_name: String::new(), now: 1_140_000_000, siege_time: 0,
             choices: vec![1_140_086_400, 1_140_172_800],
         }),
         WorldEvent::CastleSiegeAttackerList(SiegeClanList {
             castle_id: 1, header: [0; 3], total: 24, clans: (1..=24).map(|id| SiegeClan {
-                pledge_id: id, name: format!("Cla {id}"), leader_name: format!("Lider {id}"),
-                crest_id: 0, signed_time: 0, kind: 0, ally_id: 0, ally_name: "Alianca".into(),
-                ally_leader_name: "Lider Alianca".into(), ally_crest_id: 0,
+                pledge_id: id, name: format!("Clan {id}"), leader_name: format!("Leader {id}"),
+                crest_id: 0, signed_time: 0, kind: 0, ally_id: 0, ally_name: "Alliance".into(),
+                ally_leader_name: "Alliance Leader".into(), ally_crest_id: 0,
             }).collect(),
         }),
         WorldEvent::CastleSiegeDefenderList(SiegeClanList {
             castle_id: 1, header: [0; 3], total: 24, clans: (1..=24).map(|id| SiegeClan {
-                pledge_id: id, name: format!("Defensor {id}"), leader_name: format!("Lider {id}"),
+                pledge_id: id, name: format!("Defender {id}"), leader_name: format!("Leader {id}"),
                 crest_id: 0, signed_time: 0, kind: if id % 2 == 0 { 3 } else { 2 }, ally_id: 0,
                 ally_name: String::new(), ally_leader_name: String::new(), ally_crest_id: 0,
             }).collect(),
@@ -50,8 +50,8 @@ fn populate_new_windows(ui: &mut GameUi, world: &killer_world::World) {
         }) }),
         WorldEvent::SsqStatus(SsqStatus { page: 2, period: 1, body: SsqPage::Festivals(vec![SsqFestivalGroup {
             flag: 0, festivals: (1..=5).map(|id| SsqFestival {
-                id, level_score: 1000, dusk_score: 450, dusk_members: vec!["Jogador A".into(); 9],
-                dawn_score: 550, dawn_members: vec!["Jogador B".into(); 9],
+                id, level_score: 1000, dusk_score: 450, dusk_members: vec!["Alice".into(); 9],
+                dawn_score: 550, dawn_members: vec!["Bob".into(); 9],
             }).collect(),
         }]) }),
         WorldEvent::SsqStatus(SsqStatus { page: 3, period: 1, body: SsqPage::Seals {
@@ -175,7 +175,7 @@ fn capture_all_registered_windows_in_both_themes() {
         owner: "Leader".into(), members: 18, parties: 2, rows: vec![("Party A".into(), 9), ("Party B".into(), 9)],
     });
     populate_new_windows(&mut ui, &world);
-    ui.warning.show(Some("Aviso de teste do cliente: o valor informado esta fora da faixa permitida."), false);
+    ui.warning.show(Some("Client test warning: the entered value is out of the allowed range."), false);
     let multisell_event = killer_world::WorldEvent::MultiSellList(l2_net::game::MultiSellList {
         list_id: 37, page: 1, finished: true, page_size: 120,
         entries: (1..=120).map(|entry_id| l2_net::game::MultiSellEntry {

@@ -477,13 +477,13 @@ impl InterludeUi {
             }
             if !layout.unsupported.is_empty() {
                 log::info!(
-                    "interface.xdat: {name} usa {:?}, ainda sem pintor; fica com a janela C4",
+                    "interface.xdat: {name} uses {:?}, which has no painter yet; the C4 window stays",
                     layout.unsupported
                 );
                 continue;
             }
             log::info!(
-                "interface.xdat: {name} {}x{} com {} controles",
+                "interface.xdat: {name} {}x{} with {} controls",
                 layout.size.0,
                 layout.size.1,
                 layout.placed.len()
@@ -495,7 +495,7 @@ impl InterludeUi {
         for file in native {
             bank.texture(client.catalog(), &file);
             if bank.texture_available(&file) == Some(false) {
-                log::warn!("janela do NPC: textura {file} não existe neste cliente");
+                log::warn!("NPC window: texture {file} does not exist in this client");
                 missing.push(file);
             }
         }
@@ -526,7 +526,7 @@ impl InterludeUi {
             let grip = grip_of(window, &layout);
             generic.push(GenericWindow { name: name.to_string(), layout, rect, grip, placed });
         }
-        log::info!("interface.xdat: {} janelas genéricas prontas para os scripts", generic.len());
+        log::info!("interface.xdat: {} generic windows ready for scripts", generic.len());
         let mut extra = Vec::new();
         for name in MAIN_TARGETS {
             let Some(window) = xdat.window(name) else { continue };
@@ -540,14 +540,14 @@ impl InterludeUi {
             }
             let layout = xdat_view::layout(window);
             log::info!(
-                "interface.xdat: alvo de aba {name} {}x{} com {} controles{}",
+                "interface.xdat: tab target {name} {}x{} with {} controls{}",
                 layout.size.0,
                 layout.size.1,
                 layout.placed.len(),
                 if layout.unsupported.is_empty() {
                     String::new()
                 } else {
-                    format!(" (sem pintor para {:?})", layout.unsupported)
+                    format!(" (no painter for {:?})", layout.unsupported)
                 }
             );
             extra.push((name.to_string(), layout));
@@ -1106,7 +1106,7 @@ impl InterludeUi {
             let entry = &self.generic[index];
             let Some(window) = self.xdat.window(&entry.name) else { continue };
             if std::env::var_os("KILLER_UI_TRACE").is_some() {
-                log::info!("janela genérica {} visível em {:?}", entry.name, entry.rect);
+                log::info!("generic window {} visible at {:?}", entry.name, entry.rect);
             }
             let state = State { cursor: Some((cursor.0 - entry.rect.x, cursor.1 - entry.rect.y)), ..self.state.clone() };
             let start = list.quads.len();
@@ -1962,7 +1962,7 @@ mod tests {
             status: Some(status),
             target: None,
             shortcut: &shortcut,
-            chat_lists: &[vec![ChatEntry::new(0, "Killer", "oi")], Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+            chat_lists: &[vec![ChatEntry::new(0, "Killer", "hi")], Vec::new(), Vec::new(), Vec::new(), Vec::new()],
             system: &[],
             chat_tab: 0,
             chat_alpha: None,
@@ -2004,7 +2004,7 @@ mod tests {
         assert!(data.has_texture("Was.Inventory_Back"));
         assert_eq!(data.text(PAGE_TEXT).as_deref(), Some("1"));
         assert_eq!(data.text(CHAT_INPUT).as_deref(), Some("ol"));
-        assert_eq!(data.lines("NormalChat")[0].1, "Killer: oi");
+        assert_eq!(data.lines("NormalChat")[0].1, "Killer: hi");
         assert_eq!(shortcut_index("Shortcut12"), Some(11));
         assert_eq!(shortcut_index("Shortcut13"), None);
         assert!(data.items("Shortcut1").is_empty());

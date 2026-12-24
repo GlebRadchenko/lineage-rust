@@ -91,13 +91,14 @@ fn bind_clan(view: &HudView) -> WindowFill {
                 bind.values.push(("ClanNameText".into(), summary.name.clone()));
             }
             bind.reports.push(
-                "ClanWnd: lista completa do clã ainda não recebida (PledgeShowMemberListAll); só o nome do PledgeInfo é mostrado".into(),
+                "ClanWnd: full clan list not received yet (PledgeShowMemberListAll); only the name of PledgeInfo is shown".into(),
             );
         }
     }
     bind.hidden.push("ClanAgitText".into());
     bind.hidden.push("ClanStatusText".into());
-    bind.reports.push("ClanWnd: sede/castelo (ClanAgitText) e status (ClanStatusText) sem dado lido em l2net".into());
+    bind.reports
+        .push("ClanWnd: hall/castle (ClanAgitText) and status (ClanStatusText) without data read in l2net".into());
     for name in [
         "ClanDrawerWnd",
         "ClanAskJoinBtn",
@@ -114,7 +115,8 @@ fn bind_clan(view: &HudView) -> WindowFill {
     ] {
         bind.hidden.push(name.into());
     }
-    bind.reports.push("ClanWnd: botões de gestão (convidar/expulsar/guerra/brasão/hero) sem comando portado em l2net".into());
+    bind.reports
+        .push("ClanWnd: management buttons (invite/expel/war/crest/hero) without a ported command in l2net".into());
     bind
 }
 
@@ -130,7 +132,7 @@ fn bind_quest_tree(view: &HudView, tab: usize) -> WindowFill {
     }
     bind.hidden.push("QuestTreeDrawerWnd".into());
     bind.reports.push(
-        "QuestTreeWnd: detalhe da quest (QuestTreeDrawerWnd: descrição, itens, recompensa) não portado - o texto vem de UIDATA_QUEST nativo e a árvore XML (TreeCtrl) não tem desenho genérico".into(),
+        "QuestTreeWnd: quest detail (QuestTreeDrawerWnd: description, items, reward) not ported - the text comes from the native UIDATA_QUEST and the XML tree (TreeCtrl) has no generic drawing".into(),
     );
     bind
 }
@@ -138,13 +140,15 @@ fn bind_quest_tree(view: &HudView, tab: usize) -> WindowFill {
 fn bind_party_match(view: &HudView) -> WindowFill {
     let mut bind = WindowFill::default();
     if party_rooms(view).is_empty() {
-        bind.reports.push("PartyMatchWnd: nenhuma sala recebida do servidor (PartyMatchList) - lista vazia".into());
+        bind.reports.push("PartyMatchWnd: no room received from the server (PartyMatchList) - empty list".into());
     }
     for name in ["MakeRoomBtn", "AutoJoinBtn", "WaitListButton", "UnionRefreshBtn", "RefreshBtn", "UnionMatchListCtrl"] {
         bind.hidden.push(name.into());
     }
-    bind.reports.push("PartyMatchWnd: criar sala / entrar automático / lista de espera sem comando portado em l2net".into());
-    bind.reports.push("PartyMatchWnd: lista de união (UnionMatchListCtrl) sem pacote lido em l2net".into());
+    bind.reports.push(
+        "PartyMatchWnd: create room / enter automatically / waiting list without a ported command in l2net".into(),
+    );
+    bind.reports.push("PartyMatchWnd: union list (UnionMatchListCtrl) without a packet read in l2net".into());
     bind
 }
 
@@ -154,9 +158,9 @@ fn bind_radar_map() -> WindowFill {
         bind.hidden.push(name.into());
     }
     bind.reports.push(
-        "RadarMapWnd: os pontos do radar são nativos (RadarMapCtrlHandle.AddObject em NWindow.dll, sem fórmula em UnrealScript), igual ao MinimapWnd - só a moldura e as opções são desenhadas".into(),
+        "RadarMapWnd: the radar dots are native (RadarMapCtrlHandle.AddObject in NWindow.dll, with no formula in UnrealScript), as in MinimapWnd - only the frame and the options are drawn".into(),
     );
-    bind.reports.push("RadarMapWnd: painéis de voo (combustível/altitude) sem dado de veículo portado".into());
+    bind.reports.push("RadarMapWnd: flight panels (fuel/altitude) without ported vehicle data".into());
     bind
 }
 
@@ -301,7 +305,7 @@ mod tests {
     #[test]
     fn every_social_window_is_recognised() {
         for name in WINDOWS {
-            assert!(is_social(name), "{name} deveria ser social");
+            assert!(is_social(name), "{name} is a social window");
         }
         assert!(!is_social("InventoryWnd"));
     }

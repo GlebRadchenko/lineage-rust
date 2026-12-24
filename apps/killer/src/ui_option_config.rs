@@ -54,7 +54,7 @@ pub fn save(path: &Path, edits: &[ConfigEdit]) -> io::Result<String> {
     let original = std::fs::read(path)?;
     let (text, encoding) = if original.starts_with(&[0xff, 0xfe]) || original.starts_with(&[0xfe, 0xff]) {
         let little = original[0] == 0xff;
-        if original.len() % 2 != 0 { return Err(io::Error::new(io::ErrorKind::InvalidData, "ini UTF-16 truncado")); }
+        if original.len() % 2 != 0 { return Err(io::Error::new(io::ErrorKind::InvalidData, "truncated UTF-16 ini")); }
         let units: Vec<_> = original[2..].as_chunks::<2>().0.iter().map(|b| if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) }).collect();
         (String::from_utf16(&units).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?, if little { 1 } else { 2 })
     } else {
@@ -115,7 +115,7 @@ mod tests {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let directory = std::env::temp_dir().join(format!("killer-option-config-{}-{stamp}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
-        let text = "; opção\r\n[Game]\r\nMyName=True\r\n[Other]\r\nMyName=preservar\r\n";
+        let text = "; option\r\n[Game]\r\nMyName=True\r\n[Other]\r\nMyName=keep\r\n";
         let edits = [ConfigEdit::boolean("Game", "MyName", 0)];
         let expected = edit_ini(text, &edits);
         let encode = |text: &str, encoding| match encoding {

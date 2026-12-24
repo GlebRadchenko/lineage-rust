@@ -72,7 +72,14 @@ impl VideoDisplay {
     }
 
     pub fn request(&mut self, window: &Window, request: ResolutionRequest) -> ResolutionProgress {
-        log::info!("Settings: SetRes {}x{} fullscreen {} refresh {:?}; janela {:?}", request.width, request.height, request.fullscreen, request.refresh_rate, window.inner_size());
+        log::info!(
+            "Settings: SetRes {}x{} fullscreen {} refresh {:?}; window {:?}",
+            request.width,
+            request.height,
+            request.fullscreen,
+            request.refresh_rate,
+            window.inner_size()
+        );
         if self.pending.is_some() {
             return ResolutionProgress::Waiting;
         }
@@ -128,7 +135,7 @@ impl VideoDisplay {
     }
 
     pub fn resized(&mut self, window: &Window, actual: PhysicalSize<u32>) -> ResolutionProgress {
-        log::info!("Settings: Resized {actual:?} com pedido {:?}", self.pending.map(|r| (r.width, r.height)));
+        log::info!("Settings: Resized {actual:?} with pending {:?}", self.pending.map(|r| (r.width, r.height)));
         if actual.width == 0 || actual.height == 0 {
             return ResolutionProgress::Waiting;
         }
@@ -223,7 +230,7 @@ impl<D: DisplayBackend> VideoOptionRuntime<D> {
         let float = |key| {
             l2.get("WinDrv.WindowsClient", key)
                 .and_then(|value| value.parse::<f32>().ok())
-                .ok_or_else(|| format!("WinDrv.WindowsClient.{key} ausente ou inválido"))
+                .ok_or_else(|| format!("WinDrv.WindowsClient.{key} missing or invalid"))
         };
         let gamma = GammaSettings {
             gamma: option.get("Video", "Gamma").and_then(|v| v.parse().ok()).map_or_else(|| float("Gamma"), Ok)?,
@@ -234,7 +241,7 @@ impl<D: DisplayBackend> VideoOptionRuntime<D> {
         let boolean = |key, default| -> Result<i32, String> {
             let units = option.get("Video", key).map(|value| value.encode_utf16().collect::<Vec<_>>());
             if units.as_ref().is_some_and(|units| units.iter().take(79).any(|unit| *unit > 255)) {
-                return Err(format!("Video.{key}: comparação/classificação de locale nativo não disponível"));
+                return Err(format!("Video.{key}: native locale comparison/sorting unavailable"));
             }
             Ok(i32::from(
                 killer_ui::ini_value::config_bool(
@@ -479,10 +486,10 @@ impl VideoResourceEffects for WorldVideoResources<'_> {
 
 pub fn validate_pawn_options(previous: &VideoApplyState, next: &VideoApplyState) -> Result<(), String> {
     if previous.settings.reduce_pawn_lod != next.settings.reduce_pawn_lod {
-        return Err("ModelDetail: integração do LOD de personagens ainda não portada".into());
+        return Err("ModelDetail: the LOD of characters is not wired yet".into());
     }
     if previous.settings.skip_anim != next.settings.skip_anim {
-        return Err("SkipAnim: integração da seleção de animações ainda não portada".into());
+        return Err("SkipAnim: the selection of animations is not wired yet".into());
     }
     Ok(())
 }
@@ -774,7 +781,7 @@ mod tests {
             };
             if !same { differences.push(format!("{section}/{key}: {before:?} -> {}", text(value))); }
         }
-        eprintln!("resolução pedida: {:?}; texturas recarregadas: {}", recorder.resolution, recorder.textures);
+        eprintln!("requested resolution: {:?}; textures reloaded: {}", recorder.resolution, recorder.textures);
         assert!(differences.is_empty(), "{differences:#?}");
         assert!(recorder.resolution.is_empty() && !recorder.textures);
     }

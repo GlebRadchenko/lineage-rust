@@ -18,7 +18,7 @@ pub(crate) fn vertical(p: &Painter, rect: Rect, top: Color32, bottom: Color32) {
     gradient_quad(p, [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()], top, bottom);
 }
 
-/// Painel: vidro escuro com degradê, borda fina, brilho no topo e um acento dourado no canto.
+/// Panel: dark glass with a gradient, a thin border, a glow at the top and a golden accent in the corner.
 pub(crate) fn plate(p: &Painter, rect: Rect, scale: f32, focused: bool) {
     let radius = 8.0 * scale;
     p.rect_filled(rect.expand(2.0 * scale), radius + 2.0 * scale, Color32::from_black_alpha(46));
@@ -31,14 +31,14 @@ pub(crate) fn plate(p: &Painter, rect: Rect, scale: f32, focused: bool) {
     p.line_segment([top + Vec2::new(34.0 * scale, 0.0), rect.right_top() + Vec2::new(-radius, 0.5 * scale)], Stroke::new(scale, Color32::from_white_alpha(40)));
 }
 
-/// Campo ou casa rebaixada (caixa de texto).
+/// Recessed field or slot (text box).
 pub(crate) fn inset(p: &Painter, rect: Rect, scale: f32, active: bool) {
     let radius = 5.0 * scale;
     p.rect_filled(rect, radius, Color32::from_black_alpha(130));
     p.rect_stroke(rect, radius, Stroke::new(scale, if active { GOLD } else { Color32::from_white_alpha(24) }), StrokeKind::Inside);
 }
 
-/// Casa de atalho: fundo fundo, aro duplo e, depois do ícone, acabamento com brilho e sombra interna.
+/// Shortcut slot: a deep background, a double ring and, after the icon, a finish with a glow and an inner shadow.
 pub(crate) fn slot_back(p: &Painter, rect: Rect, scale: f32) {
     let radius = 4.0 * scale;
     p.rect_filled(rect.expand(scale), radius + scale, Color32::from_black_alpha(90));
@@ -54,7 +54,7 @@ pub(crate) fn slot_front(p: &Painter, rect: Rect, scale: f32, filled: bool) {
     p.rect_stroke(rect, radius, Stroke::new(scale, Color32::from_white_alpha(if filled { 84 } else { 40 })), StrokeKind::Inside);
 }
 
-/// Texto com contorno escuro, legível sobre barras claras e sobre o cenário.
+/// Text with a dark outline, readable on light bars and on the scenery.
 pub(crate) fn outlined(p: &Painter, pos: Pos2, align: egui::Align2, value: &str, size: f32, color: Color32, scale: f32) {
     for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, 1.0)] {
         p.text(pos + Vec2::new(dx, dy) * scale, align, value, egui::FontId::proportional(size), Color32::from_black_alpha(210));
@@ -94,7 +94,7 @@ pub(crate) fn bar_fill(p: &Painter, rect: Rect, colors: (Color32, Color32)) {
     gradient_quad(p, slanted(upper, skew * 0.45).map(|point| point + Vec2::new(skew * 0.55, 0.0)), Color32::from_white_alpha(96), Color32::from_white_alpha(8));
 }
 
-/// Barra de energia inclinada: trilho com borda, preenchimento em degradê com brilho, aura da cor e segmentos.
+/// Slanted energy bar: a track with a border, a gradient fill with a glow, an aura of its color and segments.
 pub(crate) fn gauge(p: &Painter, rect: Rect, ratio: f32, colors: (Color32, Color32)) {
     let skew = rect.height() * 0.45;
     bar_rail(p, rect);
@@ -112,7 +112,7 @@ pub(crate) fn gauge(p: &Painter, rect: Rect, ratio: f32, colors: (Color32, Color
     }
 }
 
-/// Botão: placa simples com realce quando ativo.
+/// Button: a plain plate that lights up when active.
 pub(crate) fn button(p: &Painter, rect: Rect, scale: f32, active: bool) {
     let radius = 6.0 * scale;
     p.rect_filled(rect, radius, if active { Color32::from_white_alpha(30) } else { Color32::from_rgba_unmultiplied(12, 13, 16, 214) });

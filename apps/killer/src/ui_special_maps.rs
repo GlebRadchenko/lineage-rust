@@ -136,7 +136,7 @@ mod tests {
         let camera = Camera { eye:glam::vec3(0.0,-300.0,0.0),target:glam::Vec3::ZERO,fov_x_deg:60.0,near:1.0,far:5000.0 };
         let rgba = headless.render(&camera,&Environment::default()).unwrap();
         write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-special-maps.png"),1040,740,&rgba).unwrap();
-        eprintln!("special maps: cinco mapas, {} registros etcitem, selo {id}: {:?}",tables.etcitemgrp.len(),maps.seal.texture);
+        eprintln!("special maps: five maps, {} etcitem records, seal {id}: {:?}",tables.etcitemgrp.len(),maps.seal.texture);
     }
 
     #[test]

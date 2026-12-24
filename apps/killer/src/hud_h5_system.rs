@@ -267,7 +267,7 @@ fn content_rect(layout: &Layout, name: &str) -> Option<Rect> {
 pub fn plan_board(state: &mut SystemWindows, view: &HudView) -> Option<WindowPlan> {
     let mut plan = WindowPlan { tab_selected: state.board_tab, ..WindowPlan::default() };
     if !state.take_board(view) {
-        state.note("BoardWnd: servidor ainda não enviou ShowBoard do H5 (opcode 0x7b não lido); janela vazia");
+        state.note("BoardWnd: the server has not sent the H5 ShowBoard yet (opcode 0x7b not read); empty window");
     }
     if state.board_command(BOARD_BOOKMARK_COMMAND).is_none() {
         plan.hide.push(BOARD_BOOKMARK);
@@ -277,18 +277,18 @@ pub fn plan_board(state: &mut SystemWindows, view: &HudView) -> Option<WindowPla
 
 pub fn plan_help(state: &mut SystemWindows, _view: &HudView) -> Option<WindowPlan> {
     if !state.has_help_html() {
-        state.note("HelpHtmlWnd: l2text/help.htm não carregado pelo app; janela vazia");
+        state.note("HelpHtmlWnd: l2text/help.htm not loaded by the app; empty window");
     }
     Some(WindowPlan::default())
 }
 
 pub fn plan_option(state: &mut SystemWindows, _view: &HudView) -> Option<WindowPlan> {
-    state.note("OptionWnd: valores do option.ini não chegam ao HUD e CheckBox/ComboBox/SliderCtrl não são pintados pelo xdat_window; só a estrutura da janela aparece");
+    state.note("OptionWnd: the values of option.ini do not reach the HUD and CheckBox/ComboBox/SliderCtrl are not painted by xdat_window; only the structure of the window appears");
     Some(WindowPlan { tab_selected: state.option_tab, ..WindowPlan::default() })
 }
 
 pub fn plan_gm(state: &mut SystemWindows, _view: &HudView) -> Option<WindowPlan> {
-    state.note("GMWnd: comandos de GM não têm canal portado no H5; os botões desenham mas não enviam nada");
+    state.note("GMWnd: GM commands have no ported channel in H5; the buttons draw but send nothing");
     Some(WindowPlan::default())
 }
 

@@ -26,20 +26,20 @@ pub struct AbsentAudio;
 impl AudioApplyBackend for AbsentAudio {
     fn available(&mut self) -> bool { false }
     fn volume(&mut self, channel: AudioChannel) -> f32 {
-        log::error!("áudio: volume de {channel:?} pedido sem interface");
+        log::error!("audio: volume of {channel:?} requested without an interface");
         0.0
     }
     fn set_volume(&mut self, channel: AudioChannel, _value: f32) {
-        log::error!("áudio: volume de {channel:?} alterado sem interface");
+        log::error!("audio: volume of {channel:?} changed without an interface");
     }
     fn stop(&mut self, channel: AudioChannel) {
-        log::error!("áudio: parada de {channel:?} sem interface");
+        log::error!("audio: stop of {channel:?} without an interface");
     }
     fn has_music_controller(&mut self) -> bool { false }
     fn reset_music_controller(&mut self) {}
     fn restore_lobby_music(&mut self) {}
     fn write_volume(&mut self, _file: &str, section: &str, key: &str, _value: f32) {
-        log::error!("áudio: {section}/{key} gravado sem interface");
+        log::error!("audio: {section}/{key} written without an interface");
     }
 }
 
@@ -53,7 +53,9 @@ pub struct GameApplyHost<'a> {
 impl GameApplyHost<'_> {
     fn option_file(file: &str) -> bool {
         let ok = file.eq_ignore_ascii_case("Option.ini");
-        if !ok { log::error!("Settings: gravação em arquivo inesperado {file}"); }
+        if !ok {
+            log::error!("Settings: unexpected write to file {file}");
+        }
         ok
     }
 }
@@ -93,17 +95,17 @@ impl GameApplyBackend for GameApplyHost<'_> {
     fn rearrange_system_message(&mut self) { self.effects.rearranged_system_message = true; }
     fn show_joystick_child(&mut self, shown: bool) { self.shortcut.joypad_visible = shown; }
     fn joystick_parent_mode(&mut self) -> i32 {
-        log::error!("Settings: joystick sem dispositivo, campo +1f8 da barra não modelado");
+        log::error!("Settings: joystick without a device, field +1f8 of the bar not modelled");
         0
     }
     fn set_joystick_parent_mode(&mut self, mode: i32) {
-        log::error!("Settings: joystick sem dispositivo, modo {mode} ignorado");
+        log::error!("Settings: joystick without a device, mode {mode} ignored");
     }
     fn show_joystick_alternate_child(&mut self) {
-        log::error!("Settings: joystick sem dispositivo, filho +254 não modelado");
+        log::error!("Settings: joystick without a device, child +254 not modelled");
     }
     fn refresh_joystick_parent(&mut self) {
-        log::error!("Settings: joystick sem dispositivo, slot +12c não modelado");
+        log::error!("Settings: joystick without a device, slot +12c not modelled");
     }
     fn set_key_security(&mut self, active: bool) {
         if let Some(security) = &mut self.runtime.key_security { security.active = active; }
@@ -217,12 +219,12 @@ mod tests {
     fn refresh_1006a810_rewrites_name_and_description_but_not_add_name() {
         let mut tables = DatTables::default();
         tables.itemname.insert(57, l2_dat::itemname::ItemName {
-            id: 57, name: "Adena".into(), add_name: "novo".into(), description: "moeda".into(), popup: 0
+            id: 57, name: "Adena".into(), add_name: "new".into(), description: "coin".into(), popup: 0
         });
-        let mut grid = GridEntry { item_id: 57, name: "antigo".into(), add_name: "velho".into(), description: "x".into(), ..Default::default() };
+        let mut grid = GridEntry { item_id: 57, name: "former".into(), add_name: "old".into(), description: "x".into(), ..Default::default() };
         relocalize_entry(&mut grid, &tables);
-        assert_eq!((grid.name.as_str(), grid.add_name.as_str(), grid.description.as_str()), ("Adena", "velho", "moeda"));
-        let mut missing = GridEntry { item_id: 9, name: "antigo".into(), ..Default::default() };
+        assert_eq!((grid.name.as_str(), grid.add_name.as_str(), grid.description.as_str()), ("Adena", "old", "coin"));
+        let mut missing = GridEntry { item_id: 9, name: "former".into(), ..Default::default() };
         relocalize_entry(&mut missing, &tables);
         assert!(missing.name.is_empty() && missing.description.is_empty());
     }

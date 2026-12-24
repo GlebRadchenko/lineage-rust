@@ -275,7 +275,7 @@ mod tests {
         let mut world = crate::characters::demo_world(glam::Vec3::ZERO, 0, 0);
         let mut partner = world.me.clone().unwrap();
         partner.object_id = 7;
-        partner.name = "Parceiro".into();
+        partner.name = "Partner".into();
         world.entities.insert(7, partner);
         world
     }
@@ -305,7 +305,7 @@ mod tests {
         ui.trade_event(&WorldEvent::TradeStart(TradeStart { partner_id: 7, items: vec![item()] }), &world, Some(&tables));
         assert!(ui.desktop.window(WindowId::TRADE).unwrap().visible);
         assert_eq!(ui.desktop.windows.last().unwrap().id, WindowId::TRADE);
-        assert_eq!(ui.keys.trade.view.partner_name, "Parceiro");
+        assert_eq!(ui.keys.trade.view.partner_name, "Partner");
         assert!(!ui.desktop.window(WindowId::INVENTORY).unwrap().visible);
         ui.keys.double_click(WindowId::TRADE, 12, 40, &world);
         ui.tick_dialog(&mut world, Some(&tables), killer_platform::time::Instant::now());
@@ -450,6 +450,6 @@ mod tests {
         let camera = Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
         let rgba = headless.render(&camera, &Environment::default()).unwrap();
         write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-trade.png"), 400, 430, &rgba).unwrap();
-        eprintln!("{} itens nas três grades e captura GPU de troca", ids.len());
+        eprintln!("{} items in the three grids and a GPU capture of the trade", ids.len());
     }
 }

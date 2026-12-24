@@ -379,6 +379,11 @@ mod tests {
             assert!(draw.quads.iter().any(|q| q.texture == multisell::BACK && q.w == 512.0 && q.h == 381.0));
         }
         assert_eq!(items.len() + outside_packet.len(), ids.len());
-        eprintln!("{} itens pintados; {} IDs conferidos pelo pacote e botões; {} IDs fora do i16 do C4 conferidos somente na view", ids.len(), items.len(), outside_packet.len());
+        eprintln!(
+            "{} items painted; {} IDs checked through the packet and buttons; {} IDs outside the i16 of C4 checked only in the view",
+            ids.len(),
+            items.len(),
+            outside_packet.len()
+        );
     }
 }
