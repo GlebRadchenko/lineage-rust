@@ -93,6 +93,21 @@ pub struct Magic {
     pub elapsed: f32,
     pub stage: Option<usize>,
     pub associated: Vec<i32>,
+    /// The shot of this cast has been raised.
+    pub shot: bool,
+}
+
+impl Magic {
+    fn shoot(&mut self, events: &mut Vec<AnimEvent>) {
+        self.shot = true;
+        events.push(AnimEvent::MagicShot {
+            skill_id: self.skill_id,
+            level: self.level,
+            target: self.target,
+            shot_time: self.timeline.shot_time,
+            associated: std::mem::take(&mut self.associated),
+        });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -461,6 +476,9 @@ impl AnimPlayer {
             Action::Magic(mut magic) => {
                 if self.magic_process(&mut magic, dt, view, set, seqs) {
                     self.action = Action::Magic(magic);
+                } else if !magic.shot {
+                    // The timeline puts the shot of an animation without `AttackShot` at the end of its last stage.
+                    magic.shoot(events);
                 }
             }
         }
@@ -654,10 +672,7 @@ impl AnimPlayer {
                     attack.status = 4;
                 }
             }
-            Action::Magic(magic) => {
-                let associated = std::mem::take(&mut magic.associated);
-                events.push(AnimEvent::MagicShot { skill_id: magic.skill_id, level: magic.level, target: magic.target, shot_time: magic.timeline.shot_time, associated });
-            }
+            Action::Magic(magic) => magic.shoot(events),
             _ => {}
         }
     }
@@ -852,7 +867,7 @@ impl AnimPlayer {
                 };
                 events.push(AnimEvent::CastStart { skill_id, level, target, shot_time: timeline.shot_time });
                 self.action =
-                    Action::Magic(Magic { skill_id, level, target, stages: anim.stages, timeline, elapsed: 0.0, stage: None, associated: Vec::new() });
+                    Action::Magic(Magic { skill_id, level, target, stages: anim.stages, timeline, elapsed: 0.0, stage: None, associated: Vec::new(), shot: false });
             }
             Trigger::MagicSkillLaunched { skill_id, targets } => {
                 if view.dead {
@@ -930,6 +945,7 @@ mod tests {
                 1 => Some(SkillData { animation: "A".into(), cast_style: 1, visual_effect: false, visual_effect_lead: None }),
                 2 => Some(SkillData { animation: "L".into(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
                 3 => Some(SkillData { animation: "l".into(), cast_style: 3, visual_effect: false, visual_effect_lead: None }),
+                4 => Some(SkillData { animation: "M".into(), cast_style: 1, visual_effect: true, visual_effect_lead: None }),
                 2039 | 5116 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
                 2166 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect: true, visual_effect_lead: None }),
                 _ => None,
@@ -1370,6 +1386,27 @@ mod tests {
         assert!(matches!(events[..], [AnimEvent::MagicShot { skill_id: 1, target: 5, .. }]));
         assert_eq!(player.action, Action::None);
         assert_eq!(player.current(), Some("wait_Hand_MFighter"));
+    }
+
+    #[test]
+    fn a_cast_without_a_shot_notify_shoots_once_when_its_animation_ends() {
+        let set = fighter();
+        let mut view = PawnView::standing(0);
+        view.skill_speed_rate = 1.0;
+        let mut player = spawned(&view, &set);
+        player.push(Trigger::MagicSkillUse { skill_id: 4, level: 1, hit_time: 1500, target: 5 });
+        player.push(Trigger::MagicSkillLaunched { skill_id: 4, targets: vec![5, 6] });
+        let mut shots = Vec::new();
+        for tick in 0..60 {
+            let events = player.tick(0.05, &view, &set, &Mock, false, 0.0);
+            shots.extend(events.into_iter().filter_map(|event| match event {
+                AnimEvent::MagicShot { shot_time, associated, .. } => Some((tick as f32 * 0.05, shot_time, associated)),
+                _ => None,
+            }));
+        }
+        let [(at, shot_time, associated)] = &shots[..] else { panic!("{shots:?}") };
+        assert!((at - shot_time).abs() <= 0.2, "{at} {shot_time}");
+        assert_eq!(*associated, [5, 6]);
     }
 
     #[test]
