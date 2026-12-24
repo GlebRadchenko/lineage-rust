@@ -843,7 +843,9 @@ fn run_skill_effects<'a>(
     tables: &DatTables,
     flies: &impl Fn(&str) -> bool,
 ) {
-    use killer_assets::skill_effects::{Context, NPC, Party, Phase, SELF_TARGET, SHOT_STAGE_TWO, plan, steps};
+    use killer_assets::skill_effects::{
+        Actor, Context, NPC, Party, Phase, SELF_TARGET, SHOT_STAGE_TWO, TARGET_LIST, plan_spawn, plan_with_area, steps,
+    };
     let Some(caster) = find(object_id) else { return };
     let own_target = target_id == object_id;
     let mut env = 0;
@@ -884,6 +886,10 @@ fn run_skill_effects<'a>(
     if phase == Phase::Shot {
         queue_shot_smoke(cache, caster, target_pawn, skill_id);
     }
+    let listed_pawns = skill_pawns(cache, find, area);
+    if !listed_pawns.is_empty() {
+        env |= TARGET_LIST;
+    }
     let steps = steps(phase, skill_id, env);
     if steps.is_empty() {
         return;
@@ -897,11 +903,21 @@ fn run_skill_effects<'a>(
         Phase::PreShot | Phase::Explosion => None,
     };
     if let Some(light) = phase_light
-        && let Some(planned) = killer_assets::skill_effects::plan_spawn(phase, steps, light.spawn, &context)
+        && let Some(planned) = plan_spawn(phase, steps, light.spawn, &context)
     {
-        add_skill_phase_light(cache, &light, &planned, caster, target_entity, shot_time);
+        if planned.owner == Party::Area {
+            for (entity, actor) in &listed_pawns {
+                let context = Context { area: Some(*actor), ..context };
+                if let Some(planned) = plan_spawn(phase, steps, light.spawn, &context) {
+                    add_skill_phase_light(cache, &light, &planned, caster, Some(entity), shot_time);
+                }
+            }
+        } else {
+            add_skill_phase_light(cache, &light, &planned, caster, target_entity, shot_time);
+        }
     }
-    let planned_list = plan(phase, steps, &context);
+    let areas: Vec<Actor> = listed_pawns.iter().map(|(_, actor)| *actor).collect();
+    let planned_list = plan_with_area(phase, steps, &context, &areas);
     let listed = planned_list.iter().rposition(|planned| planned.projectile);
     for (index, planned) in planned_list.into_iter().enumerate() {
         if let Some((points, time, hand)) = planned.trailer
@@ -913,7 +929,8 @@ fn run_skill_effects<'a>(
         let owner = match planned.owner {
             Party::Caster => Some((object_id, key)),
             Party::Target => target_entity.and_then(host_of),
-            Party::Null | Party::Projectile | Party::Hit | Party::Area => None,
+            Party::Area => planned.area.and_then(|index| host_of(listed_pawns.get(index)?.0)),
+            Party::Null | Party::Projectile | Party::Hit => None,
         };
         if let Some(bone) = planned.bone {
             // an effect without an owner is one the caster holds in the hand before the shot
@@ -1220,6 +1237,20 @@ fn skill_actor(cache: &CharacterCache, entity: &Entity) -> Option<killer_assets:
     })
 }
 
+/// The pawns of a target list that have a model.
+fn skill_pawns<'a>(
+    cache: &CharacterCache,
+    find: &impl Fn(i32) -> Option<&'a Entity>,
+    ids: &[i32],
+) -> Vec<(&'a Entity, killer_assets::skill_effects::Actor)> {
+    ids.iter()
+        .filter_map(|id| {
+            let entity = find(*id)?;
+            Some((entity, skill_actor(cache, entity)?))
+        })
+        .collect()
+}
+
 pub fn explosion_shake(shake: &killer_assets::skill_effects::explosion::Shake) -> killer_world::camera_shake::AddShake {
     let values = &shake.values;
     killer_world::camera_shake::AddShake {
@@ -1252,7 +1283,7 @@ pub fn route_explosion(
             (true, Some(class)) => class,
             (true, None) => continue,
         };
-        let owner = owner(planned.owner, spawned.area);
+        let owner = owner(planned.owner, planned.area);
         if let Some(bone) = planned.bone.filter(|_| !spawned.damage_effect) {
             if let (Some(name), Some((object_id, key))) = (skill_bone_name(bone), owner) {
                 route.bone_spawns.push((object_id, key, planned.class, name, EffectModifiers::of(planned)));
@@ -1350,10 +1381,7 @@ fn run_explosion<'a>(cache: &mut CharacterCache, find: &impl Fn(i32) -> Option<&
         Some(caster) if arrival.shot.area.is_empty() => caster.anim.launched_targets(arrival.shot.skill_id),
         _ => &arrival.shot.area,
     };
-    let area: Vec<(&Entity, Actor)> = area_ids.iter().filter_map(|id| {
-        let entity = find(*id)?;
-        Some((entity, skill_actor(cache, entity)?))
-    }).collect();
+    let area = skill_pawns(cache, find, area_ids);
     if let Some(visual) = visual_effect_of(tables, arrival.shot.skill_id, arrival.shot.level) {
         run_visual_explosion(cache, visual, arrival, caster_entity, hit_entity, hit, &area, zone_of, tables);
         return;
@@ -3928,6 +3956,52 @@ mod tests {
                 assert!(!cache.transients.is_empty(), "{skill}");
                 assert!(cache.transients.iter().all(|transient| transient.object_id == 8), "{skill}");
             }
+        }
+
+        #[test]
+        fn the_shot_of_a_skill_without_a_visual_reaches_every_listed_target() {
+            let caster = demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0);
+            let targets =
+                [8, 9, 10].map(|id| demo_entity(id, gremlin_kind(), Vec3::new(0.0, 100.0 * id as f32, 0.0), 0, 24.0));
+            let find = |id: i32| [&caster].into_iter().chain(&targets).find(|entity| entity.object_id == id);
+            let key = npc_key(1);
+            let mut cache = cache_with(&[key]);
+            let shoot = |cache: &mut CharacterCache, skill: i32, listed: &[i32]| {
+                run_skill_effects(
+                    cache,
+                    &find,
+                    Phase::Shot,
+                    7,
+                    key,
+                    skill,
+                    1,
+                    8,
+                    1.0,
+                    listed,
+                    &|_| 0,
+                    &empty_tables(),
+                    &|_| false,
+                );
+            };
+            let owners = |spawns: &[WorldSpawn], class: &str| -> Vec<i32> {
+                spawns
+                    .iter()
+                    .filter(|spawn| spawn.class == class)
+                    .filter_map(|spawn| Some(spawn.owner.as_ref()?.object_id))
+                    .collect()
+            };
+            shoot(&mut cache, 1002, &[8, 9, 10]);
+            assert_eq!(owners(&cache.take_world_spawns(), "LineageEffect.m_u024_c"), [8, 9, 10]);
+            shoot(&mut cache, 1002, &[9]);
+            assert_eq!(owners(&cache.take_world_spawns(), "LineageEffect.m_u024_c"), [9]);
+            shoot(&mut cache, 9, &[8, 9, 10]);
+            assert_eq!(
+                cache.transients.iter().map(|transient| transient.object_id).collect::<Vec<_>>(),
+                [8, 9, 10],
+                "on a bone of each"
+            );
+            shoot(&mut cache, 279, &[8, 9, 10]);
+            assert!([8, 9, 10].iter().all(|id| !cache.pawn_lights_mut(*id).is_empty()), "the light of the shot");
         }
 
         #[test]
