@@ -789,7 +789,7 @@ pub fn world(snapshot: &Snapshot, chat: &ChatBoxes, names: &dyn Names, extras: &
             hp: GaugeDto { current: snapshot.hp.current, max: snapshot.hp.max },
             mp: GaugeDto { current: snapshot.mp.current, max: snapshot.mp.max },
             cp: GaugeDto { current: snapshot.cp.current, max: snapshot.cp.max },
-            xp_percent: killer_ui::exp::exp_percent(snapshot.level, i64::from(snapshot.exp)).clamp(0.0, 100.0) as f32,
+            xp_percent: killer_ui::exp::exp_percent(snapshot.level, snapshot.exp).clamp(0.0, 100.0) as f32,
             karma: snapshot.karma,
             pvp: snapshot.pvp_kills,
             pk: snapshot.pk_kills,

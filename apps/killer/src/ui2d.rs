@@ -4849,7 +4849,7 @@ pub fn status_view(me: &Entity) -> StatusView {
         hp: me.hp.unwrap_or((0, 0)),
         mp: me.mp.unwrap_or((0, 0)),
         cp: me.cp.unwrap_or((0, 0)),
-        exp: i64::from(me.exp),
+        exp: me.exp,
     }
 }
 

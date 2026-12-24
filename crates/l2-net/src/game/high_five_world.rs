@@ -785,7 +785,7 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
         sex,
         class_id,
         level,
-        exp: clamp_count(exp),
+        exp,
         max_hp,
         hp,
         max_mp,
@@ -2760,7 +2760,7 @@ mod tests {
         let (head, extras) = read_user_info(&user_info_body()).unwrap();
         assert_eq!((head.x, head.y, head.z, head.heading, head.object_id), (-71000, 258000, -3000, 0, 268_480_001));
         assert_eq!((head.name.as_str(), head.race, head.sex, head.class_id, head.level), ("Luz", 2, 1, 18, 40));
-        assert_eq!(head.exp, i32::MAX);
+        assert_eq!(head.exp, 5_000_000_000);
         assert_eq!(extras.exp, 5_000_000_000);
         assert_eq!(extras.exp_percent, 33.5);
         assert_eq!((head.stats.str_, head.stats.dex, head.stats.con), (40, 41, 42));

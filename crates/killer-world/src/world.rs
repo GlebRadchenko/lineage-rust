@@ -160,7 +160,7 @@ pub struct Entity {
     pub mp: Option<(i32, i32)>,
     pub cp: Option<(i32, i32)>,
     pub level: i32,
-    pub exp: i32,
+    pub exp: i64,
     pub collision_radius: f32,
     pub collision_height: f32,
     pub base_collision: [f32; 2],
@@ -1424,7 +1424,7 @@ impl World {
                     for (id, value) in &s.attributes {
                         match *id {
                             ATTRIBUTE_LEVEL => e.level = *value,
-                            ATTRIBUTE_EXP => e.exp = *value,
+                            ATTRIBUTE_EXP => e.exp = i64::from(*value),
                             ATTRIBUTE_CURRENT_HP => e.set_hp(Some(*value), None),
                             ATTRIBUTE_MAX_HP => e.set_hp(None, Some(*value)),
                             ATTRIBUTE_CURRENT_MP => e.set_mp(Some(*value), None),

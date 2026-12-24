@@ -5743,7 +5743,7 @@ pub fn detail_status_view(world: &World) -> DetailStatusView {
         hp: me.and_then(|m| m.hp).unwrap_or((0, 0)),
         mp: me.and_then(|m| m.mp).unwrap_or((0, 0)),
         cp: me.and_then(|m| m.cp).unwrap_or((0, 0)),
-        exp: me.map_or(0, |m| i64::from(m.exp)),
+        exp: me.map_or(0, |m| m.exp),
         sp: stats.sp,
         load: stats.load,
         max_load: stats.max_load,

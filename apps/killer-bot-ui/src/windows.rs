@@ -240,7 +240,7 @@ fn pet(world: &World, names: &dyn Names) -> Option<PetDto> {
         hp: [info.hp, info.max_hp],
         mp: [info.mp, info.max_mp],
         fed: [info.fed, info.max_fed],
-        exp: [i64::from(info.exp - info.exp_this_level), i64::from(info.exp_next_level - info.exp_this_level)],
+        exp: [info.exp - info.exp_this_level, info.exp_next_level - info.exp_this_level],
         load: [info.load, info.max_load],
         stats: [("P.Atk", info.p_atk), ("M.Atk", info.m_atk), ("P.Def", info.p_def), ("M.Def", info.m_def), ("Accuracy", info.accuracy), ("Evasion", info.evasion), ("Critical", info.critical), ("SP", info.sp)].iter().map(|(label, value)| ((*label).to_owned(), *value)).collect(),
         items: world.pet_inventory.items.iter().map(|item| PetItemDto { id: item.object_id, item_id: item.item_id, name: names.item(item.item_id), add_name: names.item_add_name(item.item_id), count: item.count, equipped: item.equipped }).collect(),

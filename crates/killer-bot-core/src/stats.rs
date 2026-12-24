@@ -40,7 +40,7 @@ pub struct SessionStats {
 
 impl SessionStats {
     pub fn observe(&mut self, now: Duration, world: &World) {
-        let exp = world.me.as_ref().map(|me| i64::from(me.exp));
+        let exp = world.me.as_ref().map(|me| me.exp);
         let sp = Some(i64::from(world.stats.sp));
         let current: HashMap<i32, (i32, i32)> = world.inventory.items.iter().map(|item| (item.object_id, (item.item_id, item.count))).collect();
         if !self.primed {

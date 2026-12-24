@@ -58,10 +58,6 @@ pub fn read_restart_response(body: &[u8]) -> Result<c4::RestartResponse> {
     Ok(c4::RestartResponse { result, message })
 }
 
-fn clamp_exp(exp: i64) -> i32 {
-    exp.clamp(0, i64::from(i32::MAX)) as i32
-}
-
 pub fn read_char_select_info(body: &[u8]) -> Result<Vec<CharSelectEntry>> {
     let mut r = Reader::new(body);
     r.read_c()?;
@@ -204,9 +200,7 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     s.keep(1 + 5 * 4)?;
     s.keep_string()?;
     s.keep(4 * 4)?;
-    let exp = i64::from(s.peek_d_at(s.at)? as u32) | (i64::from(s.peek_d_at(s.at + 4)?) << 32);
-    s.skip(8)?;
-    s.out.extend_from_slice(&clamp_exp(exp).to_le_bytes());
+    let exp = s.take_exp()?;
     s.keep(14 * 4)?;
     for _ in 0..2 {
         s.keep(16 * 4)?;
@@ -222,7 +216,7 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     s.keep(4)?;
     s.out.extend_from_slice(&[0u8; 28]);
     s.keep_rest();
-    c4::read_user_info_head(&s.out)
+    Ok(UserInfoHead { exp, ..c4::read_user_info_head(&s.out)? })
 }
 
 pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
@@ -245,14 +239,13 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
 }
 
 impl Splice<'_> {
-    fn narrow_q(&mut self, count: usize) -> Result<()> {
-        for _ in 0..count {
-            let low = i64::from(self.peek_d_at(self.at)? as u32);
-            let high = i64::from(self.peek_d_at(self.at + 4)?);
-            self.skip(8)?;
-            self.out.extend_from_slice(&clamp_exp(low | (high << 32)).to_le_bytes());
-        }
-        Ok(())
+    /// Reads a 64-bit experience field and leaves an empty 32-bit one in its place for the C4 reader.
+    fn take_exp(&mut self) -> Result<i64> {
+        let low = i64::from(self.peek_d_at(self.at)? as u32);
+        let high = i64::from(self.peek_d_at(self.at + 4)?);
+        self.skip(8)?;
+        self.out.extend_from_slice(&[0; 4]);
+        Ok(low | (high << 32))
     }
 }
 
@@ -263,9 +256,9 @@ pub fn read_pet_info(body: &[u8]) -> Result<PetInfo> {
     s.keep_string()?;
     s.keep_string()?;
     s.keep(11 * 4)?;
-    s.narrow_q(3)?;
+    let (exp, exp_this_level, exp_next_level) = (s.take_exp()?, s.take_exp()?, s.take_exp()?);
     s.keep_rest();
-    c4::read_pet_info(&s.out)
+    Ok(PetInfo { exp, exp_this_level, exp_next_level, ..c4::read_pet_info(&s.out)? })
 }
 
 pub fn read_pet_status_update(body: &[u8]) -> Result<PetStatusUpdate> {
@@ -273,9 +266,9 @@ pub fn read_pet_status_update(body: &[u8]) -> Result<PetStatusUpdate> {
     s.keep(1 + 5 * 4)?;
     s.keep_string()?;
     s.keep(7 * 4)?;
-    s.narrow_q(3)?;
+    let (exp, exp_this_level, exp_next_level) = (s.take_exp()?, s.take_exp()?, s.take_exp()?);
     s.keep_rest();
-    c4::read_pet_status_update(&s.out)
+    Ok(PetStatusUpdate { exp, exp_this_level, exp_next_level, ..c4::read_pet_status_update(&s.out)? })
 }
 
 const ARGUMENT_LONG_NUMBER: i32 = 6;
@@ -747,6 +740,40 @@ mod tests {
         let body = w.into_bytes();
         assert_eq!(read_char_selected_time(&body).unwrap(), 1110);
         assert!(read_char_selected_time(&body[..body.len() - 8]).is_err());
+    }
+
+    #[test]
+    fn experience_above_the_32_bit_range_is_kept() {
+        let exp = [4_300_000_000i64, 4_200_000_000, 6_300_000_000];
+        let mut w = Writer::new();
+        w.write_c(c4::OP_PET_INFO);
+        (0..19).for_each(|_| w.write_d(0));
+        (0..4).for_each(|_| w.write_f(1.0));
+        (0..3).for_each(|_| w.write_d(0));
+        (0..5).for_each(|_| w.write_c(0));
+        w.write_s("Wolf");
+        w.write_s("Alice");
+        (0..11).for_each(|_| w.write_d(0));
+        exp.iter().for_each(|value| w.write_q(*value));
+        (0..13).for_each(|_| w.write_d(0));
+        w.write_h(1);
+        w.write_c(0);
+        w.write_h(0);
+        w.write_c(2);
+        w.write_d(3);
+        w.write_d(4);
+        let pet = read_pet_info(&w.into_bytes()).unwrap();
+        assert_eq!([pet.exp, pet.exp_this_level, pet.exp_next_level], exp);
+        assert_eq!((pet.mountable, pet.team, pet.soulshots_per_hit, pet.spiritshots_per_hit), (1, 2, 3, 4));
+
+        let mut w = Writer::new();
+        w.write_c(c4::OP_PET_STATUS_UPDATE);
+        (0..5).for_each(|_| w.write_d(0));
+        w.write_s("Alice");
+        (0..7).for_each(|_| w.write_d(0));
+        exp.iter().for_each(|value| w.write_q(*value));
+        let pet = read_pet_status_update(&w.into_bytes()).unwrap();
+        assert_eq!([pet.exp, pet.exp_this_level, pet.exp_next_level], exp);
     }
 
     #[test]
