@@ -2280,6 +2280,7 @@ impl KeyWindows {
                 set_visible(desktop, WindowId::ITEM_ENCHANT, true);
             }
             WorldEvent::EnchantResult(_) => self.hide_enchant(desktop),
+            WorldEvent::SkillCoolTime(cool) => self.skill_cool_time(cool),
             _ => {}
         }
         match event {
@@ -2857,6 +2858,13 @@ impl KeyWindows {
             })
             .unwrap_or_default();
         self.inventory.update_rows();
+    }
+
+    /// The packet has every reuse that still runs, so one that it leaves out is over. `sync_cooldowns` reads the list
+    /// again, also when it is the same as the last one.
+    fn skill_cool_time(&mut self, cool: &l2_net::game::SkillCoolTime) {
+        self.cooldowns.retain(|id, cooldown| cooldown.flash.is_some() || cool.entries.iter().any(|reuse| reuse.skill_id == *id));
+        self.cooldown_seen.clear();
     }
 
     fn sync_cooldowns(&mut self, world: &World, now: Instant) {
@@ -7430,6 +7438,28 @@ mod tests {
         ];
         keys.sync(&world, None, &mut bar, Instant::now());
         assert!(keys.cooldowns.contains_key(&3) && !keys.cooldowns.contains_key(&1) && !keys.cooldowns.contains_key(&2));
+    }
+
+    #[test]
+    fn a_reuse_that_the_skill_cool_time_packet_leaves_out_is_over() {
+        let (mut keys, mut desktop, mut bar, mut world) = setup();
+        let now = Instant::now();
+        let reuse = |skill_id| l2_net::game::SkillReuse { skill_id, level: 1, reuse: 30, remaining: 20 };
+        let mut receive = |keys: &mut KeyWindows, entries: Vec<l2_net::game::SkillReuse>| {
+            let event = WorldEvent::SkillCoolTime(l2_net::game::SkillCoolTime { entries });
+            world.apply_world(&event);
+            keys.world_event(&event, &mut desktop, &world);
+            keys.sync(&world, None, &mut bar, now);
+            let mut running: Vec<i32> = keys.cooldowns.keys().copied().collect();
+            running.sort_unstable();
+            running
+        };
+        assert_eq!(receive(&mut keys, vec![reuse(3), reuse(4)]), [3, 4]);
+        assert_eq!(receive(&mut keys, vec![reuse(3)]), [3]);
+        assert!(receive(&mut keys, Vec::new()).is_empty());
+        // the same list again ends the reuse of a cast that began in between
+        keys.cooldowns.insert(5, Cooldown { level: 1, started: now, reuse: 9.0, remaining: 9.0, flash: None, stopped: false });
+        assert!(receive(&mut keys, Vec::new()).is_empty());
     }
 
     #[test]
