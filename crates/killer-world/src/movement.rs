@@ -210,6 +210,7 @@ mod tests {
             weapon_augmentation: 0,
             name: String::new(),
             title: String::new(),
+            title_color: WHITE_NAME_COLOR,
             position: Vec3::new(x, y, 0.0),
             heading: 0,
             dest: None,

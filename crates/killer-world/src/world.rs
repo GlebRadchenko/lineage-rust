@@ -131,6 +131,8 @@ pub struct Entity {
     pub weapon_augmentation: i32,
     pub name: String,
     pub title: String,
+    /// Blue, green, red from the high byte down, like the name colour.
+    pub title_color: i32,
     pub position: Vec3,
     pub heading: i32,
     pub dest: Option<Vec3>,
@@ -322,6 +324,7 @@ impl Entity {
             weapon_augmentation: head.weapon_augmentation,
             name: head.name.clone(),
             title: head.title.clone(),
+            title_color: head.title_color,
             position: Vec3::new(head.x as f32, head.y as f32, head.z as f32),
             heading: head.heading,
             dest: None,
@@ -402,6 +405,7 @@ impl Entity {
             weapon_augmentation: c.weapon_augmentation,
             name: c.name.clone(),
             title: c.title.clone(),
+            title_color: c.title_color,
             position: Vec3::new(c.x as f32, c.y as f32, c.z as f32),
             heading: c.heading,
             dest: None,
@@ -478,6 +482,7 @@ impl Entity {
             weapon_augmentation: 0,
             name: n.name.clone(),
             title: n.title.clone(),
+            title_color: WHITE_NAME_COLOR,
             position: Vec3::new(n.x as f32, n.y as f32, n.z as f32),
             heading: n.heading,
             dest: None,
@@ -608,6 +613,7 @@ impl Entity {
             weapon_augmentation: 0,
             name: String::new(),
             title: String::new(),
+            title_color: WHITE_NAME_COLOR,
             position,
             heading: 0,
             dest: None,
@@ -686,6 +692,7 @@ impl Entity {
         self.exp = fresh.exp;
         self.name = fresh.name;
         self.title = fresh.title;
+        self.title_color = fresh.title_color;
         self.kind = fresh.kind;
         self.weapon_augmentation = fresh.weapon_augmentation;
         self.collision_radius = fresh.collision_radius;
@@ -2879,6 +2886,7 @@ mod tests {
             face: 3,
             builder_level: 0,
             title: "Titulo".into(),
+            title_color: 0xffffff,
             max_cp: 500,
             cp: 450,
             stats: UserStats::default(),
@@ -3101,6 +3109,7 @@ mod tests {
             hair_color: 1,
             face: 3,
             title: "Titulo".into(),
+            title_color: 0xffffff,
             clan_id: 0,
             clan_crest_id: 0,
             ally_id: 0,
@@ -4696,6 +4705,7 @@ mod frente_g_tests {
             face: 3,
             builder_level: 0,
             title: "Titulo".into(),
+            title_color: 0xffffff,
             max_cp: 500,
             cp: 450,
             stats: UserStats {

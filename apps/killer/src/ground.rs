@@ -486,6 +486,7 @@ mod tests {
             weapon_augmentation: 0,
             name: String::new(),
             title: String::new(),
+            title_color: WHITE_NAME_COLOR,
             position,
             heading: 0,
             dest: None,
