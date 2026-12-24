@@ -1,3 +1,7 @@
+use crate::world_sound::AMBIENT_FLAG;
+use glam::Vec3;
+use std::collections::HashMap;
+
 use killer_ui::option_audio::AudioChannel;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,6 +46,19 @@ impl SourceIdentity {
             AudioChannel::WavVoice => self.flags & 0x100 != 0 && self.flags & 4 == 0,
             AudioChannel::OggVoice => self.flags & 0x100 != 0 && self.flags & 4 != 0,
         }
+    }
+
+    /// Where a placed sound is now. Without its actor an ambient sound ends, and any other sound plays to its end at
+    /// the `last` position (`UALAudioSubsystem::NoteDestroy`, alaudio.dll, 0x1000b600).
+    pub fn follow(&mut self, positions: &HashMap<u64, Vec3>, last: Vec3) -> Option<Vec3> {
+        let position = self.actor.and_then(|actor| positions.get(&actor)).copied();
+        if position.is_none() {
+            if self.flags & AMBIENT_FLAG != 0 {
+                return None;
+            }
+            self.actor = None;
+        }
+        Some(position.unwrap_or(last))
     }
 
     pub fn matches_sound(self, actor: Option<u64>, sound: Option<u64>) -> bool {

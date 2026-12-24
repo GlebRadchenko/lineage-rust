@@ -184,8 +184,8 @@ impl AudioDevice {
         if let Some(spatial) = &self.spatial { spatial.listener(listener,camera_to_world)?; }
         for slot in &mut self.sources {
             let Some(source) = slot else { continue; };
-            if source.spatial_position.is_none() { continue; }
-            let Some(position) = source.identity.actor.and_then(|id| positions.get(&id)).copied() else { *slot = None; continue; };
+            let Some(last) = source.spatial_position else { continue; };
+            let Some(position) = source.identity.follow(positions,last) else { *slot = None; continue; };
             source.spatial_position = Some(position);
             let radius = source.priority_radius.unwrap_or(0.0)*frame.max_radius_multiplier;
             source.attenuation = Some((listener.distance(position),radius));
@@ -612,6 +612,7 @@ pub use music_state::{MusicController, LobbyMusicRequest, restore_lobby_music};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[test]
     fn source_masks_and_sound_filters_match_alaudio() {
@@ -628,6 +629,19 @@ mod tests {
             assert!(!source.matches_sound(Some(7), Some(10)));
             assert_eq!(source.matches_sound(None, None), source.is_sound());
         }
+    }
+
+    #[test]
+    fn a_sound_outlives_its_actor_and_an_ambient_sound_does_not() {
+        let source = |flags| SourceIdentity { flags, actor: Some(7), sound: Some(9) };
+        let (start, moved) = (Vec3::ZERO, Vec3::X);
+        let (here, gone) = (HashMap::from([(7, moved)]), HashMap::new());
+        let mut shot = source(0);
+        assert_eq!(shot.follow(&here, start), Some(moved));
+        assert_eq!(shot.follow(&gone, moved), Some(moved));
+        assert_eq!(shot.follow(&here, start), Some(start), "a new actor with the same id is another one");
+        assert_eq!(source(crate::world_sound::AMBIENT_FLAG).follow(&here, start), Some(moved));
+        assert_eq!(source(crate::world_sound::AMBIENT_FLAG).follow(&gone, start), None);
     }
 
     #[test]
