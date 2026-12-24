@@ -299,6 +299,7 @@ impl Renderer {
                 *tile -= 1;
             }
         }
+        let (removed_base, removed_count) = (self.tiles[index].zone_base, self.tiles[index].zone_count as u32);
         let mut kept = Vec::new();
         for mut actor in self.particle_actors.drain(..) {
             if actor.effect.is_none() && actor.tile == index {
@@ -308,7 +309,13 @@ impl Renderer {
                     actor.tile -= 1;
                     for draw in actor.draws.iter_mut().flatten() {
                         draw.tile -= 1;
-                        draw.zone -= self.tiles[index].zone_count as u32;
+                        draw.zone -= removed_count;
+                        draw.material.context.zone = draw.zone;
+                    }
+                }
+                if actor.effect.is_some() {
+                    for draw in actor.draws.iter_mut().flatten() {
+                        draw.zone = zone_after_removal(draw.zone, removed_base, removed_count);
                         draw.material.context.zone = draw.zone;
                     }
                 }
@@ -457,12 +464,24 @@ fn write_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &mut wgpu::B
     queue.write_buffer(buffer, 0, bytes);
 }
 
+/// The place of a zone after `count` zones from `first` on are removed; a zone among them becomes the first one, which
+/// is also what an effect outside of every tile gets.
+fn zone_after_removal(zone: u32, first: u32, count: u32) -> u32 {
+    if zone < first {
+        zone
+    } else {
+        zone.checked_sub(first + count).map_or(0, |later| first + later)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use killer_assets::scene::Scene;
     use killer_assets::scene::emitters::EmitterPart;
+    use killer_assets::scene::sky::Flare;
+    use killer_assets::scene::{DrawKind, MeshDraw, Scene, ZoneLighting, texture_material};
     use killer_assets::textures::{TextureData, TextureFormatKind, checker_image};
+    use killer_assets::tiles::TILE_SIZE;
     use std::sync::Arc;
     use ue2_level::{Emitter, L2Event, LEC_PLAY, LEC_SHOW, SpriteEmitter};
 
@@ -557,5 +576,49 @@ mod tests {
         renderer.remove_tile("a");
         assert_eq!(renderer.l2_event_actors, [(0, 0), (0, 1)]);
         assert_eq!(renderer.l2_event_actor_count(), 2);
+    }
+
+    #[test]
+    fn zones_of_effects_and_flares_follow_the_removal_of_an_earlier_tile() {
+        let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
+        let renderer = &mut headless.renderer;
+        let flare = Flare { texture: "White".into(), offset: 0.5, scale: 1.0 };
+        let west = Scene { zones: vec![ZoneLighting::default(); 3], ..Scene::default() };
+        let east = Scene { zones: vec![ZoneLighting::default(); 2], flares: vec![flare], ..Scene::default() };
+        renderer.add_tile("20_18", &west, &mut Checker);
+        renderer.add_tile("21_18", &east, &mut Checker);
+        let mut asset = emitter([0.0; 3], None, vec![], false);
+        let corner = Vertex { position: [0.0; 3], normal: [0.0; 3], uv: [0.0; 2], mask_uv: [0.0; 2], color: [1.0; 4] };
+        asset.parts[0].draws.push(MeshDraw {
+            instances: Vec::new(),
+            vertices: vec![corner],
+            indices: vec![0; 3],
+            material: texture_material("White"),
+            mask: None,
+            kind: DrawKind::Particle,
+            sun_affect: false,
+            pass: Pass::Translucent,
+            zone: 0,
+            lightmap: None,
+            modulate_2x: false,
+            sector: None,
+            fade: None,
+            tint: None,
+            actor: None,
+        });
+        for (x, zone) in [(100.0, 2), (TILE_SIZE + 100.0, 1)] {
+            let effect = renderer.add_effect(&asset, &mut Checker);
+            let location = Vec3::new(x, 100.0, 0.0);
+            renderer.place_effect(effect, EffectPlacement { location, rotation: [0; 3], zone, visible: true });
+        }
+        let effect_zones = |renderer: &Renderer| -> Vec<_> {
+            let draws = renderer.particle_actors.iter().flat_map(|actor| actor.draws.iter().flatten());
+            draws.map(|draw| (draw.zone, draw.material.context.zone)).collect()
+        };
+        assert_eq!(effect_zones(renderer), [(2, 2), (4, 4)]);
+        assert_eq!(renderer.flares[0].material.context.zone, 3);
+        renderer.remove_tile("20_18");
+        assert_eq!(effect_zones(renderer), [(0, 0), (1, 1)]);
+        assert_eq!(renderer.flares[0].material.context.zone, 0);
     }
 }
