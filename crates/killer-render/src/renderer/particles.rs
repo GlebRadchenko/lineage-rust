@@ -188,7 +188,7 @@ impl Renderer {
     pub fn remove_effect(&mut self, id: EffectId) {
         let Some(index) = self.particle_actors.iter().position(|a| a.effect.is_some_and(|e| e.id == id)) else { return };
         let actor = self.particle_actors.remove(index);
-        for draw in actor.draws.into_iter().flatten() { for pass in draw.material.passes { self.textures.release_material(pass.slot); self.materials.free.push(pass.slot); } }
+        for draw in actor.draws.into_iter().flatten() { for pass in draw.material.passes { super::release_slot(&mut self.materials, &mut self.textures, pass.slot); } }
     }
 
     pub fn effect_finished(&self, id: EffectId) -> bool {
@@ -303,7 +303,7 @@ impl Renderer {
         let mut kept = Vec::new();
         for mut actor in self.particle_actors.drain(..) {
             if actor.effect.is_none() && actor.tile == index {
-                for draw in actor.draws.into_iter().flatten() { for pass in draw.material.passes { self.textures.release_material(pass.slot); self.materials.free.push(pass.slot); } }
+                for draw in actor.draws.into_iter().flatten() { for pass in draw.material.passes { super::release_slot(&mut self.materials, &mut self.textures, pass.slot); } }
             } else {
                 if actor.effect.is_none() && actor.tile > index {
                     actor.tile -= 1;

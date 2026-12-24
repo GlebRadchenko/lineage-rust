@@ -1,4 +1,5 @@
 use crate::camera::{Camera, Frustum};
+use std::collections::hash_map::Entry;
 use crate::environment::{Environment, EnvironmentUniform, SkyState};
 use crate::fog::{FogFrame, FogInput, FogState};
 use crate::headless::CLEAR_RGBA;
@@ -341,14 +342,15 @@ struct ObjectBuffers {
 
 struct MaterialSlots {
     buffer: wgpu::Buffer,
+    /// How many passes use each slot that was ever taken.
+    users: Vec<u32>,
     free: Vec<u32>,
-    next: u32,
 }
 
 impl MaterialSlots {
     fn new(device: &wgpu::Device, slots: u64) -> Self {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("materiais"), size: MATERIAL_STRIDE * slots, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Self { buffer, free: Vec::new(), next: 0 }
+        Self { buffer, users: Vec::new(), free: Vec::new() }
     }
 
     fn capacity(&self) -> u32 {
@@ -356,17 +358,34 @@ impl MaterialSlots {
     }
 
     fn available(&self) -> u32 {
-        self.capacity() - self.next + self.free.len() as u32
+        self.capacity() - self.users.len() as u32 + self.free.len() as u32
     }
 
     fn take(&mut self) -> Option<u32> {
         if let Some(slot) = self.free.pop() {
+            self.users[slot as usize] = 1;
             return Some(slot);
         }
-        (self.next < self.capacity()).then(|| {
-            self.next += 1;
-            self.next - 1
+        let slot = self.users.len() as u32;
+        (slot < self.capacity()).then(|| {
+            self.users.push(1);
+            slot
         })
+    }
+
+    fn share(&mut self, slot: u32) {
+        self.users[slot as usize] += 1;
+    }
+
+    /// Takes one user from a slot; `true` when it was the last one and the slot is free.
+    fn release(&mut self, slot: u32) -> bool {
+        let users = &mut self.users[slot as usize];
+        *users -= 1;
+        let last = *users == 0;
+        if last {
+            self.free.push(slot);
+        }
+        last
     }
 
     fn grow(&mut self, device: &wgpu::Device, wanted: u32) {
@@ -376,6 +395,31 @@ impl MaterialSlots {
 
     fn write(&self, queue: &wgpu::Queue, slot: u32, material: &MaterialGpu) {
         queue.write_buffer(&self.buffer, u64::from(slot) * MATERIAL_STRIDE, bytemuck::bytes_of(material));
+    }
+}
+
+fn release_slot(materials: &mut MaterialSlots, textures: &mut GpuTextures, slot: u32) {
+    if materials.release(slot) {
+        textures.release_material(slot);
+    }
+}
+
+/// What the bind group of a pass without animation holds: its uniform block, its views and their clamping.
+#[derive(PartialEq, Eq, Hash)]
+struct StaticPass {
+    uniform: Vec<u8>,
+    views: Vec<usize>,
+    clamps: Vec<[bool; 2]>,
+}
+
+impl StaticPass {
+    fn new(uniform: &MaterialGpu, views: &PassViews) -> Self {
+        let all = views.textures.iter().chain([&views.cube, &views.mask, &views.lightmap]);
+        Self {
+            uniform: bytemuck::bytes_of(uniform).to_vec(),
+            views: all.map(|view| Arc::as_ptr(view) as usize).collect(),
+            clamps: views.clamps.clone(),
+        }
     }
 }
 
@@ -463,6 +507,8 @@ pub struct Renderer {
     keep_min_frame_rate: bool,
     materials: MaterialSlots,
     material_upload: MaterialUpload,
+    /// The passes that the draws of the tile being added can share; `None` outside of `add_tile`.
+    static_passes: Option<rustc_hash::FxHashMap<StaticPass, (u32, wgpu::BindGroup)>>,
     time: f32,
     terrain_range: f32,
     view_target: Option<glam::Vec3>,
@@ -567,6 +613,7 @@ impl Renderer {
             keep_min_frame_rate: false,
             materials,
             material_upload: MaterialUpload::default(),
+            static_passes: None,
             time: 0.0,
             terrain_range: f32::INFINITY,
             view_target: None,
@@ -871,27 +918,27 @@ impl Renderer {
         self.particle_actors = effects;
         for actor in map {
             for draw in actor.draws.into_iter().flatten() {
-                for pass in draw.material.passes { self.textures.release_material(pass.slot); self.materials.free.push(pass.slot); }
+                for pass in draw.material.passes { release_slot(&mut self.materials, &mut self.textures, pass.slot); }
             }
         }
         self.particle_time = self.time;
         self.sun_visibility = crate::light_visibility::SunVisibility::default();
         for corona in self.coronas.drain(..) {
-            for pass in corona.material.passes { self.textures.release_material(pass.slot); self.materials.free.push(pass.slot); }
+            for pass in corona.material.passes { release_slot(&mut self.materials, &mut self.textures, pass.slot); }
         }
         for draw in self.draws.drain(..) {
             for pass in draw.material.passes {
-                self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                release_slot(&mut self.materials, &mut self.textures, pass.slot);
             }
         }
         for body in self.bodies.drain(..) {
             for pass in body.material.passes {
-                self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                release_slot(&mut self.materials, &mut self.textures, pass.slot);
             }
         }
         for flare in self.flares.drain(..) {
             for pass in flare.material.passes {
-                self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                release_slot(&mut self.materials, &mut self.textures, pass.slot);
             }
         }
         self.tiles.clear();
@@ -1000,7 +1047,7 @@ impl Renderer {
         let mut coronas = Vec::new();
         for mut corona in self.coronas.drain(..) {
             if corona.tile == index {
-                for pass in corona.material.passes { self.textures.release_material(pass.slot); self.materials.free.push(pass.slot); }
+                for pass in corona.material.passes { release_slot(&mut self.materials, &mut self.textures, pass.slot); }
             } else {
                 if corona.tile > index {
                     corona.tile -= 1;
@@ -1014,7 +1061,7 @@ impl Renderer {
         for draw in self.draws.drain(..) {
             if draw.tile == index {
                 for pass in draw.material.passes {
-                    self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                    release_slot(&mut self.materials, &mut self.textures, pass.slot);
                 }
             } else {
                 kept.push(draw);
@@ -1025,7 +1072,7 @@ impl Renderer {
         for body in self.bodies.drain(..) {
             if body.tile == index {
                 for pass in body.material.passes {
-                    self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                    release_slot(&mut self.materials, &mut self.textures, pass.slot);
                 }
             } else {
                 bodies.push(body);
@@ -1036,7 +1083,7 @@ impl Renderer {
         for flare in self.flares.drain(..) {
             if flare.tile == index {
                 for pass in flare.material.passes {
-                    self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                    release_slot(&mut self.materials, &mut self.textures, pass.slot);
                 }
             } else {
                 flares.push(flare);
@@ -1114,7 +1161,7 @@ impl Renderer {
         for draw in self.draws.drain(..) {
             if draw.tile == index && matches(draw.material.context.kind, draw.material.context.fade.is_some()) {
                 for pass in draw.material.passes {
-                    self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                    release_slot(&mut self.materials, &mut self.textures, pass.slot);
                 }
             } else {
                 kept.push(draw);
@@ -1131,11 +1178,17 @@ impl Renderer {
 
     fn refresh_materials(&mut self) {
         let time = self.time;
-        let refresh = |device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, materials: &MaterialSlots, samplers: &[wgpu::Sampler; 4], material: &mut GpuMaterial| {
+        let mut done = rustc_hash::FxHashMap::<u32, wgpu::BindGroup>::default();
+        let mut refresh = |device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, materials: &MaterialSlots, samplers: &[wgpu::Sampler; 4], material: &mut GpuMaterial| {
             for pass in &mut material.passes {
+                if let Some(bind_group) = done.get(&pass.slot) {
+                    pass.bind_group = bind_group.clone();
+                    continue;
+                }
                 let gpu = MaterialGpu::new(&material.material, &material.material.passes[pass.pass], &material.context, time);
                 materials.write(queue, pass.slot, &gpu);
                 pass.bind_group = bind_material(device, layout, samplers, &materials.buffer, pass.slot, &pass.views);
+                done.insert(pass.slot, pass.bind_group.clone());
             }
         };
         for draw in &mut self.draws {
@@ -1216,12 +1269,14 @@ impl Renderer {
             }
         }
         let geometries = self.shared_geometry(&scene.draws);
+        self.static_passes = Some(Default::default());
         for ((draw, projector), geometry) in scene.draws.iter().zip(projector_indices).zip(geometries) {
             if let Some(mut gpu) = self.gpu_draw_geometry(draw, textures, tile, geometry) {
                 gpu.projector = projector;
                 self.draws.push(gpu);
             }
         }
+        self.static_passes = None;
         let sky_zone = scene.sky_bodies.first().map_or(zone_base, |body| zone_base + u32::from(body.zone));
         for light in &scene.coronas {
             let context = DrawContext { ambient: Default::default(), kind: DrawKind::Sprite, sun_affect: false, zone: zone_base, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None };
@@ -1310,14 +1365,27 @@ impl Renderer {
             let slot = self.materials.take()?;
             self.textures.release_material(slot);
             let gpu = MaterialGpu::at(material, pass, &context, self.time, self.tint_color(context.tint));
-            self.materials.write(&self.queue, slot, &gpu);
             let mut key = PipelineKey::of(pass, context.kind);
             key.bsp_projector = material.root_class == "projectormaterial";
             self.pipelines.prepare(&self.device, key, skinned);
             let views = self.pass_views(material, index, slot, mask, lightmap, textures);
-            let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials.buffer, slot, &views);
             let animated = pass.animated() || context.tint.is_some() || context.ambient.glow == 255 || material.pass_stages(pass).iter().any(|stage| stage.animated());
-            passes.push(GpuPass { key, bind_group, views, slot, animated, pass: index, fades: crate::pipeline::modifier_class(pass) & 3 != 0 });
+            let fades = crate::pipeline::modifier_class(pass) & 3 != 0;
+            let shared = self.static_passes.as_mut().filter(|_| !animated);
+            let shared = shared.map(|passes| passes.entry(StaticPass::new(&gpu, &views)));
+            if let Some(Entry::Occupied(known)) = &shared {
+                let (known, bind_group) = known.get().clone();
+                release_slot(&mut self.materials, &mut self.textures, slot);
+                self.materials.share(known);
+                passes.push(GpuPass { key, bind_group, views, slot: known, animated, pass: index, fades });
+                continue;
+            }
+            self.materials.write(&self.queue, slot, &gpu);
+            let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials.buffer, slot, &views);
+            if let Some(Entry::Vacant(vacant)) = shared {
+                vacant.insert((slot, bind_group.clone()));
+            }
+            passes.push(GpuPass { key, bind_group, views, slot, animated, pass: index, fades });
         }
         Some(GpuMaterial { material: material.clone(), context, passes })
     }
@@ -1472,7 +1540,7 @@ impl Renderer {
         {
             for section in character.sections {
                 for pass in section.material.passes {
-                    self.textures.release_material(pass.slot); self.materials.free.push(pass.slot);
+                    release_slot(&mut self.materials, &mut self.textures, pass.slot);
                 }
             }
         }
@@ -2434,5 +2502,73 @@ mod box_scissor_tests {
     fn boxes_behind_or_beside_the_camera_are_dropped() {
         assert_eq!(box_scissor(Vec3::new(-510.0, -20.0, -20.0), Vec3::new(-490.0, 20.0, 20.0), camera(), (1000, 1000)), None);
         assert_eq!(box_scissor(Vec3::new(490.0, 5000.0, -20.0), Vec3::new(510.0, 5040.0, 20.0), camera(), (1000, 1000)), None);
+    }
+}
+
+#[cfg(test)]
+mod shared_material_tests {
+    use super::*;
+    use killer_assets::scene::Vertex;
+
+    struct White;
+
+    impl TextureSource for White {
+        fn texture(&mut self, _: &str) -> Arc<TextureData> {
+            let format = killer_assets::textures::TextureFormatKind::Rgba8;
+            Arc::new(TextureData { width: 1, height: 1, format, mips: vec![vec![255; 4]] })
+        }
+    }
+
+    fn draw(texture: &str, zone: u8) -> MeshDraw {
+        let corner = Vertex { position: [0.0; 3], normal: [0.0; 3], uv: [0.0; 2], mask_uv: [0.0; 2], color: [1.0; 4] };
+        MeshDraw {
+            instances: Vec::new(),
+            vertices: vec![corner; 3],
+            indices: vec![0, 1, 2],
+            material: texture_material(texture),
+            mask: None,
+            kind: DrawKind::StaticMesh,
+            sun_affect: false,
+            pass: Pass::Opaque,
+            zone,
+            lightmap: None,
+            modulate_2x: false,
+            sector: None,
+            fade: None,
+            tint: None,
+            actor: None,
+        }
+    }
+
+    #[test]
+    fn draws_of_a_tile_share_a_material_until_the_last_of_them_is_gone() {
+        let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
+        let renderer = &mut headless.renderer;
+        let used = |renderer: &Renderer| renderer.materials.users.iter().sum::<u32>();
+        let slots = |renderer: &Renderer| -> Vec<u32> {
+            renderer.draws.iter().map(|draw| draw.material.passes[0].slot).collect()
+        };
+        let animated = || MeshDraw { tint: Some(SkyTint::SkyBox), ..draw("a", 0) };
+        let scene = Scene {
+            draws: vec![draw("a", 0), draw("b", 0), draw("a", 0), draw("a", 1), animated(), animated()],
+            ..Scene::default()
+        };
+        renderer.add_tile("20_18", &scene, &mut White);
+        renderer.add_tile("21_18", &scene, &mut White);
+        let [first, second, third, other_zone, animated, animated_too] = slots(renderer)[..6] else { panic!() };
+        assert_eq!(first, third);
+        let distinct = std::collections::HashSet::from([first, second, other_zone, animated, animated_too]);
+        assert_eq!((distinct.len(), used(renderer)), (5, 12));
+        let kept = slots(renderer)[6..].to_vec();
+        assert!(kept.iter().all(|slot| !distinct.contains(slot)));
+
+        renderer.remove_tile("20_18");
+        assert_eq!((slots(renderer), used(renderer)), (kept.clone(), 6));
+        assert_eq!(renderer.draws[0].material.passes[0].bind_group, renderer.draws[2].material.passes[0].bind_group);
+        assert!(distinct.iter().all(|slot| renderer.materials.free.contains(slot)));
+
+        renderer.replace_draws("21_18", DrawKind::StaticMesh, &[], &mut White);
+        assert_eq!(used(renderer), 0);
+        assert_eq!(renderer.materials.free.len(), renderer.materials.users.len());
     }
 }
