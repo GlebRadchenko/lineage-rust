@@ -1,3 +1,4 @@
+use killer_ui::color::Argb;
 use killer_ui::font::{BitmapFont, Glyphs};
 use killer_ui::html;
 use killer_ui::html_layout::{self, LeafKind};
@@ -42,12 +43,26 @@ fn leaf_type(kind: &LeafKind, is_text: bool) -> i64 {
     }
 }
 
+/// The visible characters that have a colour, for our runs and for the string of the original, which has the colour and
+/// the coloured text by turns behind a 0x1e each.
+fn native_colors(leaf: &html_layout::Leaf) -> Vec<(char, u32)> {
+    let text: Vec<char> = leaf.text.chars().collect();
+    let run = |&(from, to, color): &(usize, usize, Argb)| text[from..=to].iter().map(move |c| (*c, color.0)).collect::<Vec<_>>();
+    leaf.segments.iter().flat_map(run).filter(|(c, _)| !c.is_whitespace()).collect()
+}
+
+fn original_colors(text: &str) -> Vec<(char, u32)> {
+    let parts: Vec<&str> = text.split('\u{1e}').skip(1).collect();
+    let run = |pair: &[&str]| pair[1].chars().map(|c| (c, html::font_color(pair[0]).0)).collect::<Vec<_>>();
+    parts.chunks_exact(2).flat_map(run).filter(|(c, _)| !c.is_whitespace()).collect()
+}
+
 fn native_child(child: &html_layout::Child, depth: usize, out: &mut Vec<String>) {
     let pad = " ".repeat(depth);
     match child {
         html_layout::Child::Leaf(leaf) => {
             let text = if leaf.is_text { leaf.text.clone() } else { String::new() };
-            out.push(format!("{pad}leaf t={} x={} y={} w={} h={} f4={} f8={} {:?} {:?}", leaf_type(&leaf.kind, leaf.is_text), leaf.x, leaf.y, leaf.w, leaf.h, leaf.start, leaf.end, text, leaf.colors));
+            out.push(format!("{pad}leaf t={} x={} y={} w={} h={} f4={} f8={} {:?} {:?}", leaf_type(&leaf.kind, leaf.is_text), leaf.x, leaf.y, leaf.w, leaf.h, leaf.start, leaf.end, text, native_colors(leaf)));
         }
         html_layout::Child::Container(container) => native_container(container, depth, out),
         html_layout::Child::Table(table) => {
@@ -90,7 +105,7 @@ fn original_node(node: &Value, depth: usize, out: &mut Vec<String>) {
         "leaf" => {
             let ty = int("type");
             let text = if ty == 1 { node["f0"].as_str().unwrap_or("").to_string() } else { String::new() };
-            let colors = if ty == 1 { node["e4"].as_str().unwrap_or("").replace("\\x1e", "\u{1e}") } else { String::new() };
+            let colors = if ty == 1 { original_colors(&node["e4"].as_str().unwrap_or("").replace("\\x1e", "\u{1e}")) } else { Vec::new() };
             out.push(format!("{pad}leaf t={} x={} y={} w={} h={} f4={} f8={} {:?} {:?}", ty, int("x"), int("y"), int("w"), int("h"), int("f4"), int("f8"), text, colors));
         }
         "container" => original_container(node, depth, out),
