@@ -3,9 +3,9 @@ export const ROUTES={'/gw/login':'LOGIN_TARGET','/gw/game':'GAME_TARGET'};
 
 export function parseTarget(value) {
     const match=/^([A-Za-z0-9.-]+):(\d{1,5})$/.exec(value || '');
-    if (!match) throw new Error('destino inválido');
+    if (!match) throw new Error('invalid target');
     const port=Number(match[2]);
-    if (port<1 || port>65535) throw new Error('destino inválido');
+    if (port<1 || port>65535) throw new Error('invalid target');
     return {hostname:match[1],port};
 }
 

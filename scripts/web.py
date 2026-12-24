@@ -17,7 +17,7 @@ CLIENT_URL = "/client"
 def build(check=False, profile="release"):
     generator = shutil.which("wasm-bindgen")
     if not generator:
-        raise SystemExit("Instale wasm-bindgen-cli na versão de wasm-bindgen registrada no Cargo.lock.")
+        raise SystemExit("Install wasm-bindgen-cli in the version of wasm-bindgen recorded in Cargo.lock.")
     subprocess.run(["rustup", "target", "add", "wasm32-unknown-unknown", "--toolchain", "1.95.0"], check=True)
     environment = dict(os.environ, CARGO_INCREMENTAL="0")
     command = ["cargo", "+1.95.0", "build", "-j2", "--profile", profile, "-p", "killer-web", "--target", "wasm32-unknown-unknown"]
@@ -49,7 +49,7 @@ def local_config(text, chronicle):
     for field, value in fields.items():
         empty = f"{field}:''"
         if empty not in text:
-            raise SystemExit(f"web/config.mjs não tem o campo {field} vazio para preencher.")
+            raise SystemExit(f"web/config.mjs has no empty field {field} to fill.")
         text = text.replace(empty, f"{field}:{value}")
     return text
 
@@ -127,24 +127,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compila e serve o cliente web local")
+    parser = argparse.ArgumentParser(description="Builds and serves the local web client")
     parser.add_argument("command", choices=["build", "serve", "run", "check"])
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--profile", default="release", choices=["release", "dist"])
-    parser.add_argument("--client", default=os.environ.get("KILLER_CLIENT_DIR"), help="pasta do cliente servida à página, que então não pede para escolher uma")
-    parser.add_argument("--chronicle", default=os.environ.get("KILLER_CHRONICLE"), choices=["c4", "interlude", "h5"], help="crônica dos arquivos de --client")
+    parser.add_argument("--client", default=os.environ.get("KILLER_CLIENT_DIR"), help="client folder served to the page, which then does not ask for one")
+    parser.add_argument("--chronicle", default=os.environ.get("KILLER_CHRONICLE"), choices=["c4", "interlude", "h5"], help="chronicle of the files of --client")
     args = parser.parse_args()
     if args.command in ("build", "run", "check"):
         build(args.command == "check", args.profile)
     if args.command == "check":
-        print("Abra /check.html no servidor local para verificar arquivos sintéticos no Worker.")
+        print("Open /check.html on the local server to check synthetic files in the worker.")
     if args.command in ("serve", "run"):
         if args.client:
             Handler.client = Path(args.client).resolve()
             Handler.chronicle = args.chronicle
             if not (Handler.client / "system").is_dir():
-                raise SystemExit(f"{Handler.client} não é uma pasta de cliente (falta system/).")
-            print(f"Cliente: {Handler.client} ({args.chronicle or 'c4'})", flush=True)
+                raise SystemExit(f"{Handler.client} is not a client folder (system/ is missing).")
+            print(f"Client: {Handler.client} ({args.chronicle or 'c4'})", flush=True)
         handler = functools.partial(Handler, directory=str(ROOT / "web"))
         with http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
             print(f"Killer web: http://127.0.0.1:{args.port}", flush=True)

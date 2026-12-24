@@ -76,7 +76,7 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
         let file = format!("{name}-{index}.scene");
         let path = args.out.join(&file);
         encode(BufWriter::new(File::create(&path)?), &stamp, &cached.scene, &cached.textures, &cached.alpha_maps)?;
-        println!("{}: {} draws, {} texturas", path.display(), cached.scene.draws.len(), cached.textures.len());
+        println!("{}: {} draws, {} textures", path.display(), cached.scene.draws.len(), cached.textures.len());
         files.push(file);
         }
     }

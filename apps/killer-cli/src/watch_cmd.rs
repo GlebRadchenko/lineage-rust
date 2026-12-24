@@ -58,8 +58,8 @@ struct Report {
 
 impl Report {
     fn print(&self) {
-        println!("\n{} eventos de mundo decodificados\n", self.events);
-        println!("{:<6} {:<36} {:>6} {:>8} {:>10} {:>9}", "opcode", "nome", "ok", "sem leitor", "malformado", "bytes");
+        println!("\n{} world events decoded\n", self.events);
+        println!("{:<6} {:<36} {:>6} {:>8} {:>10} {:>9}", "opcode", "name", "ok", "no reader", "malformed", "bytes");
         for (opcode, t) in &self.tally {
             println!(
                 "{:<6} {:<36} {:>6} {:>8} {:>10} {:>9}",
@@ -76,9 +76,9 @@ impl Report {
 
 fn supported_chronicle(name: &str) -> Result<Chronicle, &'static str> {
     match Chronicle::parse(name) {
-        Some(Chronicle::HighFive) => Err("watch só funciona com c4 e interlude"),
+        Some(Chronicle::HighFive) => Err("watch works with c4 and interlude only"),
         Some(chronicle) => Ok(chronicle),
-        None => Err("crônica desconhecida"),
+        None => Err("unknown chronicle"),
     }
 }
 
@@ -86,13 +86,13 @@ pub fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let chronicle = supported_chronicle(&args.chronicle)?;
     let mut password = match std::env::var("KILLER_PASSWORD") {
         Ok(p) if !p.is_empty() => p,
-        _ => rpassword::prompt_password("senha: ")?,
+        _ => rpassword::prompt_password("password: ")?,
     };
     let timeout = Duration::from_secs(10);
     let auth = authenticate_for(chronicle, &args.host, args.port, &args.account, &password, timeout)?;
     password.clear();
     password.shrink_to_fit();
-    println!("login ok: servidor {} em {}", auth.server.id, auth.server.address());
+    println!("login ok: server {} at {}", auth.server.id, auth.server.address());
 
     let mut game = GameConnection::connect(&auth.server.address(), timeout)?;
     let mut session = Session::new_for(chronicle, args.account.clone(), auth);
@@ -135,10 +135,10 @@ fn watch(args: &Args, game: &mut GameConnection, session: &mut Session, report: 
         match event {
             Some(SessionEvent::Characters(characters)) => {
                 entry.ok += 1;
-                println!("{} personagem(ns) na conta", characters.len());
+                println!("{} character(s) on the account", characters.len());
                 for (slot, c) in characters.iter().enumerate() {
                     println!(
-                        "  slot {slot}: {} nível {} classe {} em {} {} {}",
+                        "  slot {slot}: {} level {} class {} at {} {} {}",
                         c.name, c.level, c.class_id, c.x, c.y, c.z
                     );
                 }
@@ -162,7 +162,7 @@ fn watch(args: &Args, game: &mut GameConnection, session: &mut Session, report: 
                                 face: 0,
                             }))?;
                         }
-                        _ => return Err("conta sem personagens; use --create NOME".into()),
+                        _ => return Err("the account has no characters; use --create NAME".into()),
                     }
                 } else if entered.is_none() {
                     game.send(session.select(args.slot))?;
@@ -171,14 +171,14 @@ fn watch(args: &Args, game: &mut GameConnection, session: &mut Session, report: 
             Some(SessionEvent::Refused(why)) => return Err(why.into()),
             Some(SessionEvent::Selected { .. }) => {
                 entry.ok += 1;
-                println!("personagem selecionado; entrando no mundo");
+                println!("character selected; entering the world");
             }
             Some(SessionEvent::UserInfo(head)) => {
                 entry.ok += 1;
                 if entered.is_none() {
                     entered = Some(Instant::now());
                     println!(
-                        "no mundo: {} (id {}) nível {} classe {} em {} {} {}; hp {}/{} corrida {}",
+                        "in the world: {} (id {}) level {} class {} at {} {} {}; hp {}/{} run speed {}",
                         head.name,
                         head.object_id,
                         head.level,
@@ -195,7 +195,7 @@ fn watch(args: &Args, game: &mut GameConnection, session: &mut Session, report: 
             Some(SessionEvent::Unknown { .. }) => entry.unknown += 1,
             Some(SessionEvent::Malformed { .. }) => {
                 entry.malformed += 1;
-                println!("MALFORMADO {opcode:#04x} {} bytes: {:02x?}", body.len(), &body[..body.len().min(96)]);
+                println!("MALFORMED {opcode:#04x} {} bytes: {:02x?}", body.len(), &body[..body.len().min(96)]);
             }
             Some(SessionEvent::World(event)) => {
                 entry.ok += 1;
@@ -207,14 +207,14 @@ fn watch(args: &Args, game: &mut GameConnection, session: &mut Session, report: 
             }
             Some(SessionEvent::CharCreated) => {
                 entry.ok += 1;
-                println!("personagem criado");
+                println!("character created");
             }
-            Some(SessionEvent::CharCreateFailed(reason)) => return Err(format!("criação recusada: {reason}").into()),
+            Some(SessionEvent::CharCreateFailed(reason)) => return Err(format!("creation refused: {reason}").into()),
             Some(_) | None => entry.ok += 1,
         }
     }
     if entered.is_none() {
-        return Err(format!("o servidor não enviou UserInfo em {} s", args.enter_seconds).into());
+        return Err(format!("the server sent no UserInfo within {} s", args.enter_seconds).into());
     }
     Ok(())
 }

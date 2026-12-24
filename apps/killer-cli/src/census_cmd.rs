@@ -188,7 +188,7 @@ impl Census {
 }
 
 fn parse_range(text: &str) -> Result<std::ops::Range<i32>, Box<dyn Error>> {
-    let (from, to) = text.split_once("..").ok_or("intervalo no formato a..b")?;
+    let (from, to) = text.split_once("..").ok_or("a range in the form a..b")?;
     Ok(from.trim().parse()?..to.trim().parse()?)
 }
 
@@ -200,7 +200,7 @@ pub fn run(args: CensusArgs) -> Result<(), Box<dyn Error>> {
         .flatten()
         .map(|entry| entry.path())
         .find(|path| path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("maps")))
-        .ok_or("pasta maps não encontrada")?;
+        .ok_or("folder maps not found")?;
     let tiles: Vec<String> = match args.tiles {
         Some(tiles) => tiles,
         None => {

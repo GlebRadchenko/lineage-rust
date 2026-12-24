@@ -15,7 +15,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo-apk
         run: cargo install cargo-apk --locked --version 0.10.0
-      - name: Chave de assinatura
+      - name: Signing key
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/killer.jks" -storepass killer123 -keypass killer123 -alias killer -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Killer"
           echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/killer.jks" >> "$GITHUB_ENV"
