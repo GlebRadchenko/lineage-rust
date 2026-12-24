@@ -129,7 +129,7 @@ fn l2_tail(package: &Package, reader: &mut ue2_core::Reader<'_>, properties: &[P
     let wireframe = count(reader)?;
     reader.bytes(wireframe.checked_mul(2).ok_or(Error::BadMesh)?)?;
     reader.u32()?; // wireframe revision
-    let model = objref(reader.compact()?);
+    let model = package.object_at(reader.compact()?)?;
     let (triangles, nodes) = if package.licensee < LICENSEE_LAZY_COLLISION {
         (immediate_range(reader, true)?, immediate_range(reader, false)?)
     } else {
@@ -150,8 +150,8 @@ fn l2_tail(package: &Package, reader: &mut ue2_core::Reader<'_>, properties: &[P
     let mut billboard = false;
     if package.licensee > LICENSEE_LOD {
         let enabled = reader.i32()? != 0;
-        let mesh01 = objref(reader.compact()?);
-        let mesh02 = objref(reader.compact()?);
+        let mesh01 = package.object_at(reader.compact()?)?;
+        let mesh02 = package.object_at(reader.compact()?)?;
         let range01 = reader.f32()?;
         let range02 = reader.f32()?;
         let mut blend = false;
@@ -182,14 +182,6 @@ fn l2_tail(package: &Package, reader: &mut ue2_core::Reader<'_>, properties: &[P
         }
     }
     Ok(Tail { collision, lod, sway, billboard })
-}
-
-fn objref(index: i32) -> ObjectRef {
-    match index {
-        0 => ObjectRef::Null,
-        i if i > 0 => ObjectRef::Export((i - 1) as usize),
-        i => ObjectRef::Import((-i - 1) as usize),
-    }
 }
 
 /// Every index and section must stay inside the streams, which a misread layout cannot satisfy.
@@ -290,5 +282,14 @@ mod tests {
         let file = quad(&[0, 1, 2, 2, 3, 4]);
         let package = Package::parse(&file).unwrap();
         assert!(matches!(read_static_mesh(&package, &file, &package.exports()[0]), Err(Error::BadMesh)));
+    }
+
+    #[test]
+    fn a_reference_outside_the_package_tables_is_an_error() {
+        let mut file = quad(&[0, 1, 2, 2, 3, 0]);
+        let model = file.len() - 3; // followed by the two empty collision arrays
+        file[model] = 0x81; // the first import of a package without imports
+        let package = Package::parse(&file).unwrap();
+        assert!(read_static_mesh(&package, &file, &package.exports()[0]).is_err());
     }
 }
