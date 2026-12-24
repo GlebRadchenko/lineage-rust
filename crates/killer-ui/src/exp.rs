@@ -1,3 +1,5 @@
+use crate::html_layout::is_interlude;
+
 pub const EXP_TABLE: [i64; 88] = [
     0, 68, 363, 1168, 2884, 6038, 11287, 19423,
     31378, 48229, 71202, 101677, 141193, 191454, 254330, 331867,
@@ -12,7 +14,12 @@ pub const EXP_TABLE: [i64; 88] = [
     2099375834, 2099425834, 2099475834, 2099525834, 2099575834, 2099625834, 2099675834, 2099725834,
 ];
 
+/// The experience at which `level` starts and ends. From level 79 on an Interlude client goes by its own table.
 pub fn level_bounds(level: i32) -> Option<(i64, i64)> {
+    if is_interlude() { crate::interlude_exp::level_bounds(level) } else { c4_level_bounds(level) }
+}
+
+fn c4_level_bounds(level: i32) -> Option<(i64, i64)> {
     let index = usize::try_from(level).ok()?;
     let start = if index == 0 { 0 } else { *EXP_TABLE.get(index - 1)? };
     let next = *EXP_TABLE.get(index)?;
@@ -50,6 +57,13 @@ mod tests {
         assert_eq!(level_bounds(0), None);
         assert_eq!(level_bounds(88), None);
         assert_eq!(level_bounds(-1), None);
+    }
+
+    #[test]
+    fn the_interlude_table_differs_from_level_79_on() {
+        let same = |level| c4_level_bounds(level) == crate::interlude_exp::level_bounds(level);
+        assert!((1..79).all(same));
+        assert!(!same(79) && !same(80));
     }
 
     #[test]
