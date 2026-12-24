@@ -2288,10 +2288,10 @@ impl KeyWindows {
         }
         match event {
             WorldEvent::MultiPartyChannelInfo(info) => self.command_channel.set_info(&ChannelInfo {
-                owner: info.name.clone(),
-                members: info.values[0],
-                parties: info.values[1],
-                rows: info.members.iter().map(|member| (member.name.clone(), member.value)).collect(),
+                owner: info.leader.clone(),
+                members: info.member_count,
+                parties: info.parties.len() as i32,
+                rows: info.parties.iter().map(|party| (party.leader.clone(), party.member_count)).collect(),
             }),
             WorldEvent::PetStatusShow(_) => self.sound(interface_sound::WINDOW_OPEN),
             WorldEvent::PetDelete(_) => self.sound(interface_sound::WINDOW_CLOSE),

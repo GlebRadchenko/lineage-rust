@@ -71,6 +71,13 @@ pub const EVENT_PARTY_DELETE_ALL: i32 = 1170;
 pub const EVENT_PARTY_SPELLED: i32 = 1180;
 pub const EVENT_MACRO_LIST: i32 = 1230;
 pub const EVENT_SKILL_LIST: i32 = 1290;
+/// `EV_CommandChannelStart`, `EV_CommandChannelEnd`, `EV_CommandChannelInfo` and `EV_CommandChannelPartyList` (one per
+/// party), which the script of `UnionWnd` registers.
+pub const EVENT_UNION_START: i32 = 1360;
+pub const EVENT_UNION_END: i32 = 1370;
+pub const EVENT_UNION_INFO: i32 = 1380;
+pub const EVENT_UNION_PARTY: i32 = 1390;
+/// `EV_CommandChannelPartyMember`: the members of one party, for `UnionDetailWnd`.
 pub const EVENT_UNION_DETAIL: i32 = 1420;
 pub const EVENT_TUTORIAL_QUESTION: i32 = 1510;
 pub const EVENT_QUEST_MARK: i32 = 1520;
@@ -531,12 +538,30 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "IsPlayer", flag(world.observer.ctrl_broadcast));
             out.push((EVENT_OLYMPIAD_USER, param));
         }
+        WorldEvent::OpenMpcc => out.push((EVENT_UNION_START, String::new())),
+        WorldEvent::CloseMpcc => out.push((EVENT_UNION_END, String::new())),
         WorldEvent::MultiPartyChannelInfo(info) => {
             let mut param = String::new();
-            int(&mut param, "MemberCount", info.members.len());
-            for (index, member) in info.members.iter().enumerate() {
+            param_add(&mut param, "OwnerName", &info.leader);
+            int(&mut param, "RoutingType", info.loot_type);
+            int(&mut param, "PartyNum", info.parties.len());
+            int(&mut param, "PartyMemberNum", info.member_count);
+            out.push((EVENT_UNION_INFO, param));
+            for party in &info.parties {
+                let mut param = String::new();
+                param_add(&mut param, "MasterName", &party.leader);
+                int(&mut param, "MasterID", party.leader_id);
+                int(&mut param, "PartyNum", party.member_count);
+                out.push((EVENT_UNION_PARTY, param));
+            }
+        }
+        WorldEvent::MultiPartyChannelMembers(members) => {
+            let mut param = String::new();
+            int(&mut param, "MemberCount", members.len());
+            for (index, member) in members.iter().enumerate() {
                 param_add(&mut param, &format!("Name_{index}"), &member.name);
-                int(&mut param, &format!("ServerID_{index}"), member.value);
+                int(&mut param, &format!("ServerID_{index}"), member.object_id);
+                int(&mut param, &format!("ClassID_{index}"), member.class_id);
             }
             out.push((EVENT_UNION_DETAIL, param));
         }
@@ -922,14 +947,13 @@ mod tests {
 
     /// Names of the client's own builders that no packet kept by this client carries. The scripts leave the variable of
     /// a missing name as it was.
-    const NOT_SENT: [(i32, &str); 7] = [
+    const NOT_SENT: [(i32, &str); 6] = [
         (EVENT_PLEDGE_INFO, "ClanRank"),
         (EVENT_PLEDGE_INFO, "Guilty"),
         (EVENT_PLEDGE_INFO, "LargeCrestID"),
         (EVENT_PLEDGE_MEMBER_ADD_ALL, "HaveMaster"),
         (EVENT_PLEDGE_MEMBER, "HaveMaster"),
         (EVENT_CHAT_MESSAGE, "SysType"),
-        (EVENT_UNION_DETAIL, "ClassID_%d"),
     ];
 
     fn sent_names(param: &str) -> Vec<String> {
@@ -1237,11 +1261,23 @@ mod tests {
                 name: "Bob".into(),
                 values: [1, 2, 3, 4, 5],
             }),
+            WorldEvent::OpenMpcc,
+            WorldEvent::CloseMpcc,
             WorldEvent::MultiPartyChannelInfo(game::MultiPartyChannelInfo {
-                name: "Alice".into(),
-                values: [0, 1],
-                members: vec![game::MultiPartyChannelMember { name: "Bob".into(), value: 2 }],
+                leader: "Alice".into(),
+                loot_type: 0,
+                member_count: 2,
+                parties: vec![game::MultiPartyChannelParty {
+                    leader: "Bob".into(),
+                    leader_id: 2,
+                    member_count: 2,
+                }],
             }),
+            WorldEvent::MultiPartyChannelMembers(vec![game::interlude::MultiPartyChannelMember {
+                name: "Bob".into(),
+                object_id: 2,
+                class_id: 5,
+            }]),
             WorldEvent::PartyRoomMember(game::PartyRoomMember {
                 header: [0, 1],
                 entries: vec![game::PartyRoomMemberEntry { id: 1, name: "Alice".into(), values: [1, 2, 3, 4] }],

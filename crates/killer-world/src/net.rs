@@ -258,6 +258,8 @@ pub enum NetCommand {
     ExAskJoinMpcc { name: String },
     ExAcceptJoinMpcc { accept: bool },
     ExOustFromMpcc { name: String },
+    /// Asks for the members of one party of the command channel.
+    MultiPartyChannelMembers { leader_id: i32 },
     ExPledgeCrestLarge { crest_id: i32 },
     ExSetPledgeCrestLarge { data: Vec<u8> },
     Logout,
@@ -278,6 +280,9 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
         match command {
             NetCommand::CursedWeaponList => return Some(l2_net::game::interlude::request_cursed_weapon_list()),
             NetCommand::CursedWeaponLocation => return Some(l2_net::game::interlude::request_cursed_weapon_location()),
+            NetCommand::MultiPartyChannelMembers { leader_id } => {
+                return Some(l2_net::game::interlude::request_ex_mpcc_show_party_members_info(*leader_id));
+            }
             NetCommand::JoinPartyRoom { room_id } => {
                 return Some(l2_net::game::interlude::request_join_party_room(*room_id, 0));
             }
@@ -627,8 +632,10 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         NetCommand::PreviewItem { header, list_id, items } => Some(request_preview_item(*header, *list_id, items)),
         NetCommand::SendFriendMsg { message, receiver } => Some(request_send_friend_msg(message, receiver)),
         NetCommand::ShowMinimap => Some(request_show_minimap()),
-        // Cursed weapons came with Interlude; C4 has no such request.
-        NetCommand::CursedWeaponList | NetCommand::CursedWeaponLocation => None,
+        // These came with Interlude; C4 has no such requests.
+        NetCommand::CursedWeaponList
+        | NetCommand::CursedWeaponLocation
+        | NetCommand::MultiPartyChannelMembers { .. } => None,
         NetCommand::FriendInvite { name } => Some(request_friend_invite(name)),
         NetCommand::AnswerFriendInvite { accept } => Some(request_answer_friend_invite(*accept)),
         NetCommand::FriendList => Some(request_friend_list()),

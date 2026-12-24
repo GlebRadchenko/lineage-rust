@@ -2566,6 +2566,15 @@ impl GameUi {
             ScriptRequest::DismissPartyRoom { room_number } => NetCommand::DismissPartyRoom { room_id: room_number },
             ScriptRequest::WithdrawPartyRoom { room_number } => NetCommand::WithdrawPartyRoom { room_id: room_number },
             ScriptRequest::BanFromPartyRoom { member_id } => NetCommand::OustFromPartyRoom { object_id: member_id },
+            ScriptRequest::CommandChannelInfo => {
+                NetCommand::UserCommand { command: killer_ui::command_channel::USER_COMMAND_REFRESH }
+            }
+            ScriptRequest::CommandChannelWithdraw => {
+                NetCommand::UserCommand { command: killer_ui::command_channel::USER_COMMAND_QUIT }
+            }
+            ScriptRequest::CommandChannelPartyMembersInfo { master_id } => {
+                NetCommand::MultiPartyChannelMembers { leader_id: master_id }
+            }
             ScriptRequest::CommandChannelBanParty { party_master_name } => NetCommand::ExOustFromMpcc { name: party_master_name },
             ScriptRequest::RecipeBookOpen { kind } => NetCommand::RecipeBookOpen { common: kind != 0 },
             ScriptRequest::RecipeItemDelete { server_id } => NetCommand::RecipeItemDelete { recipe_id: server_id },
@@ -5674,7 +5683,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_command_channel_window_opens_with_mpcc_and_takes_type_15_and_16_chat() {
-        use l2_net::game::{MultiPartyChannelInfo, MultiPartyChannelMember, Say2};
+        use l2_net::game::{MultiPartyChannelInfo, MultiPartyChannelParty, Say2};
         use killer_ui::command_channel as channel;
         use killer_world::WorldEvent;
         let mut ui = game_ui((1558, 933));
@@ -5686,11 +5695,12 @@ pub(crate) mod tests {
         ui.world_event(&WorldEvent::OpenMpcc, &world);
         assert!(ui.desktop.window(channel::WINDOW_ID).unwrap().visible);
         ui.world_event(&WorldEvent::MultiPartyChannelInfo(MultiPartyChannelInfo {
-            name: "Chefe".into(),
-            values: [11, 2],
-            members: vec![MultiPartyChannelMember { name: "Ana".into(), value: 9 }],
+            leader: "Alice".into(),
+            loot_type: 0,
+            member_count: 9,
+            parties: vec![MultiPartyChannelParty { leader: "Alice".into(), leader_id: 0, member_count: 9 }],
         }), &world);
-        assert_eq!((ui.keys.command_channel.members, ui.keys.command_channel.parties), (11, 2));
+        assert_eq!((ui.keys.command_channel.members, ui.keys.command_channel.parties), (9, 1));
         ui.world_event(&WorldEvent::CloseMpcc, &world);
         assert!(!ui.desktop.window(channel::WINDOW_ID).unwrap().visible);
         ui.world_event(&WorldEvent::Say2(Say2::text(1, channel::SAY_ALL_MEMBERS, "Ana", "oi")), &world);

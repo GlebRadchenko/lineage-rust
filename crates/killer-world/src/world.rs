@@ -761,6 +761,8 @@ pub enum WorldEvent {
     OlympiadMode(OlympiadMode),
     EventMatchManage(EventMatchManage),
     MultiPartyChannelInfo(MultiPartyChannelInfo),
+    /// The members of the party of a command channel that was asked for.
+    MultiPartyChannelMembers(Vec<l2_net::game::interlude::MultiPartyChannelMember>),
     RegenMax(RegenMax),
     EventMatchObserver(EventMatchObserver),
     EventMatchMessage(EventMatchMessage),
@@ -1910,6 +1912,7 @@ impl World {
             WorldEvent::OlympiadMode(mode) => self.observer.olympiad_mode(mode.mode),
             WorldEvent::EventMatchManage(_) => {}
             WorldEvent::MultiPartyChannelInfo(_) => {}
+            WorldEvent::MultiPartyChannelMembers(_) => {}
             WorldEvent::RegenMax(r) => self.regen_fill = crate::regen::RegenFill::start(r.values[1], r.values[2], r.amount, self.seconds),
             WorldEvent::EventMatchObserver(_) => {}
             WorldEvent::EventMatchMessage(_) => {}
