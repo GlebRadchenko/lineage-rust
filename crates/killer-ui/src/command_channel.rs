@@ -508,7 +508,7 @@ mod tests {
     }
 
     fn info() -> ChannelInfo {
-        ChannelInfo { owner: "Chefe".into(), members: 11, parties: 2, rows: vec![("Ana".into(), 9), ("Bia".into(), 2)] }
+        ChannelInfo { owner: "Leader".into(), members: 11, parties: 2, rows: vec![("Ana".into(), 9), ("Bia".into(), 2)] }
     }
 
     fn info_view() -> CommandChannelView {
@@ -574,7 +574,7 @@ mod tests {
     fn the_info_packet_puts_the_second_d_in_parties_and_the_first_in_members() {
         let mut view = CommandChannelView::new(labels());
         view.set_info(&info());
-        assert_eq!((view.owner.as_str(), view.members, view.parties), ("Chefe", 11, 2));
+        assert_eq!((view.owner.as_str(), view.members, view.parties), ("Leader", 11, 2));
         assert_eq!(view.row_count(), 2);
         assert_eq!(view.list.rows[1].cells[1].text, "2");
         assert!(view.can_refresh && view.refresh.enabled);
@@ -584,8 +584,8 @@ mod tests {
     fn enter_sends_type_16_unchecked_and_15_checked_and_clears_the_box() {
         let mut view = CommandChannelView::new(labels());
         view.mouse_down(INPUT_RECT.x + 1, INPUT_RECT.y + 1, &font());
-        type_text(&mut view, "oi");
-        assert_eq!(view.key(InputKey::Enter, &font()), (true, Some(Action::Say { kind: SAY_LEADER, text: "oi".into() })));
+        type_text(&mut view, "hi");
+        assert_eq!(view.key(InputKey::Enter, &font()), (true, Some(Action::Say { kind: SAY_LEADER, text: "hi".into() })));
         assert_eq!(view.edit.get_text(), None);
         click(&mut view, CHECK_RECT.x + 1, CHECK_RECT.y + 1);
         assert!(view.all_members);
@@ -598,7 +598,7 @@ mod tests {
     #[test]
     fn enter_with_255_characters_or_more_adds_the_systemmsg_971_line_and_clears_the_box() {
         let mut view = CommandChannelView::new(labels());
-        view.too_long = "muito longo".into();
+        view.too_long = "too long".into();
         view.mouse_down(INPUT_RECT.x + 1, INPUT_RECT.y + 1, &font());
         assert_eq!(view.key(InputKey::Enter, &font()), (true, None));
         assert!(view.chat.lines().is_empty());
@@ -607,7 +607,7 @@ mod tests {
         view.edit.set_text(&"x".repeat(255));
         assert_eq!(view.key(InputKey::Enter, &font()), (true, None));
         assert_eq!(view.edit.get_text(), None);
-        assert_eq!(view.chat.lines()[0].text, "muito longo");
+        assert_eq!(view.chat.lines()[0].text, "too long");
         assert_eq!(view.chat.lines()[0].color, TEXT);
     }
 
@@ -688,19 +688,19 @@ mod tests {
         view.show();
         view.set_info(&info());
         let mut list = DrawList { capture_text: true, ..Default::default() };
-        view.receive_chat(15, "Ana: oi", &font());
+        view.receive_chat(15, "Ana: hi", &font());
         view.paint(&mut list, 0, 0, &font(), 1.0);
-        assert!(list.text_runs.iter().any(|t| t.text == "Ana: oi"));
-        assert!(list.text_runs.iter().any(|t| t.text == "Chefe"));
+        assert!(list.text_runs.iter().any(|t| t.text == "Ana: hi"));
+        assert!(list.text_runs.iter().any(|t| t.text == "Leader"));
     }
 
     #[test]
     fn closing_clears_the_chat_and_the_box_and_chat_lines_use_the_type_color() {
         let mut view = CommandChannelView::new(labels());
-        view.receive_chat(15, "Ana: oi", &font());
-        view.receive_chat(16, "Bia: ola", &font());
+        view.receive_chat(15, "Ana: hi", &font());
+        view.receive_chat(16, "Bia: hey", &font());
         let lines: Vec<_> = view.chat.lines().iter().map(|line| (line.text.as_str(), line.color)).collect();
-        assert_eq!(lines, [("Ana: oi", chat_color(15)), ("Bia: ola", chat_color(16))]);
+        assert_eq!(lines, [("Ana: hi", chat_color(15)), ("Bia: hey", chat_color(16))]);
         view.edit.set_text("x");
         view.close();
         assert!(view.chat.lines().is_empty() && view.edit.get_text().is_none());
@@ -709,10 +709,10 @@ mod tests {
     #[test]
     fn long_chat_lines_wrap_and_the_wheel_scrolls_the_chat_list() {
         let mut view = CommandChannelView::new(labels());
-        view.receive_chat(15, &"palavra ".repeat(80), &font());
+        view.receive_chat(15, &"example ".repeat(80), &font());
         assert!(view.chat.lines().len() > 1);
         for index in 0..20 {
-            view.receive_chat(16, &format!("linha {index}"), &font());
+            view.receive_chat(16, &format!("line {index}"), &font());
         }
         let before = view.chat.first();
         assert!(view.wheel(CHAT_RECT.x + 20, CHAT_RECT.y + 20, 120));
@@ -723,7 +723,7 @@ mod tests {
     fn header_click_sorts_the_info_list_toggling_the_direction_and_following_the_selection() {
         let mut view = info_view();
         view.set_info(&ChannelInfo {
-            owner: "Chefe".into(),
+            owner: "Leader".into(),
             members: 20,
             parties: 3,
             rows: vec![("bia".into(), 10), ("Ana".into(), 9), ("carl".into(), 100)],
@@ -768,7 +768,7 @@ mod tests {
         let mut list = DrawList { capture_text: true, ..Default::default() };
         view.paint(&mut list, 100, 50, &font(), 1.0);
         assert!(!list.quads.is_empty());
-        for text in ["s1265", "Chefe", "s408", "s1036", "Ana", "9"] {
+        for text in ["s1265", "Leader", "s408", "s1036", "Ana", "9"] {
             assert!(list.text_runs.iter().any(|t| t.text == text), "{text}");
         }
         assert!(list.quads.iter().any(|q| q.texture == "L2UI_CH3.ListCtrl.tab1"));

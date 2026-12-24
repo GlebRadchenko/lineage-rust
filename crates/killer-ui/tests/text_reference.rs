@@ -69,7 +69,7 @@ fn sample(random: &mut Random) -> String {
 #[ignore]
 fn text_extent_and_glyph_positions_match_the_engine() {
     let mut random = Random(11);
-    let fonts = [("fixa", fixed_font()), ("real", real_font())];
+    let fonts = [("fixed", fixed_font()), ("real", real_font())];
     let mut cases = Vec::new();
     let mut inputs = Vec::new();
     for index in 0..300 {
@@ -99,7 +99,7 @@ fn text_extent_and_glyph_positions_match_the_engine() {
         if (extent.width, extent.height, extent.end_x) != expected_extent || native != expected {
             failures += 1;
             let first = native.iter().zip(&expected).position(|(a, b)| a != b);
-            eprintln!("{} width={width} start={start} {text:?}\n   extent porte {:?} original {:?}; primeiro glifo diferente {:?}: porte {:?} original {:?}", fonts[font_index].0, (extent.width, extent.height, extent.end_x), expected_extent, first, first.map(|i| native[i]), first.map(|i| expected[i]));
+            eprintln!("{} width={width} start={start} {text:?}\n   extent port {:?} original {:?}; first different glyph {:?}: port {:?} original {:?}", fonts[font_index].0, (extent.width, extent.height, extent.end_x), expected_extent, first, first.map(|i| native[i]), first.map(|i| expected[i]));
         }
     }
     assert_eq!(failures, 0);

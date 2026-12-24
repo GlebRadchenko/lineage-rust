@@ -258,10 +258,10 @@ mod tests {
 
     #[test]
     fn the_console_colors_the_line_by_its_chat_type_0x10069bf0() {
-        assert_eq!(console_line("Ana", "oi", 1), Some(("Ana: oi".into(), Argb(0xFFFF7200))));
+        assert_eq!(console_line("Ana", "hi", 1), Some(("Ana: hi".into(), Argb(0xFFFF7200))));
         let colors = [0, 1, 2, 3, 4, 8, 9].map(|kind| line_color(kind).map(|color| color.0));
         assert_eq!(colors, [0xFFDCDCDC, 0xFFFF7200, 0xFFFF00FF, 0xFF00FF00, 0xFF7D77FF, 0xFFEAA5F5, 0xFF77FF99].map(Some));
-        assert_eq!(console_line("Ana", "oi", 5), None);
+        assert_eq!(console_line("Ana", "hi", 5), None);
     }
 
     #[test]

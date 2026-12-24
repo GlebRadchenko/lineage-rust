@@ -83,7 +83,7 @@ mod tests {
             let pointer = u32::from_le_bytes(data[slot..slot + 4].try_into().expect("pointer"));
             let at = offset(pointer).expect("string");
             let units: Vec<u16> = data[at..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
-            assert_eq!(String::from_utf16(&units).expect("utf16"), *expected, "índice {index}");
+            assert_eq!(String::from_utf16(&units).expect("utf16"), *expected, "index {index}");
         }
     }
 }

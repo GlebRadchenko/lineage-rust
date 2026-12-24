@@ -605,12 +605,12 @@ mod tests {
     fn validation_follows_slot128_empty_id_then_empty_password_then_the_request() {
         let mut screen = screen();
         assert_eq!(screen.attempt(), Some(LoginAction::Message(SYSMSG_EMPTY_ID)));
-        type_text(&mut screen, "conta");
+        type_text(&mut screen, "alice");
         assert_eq!(screen.attempt(), Some(LoginAction::Message(SYSMSG_EMPTY_PASSWORD)));
         screen.locked = false;
         screen.key(InputKey::Char('\t'), false);
-        type_text(&mut screen, "senha");
-        assert_eq!(screen.attempt(), Some(LoginAction::Login { account: "conta".into(), password: "senha".into() }));
+        type_text(&mut screen, "pass1");
+        assert_eq!(screen.attempt(), Some(LoginAction::Login { account: "alice".into(), password: "pass1".into() }));
         assert_eq!(screen.attempt(), None);
         screen.tick(LOCK_TIMER_MS);
         assert_eq!(screen.attempt(), None);
@@ -627,12 +627,12 @@ mod tests {
     #[test]
     fn tab_switches_the_field_and_enter_only_counts_in_the_password() {
         let mut screen = screen();
-        type_text(&mut screen, "conta");
+        type_text(&mut screen, "alice");
         assert_eq!(screen.key(InputKey::Enter, false), None);
         assert_eq!(screen.focus, Field::Id);
         screen.key(InputKey::Char('\t'), false);
         assert_eq!(screen.focus, Field::Password);
-        type_text(&mut screen, "senha");
+        type_text(&mut screen, "pass1");
         assert!(matches!(screen.key(InputKey::Enter, false), Some(LoginAction::Login { .. })));
         screen.key(InputKey::Char('\t'), true);
         assert_eq!(screen.focus, Field::Id);
@@ -671,13 +671,13 @@ mod tests {
         let mut screen = screen();
         type_text(&mut screen, "ab");
         screen.key(InputKey::Char('\t'), false);
-        type_text(&mut screen, "segredo");
+        type_text(&mut screen, "secret1");
         screen.set_message("Hello");
         let mut list = DrawList { capture_text: true, ..Default::default() };
         screen.paint(&mut list, &font());
         let texts: Vec<String> = list.text_runs.iter().map(|t| t.text.clone()).collect();
         assert!(texts.iter().any(|t| t == "*******"));
-        assert!(!texts.iter().any(|t| t == "segredo"));
+        assert!(!texts.iter().any(|t| t == "secret1"));
         assert!(texts.iter().any(|t| t == "Hello"));
     }
 
@@ -724,12 +724,12 @@ mod tests {
     #[test]
     fn prefill_fills_both_boxes_and_focuses_the_ok_button_where_enter_and_tab_behave_like_the_ok() {
         let mut screen = LoginScreen::new((1024, 768), LoginLabels::default());
-        screen.prefill("conta", "senha");
-        assert_eq!((screen.id.text.as_str(), screen.password.text.as_str()), ("conta", "senha"));
+        screen.prefill("alice", "pass1");
+        assert_eq!((screen.id.text.as_str(), screen.password.text.as_str()), ("alice", "pass1"));
         assert_eq!(screen.focus, Field::Login);
         assert_eq!(screen.key(InputKey::Char('x'), false), None);
-        assert_eq!(screen.id.text, "conta");
-        assert_eq!(screen.key(InputKey::Enter, false), Some(LoginAction::Login { account: "conta".into(), password: "senha".into() }));
+        assert_eq!(screen.id.text, "alice");
+        assert_eq!(screen.key(InputKey::Enter, false), Some(LoginAction::Login { account: "alice".into(), password: "pass1".into() }));
         screen.focus = Field::Login;
         screen.key(InputKey::Char('\t'), false);
         assert_eq!(screen.focus, Field::Id);

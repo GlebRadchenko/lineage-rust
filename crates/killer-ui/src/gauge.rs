@@ -10,14 +10,13 @@ pub const GAUGE_BACK: [&str; 3] =
     ["L2UI_CH3.etc.Minibar_Back21", "L2UI_CH3.etc.Minibar_Back22", "L2UI_CH3.etc.Minibar_Back23"];
 pub const GAUGE_RISE: i32 = 44;
 pub const GAUGE_INSET: i32 = 2;
-/// O desenho da barra no `engine.dll` (`0x10529d80`–`0x1052a0e0`, o bloco que carrega as sete
-/// texturas `Minibar_*` em `0x10529a9f` e seguintes) **não tem medida constante**: para cada peça
-/// ele chama os slots `0x74` (`USize`) e `0x78` (`VSize`) da textura e usa o que vier
-/// (`0x10529f20`, `0x10529f37`, `0x10529fcf`, `0x10529fe6`, `0x1052a07b`, `0x1052a092`). No cliente
-/// as peças medem: fundo 8 × 8 (as três) e preenchimento 8 × 4 — conferido no teste
-/// `minibar_sizes` de `crates/killer-assets/src/textures.rs`. Por isso a ponta tem **8** de largura
-/// e a barra **8** de altura, e cada peça é desenhada com o retângulo de origem do tamanho da
-/// textura, não recortada.
+/// The code that draws the bar in `engine.dll` (`0x10529d80`–`0x1052a0e0`, the block that loads the seven
+/// `Minibar_*` textures from `0x10529a9f` on) **has no constant size**: for each piece it calls the slots
+/// `0x74` (`USize`) and `0x78` (`VSize`) of the texture and uses the result (`0x10529f20`, `0x10529f37`,
+/// `0x10529fcf`, `0x10529fe6`, `0x1052a07b`, `0x1052a092`). In the client the back pieces are 8 × 8 (all
+/// three) and the fill is 8 × 4, checked by the test `minibar_sizes` of `crates/killer-assets/src/textures.rs`.
+/// So the end is **8** wide and the bar **8** high, and each piece is drawn with a source rectangle of the size
+/// of the texture, not cut.
 pub const GAUGE_BACK_TEXELS: (i32, i32) = (8, 8);
 pub const GAUGE_FILL_TEXELS: (i32, i32) = (8, 4);
 pub const GAUGE_END_WIDTH: i32 = GAUGE_BACK_TEXELS.0;
@@ -80,9 +79,8 @@ mod tests {
         quads.iter().filter(|q| q.texture == texture).collect()
     }
 
-    /// As peças saem no tamanho da própria textura, como o engine faz chamando `USize`/`VSize`
-    /// (`0x10529f20`, `0x10529f37`, …): fundo 8 × 8 e preenchimento 8 × 4, sem recorte. Antes o
-    /// porte desenhava 4 × 6 recortados de uma textura de 8 × 8.
+    /// The pieces have the size of their own texture, as the engine gets it from `USize`/`VSize`
+    /// (`0x10529f20`, `0x10529f37`, …): back 8 × 8 and fill 8 × 4, not cut.
     #[test]
     fn gauges_stack_44_pixels_above_the_anchor_with_the_fill_by_the_remaining_time() {
         let gauges = [
@@ -94,14 +92,14 @@ mod tests {
         let left = with_texture(&list.quads, GAUGE_BACK[0]);
         assert_eq!(left.len(), 2);
         assert_eq!((left[0].x, left[0].y, left[0].w, left[0].h), (350.0, 256.0, 8.0, 8.0));
-        assert_eq!((left[0].uw, left[0].vh), (8.0, 8.0), "a peça de fundo é desenhada inteira");
+        assert_eq!((left[0].uw, left[0].vh), (8.0, 8.0), "the back piece is drawn whole");
         assert_eq!(left[1].y, 248.0);
         let mid = with_texture(&list.quads, GAUGE_BACK[1]);
         assert_eq!((mid[0].x, mid[0].w), (358.0, 84.0));
         assert_eq!(with_texture(&list.quads, GAUGE_BACK[2])[0].x, 442.0);
         let magic = with_texture(&list.quads, GAUGE_FILL[2]);
         assert_eq!((magic[0].x, magic[0].y, magic[0].w, magic[0].h), (352.0, 258.0, 48.0, 4.0));
-        assert_eq!((magic[0].uw, magic[0].vh), (8.0, 4.0), "o preenchimento também sai inteiro");
+        assert_eq!((magic[0].uw, magic[0].vh), (8.0, 4.0), "the fill is drawn whole too");
         assert!(with_texture(&list.quads, GAUGE_FILL[0]).is_empty());
         assert_eq!(GaugeView { kind: 9, remaining_ms: 1, max_ms: 1 }.fill_texture(), GAUGE_FILL[3]);
         assert_eq!(GaugeView { kind: 1, remaining_ms: 7000, max_ms: 5000 }.remaining_width(96), 96);

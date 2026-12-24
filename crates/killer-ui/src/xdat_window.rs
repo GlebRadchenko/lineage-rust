@@ -549,10 +549,10 @@ mod tests {
         let mut missing = Vec::new();
         bar(&mut list, Rect::new(19, 36, 155, 13), ["center", "left", "right", "bg_center", "bg_left", "bg_right"], Some(1.0), &texture_size, &mut missing);
         let center_quads = list.quads.iter().filter(|quad| quad.texture.as_str() == "center").count();
-        assert!(center_quads > 1, "textura center de 4px deveria se repetir (tile) ao longo da barra de 155px, não esticar em 1 quad só: {center_quads} quads");
+        assert!(center_quads > 1, "the 4px center texture should tile along the 155px bar, not stretch into one quad: {center_quads} quads");
         let covered: f32 = list.quads.iter().filter(|quad| quad.texture.as_str() == "center").map(|quad| quad.w).sum();
         let middle = 155 - 4 - 4;
-        assert!(covered >= middle as f32, "repetição da textura center não cobre a região central da barra (esperado >= {middle}): soma de larguras {covered}");
+        assert!(covered >= middle as f32, "the tiled center texture does not cover the middle of the bar (expected >= {middle}): sum of widths {covered}");
     }
 
     #[test]
@@ -563,11 +563,11 @@ mod tests {
         let mut missing = Vec::new();
         tile_area(&mut list, Rect::new(0, 0, 446, 394), "bg", &texture_size, &mut missing);
         let quads: Vec<_> = list.quads.iter().filter(|quad| quad.texture.as_str() == "bg").collect();
-        assert!(quads.len() > 1, "fundo de 128x128 deveria se repetir (tile) numa janela de 446x394, não esticar em 1 quad só: {} quads", quads.len());
-        assert!(quads.iter().all(|quad| quad.w <= 128.0 && quad.h <= 128.0), "cada ladrilho deveria ficar no tamanho nativo (até 128x128), nunca esticado além disso: {quads:?}");
+        assert!(quads.len() > 1, "the 128x128 back should tile in a 446x394 window, not stretch into one quad: {} quads", quads.len());
+        assert!(quads.iter().all(|quad| quad.w <= 128.0 && quad.h <= 128.0), "every tile should keep its native size (up to 128x128) and never stretch beyond it: {quads:?}");
         let max_x = quads.iter().map(|quad| quad.x + quad.w).fold(0.0_f32, f32::max);
         let max_y = quads.iter().map(|quad| quad.y + quad.h).fold(0.0_f32, f32::max);
-        assert!(max_x >= 446.0, "ladrilhos não cobrem a largura toda da janela: alcançou {max_x}");
-        assert!(max_y >= 394.0, "ladrilhos não cobrem a altura toda da janela: alcançou {max_y}");
+        assert!(max_x >= 446.0, "the tiles do not cover the full width of the window: reached {max_x}");
+        assert!(max_y >= 394.0, "the tiles do not cover the full height of the window: reached {max_y}");
     }
 }

@@ -200,7 +200,7 @@ mod tests {
     use crate::draw::{DIGIT_CELLS, DIGIT_TEXTURE, Quad};
     use crate::font::{Glyphs, gly};
 
-    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-status.txt");
+    const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-status.txt");
 
     fn font() -> BitmapFont {
         let glyphs: Vec<[i32; 4]> = (0..95)
@@ -248,7 +248,7 @@ mod tests {
     fn regen_fill_starts_at_the_end_of_the_hp_bar_with_half_alpha() {
         let mut list = DrawList::default();
         paint_status(&mut list, 0, 0, &StatusView { regen: 90.0, ..view() }, &font(), 1.0);
-        let fill = list.quads.iter().find(|quad| quad.texture.as_str() == PS_HPBARFILL).expect("preenchimento");
+        let fill = list.quads.iter().find(|quad| quad.texture.as_str() == PS_HPBARFILL).expect("fill");
         let bar = list.quads.iter().find(|quad| quad.texture.as_str() == PS_HPBAR).unwrap();
         assert_eq!(fill.x, bar.x + bar.w);
         assert_eq!(fill.color[3], REGEN_ALPHA);
@@ -349,7 +349,7 @@ mod tests {
         for (y, label, current, max) in [(29.0, "CP", "100", "100"), (43.0, "HP", "450", "900"), (57.0, "MP", "200", "300")]
         {
             let row = digits(&quads, y);
-            assert_eq!(row.len(), 2 + 1 + current.len() + max.len(), "linha {label}");
+            assert_eq!(row.len(), 2 + 1 + current.len() + max.len(), "row {label}");
             assert_eq!(strip_text(&row), format!("{label}/{current}{max}"));
             assert_eq!(row[0].x, 25.0);
             assert_eq!(row[1].x, 33.0);
@@ -426,7 +426,7 @@ mod tests {
         low.hp = (1, 900);
         let quads = painted(&low);
         for texture in quads.iter().map(|q| q.texture.as_str()).filter(|t| *t != "L2Font-e.SmallFont-e") {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
     }
 }

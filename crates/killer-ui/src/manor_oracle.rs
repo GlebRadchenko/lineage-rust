@@ -29,11 +29,11 @@ fn check(list: &DrawList, oracle: &Oracle, origin: (i32, i32)) {
             q.texture == texture
                 && (q.x, q.y, q.w, q.h, q.uw, q.vh) == ((origin.0 + x) as f32, (origin.1 + y) as f32, w as f32, h as f32, uw as f32, vh as f32)
         });
-        assert!(found, "textura do oráculo ausente: {texture} em ({x}, {y}, {w}, {h}, {uw}, {vh})");
+        assert!(found, "texture of the oracle missing: {texture} at ({x}, {y}, {w}, {h}, {uw}, {vh})");
     }
     for &(x, y) in oracle.texts {
         let found = list.quads.iter().any(|q| q.texture == "font" && (q.x, q.y) == ((origin.0 + x) as f32, (origin.1 + y) as f32));
-        assert!(found, "texto do oráculo ausente em ({x}, {y})");
+        assert!(found, "text of the oracle missing at ({x}, {y})");
     }
 }
 

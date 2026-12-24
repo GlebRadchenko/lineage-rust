@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(view.button_at(KEYPAD_X + 10, 10), None);
     }
 
-        const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-texturas-dialog.txt");
+        const TEXTURES: &str = include_str!("../tests/fixtures/nwindow-textures-dialog.txt");
 
     fn font() -> BitmapFont {
         let glyphs: Vec<[i32; 4]> = (0..95).map(|i| [i * 7, if i == 0 { 3 } else { 6 }, 0, 13]).collect();
@@ -615,7 +615,7 @@ mod tests {
         view.timer_elapsed_ms = Some(1);
         let quads = painted(&view, Some(DialogButton::First));
         for texture in quads.iter().map(|q| q.texture.as_str()).filter(|t| *t != "f") {
-            assert!(known.contains(&texture.to_lowercase()), "textura desconhecida {texture}");
+            assert!(known.contains(&texture.to_lowercase()), "unknown texture {texture}");
         }
         assert!(known.contains(&CALCULATE_BACK.to_lowercase()));
         for (normal, down) in KEYPAD_TEXTURES {

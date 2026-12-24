@@ -154,5 +154,5 @@ fn zone_title_tick_10121370_and_width_10121260_match_original() {
         let expected: Vec<i64> = line.split_whitespace().map(|n| n.parse().unwrap()).collect();
         assert_eq!(actual, expected, "{v:?}");
     }
-    eprintln!("{} cenários comparados com a DLL", cases.len());
+    eprintln!("{} scenarios compared with the DLL", cases.len());
 }

@@ -75,14 +75,14 @@ pub const ABILITY_SYSSTRING: u32 = 0x280;
 pub const BACK_SYSSTRING: u32 = 0x21f;
 pub const OK_SYSSTRING: u32 = 0x8c;
 
-/// Rótulos das seis colunas de atributo, em `(coluna, linha)` da grade de `0x10092370`, cada um
-/// com o índice do par `(d, c)` do pacote que ele mostra. `STR` fica com o 2º par, `DEX` com o 5º,
-/// `CON` com o 3º, `INT` com o 1º, `WIT` com o 6º e `MEN` com o 4º.
+/// Labels of the six attribute columns, at `(column, row)` of the grid of `0x10092370`, each with the index of
+/// the pair `(d, c)` of the packet it shows. `STR` has the 2nd pair, `DEX` the 5th, `CON` the 3rd, `INT` the
+/// 1st, `WIT` the 6th and `MEN` the 4th.
 pub const STATS: [(u32, usize, usize, usize); 6] =
     [(0x68, 0, 0, 1), (0x69, 0, 1, 4), (0x6a, 0, 2, 2), (0x6b, 1, 0, 0), (0x6c, 1, 1, 5), (0x6d, 1, 2, 3)];
 
-/// O `+0xf4` da lista e o `+0x39a0` da janela de informação: `0` desenha um símbolo (pedido por
-/// `RequestHennaItemList`), `1` apaga um (por `RequestHennaUnequipList`).
+/// `+0xf4` of the list and `+0x39a0` of the info window: `0` draws a symbol (asked by
+/// `RequestHennaItemList`), `1` removes one (by `RequestHennaUnequipList`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HennaMode {
     Draw,
@@ -103,8 +103,8 @@ pub enum HennaInfoHit {
     Back,
 }
 
-/// Uma linha do `NCHennaListBox`: as três cadeias de `+0x0000`, `+0x0200` e `+0x0400` e os cinco
-/// inteiros de `+0x1404` a `+0x1414`.
+/// One row of `NCHennaListBox`: the three strings of `+0x0000`, `+0x0200` and `+0x0400` and the five integers
+/// from `+0x1404` to `+0x1414`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HennaRow {
     pub symbol_id: i32,
@@ -165,13 +165,12 @@ impl HennaStrings {
     }
 }
 
-/// O `\n` literal que o `0x1006b290` troca por quebra de linha de verdade antes de desenhar os
-/// nomes adicionais.
+/// The literal `\n` that `0x1006b290` replaces with a real line break before it draws the additional names.
 pub fn expand_newlines(text: &str) -> String {
     text.replace("\\n", "\r\n")
 }
 
-/// O botão de fechar da barra de título, no lugar que o `FrameCtrl` desenha.
+/// The close button of the title bar, where `FrameCtrl` draws it.
 fn close_button(x: i32, y: i32) -> bool {
     let left = SIZE.0 - CLOSE_INSET;
     (left..left + BUTTON_SIZE).contains(&x) && (BUTTON_Y..BUTTON_Y + BUTTON_SIZE).contains(&y)
@@ -211,8 +210,8 @@ impl HennaListView {
         }
     }
 
-    /// O cabeçalho do pacote (`0x10070d70` e `0x10071120`): esvazia a lista, guarda a adena e o
-    /// modo. O segundo campo do cabeçalho não é usado pelo original.
+    /// The header of the packet (`0x10070d70` and `0x10071120`): empties the list, keeps the adena and the mode.
+    /// The original does not use the second field of the header.
     pub fn open(&mut self, mode: HennaMode, adena: i32) {
         self.mode = mode;
         self.adena = adena;
@@ -299,7 +298,7 @@ impl HennaListView {
     }
 }
 
-/// Um dos dois blocos da janela de informação: o do corante e o do símbolo.
+/// One of the two blocks of the info window: that of the dye or that of the symbol.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HennaBlock {
     pub name: String,
@@ -346,8 +345,8 @@ impl HennaInfoView {
         }
     }
 
-    /// O que os handlers `0x10070fa0` e `0x10071390` fazem: zeram os doze atributos, guardam a
-    /// adena e o modo e chamam o `SetInfo`.
+    /// What the handlers `0x10070fa0` and `0x10071390` do: zero the twelve attributes, keep the adena and the mode
+    /// and call `SetInfo`.
     #[allow(clippy::too_many_arguments)]
     pub fn open(
         &mut self,
@@ -470,9 +469,9 @@ mod tests {
         BitmapFont::new("f".into(), Glyphs::parse(&gly(&[(0x20, &glyphs)], (1024, 128))).unwrap())
     }
 
-    /// Remonta os textos de uma linha a partir dos quadriláteros dos glifos: no atlas de teste
-    /// cada caractere tem largura 6 e fica em `u = (c - 0x20) * 7`, e o espaço não gera glifo, logo
-    /// um vão de exatamente 6 é um espaço e um vão maior começa outro texto.
+    /// Rebuilds the texts of a row from the glyph quads: in the test atlas every character is 6 wide and stands at
+    /// `u = (c - 0x20) * 7`, and a space makes no glyph, so a gap of exactly 6 is a space and a larger one starts
+    /// another text.
     fn line(quads: &[Quad], font: &BitmapFont, y: i32) -> Vec<(i32, String)> {
         let mut glyphs: Vec<(i32, char)> = quads
             .iter()
@@ -484,9 +483,9 @@ mod tests {
         let mut end: Option<i32> = None;
         for (x, c) in glyphs {
             match end {
-                Some(prev) if x == prev => runs.last_mut().expect("texto aberto").1.push(c),
+                Some(prev) if x == prev => runs.last_mut().expect("open run").1.push(c),
                 Some(prev) if x == prev + ADVANCE => {
-                    let run = runs.last_mut().expect("texto aberto");
+                    let run = runs.last_mut().expect("open run");
                     run.1.push(' ');
                     run.1.push(c);
                 }
@@ -538,12 +537,11 @@ mod tests {
         }
     }
 
-    /// Geometria conferida contra `NCHennaListWnd::OnCreate @ 0x10093930` (lista em
-    /// `(7, 46, 241, 309)`, 6 linhas visíveis), `NCHennaListBox::OnPaint @ 0x10091c70` (ícone
-    /// 32 × 32 em `(5, 13)`, textos em `x = 47` e `y = 11/23/36`, passo 48) e
-    /// `NCHennaListWnd::OnPaint @ 0x10092100` (fundo `henna1_back` em `(0, 20, 256, 381)`,
-    /// cabeçalho em `(15, 28)`, adena alinhada à direita de `x = 230`, `y = 374`, sem separador
-    /// de milhar).
+    /// Geometry checked against `NCHennaListWnd::OnCreate @ 0x10093930` (list at `(7, 46, 241, 309)`, 6 visible
+    /// rows), `NCHennaListBox::OnPaint @ 0x10091c70` (icon 32 × 32 at `(5, 13)`, texts at `x = 47` and
+    /// `y = 11/23/36`, step 48) and `NCHennaListWnd::OnPaint @ 0x10092100` (back `henna1_back` at
+    /// `(0, 20, 256, 381)`, header at `(15, 28)`, adena right-aligned to `x = 230`, `y = 374`, without a thousands
+    /// separator).
     #[test]
     fn the_list_follows_the_original_geometry() {
         let mut view = HennaListView::new(strings());
@@ -557,10 +555,10 @@ mod tests {
             view.paint(&mut list, 0, 0, &font, 1.0);
             list.quads
         };
-        let back = quads.iter().find(|q| q.texture == LIST_BACK).expect("fundo");
+        let back = quads.iter().find(|q| q.texture == LIST_BACK).expect("back");
         assert_eq!((back.x, back.y, back.w, back.h), (0.0, 20.0, 256.0, 381.0));
         let icons: Vec<_> = quads.iter().filter(|q| q.texture == "icon.etc_str_symbol_i01").collect();
-        assert_eq!(icons.len(), LIST_ROWS, "só as seis linhas visíveis são pintadas");
+        assert_eq!(icons.len(), LIST_ROWS, "only the six visible rows are painted");
         assert_eq!((icons[0].x, icons[0].y, icons[0].w, icons[0].h), (12.0, 59.0, 32.0, 32.0));
         assert_eq!(icons[1].y - icons[0].y, 48.0);
 
@@ -568,29 +566,29 @@ mod tests {
         assert!(at(&quads, &font, 54, 57, "Symbol"));
         assert!(at(&quads, &font, 54, 69, "Str+2"));
         assert!(at(&quads, &font, 54, 82, "Fee 33000"));
-        assert!(at(&quads, &font, 54, 105, "Symbol"), "segunda linha um passo abaixo");
+        assert!(at(&quads, &font, 54, 105, "Symbol"), "the second row is one step below");
         assert!(at(&quads, &font, 230 - font.measure("1234567") as i32, 374, "1234567"));
     }
 
-    /// O clique numa linha vira `Row`, a barra vira `Scroll`, a barra de título vira `Close`, e a
-    /// janela não tem mais nenhum controle.
+    /// A click on a row gives `Row`, on the scroll bar `Scroll`, on the title bar `Close`; the window has no other
+    /// control.
     #[test]
     fn the_list_hit_test_only_answers_rows_the_scroll_bar_and_the_close_button() {
         let mut view = HennaListView::new(strings());
         view.open(HennaMode::Draw, 0);
         view.push(row(1));
         view.push(row(2));
-        assert_eq!(view.hit(LIST_RECT.x + 1, LIST_RECT.y + 1), None, "as linhas começam em TextY = 9");
+        assert_eq!(view.hit(LIST_RECT.x + 1, LIST_RECT.y + 1), None, "the rows start at TextY = 9");
         assert_eq!(view.hit(LIST_RECT.x + 1, LIST_RECT.y + ROW_TOP), Some(HennaListHit::Row(0)));
         assert_eq!(view.hit(LIST_RECT.x + 1, LIST_RECT.y + ROW_TOP + 48), Some(HennaListHit::Row(1)));
-        assert_eq!(view.hit(LIST_RECT.x + 1, LIST_RECT.y + ROW_TOP + 96), None, "linha vazia não responde");
+        assert_eq!(view.hit(LIST_RECT.x + 1, LIST_RECT.y + ROW_TOP + 96), None, "an empty row does not answer");
         assert_eq!(view.hit(2, 300), None);
         assert_eq!(view.hit(SIZE.0 - CLOSE_INSET, BUTTON_Y), Some(HennaListHit::Close));
         assert!(matches!(view.hit(LIST_RECT.x + LIST_RECT.w - 3, LIST_RECT.y + 2), Some(HennaListHit::Scroll(_))));
     }
 
-    /// A rolagem anda uma linha por vez e para no fim, como o `ScrollWnd` que o `0x1011b930`
-    /// alimenta com a contagem e a posição.
+    /// The scroll moves one row at a time and stops at the end, like the `ScrollWnd` that `0x1011b930` feeds with
+    /// the count and the position.
     #[test]
     fn the_list_scrolls_one_row_at_a_time() {
         let mut view = HennaListView::new(strings());
@@ -602,13 +600,13 @@ mod tests {
         assert_eq!(view.first_row, 1);
         view.scroll(ScrollHit::Down);
         view.scroll(ScrollHit::Down);
-        assert_eq!(view.first_row, 2, "oito linhas com seis visíveis param no topo 2");
+        assert_eq!(view.first_row, 2, "eight rows with six visible stop at top 2");
         view.scroll(ScrollHit::Up);
         assert_eq!(view.first_row, 1);
         assert_eq!(view.hit(LIST_RECT.x + 1, LIST_RECT.y + ROW_TOP + 1), Some(HennaListHit::Row(1)));
     }
 
-    /// Abrir de novo esvazia a lista e troca o título, como o cabeçalho do pacote faz.
+    /// Opening again empties the list and changes the title, as the header of the packet does.
     #[test]
     fn opening_again_empties_the_list_and_changes_the_title() {
         let mut view = HennaListView::new(strings());
@@ -637,11 +635,10 @@ mod tests {
         view
     }
 
-    /// Posições conferidas contra `NCHennaInfoWnd::OnCreate @ 0x100934a0` (`Back` em `(51, 372)`,
-    /// `OK` em `(131, 372)`) e `OnPaint @ 0x10092370` (bloco do corante em `43/71/66/80`, taxa em
-    /// `94`, bloco do símbolo em `132/161/156/170`, rótulo dos atributos em `(18, 221)`, adena à
-    /// direita de `x = 229`, `y = 329`). O ícone de adena não é pintado porque o `+0xec` desta
-    /// classe nunca recebe valor.
+    /// Positions checked against `NCHennaInfoWnd::OnCreate @ 0x100934a0` (`Back` at `(51, 372)`, `OK` at
+    /// `(131, 372)`) and `OnPaint @ 0x10092370` (dye block at `43/71/66/80`, fee at `94`, symbol block at
+    /// `132/161/156/170`, label of the attributes at `(18, 221)`, adena right-aligned to `x = 229`, `y = 329`). The
+    /// adena icon is not painted because `+0xec` of this class never gets a value.
     #[test]
     fn the_info_window_draws_the_dye_block_first_when_drawing() {
         let view = info();
@@ -651,11 +648,11 @@ mod tests {
             view.paint(&mut list, 0, 0, &font, 1.0);
             list.quads
         };
-        let back = quads.iter().find(|q| q.texture == INFO_BACK).expect("fundo");
+        let back = quads.iter().find(|q| q.texture == INFO_BACK).expect("back");
         assert_eq!((back.x, back.y, back.w, back.h), (0.0, 20.0, 256.0, 381.0));
-        let dye = quads.iter().find(|q| q.texture == "icon.dye").expect("ícone do corante");
+        let dye = quads.iter().find(|q| q.texture == "icon.dye").expect("dye icon");
         assert_eq!((dye.x, dye.y, dye.w, dye.h), (16.0, 71.0, 32.0, 32.0));
-        let symbol = quads.iter().find(|q| q.texture == "icon.sym").expect("ícone do símbolo");
+        let symbol = quads.iter().find(|q| q.texture == "icon.sym").expect("symbol icon");
         assert_eq!((symbol.x, symbol.y), (16.0, 161.0));
         assert_eq!(quads.iter().filter(|q| q.texture == "L2UI.WindowIcon.WindowIconAdena").count(), 0);
         assert_eq!(quads.iter().filter(|q| q.texture == BTN_NORMAL).count(), 2);
@@ -675,8 +672,8 @@ mod tests {
         assert_eq!(view.hit(2, 2), None);
     }
 
-    /// No modo de apagar os dois blocos trocam de lugar, o nome do símbolo vem com a sysstring
-    /// `0x28c` na frente (formato `"%s %s"`) e a taxa desce para `y = 184`.
+    /// In the remove mode the two blocks change places, the name of the symbol has the sysstring `0x28c` before it
+    /// (format `"%s %s"`) and the fee moves down to `y = 184`.
     #[test]
     fn the_info_window_swaps_the_blocks_when_removing() {
         let mut view = info();
@@ -687,9 +684,9 @@ mod tests {
             view.paint(&mut list, 0, 0, &font, 1.0);
             list.quads
         };
-        let symbol = quads.iter().find(|q| q.texture == "icon.sym").expect("ícone do símbolo");
+        let symbol = quads.iter().find(|q| q.texture == "icon.sym").expect("symbol icon");
         assert_eq!((symbol.x, symbol.y), (16.0, 71.0));
-        let dye = quads.iter().find(|q| q.texture == "icon.dye").expect("ícone do corante");
+        let dye = quads.iter().find(|q| q.texture == "icon.dye").expect("dye icon");
         assert_eq!((dye.x, dye.y), (16.0, 161.0));
         assert!(at(&quads, &font, 18, 43, "Symbol Information"));
         assert!(at(&quads, &font, 58, 66, "Deleting a Symbol Symbol"));
@@ -698,12 +695,12 @@ mod tests {
         assert!(at(&quads, &font, 58, 156, "Dye"));
         assert!(at(&quads, &font, 58, 170, "Str+2"));
         assert!(at(&quads, &font, 58, 184, "Fee 33000"));
-        assert!(!at(&quads, &font, 58, 94, "Fee 33000"), "a taxa não fica nos dois lugares");
+        assert!(!at(&quads, &font, 58, 94, "Fee 33000"), "the fee is not in both places");
     }
 
-    /// Cada rótulo de atributo fica com o par que o original desenha ao lado dele: `STR` com o 2º
-    /// par, `DEX` com o 5º, `CON` com o 3º, `INT` com o 1º, `WIT` com o 6º e `MEN` com o 4º; os
-    /// valores são centrados e separados pelo `>` de `0x101aa958`.
+    /// Every attribute label has the pair that the original draws next to it: `STR` the 2nd pair, `DEX` the 5th,
+    /// `CON` the 3rd, `INT` the 1st, `WIT` the 6th and `MEN` the 4th; the values are centered and separated by the
+    /// `>` of `0x101aa958`.
     #[test]
     fn each_stat_label_shows_the_pair_the_original_puts_beside_it() {
         let view = info();
@@ -717,26 +714,26 @@ mod tests {
         assert!(here(17, 247, "STR") && here(17, 263, "DEX") && here(17, 279, "CON"));
         assert!(here(135, 247, "INT") && here(135, 263, "WIT") && here(135, 279, "MEN"));
         let centered = |value: &str, center: i32| center - font.measure(value) as i32 / 2;
-        assert!(here(centered("30", 64), 247, "30") && here(centered("32", 97), 247, "32"), "STR = 2º par");
-        assert!(here(centered("20", 64), 263, "20"), "DEX = 5º par");
-        assert!(here(centered("43", 64), 279, "43") && here(centered("41", 97), 279, "41"), "CON = 3º par");
-        assert!(here(centered("11", 182), 247, "11") && here(centered("12", 215), 247, "12"), "INT = 1º par");
-        assert!(here(centered("25", 182), 263, "25"), "WIT = 6º par");
-        assert!(here(centered("10", 182), 279, "10"), "MEN = 4º par");
+        assert!(here(centered("30", 64), 247, "30") && here(centered("32", 97), 247, "32"), "STR = 2nd pair");
+        assert!(here(centered("20", 64), 263, "20"), "DEX = 5th pair");
+        assert!(here(centered("43", 64), 279, "43") && here(centered("41", 97), 279, "41"), "CON = 3rd pair");
+        assert!(here(centered("11", 182), 247, "11") && here(centered("12", 215), 247, "12"), "INT = 1st pair");
+        assert!(here(centered("25", 182), 263, "25"), "WIT = 6th pair");
+        assert!(here(centered("10", 182), 279, "10"), "MEN = 4th pair");
         assert!(here(78, 247, ">") && here(196, 279, ">"));
         for y in STAT_ROW_Y {
             assert_eq!(line(&quads, &font, y).iter().filter(|(_, run)| run == ">").count(), 2);
         }
     }
 
-    /// O `0x1006b290` troca o `\n` literal por quebra de linha antes de desenhar.
+    /// `0x1006b290` replaces the literal `\n` with a line break before it draws.
     #[test]
     fn literal_backslash_n_becomes_a_line_break() {
         assert_eq!(expand_newlines("a\\nb"), "a\r\nb");
         assert_eq!(expand_newlines("Str+2 Con-2"), "Str+2 Con-2");
     }
 
-    /// Ícone vazio cai na textura preta que o `SetInfo` e o `AddEntry` usam de reserva.
+    /// An empty icon falls back to the black texture that `SetInfo` and `AddEntry` keep for it.
     #[test]
     fn an_empty_icon_falls_back_to_the_black_texture() {
         let mut view = HennaListView::new(strings());
