@@ -15,6 +15,7 @@ pub struct Hermite {
     pub initial_location: Vec3,
     pub duration: f32,
     pub elapsed: f32,
+    /// Distance to the target at the launch, which the two velocities belong to.
     pub displacement: f32,
 }
 
@@ -124,14 +125,11 @@ impl Projectile {
             curve.elapsed += dt;
             let length = (target - curve.initial_location).length();
             let scale = length / curve.displacement;
-            curve.initial_velocity *= scale;
-            curve.final_velocity *= scale;
-            curve.displacement = length;
             let point = hermite(
                 curve.initial_location,
                 target,
-                curve.initial_velocity,
-                curve.final_velocity,
+                curve.initial_velocity * scale,
+                curve.final_velocity * scale,
                 f64::from(curve.elapsed / curve.duration),
             );
             delta = point - self.location;
@@ -142,7 +140,7 @@ impl Projectile {
         let remaining = (old - target).length();
         let mut hit = None;
         if remaining <= travelled {
-            let normal = -safe_normal(target - self.location);
+            let normal = safe_normal(target - old);
             self.location = target;
             self.physics = PHYS_NONE;
             hit = Some(Hit { normal });
@@ -410,5 +408,33 @@ mod tests {
         for axis in 0..3 {
             assert_eq!(projectile.rotation[axis], before[axis] + aim[axis] - vector_rotation(target)[axis]);
         }
+    }
+
+    #[test]
+    fn a_flight_that_ends_exactly_on_the_target_keeps_its_direction() {
+        // The step of one second covers the distance exactly and leaves nothing between the projectile and the target.
+        let target = Vec3::new(1000.0, 0.0, 0.0);
+        let homing = Projectile::new(Vec3::ZERO, [0; 3], 1000.0, false);
+        let mut interpolated = homing.clone();
+        interpolated.prepare_interpolation(100, target);
+        interpolated.hermite.as_mut().unwrap().duration = 1.0;
+        for (kind, mut projectile) in [("homing", homing), ("interpolated", interpolated)] {
+            projectile.launch(target);
+            assert_eq!(projectile.tick(1.0, target), Some(Hit { normal: Vec3::X }), "{kind}");
+        }
+    }
+
+    #[test]
+    fn an_interpolated_flight_survives_a_target_on_its_launch_point() {
+        let mut projectile = Projectile::new(Vec3::ZERO, [0; 3], 3000.0, true);
+        let target = Vec3::new(1000.0, 0.0, 0.0);
+        projectile.prepare_interpolation(100, target);
+        projectile.launch(target);
+        assert_eq!(projectile.tick(FRAME, target), None);
+        let undisturbed = { let mut other = projectile.clone(); other.tick(2.0 * FRAME, target); other.location };
+        projectile.tick(FRAME, Vec3::ZERO);
+        projectile.physics = PHYS_PROJECTILE;
+        projectile.tick(FRAME, target);
+        assert!(projectile.location.abs_diff_eq(undisturbed, 0.01), "{} instead of {undisturbed}", projectile.location);
     }
 }
