@@ -1059,7 +1059,7 @@ impl Runtime {
                                     None=>{}
                                 }
                                 let tile=if name==self.tile {""} else {&name};
-                                renderer.replace_draws(tile,killer_assets::scene::DrawKind::Terrain,&seamed.draws,&mut BankSource {bank:&mut seamed.bank,catalog:self.client.catalog()});
+                                renderer.replace_terrain(tile,&seamed.draws,&mut BankSource {bank:&mut seamed.bank,catalog:self.client.catalog()});
                                 self.client.catalog().release_files();
                             }
                             Err(error)=>log::error!("costura: {error}"),

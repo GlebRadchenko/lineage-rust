@@ -2238,7 +2238,7 @@ impl App {
                 if let (Some(stage), Ok(client)) = (self.stage.as_mut(), open_uploader(&mut self.uploader, &self.client_root)) {
                     let mut source = BankSource { bank: &mut seamed.bank, catalog: client.catalog() };
                     let tile = if seamed.name == view.neighbours.window.main.name() { String::new() } else { seamed.name.clone() };
-                    stage.renderer.replace_draws(&tile, DrawKind::Terrain, &seamed.draws, &mut source);
+                    stage.renderer.replace_terrain(&tile, &seamed.draws, &mut source);
                     client.catalog().release_files();
                     log::info!("tile {} costurado de novo ({} draws de terreno)", seamed.name, seamed.draws.len());
                 }
