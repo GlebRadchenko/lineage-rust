@@ -3067,6 +3067,7 @@ pub fn demo_entity(object_id: i32, kind: EntityKind, position: Vec3, heading: i3
         weapon_augmentation: 0,
         name: String::new(),
         title: String::new(),
+        title_color: WHITE_NAME_COLOR,
         position,
         heading,
         dest: None,
@@ -3508,7 +3509,7 @@ pub fn label_of(entity: &Entity, tables: &DatTables, scale: f32, projection: &Pr
         title: fallback(&entity.title, npc_name.map(|n| n.title.as_str())),
         store_sign: None, speech: None, modern_text_size: None, name_visible: true,
         name_color: entity_name_color(entity),
-        title_color: npc_name.map_or(WHITE, |n| n.color),
+        title_color: npc_name.map_or_else(|| unique_name_color(entity.title_color).unwrap_or(WHITE), |n| n.color),
         screen, depth,
         clan_crest: None,
         ally_crest: None,
@@ -4973,6 +4974,7 @@ mod tests {
             weapon_augmentation: 0,
             name: String::new(),
             title: String::new(),
+            title_color: WHITE_NAME_COLOR,
             position,
             heading: 0,
             dest: None,
@@ -6190,11 +6192,12 @@ mod tests {
         me.name = "Wender".into();
         me.collision_height = 23.0;
         me.pvp_flag = 1;
+        me.title_color = 0xecf9a2;
         world.me = Some(me);
         let shown = labels(&world, &tables, &CharacterCache::default(), &frame(0.0), &camera(), (1280.0, 720.0), None);
         assert_eq!(shown[0].name, "Wender");
         assert_eq!(shown[0].name_color, [255, 0, 255]);
-        assert_eq!(shown[0].title_color, [255, 255, 255]);
+        assert_eq!(shown[0].title_color, [0xa2, 0xf9, 0xec]);
         assert_eq!(shown[0].screen, project(&camera(), (1280.0, 720.0), Vec3::Z * 23.0).unwrap());
     }
 

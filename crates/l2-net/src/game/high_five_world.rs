@@ -805,6 +805,7 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
         face,
         builder_level,
         title,
+        title_color,
         max_cp,
         cp,
         stats,
@@ -977,6 +978,7 @@ pub fn read_char_info(body: &[u8]) -> Result<(CharInfo, CharInfoExtrasHighFive)>
         hair_color,
         face,
         title,
+        title_color,
         clan_id,
         clan_crest_id,
         ally_id,
@@ -2798,6 +2800,7 @@ mod tests {
         assert_eq!(head.name_color, 0xffffff);
         assert!(extras.running);
         assert_eq!((extras.pledge_class, extras.pledge_type, extras.title_color, extras.cursed_weapon_level), (3, 4, 5, 6));
+        assert_eq!(head.title_color, 5);
         assert_eq!(extras.elements, [1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!((extras.agathion, extras.fame, extras.minimap_allowed, extras.vitality), (10, 20000, true, 15000));
         assert_eq!(extras.abnormal_special, 2);

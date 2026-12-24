@@ -6250,6 +6250,7 @@ pub(crate) mod tests {
             weapon_augmentation: 0,
             name: "Killer".into(),
             title: String::new(),
+            title_color: WHITE_NAME_COLOR,
             position: glam::Vec3::ZERO,
             heading: 0,
             dest: None,

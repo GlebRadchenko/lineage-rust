@@ -19,6 +19,8 @@ const CHAR_AUGMENTATION_BLOCK: usize = 48;
 /// Both blocks hold four bytes per paperdoll slot. These are the right hand and the two-handed slot in each order.
 const USER_WEAPON_SLOTS: [usize; 2] = [7, 14];
 const CHAR_WEAPON_SLOTS: [usize; 2] = [c4::EQUIP_RHAND, c4::EQUIP_LRHAND];
+/// `UserInfo` and `CharInfo` end with the title colour and the level of the cursed weapon.
+const TITLE_COLOR_FROM_END: usize = 2 * 4;
 const ITEM_SIZE: usize = 36;
 
 const SHORTCUT_ITEM: i32 = 1;
@@ -230,7 +232,8 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     s.keep(4)?;
     s.out.extend_from_slice(&[0u8; 28]);
     s.keep_rest();
-    Ok(UserInfoHead { exp, weapon_augmentation, ..c4::read_user_info_head(&s.out)? })
+    let title_color = s.peek_d_at(body.len() - TITLE_COLOR_FROM_END)?;
+    Ok(UserInfoHead { exp, weapon_augmentation, title_color, ..c4::read_user_info_head(&s.out)? })
 }
 
 pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
@@ -248,6 +251,7 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     let tail = 5 * 4;
     if body.len() >= tail {
         info.heading = s.peek_d_at(body.len() - tail)?;
+        info.title_color = s.peek_d_at(body.len() - TITLE_COLOR_FROM_END)?;
     }
     // the three ints are class id, max CP and CP here; C4 reads the first as the mount
     info.active_class_id = info.mount_npc_id;
@@ -871,8 +875,26 @@ mod tests {
         assert_eq!((info.m_atk_speed, info.p_atk_speed, info.run_speed, info.walk_speed), (333, 444, 120, 80));
         assert_eq!((info.title.as_str(), info.clan_id, info.heading), ("Title", 5, 4096));
         assert_eq!((info.active_class_id, info.mount_npc_id, info.enchant_effect), (12, 0, 3));
-        assert_eq!(info.name_color, 0x00ff_ffff);
+        assert_eq!((info.name_color, info.title_color), (0x00ff_ffff, 0x00ff_ff77));
         assert_eq!(info.weapon_augmentation, 0x38f1_0bb8);
+    }
+
+    #[test]
+    fn user_info_ends_with_the_title_color_and_the_cursed_weapon_level() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_USER_INFO);
+        w.write_b(&[0; 5 * 4]);
+        w.write_s("Alice");
+        w.write_b(&[0; 4 * 4 + 8 + 14 * 4 + 2 * PAPERDOLL_SLOTS * 4 + USER_AUGMENTATION_BLOCK + 20 * 4 + 4 * 8 + 4 * 4]);
+        w.write_s("Title");
+        w.write_b(&[0; 5 * 4 + 3 + 2 * 4 + 2 + 6 + 4 + 2 * 2 + 4 + 2 + 4 * 4 + 2 + 4 + 3 + 3 * 4]);
+        w.write_d(0x00ff_ffff);
+        w.write_c(1);
+        for v in [2, 3, 0x00ec_f9a2, 9] {
+            w.write_d(v);
+        }
+        let head = read_user_info(&w.into_bytes()).unwrap();
+        assert_eq!((head.title.as_str(), head.name_color, head.title_color), ("Title", 0x00ff_ffff, 0x00ec_f9a2));
     }
 
     #[test]
