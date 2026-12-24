@@ -114,19 +114,19 @@ pub struct SkillVisualTable {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("leitura do skill.usk: {0}")]
+    #[error("failed to read skill.usk: {0}")]
     Read(#[from] io::Error),
-    #[error("decifragem do skill.usk: {0:?}")]
+    #[error("failed to decrypt skill.usk: {0:?}")]
     Crypto(l2_crypto::Error),
-    #[error("pacote do skill.usk: {0:?}")]
+    #[error("invalid skill.usk package: {0:?}")]
     Package(#[from] ue2_package::Error),
-    #[error("objeto {path} do skill.usk: {error:?}")]
+    #[error("skill.usk object {path}: {error:?}")]
     Object { path: String, error: ue2_assets::Error },
 }
 
 impl SkillVisualTable {
     pub fn load(client_root: &Path) -> Result<Self, Error> {
-        let path = client_root.join("animations").join("skill.usk");
+        let path = crate::client::client_file(client_root, "animations", "skill.usk");
         let raw = killer_platform::fs::read(&path)?;
         let plain = l2_crypto::decrypt_owned(raw, &path).map_err(Error::Crypto)?;
         Self::parse(&plain)

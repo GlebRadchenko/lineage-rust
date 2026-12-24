@@ -219,7 +219,7 @@ pub fn chronicle_from_evidence(licensee: Option<u16>, has_interface_xdat: bool) 
 }
 
 pub fn detect_chronicle(root: &Path) -> l2_dat::Chronicle {
-    let system = root.join("system");
+    let system = client_folder(root, "system");
     let licensee = ["Core.u", "Engine.u", "Fire.u"].iter().find_map(|name| package_licensee(&system, name));
     chronicle_from_evidence(licensee, find_file_by_name(&system, "interface.xdat").is_some())
 }
@@ -242,8 +242,8 @@ impl Client {
             Some((base, _)) => Catalog::open_with_fallback(root, base),
             None => Catalog::open(root),
         };
-        if let Some(path) = find_file_by_name(&root.join("system"), "Engine.u")
-            .or_else(|| base.as_ref().and_then(|(base, _)| find_file_by_name(&base.join("system"), "Engine.u")))
+        if let Some(path) = find_file_by_name(&client_folder(root, "system"), "Engine.u")
+            .or_else(|| base.as_ref().and_then(|(base, _)| find_file_by_name(&client_folder(base, "system"), "Engine.u")))
         {
             catalog.register_package("Engine", &path);
         }
@@ -275,7 +275,7 @@ impl Client {
     }
 
     pub fn level_path(&self, tile: &str) -> Result<PathBuf, AssetError> {
-        find_file(&self.root.join("maps"), tile, "unr").ok_or_else(|| AssetError::NotFound(format!("maps/{tile}.unr")))
+        find_file(&client_folder(&self.root, "maps"), tile, "unr").ok_or_else(|| AssetError::NotFound(format!("maps/{tile}.unr")))
     }
 
     pub fn load_level(&mut self, tile: &str) -> Result<LoadedLevel, AssetError> {
@@ -298,8 +298,8 @@ impl Client {
         if !package.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { return None; }
         if self.catalog.package_status(package) == crate::PackageStatus::Missing {
             let file = format!("{package}.uax");
-            let sounds = self.root.join("sounds").join(&file);
-            let path = if sounds.exists() { sounds } else { self.root.join("voice").join(&file) };
+            let path = find_file_by_name(&client_folder(&self.root, "sounds"), &file)
+                .unwrap_or_else(|| client_file(&self.root, "voice", &file));
             self.catalog.register_package(package, &path);
         }
         self.catalog.sound(name)
@@ -307,7 +307,7 @@ impl Client {
 
     fn data_root(&self, name: &str) -> Option<&(PathBuf, l2_dat::Chronicle)> {
         let base = self.base.as_ref()?;
-        (name.to_ascii_lowercase().ends_with(".dat") && find_file_by_name(&base.0.join("system"), name).is_some()).then_some(base)
+        (name.to_ascii_lowercase().ends_with(".dat") && find_file_by_name(&client_folder(&base.0, "system"), name).is_some()).then_some(base)
     }
 
     fn chronicle_of(&self, name: &str) -> l2_dat::Chronicle {
@@ -315,15 +315,15 @@ impl Client {
             return base.1;
         }
         match &self.base {
-            Some(base) if find_file_by_name(&self.root.join("system"), name).is_none() => base.1,
+            Some(base) if find_file_by_name(&client_folder(&self.root, "system"), name).is_none() => base.1,
             _ => self.chronicle,
         }
     }
 
     pub fn read_system_file(&mut self, name: &str) -> Result<Vec<u8>, AssetError> {
         let root = self.data_root(name).map_or_else(|| self.root.clone(), |base| base.0.clone());
-        let path = find_file_by_name(&root.join("system"), name)
-            .or_else(|| self.base.as_ref().and_then(|base| find_file_by_name(&base.0.join("system"), name)))
+        let path = find_file_by_name(&client_folder(&root, "system"), name)
+            .or_else(|| self.base.as_ref().and_then(|base| find_file_by_name(&client_folder(&base.0, "system"), name)))
             .ok_or_else(|| AssetError::NotFound(format!("system/{name}")))?;
         let raw = fs::read(&path)?;
         let file = l2_crypto::decrypt(&raw, &path).map_err(|e| AssetError::Crypto(format!("{e:?}")))?;
@@ -395,9 +395,9 @@ impl Client {
         if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
             || !name.to_ascii_lowercase().ends_with(".htm")
         {
-            return Err(AssetError::NotFound("caminho HTML fora de L2text".into()));
+            return Err(AssetError::NotFound("HTML path outside L2text".into()));
         }
-        let path = self.root.join("L2text").join(name);
+        let path = client_file(&self.root, "L2text", name);
         let raw = fs::read(&path)?;
         let file = l2_crypto::decrypt(&raw, &path).map_err(|e| AssetError::Crypto(e.to_string()))?;
         Ok(decode_text(&file))
@@ -573,8 +573,7 @@ impl Client {
         { killer_platform::set_setting(name,text.into()).map_err(|e|std::io::Error::new(std::io::ErrorKind::PermissionDenied,e))?; Ok(()) }
         #[cfg(not(target_arch = "wasm32"))]
         {
-        let system = self.root.join("system");
-        let path = find_file_by_name(&system, name).unwrap_or_else(|| system.join(name));
+        let path = client_file(&self.root, "system", name);
         fs::write(&path, text.as_bytes())?;
         Ok(())
         }
@@ -613,7 +612,7 @@ impl Client {
     }
 
     pub fn client_language(&mut self) -> crate::language::ClientLanguage {
-        let localization = self.base.as_ref().and_then(|base| find_file_by_name(&base.0.join("system"), LOCALIZATION_INI)).and_then(|path| {
+        let localization = self.base.as_ref().and_then(|base| find_file_by_name(&client_folder(&base.0, "system"), LOCALIZATION_INI)).and_then(|path| {
             let raw = fs::read(&path).ok()?;
             Some(decode_text(&l2_crypto::decrypt(&raw, &path).ok()?))
         });
@@ -768,12 +767,52 @@ fn find_file(dir: &Path, stem: &str, extension: &str) -> Option<PathBuf> {
     })
 }
 
+/// Folder of the client under the case it has on disk. The client was written for a file system that ignores case, so
+/// the names in its own data differ from the names of its files.
+pub fn client_folder(root: &Path, folder: &str) -> PathBuf {
+    find_file_by_name(root, folder).unwrap_or_else(|| root.join(folder))
+}
+
+/// File of a client folder under the case it has on disk, or under `name` when there is none yet.
+pub fn client_file(root: &Path, folder: &str, name: &str) -> PathBuf {
+    let folder = client_folder(root, folder);
+    find_file_by_name(&folder, name).unwrap_or_else(|| folder.join(name))
+}
+
+/// `name` in `dir`, or the first entry that differs from it only by case.
 pub fn find_file_by_name(dir: &Path, name: &str) -> Option<PathBuf> {
+    let exact = dir.join(name);
+    if killer_platform::exists(&exact) {
+        return Some(exact);
+    }
     fs::read_dir(dir)
         .ok()?
-        .flatten()
+        .filter_map(|e| e.ok())
         .map(|e| e.path())
         .find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn client_files_open_under_the_case_they_have_on_disk() {
+        let root = std::env::temp_dir().join(format!("killer-client-case-{}", std::process::id()));
+        for (folder, name, text) in [("Animations", "Skill.usk", "x"), ("l2text", "Help.htm", "<html>"), ("SYSTEM", "ZoneName-e.dat", "x")] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join(name), text).unwrap();
+        }
+        assert!(!matches!(crate::skill_visual::SkillVisualTable::load(&root), Err(crate::skill_visual::Error::Read(_))));
+        assert_eq!(Client::open(&root).unwrap().read_help_text("..\\L2text\\help.htm").unwrap(), "<html>");
+        assert_eq!(fs::read(client_file(&root, "system", "zonename-e.dat")).unwrap(), b"x");
+        assert_eq!(client_file(&root, "SYSTEM", "s_info.ini"), root.join("SYSTEM/s_info.ini"));
+        assert_eq!(client_file(&root, "Voice", "a.ogg"), root.join("Voice/a.ogg"));
+        // On a file system with both spellings the exact one wins.
+        fs::write(root.join("SYSTEM/zonename-e.dat"), "exact").unwrap();
+        assert_eq!(fs::read(client_file(&root, "SYSTEM", "zonename-e.dat")).unwrap(), b"exact");
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]

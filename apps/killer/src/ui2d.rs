@@ -5134,12 +5134,12 @@ fn rgb(color: [u8; 3]) -> Argb {
 }
 
 pub fn load_gfx_fonts(client: &mut Client, localization: &IniFile) -> Result<(BitmapFont, BitmapFont, Vec<killer_ui::gfx_font::GfxAtlas>), Box<dyn std::error::Error + Send + Sync>> {
-    let set = killer_ui::gfx_font::GfxFontSet::from_localization(localization).ok_or_else(|| AssetError::NotFound(format!("{LOCALIZATION_INI}: FontLib e FontMap da língua")))?;
-    let bytes = killer_assets::gfx_lib::read_export(&client.root().join("SysTextures").join("ui.ugx"), set.export_name())?;
+    let set = killer_ui::gfx_font::GfxFontSet::from_localization(localization).ok_or_else(|| AssetError::NotFound(format!("{LOCALIZATION_INI}: FontLib and FontMap of the language")))?;
+    let bytes = killer_assets::gfx_lib::read_export(&killer_assets::client::client_file(client.root(), "SysTextures", "ui.ugx"), set.export_name())?;
     let swf = l2_dat::swf::Swf::parse(&bytes).map_err(|e| AssetError::Package(format!("{}: {e}", set.library)))?;
     let fonts = swf.fonts().map_err(|e| AssetError::Package(format!("{}: {e}", set.library)))?;
     let build = |face: &killer_ui::gfx_font::FontFace, ppem: u32| {
-        let font = killer_ui::gfx_font::select_font(&fonts, face).ok_or_else(|| AssetError::NotFound(format!("{}: fonte {} {}", set.library, face.family, if face.bold { "Bold" } else { "Normal" })))?;
+        let font = killer_ui::gfx_font::select_font(&fonts, face).ok_or_else(|| AssetError::NotFound(format!("{}: font {} {}", set.library, face.family, if face.bold { "Bold" } else { "Normal" })))?;
         let chars = font.codes.iter().filter_map(|code| char::from_u32(u32::from(*code)));
         killer_ui::gfx_font::build(font, ppem, chars).map_err(|e| AssetError::Package(format!("{}: {e}", set.library)))
     };
