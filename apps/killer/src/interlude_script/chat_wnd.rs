@@ -749,8 +749,8 @@ mod tests {
     #[test]
     fn chat_message_540_goes_to_the_windows_whose_filter_accepts_it() {
         let (mut script, mut api) = loaded();
-        script.on_event(&mut api, 540, "Type=0 Msg=\u{7f}oi gente\u{7f} ColorR=255 ColorG=10 ColorB=1");
-        assert!(api.calls.contains(&"AddString(ChatWnd.NormalChat,oi gente,FFFF0A01)".to_string()));
+        script.on_event(&mut api, 540, "Type=0 Msg=\u{7f}hi all\u{7f} ColorR=255 ColorG=10 ColorB=1");
+        assert!(api.calls.contains(&"AddString(ChatWnd.NormalChat,hi all,FFFF0A01)".to_string()));
         assert!(!api.calls.iter().any(|call| call.starts_with("AddString(ChatWnd.TradeChat")));
         assert!(api.calls.contains(&"SetTexture(ChatWnd.LanguageTexture,L2UI.ChatWnd.IME_en)".to_string()));
         api.calls.clear();

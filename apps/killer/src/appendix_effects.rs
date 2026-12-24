@@ -53,7 +53,7 @@ impl AppendixEffects {
                 continue;
             }
             if client.emitter_class(class).is_none() {
-                log::warn!("efeito appendix {class}: classe ausente no cliente");
+                log::warn!("appendix effect {class}: class missing in client");
                 self.missing.insert(class);
                 continue;
             }

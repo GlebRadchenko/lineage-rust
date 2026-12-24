@@ -90,7 +90,7 @@ mod tests {
             hair_color: 1,
             face: 3,
             builder_level: 0,
-            title: "Titulo".into(),
+            title: "Title".into(),
             title_color: 0xffffff,
             max_cp: 500,
             cp: 450,

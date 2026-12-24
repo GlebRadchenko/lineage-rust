@@ -932,8 +932,8 @@ mod tests {
         assert_eq!(only(&init), [(650, String::new()), (630, "ShortcutID=3".to_string())]);
         let trade = WorldEvent::TradeStart(game::TradeStart { partner_id: 44, items: Vec::new() });
         assert_eq!(only(&trade), [(2590, String::new()), (1950, "targetID=44".to_string())]);
-        let html = WorldEvent::TutorialShowHtml(game::TutorialShowHtml { html: "<html>oi</html>".into() });
-        assert_eq!(only(&html), [(2430, "HtmlString=\u{7f}<html>oi</html>\u{7f}".to_string())]);
+        let html = WorldEvent::TutorialShowHtml(game::TutorialShowHtml { html: "<html>hi</html>".into() });
+        assert_eq!(only(&html), [(2430, "HtmlString=\u{7f}<html>hi</html>\u{7f}".to_string())]);
     }
 
     #[test]

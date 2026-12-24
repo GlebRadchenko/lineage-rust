@@ -929,7 +929,7 @@ mod tests {
             let key=characters::appearance_key(&me.kind).unwrap();
             let object_id=me.object_id;
             let look=characters::look(key,&tables).unwrap();
-            let LoadResult::Character {parts,animation,draw_scale,weapon_type,mut bank,effects:loaded,..}=load_character(&mut client,&mut shared,key,&look.appearance,look.draw_scale) else {panic!("personagem");};
+            let LoadResult::Character {parts,animation,draw_scale,weapon_type,mut bank,effects:loaded,..}=load_character(&mut client,&mut shared,key,&look.appearance,look.draw_scale) else {panic!("character");};
             assert!(!loaded.effects.is_empty());
             let mut gpu=Headless::new(256,256).unwrap();
             gpu.upload(&Scene {zones:vec![ZoneLighting::default()],..Default::default()},&mut BankSource {bank:&mut TextureBank::new(),catalog:client.catalog()});
@@ -952,7 +952,7 @@ mod tests {
                 assert!(!effects.weapons.is_empty());
                 capture=gpu.render(&camera,&Environment::default()).unwrap();
             }
-            assert_ne!(capture,empty,"arma {weapon}, hero {hero}");
+            assert_ne!(capture,empty,"weapon {weapon}, hero {hero}");
             killer_assets::textures::write_png(std::path::Path::new(&format!("/tmp/web-desktop-effects-{weapon}.png")),256,256,&capture).unwrap();
             cache.spawn_shot_effects(object_id,key,2150,&tables.soulshot);
             characters::instances(&mut world,&mut cache,&tables,&frame,|_|0,|_|Default::default(),|_,_|true);

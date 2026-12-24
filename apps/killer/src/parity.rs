@@ -91,12 +91,12 @@ impl Report {
         for (kind, items) in &self.data {
             let mut unique: Vec<&String> = items.iter().collect::<BTreeSet<_>>().into_iter().collect();
             unique.sort();
-            writeln!(out, "   por dado [{kind}]: {} ({} únicos)", items.len(), unique.len()).unwrap();
+            writeln!(out, "   by data [{kind}]: {} ({} unique)", items.len(), unique.len()).unwrap();
             for item in unique.iter().take(40) {
                 writeln!(out, "      {item}").unwrap();
             }
         }
-        writeln!(out, "   por código: {}", self.code.len()).unwrap();
+        writeln!(out, "   by code: {}", self.code.len()).unwrap();
         for item in &self.code {
             writeln!(out, "      {item}").unwrap();
         }
@@ -126,9 +126,9 @@ fn mesh_failure(client: &mut Client, mesh: &str) -> (String, String) {
         return ("CAFEF00D".to_string(), mesh.to_string());
     }
     match client.catalog().try_skeletal_mesh(mesh) {
-        Ok(_) => ("carregou".to_string(), mesh.to_string()),
+        Ok(_) => ("loaded".to_string(), mesh.to_string()),
         Err(MissingAsset::Undecodable { version, licensee, error }) => {
-            (format!("indecodificável v{version} licensee {licensee}"), format!("{mesh}: {error}"))
+            (format!("undecodable v{version} licensee {licensee}"), format!("{mesh}: {error}"))
         }
         Err(why) => (why.to_string(), mesh.to_string()),
     }
@@ -210,22 +210,22 @@ fn skinning_parity(mesh: &CharacterMesh, master: &CharacterMesh, label: &str, re
                     && Vec3::from(own.position).abs_diff_eq(Vec3::from(masters.position), 1e-3) =>
             {
                 report.data(
-                    "osso com outro nome na mesma posição",
-                    format!("{label}: osso {bone} {} no mestre é {}", own.name, masters.name),
+                    "bone with another name at the same position",
+                    format!("{label}: bone {bone} {} is {} on master", own.name, masters.name),
                 );
             }
             (Some(own), Some(masters)) => {
-                report.data("osso trocado", format!("{label}: osso {bone} {} no mestre é {}", own.name, masters.name));
+                report.data("swapped bone", format!("{label}: bone {bone} {} is {} on master", own.name, masters.name));
                 ok = false;
             }
             _ => {
-                report.data("osso fora do mestre", format!("{label}: osso {bone} de {}", mesh.bones.len()));
+                report.data("bone outside master", format!("{label}: bone {bone} of {}", mesh.bones.len()));
                 ok = false;
             }
         }
     }
     if root > 0 && mesh.bones.len() > 1 {
-        report.data("peso na raiz", format!("{label}: {root} vértices no osso 0"));
+        report.data("weight on the root", format!("{label}: {root} vertices on bone 0"));
     }
     ok
 }
@@ -303,7 +303,7 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
             if weapon.meshes[index].is_empty() || !meshes_seen.insert(weapon.meshes[index].to_ascii_lowercase()) {
                 continue;
             }
-            report.count("malhas do weapongrp");
+            report.count("weapongrp meshes");
             let (_, equipped) = slot_for(weapon, index);
             let appearance = player(&tables, 0, 0, equipped).set_pawn_resource();
             let placed = appearance
@@ -312,7 +312,7 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
                 .find(|p| p.slot >= SLOT_RIGHT_HAND && p.mesh.eq_ignore_ascii_case(&weapon.meshes[index]));
             let Some(part) = placed else {
                 report.code(format!(
-                    "{} não entrou em nenhum slot ({:?})",
+                    "{} went into no slot ({:?})",
                     weapon.meshes[index],
                     appearance.parts.iter().map(|p| (p.slot, p.mesh.clone())).collect::<Vec<_>>()
                 ));
@@ -325,7 +325,7 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
             let Some(mesh) = load(&mut client, part, &mut report) else { continue };
             let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
             let Some(character) = character(&mut client, &mut shared, key, &appearance) else {
-                report.code(format!("{} não montou o personagem", part.mesh));
+                report.code(format!("{} did not build the character", part.mesh));
                 continue;
             };
             let part_index = character
@@ -336,7 +336,7 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
             let (bone, dual_fist) = match character.kind(part_index) {
                 Some(PartKind::Attached { bone: Some(bone), dual_fist, .. }) => (bone, dual_fist),
                 other => {
-                    report.code(format!("{}: sem osso ({other:?})", part.mesh));
+                    report.code(format!("{}: no bone ({other:?})", part.mesh));
                     continue;
                 }
             };
@@ -344,18 +344,18 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
             let weapon_type = appearance.weapon_type as usize;
             if tables.anim_names.get("mfighter").and_then(|names| names.name(AnimKind::Wait, weapon_type)).is_none() {
                 report.data(
-                    "tabela de nomes sem Wait para o tipo",
-                    format!("{}: tipo {weapon_type} sem WaitAnimName em MFighter", part.mesh),
+                    "name table without a Wait for the type",
+                    format!("{}: type {weapon_type} without a WaitAnimName in MFighter", part.mesh),
                 );
                 continue;
             }
             let Some(wait) = wait_sequence(&mut character, &tables, "mfighter", weapon_type) else {
-                report.code(format!("{}: sem Wait para o tipo {}", part.mesh, appearance.weapon_type));
+                report.code(format!("{}: no Wait for type {}", part.mesh, appearance.weapon_type));
                 continue;
             };
             let pose = character.frame_pose(wait, 0.0);
             let Some(world) = attached_world(&character, part_index, &pose, collision) else {
-                report.code(format!("{}: sem paleta", part.mesh));
+                report.code(format!("{}: no palette", part.mesh));
                 continue;
             };
             let grip = world.transform_point3(mesh.origin);
@@ -363,19 +363,22 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
             let expected_offset = dual_fist.map_or(0.0, |d| d.along.abs() * character.scale());
             let offset = (grip - bone_at).length();
             if (offset - expected_offset).abs() > 1e-3 {
-                report.code(format!("{}: origem a {offset:.3} do osso (esperado {expected_offset:.3})", part.mesh));
+                report.code(format!(
+                    "{}: origin at {offset:.3} from the bone (expected {expected_offset:.3})",
+                    part.mesh
+                ));
             }
             if dual_fist.is_some() {
-                report.count("punhos duplos (deslocamento e_hand)");
+                report.count("dual fists (offset of e_hand)");
             }
             let nearest = mesh.vertices.iter().map(|v| Vec3::from(v.position).length()).fold(f32::MAX, f32::min);
             if nearest > GRIP_RADIUS {
-                report.data("punho longe da origem", format!("{}: vértice mais próximo a {nearest:.1}", part.mesh));
+                report.data("grip far from origin", format!("{}: nearest vertex at {nearest:.1}", part.mesh));
             }
             let (axis, length) = long_axis(&mesh);
             let direction = world.transform_vector3(axis).normalize();
             directions.entry((weapon.handness, slot)).or_default().push((part.mesh.clone(), direction, length));
-            report.count("malhas anexadas");
+            report.count("attached meshes");
         }
     }
     for ((handness, slot), entries) in &directions {
@@ -386,14 +389,14 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
             if degrees > CLUSTER_DEGREES {
                 outliers += 1;
                 report.data(
-                    "orientação fora do grupo",
-                    format!("{mesh} ({}, slot {slot}): {degrees:.0}° do grupo", handness_name(*handness)),
+                    "orientation outside the group",
+                    format!("{mesh} ({}, slot {slot}): {degrees:.0}° from cluster", handness_name(*handness)),
                 );
             }
         }
         let elevation = mean.z.clamp(-1.0, 1.0).asin().to_degrees();
         eprintln!(
-            "   Wait_{} slot {slot}: {} malhas, eixo longo médio {:?} (elevação {elevation:.0}°), {outliers} fora de {CLUSTER_DEGREES}°",
+            "   Wait_{} slot {slot}: {} meshes, mean long axis {:?} (elevation {elevation:.0}°), {outliers} outside {CLUSTER_DEGREES}°",
             handness_name(*handness),
             entries.len(),
             mean
@@ -401,7 +404,7 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
     }
     report.print("weapongrp");
     assert!(report.code.is_empty(), "{:?}", report.code);
-    assert!(report.counts["malhas anexadas"] >= 300);
+    assert!(report.counts["attached meshes"] >= 300);
 }
 
 #[test]
@@ -425,9 +428,9 @@ fn every_armor_row_skins_on_its_class_skeleton() {
                 if mesh.is_empty() || !seen.insert(mesh.to_ascii_lowercase()) {
                     continue;
                 }
-                report.count("malhas do armorgrp");
+                report.count("armorgrp meshes");
                 if armor.body_part == body_part::BACK {
-                    report.count("mantos (o engine C4 não os desenha)");
+                    report.count("cloaks (the C4 engine does not draw them)");
                     continue;
                 }
                 let accessory = mesh.to_ascii_lowercase().ends_with("_a");
@@ -450,25 +453,25 @@ fn every_armor_row_skins_on_its_class_skeleton() {
                     },
                 };
                 let Some(loaded) = load(&mut client, &part, &mut report) else { continue };
-                report.count("malhas carregadas");
+                report.count("loaded meshes");
                 if slot == SLOT_HELM {
-                    report.count("elmos/acessórios (anexados à cabeça)");
+                    report.count("helmets/accessories (attached to the head)");
                     continue;
                 }
                 if skinning_parity(
                     &loaded,
                     master,
-                    &format!("{mesh} (linha {row}, item {} parte {})", armor.id, armor.body_part),
+                    &format!("{mesh} (row {row}, item {} part {})", armor.id, armor.body_part),
                     &mut report,
                 ) {
-                    report.count("malhas com pesos só em ossos do mestre");
+                    report.count("meshes with weights only on bones of the master");
                 }
             }
         }
     }
     report.print("armorgrp");
     assert!(report.code.is_empty(), "{:?}", report.code);
-    assert!(report.counts["malhas com pesos só em ossos do mestre"] > 600);
+    assert!(report.counts["meshes with weights only on bones of the master"] > 600);
 }
 
 #[test]
@@ -512,34 +515,34 @@ fn every_hair_style_and_head_accessory_lands_on_the_head() {
                 if !hair && part.slot != SLOT_HELM {
                     continue;
                 }
-                report.count(if hair { "cabelos" } else { "acessórios × estilos" });
+                report.count(if hair { "hairs" } else { "accessories × styles" });
                 let Some(loaded) = load(&mut client, part, &mut report) else { continue };
                 if hair {
                     if loaded.hair_kind >= 1 && loaded.hair_kind != 4 {
-                        report.count("cabelos dinâmicos (esqueleto próprio)");
+                        report.count("dynamic hair (own skeleton)");
                         if master.match_ref_bone("Bip01_head").is_none() {
-                            report.code(format!("{}: mestre sem Bip01_head", part.mesh));
+                            report.code(format!("{}: master without Bip01_head", part.mesh));
                         }
-                    } else if skinning_parity(&loaded, &master, &format!("{} (linha {row})", part.mesh), &mut report) {
-                        report.count("cabelos com pesos só em ossos do mestre");
+                    } else if skinning_parity(&loaded, &master, &format!("{} (row {row})", part.mesh), &mut report) {
+                        report.count("hair with weights only on bones of the master");
                     }
                     continue;
                 }
                 let (race, class_id, sex) = CLASS_ROW_IDENTITY[row];
                 let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: style, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
                 let Some(mut character) = character(&mut client, &mut shared, key, &appearance) else {
-                    report.code(format!("{}: não montou", part.mesh));
+                    report.code(format!("{}: did not build", part.mesh));
                     continue;
                 };
                 let part_index = character.parts().iter().position(|(_, m)| m.slot == SLOT_HELM).unwrap();
                 let Some(PartKind::Attached { bone: Some(head), .. }) = character.kind(part_index) else {
-                    report.code(format!("{}: sem osso da cabeça", part.mesh));
+                    report.code(format!("{}: no head bone", part.mesh));
                     continue;
                 };
                 let Some(wait) = wait_sequence(&mut character, &tables, section, 0) else { continue };
                 let pose = character.frame_pose(wait, 0.0);
                 let Some(world) = attached_world(&character, part_index, &pose, collision) else {
-                    report.code(format!("{}: sem paleta", part.mesh));
+                    report.code(format!("{}: no palette", part.mesh));
                     continue;
                 };
                 let head_at = bone_world(&character, &pose, head);
@@ -549,22 +552,22 @@ fn every_hair_style_and_head_accessory_lands_on_the_head() {
                 let distance = (center - head_at).length();
                 if distance > HEAD_RADIUS {
                     report.data(
-                        "acessório longe da cabeça",
-                        format!("{} estilo {style} linha {row}: centro a {distance:.1} da cabeça", part.mesh),
+                        "accessory far from the head",
+                        format!("{} style {style} row {row}: center at {distance:.1} from the head", part.mesh),
                     );
                 } else {
-                    report.count("acessórios a menos de 30 u da cabeça");
+                    report.count("accessories less than 30 u from the head");
                 }
                 if center.z < head_at.z - 5.0 {
                     report.data(
-                        "acessório abaixo da cabeça",
-                        format!("{} estilo {style} linha {row}: {:.1} abaixo", part.mesh, head_at.z - center.z),
+                        "accessory below the head",
+                        format!("{} style {style} row {row}: {:.1} below", part.mesh, head_at.z - center.z),
                     );
                 }
             }
         }
     }
-    report.print("cabelos e acessórios");
+    report.print("hair and accessories");
     assert!(report.code.is_empty(), "{:?}", report.code);
 }
 
@@ -576,13 +579,15 @@ fn the_beret_sits_on_the_dwarf_head() {
     let mut shared = Shared::default();
     let equipped = Equipped { hair: 13081, ..Default::default() };
     let appearance = player(&tables, 4, 0, equipped).set_pawn_resource();
-    let helm = appearance.part(SLOT_HELM).expect("boina no slot 6");
+    let helm = appearance.part(SLOT_HELM).expect("beret in slot 6");
     assert_eq!(helm.mesh, "L2killer_Helmet_UN.MW_viRUS_Beret_1_m002_a");
     assert_eq!(helm.placement, Placement::Helm { offset: [0.0; 3], rotation: [0; 3] });
     let key = AppearanceKey::Player { race: 4, class_id: 53, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
     let mut character = character(&mut client, &mut shared, key, &appearance).unwrap();
     let helm_index = character.parts().iter().position(|(_, m)| m.slot == SLOT_HELM).unwrap();
-    let Some(PartKind::Attached { bone: Some(head), .. }) = character.kind(helm_index) else { panic!("sem cabeça") };
+    let Some(PartKind::Attached { bone: Some(head), .. }) = character.kind(helm_index) else {
+        panic!("missing head bone")
+    };
     let wait = wait_sequence(&mut character, &tables, "mdwarf", 0).unwrap();
     let pose = character.frame_pose(wait, 0.0);
     let collision = Collision { radius: 9.0, height: 18.0 };
@@ -608,13 +613,13 @@ fn the_beret_sits_on_the_dwarf_head() {
             character.world(body, Vec3::ZERO, [0; 3]).transform_point3(skinned).z
         })
         .fold(f32::MIN, f32::max);
-    eprintln!("boina: centro {center:?}, cabeça {head_at:?}, topo do corpo {body_top:.1}");
-    assert!(center.z > head_at.z, "boina {center:?} abaixo da cabeça {head_at:?}");
-    assert!(center.z > body_top - 2.0, "boina {center:?} abaixo do topo do corpo {body_top:.1}");
+    eprintln!("beret: center {center:?}, head {head_at:?}, top of the body {body_top:.1}");
+    assert!(center.z > head_at.z, "beret {center:?} below head {head_at:?}");
+    assert!(center.z > body_top - 2.0, "beret {center:?} below body top {body_top:.1}");
     assert!((center - head_at).length() < HEAD_RADIUS);
     for part in 0..character.parts().len() {
         if part != helm_index {
-            assert_eq!(character.kind(part), Some(PartKind::Skinned), "peça {part}");
+            assert_eq!(character.kind(part), Some(PartKind::Skinned), "part {part}");
         }
     }
 }
@@ -632,7 +637,7 @@ fn every_npc_mesh_loads_and_matches_its_weapon_bones() {
         if npc.mesh.is_empty() || !seen.insert(npc.mesh.to_ascii_lowercase()) {
             continue;
         }
-        report.count("malhas do npcgrp");
+        report.count("npcgrp meshes");
         let part = Part {
             slot: SLOT_FACE,
             mesh: npc.mesh.clone(),
@@ -640,7 +645,7 @@ fn every_npc_mesh_loads_and_matches_its_weapon_bones() {
             placement: Placement::Master,
         };
         let Some(mesh) = load(&mut client, &part, &mut report) else { continue };
-        report.count("malhas carregadas");
+        report.count("loaded meshes");
         let hands = [
             mesh.match_ref_bone("Weapon_R_Bone"),
             mesh.match_ref_bone("Weapon_L_Bone"),
@@ -648,16 +653,16 @@ fn every_npc_mesh_loads_and_matches_its_weapon_bones() {
             mesh.match_ref_bone("Shield_L_Bone"),
         ];
         if hands.iter().all(Option::is_some) {
-            report.count("com os quatro ossos de mão/escudo");
+            report.count("with all four hand/shield bones");
         } else if hands.iter().any(Option::is_some) {
-            report.count("com alguns ossos de mão/escudo");
+            report.count("with some hand/shield bones");
         } else {
-            report.count("sem ossos de arma (armas não desenhadas, como no engine)");
+            report.count("without weapon bones (weapons not drawn, as in the engine)");
         }
     }
     report.print("npcgrp");
     assert!(report.code.is_empty(), "{:?}", report.code);
-    assert!(report.counts["malhas carregadas"] > 400);
+    assert!(report.counts["loaded meshes"] > 400);
 }
 
 #[test]
@@ -691,20 +696,20 @@ fn every_table_texture_resolves_or_says_why() {
         if name.is_empty() || name == "none" {
             continue;
         }
-        report.count(&format!("texturas do {table}"));
+        report.count(&format!("textures from {table}"));
         if client.catalog().material(name).is_some() {
-            report.count("materiais resolvidos");
+            report.count("resolved materials");
             continue;
         }
         match client.catalog().try_texture_raw(name) {
-            Ok(_) => report.count("texturas cruas resolvidas"),
+            Ok(_) => report.count("resolved raw textures"),
             Err(MissingAsset::Encrypted) => report.data("CAFEF00D", format!("{name} ({table})")),
             Err(MissingAsset::Undecodable { version, licensee, error }) => report
-                .data(&format!("indecodificável v{version} licensee {licensee}"), format!("{name} ({table}): {error}")),
+                .data(&format!("undecodable v{version} licensee {licensee}"), format!("{name} ({table}): {error}")),
             Err(why) => report.data(&why.to_string(), format!("{name} ({table})")),
         }
     }
-    report.print("texturas das tabelas");
+    report.print("textures of the tables");
     assert!(report.code.is_empty());
 }
 
@@ -719,7 +724,7 @@ fn npc_named_cat_queen_gets_its_textures_or_a_reason() {
         tables.npcname.values().filter(|n| n.name.to_ascii_lowercase().contains("cat queen")).map(|n| n.id).collect();
     for id in &cats {
         let Some(npc) = tables.npcgrp.get(*id) else {
-            report.data("sem npcgrp", format!("{id}"));
+            report.data("no npcgrp", format!("{id}"));
             continue;
         };
         let part = Part {
@@ -732,20 +737,21 @@ fn npc_named_cat_queen_gets_its_textures_or_a_reason() {
         for (index, section) in mesh.sections.iter().enumerate() {
             if section.texture().is_empty() {
                 report.data(
-                    "seção sem textura",
-                    format!("npc {id} {} seção {index}: tabela {:?}", npc.mesh, npc.textures),
+                    "section without a texture",
+                    format!("npc {id} {} section {index}: table {:?}", npc.mesh, npc.textures),
                 );
             } else if client.catalog().try_texture_raw(section.texture()).is_err() {
                 report.data(
-                    "textura da seção ausente",
-                    format!("npc {id} {} seção {index}: {}", npc.mesh, section.texture()),
+                    "texture of the section missing",
+                    format!("npc {id} {} section {index}: {}", npc.mesh, section.texture()),
                 );
             } else {
                 let data = bank.texture(client.catalog(), section.texture());
                 if data.width == 8 && data.height == 8 {
-                    report.data("xadrez", format!("npc {id} {} seção {index}: {}", npc.mesh, section.texture()));
+                    report
+                        .data("checkerboard", format!("npc {id} {} section {index}: {}", npc.mesh, section.texture()));
                 } else {
-                    report.count("seções com textura decodificada");
+                    report.count("sections with a decoded texture");
                 }
             }
         }

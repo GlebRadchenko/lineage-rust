@@ -155,7 +155,7 @@ impl WalkPhysics {
             Ok(hit) => Some(hit),
             Err(error) => {
                 if self.warned.insert(error.clone()) {
-                    log::warn!("colisão da câmera: {error}");
+                    log::warn!("camera collision: {error}");
                 }
                 None
             }
@@ -171,7 +171,7 @@ impl WalkPhysics {
             Ok(zone) => zone,
             Err(error) => {
                 if self.warned.insert(error.clone()) {
-                    log::warn!("zona de música: {error}");
+                    log::warn!("music zone: {error}");
                 }
                 None
             }
@@ -187,7 +187,7 @@ impl WalkPhysics {
             Ok(props) => props.veil,
             Err(error) => {
                 if self.warned.insert(error.clone()) {
-                    log::warn!("véu do volume: {error}");
+                    log::warn!("volume veil: {error}");
                 }
                 None
             }
@@ -233,7 +233,7 @@ impl WalkPhysics {
             match Client::open(&self.root) {
                 Ok(client) => self.client = Some(client),
                 Err(error) => {
-                    log::warn!("física de andar desligada: {error}");
+                    log::warn!("walk physics is off: {error}");
                     self.disabled = true;
                     return handled;
                 }
@@ -243,12 +243,17 @@ impl WalkPhysics {
         let started = killer_platform::time::Instant::now();
         let (handled, error) = walk_entities(client, &mut self.resources, &mut self.state, world, Frame { before, views, spawned, dt, options });
         if started.elapsed().as_millis() > 100 {
-            log::warn!("física de andar levou {:?} com {} tile(s): {}", started.elapsed(), views.len(), views.iter().map(|view| view.name.as_str()).collect::<Vec<_>>().join(","));
+            log::warn!(
+                "walk physics took {:?} with {} tile(s): {}",
+                started.elapsed(),
+                views.len(),
+                views.iter().map(|view| view.name.as_str()).collect::<Vec<_>>().join(",")
+            );
         }
         if let Some(error) = error
             && self.warned.insert(error.clone())
         {
-            log::warn!("física de andar: {error}");
+            log::warn!("walk physics: {error}");
         }
         handled
     }

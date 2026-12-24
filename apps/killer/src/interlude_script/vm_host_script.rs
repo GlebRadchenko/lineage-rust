@@ -456,7 +456,7 @@ mod tests {
         host.call_native("AudioAPI", "PlaySound", None, &mut [Value::Str("ItemSound.quest_finish".into())]).unwrap();
         host.call_native("UIScript", "PlaySound", None, &mut [Value::Str("None".into())]).unwrap();
         host.call_native("UIScript", "SetChatMessage", None, &mut [Value::Str("/target x".into())]).unwrap();
-        host.call_native("UIScript", "ProcessChatMessage", None, &mut [Value::Str("oi".into()), Value::Int(0)]).unwrap();
+        host.call_native("UIScript", "ProcessChatMessage", None, &mut [Value::Str("hi".into()), Value::Int(0)]).unwrap();
         host.call_native("UIScript", "SetOptionBool", None, &mut [Value::Str("Game".into()), Value::Str("SystemMsgWnd".into()), Value::Bool(false)]).unwrap();
         host.call_native("UIScript", "SetINIInt", None, &mut [Value::Str("global".into()), Value::Str("normal".into()), Value::Int(1), Value::Str("chatfilter.ini".into())]).unwrap();
         let handle = Value::Handle("ChatWnd".into());
@@ -467,7 +467,7 @@ mod tests {
                 HostEvent::Sound("InterfaceSound.inventory_open_01".into()),
                 HostEvent::Sound("ItemSound.quest_finish".into()),
                 HostEvent::ExecuteEvent(560, "String=\u{7f}/target x\u{7f}".into()),
-                HostEvent::Request(ScriptRequest::ChatLine { message: "oi".into(), kind: 0 }),
+                HostEvent::Request(ScriptRequest::ChatLine { message: "hi".into(), kind: 0 }),
                 HostEvent::SetTimer("ChatWnd".into(), 1, 1000),
             ]
         );
