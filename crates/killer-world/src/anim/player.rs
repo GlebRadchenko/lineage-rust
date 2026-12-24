@@ -195,6 +195,8 @@ pub struct AnimPlayer {
     pub ride_attack: Option<AnimKind>,
     /// The death animation has played and the pawn has not stood up since: another `Die` leaves the body lying.
     pub down: bool,
+    /// The skill and the targets of the last `MagicSkillLaunched`, until the same skill is cast again.
+    pub launched: Option<(i32, Vec<i32>)>,
 }
 
 impl Default for AnimPlayer {
@@ -212,6 +214,7 @@ impl Default for AnimPlayer {
             seed: 0x2545_f491,
             ride_attack: None,
             down: false,
+            launched: None,
         }
     }
 }
@@ -248,6 +251,12 @@ impl AnimPlayer {
         x ^= x << 5;
         self.seed = x;
         x
+    }
+
+    /// The targets of the last cast of `skill_id`, once the server has named them. With a projectile that flies for
+    /// 0.4 s that is about the time of the shot, so a shot can be without them.
+    pub fn launched_targets(&self, skill_id: i32) -> &[i32] {
+        self.launched.as_ref().filter(|(skill, _)| *skill == skill_id).map_or(&[], |(_, targets)| targets)
     }
 
     pub fn push(&mut self, trigger: Trigger) {
@@ -792,6 +801,8 @@ impl AnimPlayer {
             }
             Trigger::MagicSkillUse { skill_id, level, hit_time, target }
             | Trigger::MagicSkillUseOnMover { skill_id, level, hit_time, target } => {
+                // Another skill is not a new cast: the server recharges a spirit shot just as the projectile lands.
+                self.launched = self.launched.take().filter(|(skill, _)| *skill != skill_id);
                 let on_mover = matches!(trigger, Trigger::MagicSkillUseOnMover { .. });
                 let Some(skill) = tables.skill(skill_id, level) else { return };
                 if skill.cast_style == 0 && !on_mover {
@@ -836,6 +847,7 @@ impl AnimPlayer {
                 if view.dead {
                     return;
                 }
+                self.launched = Some((skill_id, targets.clone()));
                 if let Action::Magic(magic) = &mut self.action
                     && magic.skill_id == skill_id
                     && magic.target != 0
@@ -1367,6 +1379,30 @@ mod tests {
         player.on_attack_shot(&mut events);
         player.on_attack_shot(&mut events);
         assert!(matches!(&events[..], [AnimEvent::MagicShot { associated: first, .. }, AnimEvent::MagicShot { associated: second, .. }] if *first == vec![5, 6] && second.is_empty()));
+    }
+
+    #[test]
+    fn targets_that_come_after_the_shot_are_kept_until_the_next_cast() {
+        let set = fighter();
+        let mut view = PawnView::standing(0);
+        view.skill_speed_rate = 1.0;
+        let mut player = spawned(&view, &set);
+        let cast = Trigger::MagicSkillUse { skill_id: 1, level: 1, hit_time: 3000, target: 5 };
+        player.push(cast.clone());
+        for _ in 0..90 {
+            player.tick(0.05, &view, &set, &Mock, false, 0.0);
+        }
+        assert_eq!(player.action, Action::None);
+        player.push(Trigger::MagicSkillLaunched { skill_id: 1, targets: vec![5, 6] });
+        player.tick(0.05, &view, &set, &Mock, false, 0.0);
+        assert_eq!(player.launched_targets(1), [5, 6]);
+        assert!(player.launched_targets(2).is_empty());
+        player.push(Trigger::MagicSkillUse { skill_id: 2039, level: 1, hit_time: 0, target: 9 });
+        player.tick(0.05, &view, &set, &Mock, false, 0.0);
+        assert_eq!(player.launched_targets(1), [5, 6], "a shot is not the next cast");
+        player.push(cast);
+        player.tick(0.05, &view, &set, &Mock, false, 0.0);
+        assert!(player.launched_targets(1).is_empty());
     }
 
     #[test]

@@ -1279,7 +1279,11 @@ fn run_explosion<'a>(cache: &mut CharacterCache, find: &impl Fn(i32) -> Option<&
     let Some(hit_entity) = find(arrival.shot.target) else { return };
     let Some(hit) = skill_actor(cache, hit_entity) else { return };
     let caster_entity = find(arrival.shot.caster);
-    let area: Vec<(&Entity, Actor)> = arrival.shot.area.iter().filter_map(|id| {
+    let area_ids = match caster_entity {
+        Some(caster) if arrival.shot.area.is_empty() => caster.anim.launched_targets(arrival.shot.skill_id),
+        _ => &arrival.shot.area,
+    };
+    let area: Vec<(&Entity, Actor)> = area_ids.iter().filter_map(|id| {
         let entity = find(*id)?;
         Some((entity, skill_actor(cache, entity)?))
     }).collect();
@@ -3827,6 +3831,38 @@ mod tests {
             assert_eq!(spawn_classes(&spawns), ["LineageEffect.visual_boom"]);
             assert_eq!(spawns[0].location, target.position, "the rest takes it to the pawn it hit");
             assert_eq!(sound_names(&mut cache), ["SkillSound.boom"]);
+        }
+
+        #[test]
+        fn a_projectile_shot_before_its_targets_were_named_explodes_on_all_of_them() {
+            let mut caster = demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0);
+            caster.anim.launched = Some((2, vec![8, 9]));
+            let target = demo_entity(8, gremlin_kind(), Vec3::new(0.0, 500.0, 0.0), 0, 24.0);
+            let other = demo_entity(9, gremlin_kind(), Vec3::new(100.0, 500.0, 0.0), 0, 24.0);
+            let find = |id: i32| match id {
+                7 => Some(&caster),
+                8 => Some(&target),
+                9 => Some(&other),
+                _ => None,
+            };
+            let boom = "LineageEffect.visual_boom";
+            let (cast, shot) = ("LineageEffect.visual_cast", "LineageEffect.visual_shot");
+            let mut visual = named_visual(cast, shot, boom, false, Some(0.4));
+            visual.explosion[0].locate_effect.on_multi_target = true;
+            let mut cache = cache_with(&[npc_key(1)]);
+            let shot = ProjectileSpawn {
+                target: 8,
+                caster: 7,
+                skill_id: 2,
+                level: 1,
+                area: Vec::new(),
+                flying_time: Some(0.4),
+            };
+            let arrival = Arrival { shot, location: target.position, rotation: [0; 3], normal: Vec3::Z };
+            run_explosion(&mut cache, &find, &arrival, &|_: Vec3| 0u8, &visual_tables(visual));
+            let spawns = cache.take_world_spawns();
+            assert_eq!(spawn_classes(&spawns), [boom; 2]);
+            assert_eq!([spawns[0].location, spawns[1].location], [target.position, other.position]);
         }
 
         #[test]
