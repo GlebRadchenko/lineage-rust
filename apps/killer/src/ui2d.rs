@@ -3222,6 +3222,14 @@ impl GameUi {
         }) || self.board.html_form.focus.is_some() && self.desktop.window(WindowId::BOARD).is_some_and(|w| w.visible)
     }
 
+    /// Whether typed text goes to the chat line or to an edit box.
+    pub fn wants_text(&self) -> bool {
+        self.chat.focused
+            || self.dialog.as_ref().is_some_and(|dialog| dialog.view.input.is_some())
+            || self.html_form_focused()
+            || self.field_focused()
+    }
+
     /// Whether one of the edit boxes that `field_key` serves has the focus.
     fn field_focused(&self) -> bool {
         let visible = |id| self.desktop.window(id).is_some_and(|window| window.visible);
@@ -4820,7 +4828,7 @@ impl GameUi {
         Some(KeyAction::Consumed)
     }
 
-    pub fn field_key(&mut self, key: InputKey) -> Option<KeyAction> {
+    pub fn field_key(&mut self, key: InputKey, vk: Option<u32>) -> Option<KeyAction> {
         if let Some(action) = self.script_edit_key(key) {
             return Some(action);
         }
@@ -4864,7 +4872,7 @@ impl GameUi {
         if self.keys.manor_setting.key(key, &self.small, &self.desktop) { return Some(KeyAction::Consumed); }
         if self.keys.hero_tower.key(key, &self.small, &self.desktop) { return Some(KeyAction::Consumed); }
         if self.keys.petition.key(key, &self.small, &mut self.desktop) { return Some(KeyAction::Consumed); }
-        if !self.chat.focused && self.keys.broadcast.key(key, &mut self.desktop) { return Some(KeyAction::Consumed); }
+        if !self.chat.focused && self.keys.broadcast.key(latin_key(key, vk), &mut self.desktop) { return Some(KeyAction::Consumed); }
         if self.keys.messenger.key(key, &self.desktop, &self.small) { return Some(KeyAction::Consumed); }
         if self.desktop.window(WindowId::GM_FENCE).is_some_and(|window| window.visible) && self.keys.gm_fence.key(key, &self.small) { return Some(KeyAction::Consumed); }
         if self.desktop.window(WindowId::GM_EVENT).is_some_and(|window| window.visible) && self.keys.gm_event.key(key, &self.small) { return Some(KeyAction::Consumed); }
@@ -4873,7 +4881,7 @@ impl GameUi {
         None
     }
 
-    pub fn field_chars(&mut self, key: &Key) -> bool {
+    pub fn field_chars(&mut self, key: &Key, vk: Option<u32>) -> bool {
         if self.chat_holds_keyboard() {
             return false;
         }
@@ -4883,7 +4891,7 @@ impl GameUi {
         }
         let mut taken = false;
         for key in keys {
-            taken |= self.field_key(key).is_some();
+            taken |= self.field_key(key, vk).is_some();
         }
         taken
     }
@@ -4900,7 +4908,7 @@ impl GameUi {
     /// `vk` is the virtual key that typed `key`. A layout without Latin letters types others with the keys that move.
     pub fn typed_key(&mut self, key: InputKey, vk: Option<u32>) -> KeyAction {
         if !self.chat_holds_keyboard()
-            && let Some(action) = self.field_key(key)
+            && let Some(action) = self.field_key(key, vk)
         {
             return action;
         }
@@ -4942,8 +4950,17 @@ impl GameUi {
 
 /// Whether a letter belongs to the movement, the free camera or the HUD and not to the chat line.
 fn is_moving_key(c: char, vk: Option<u32>) -> bool {
-    let key = if c.is_ascii() { Some(c) } else { vk.and_then(char::from_u32) };
-    key.is_some_and(|key| "WASDFH".contains(key.to_ascii_uppercase()))
+    matches!(latin_key(InputKey::Char(c), vk), InputKey::Char(key) if "WASDFH".contains(key.to_ascii_uppercase()))
+}
+
+/// The Latin letter of the key `vk` when the layout typed another one with it.
+fn latin_key(key: InputKey, vk: Option<u32>) -> InputKey {
+    match key {
+        InputKey::Char(c) if !c.is_ascii() => {
+            vk.and_then(char::from_u32).filter(char::is_ascii_uppercase).map_or(key, InputKey::Char)
+        }
+        _ => key,
+    }
 }
 
 pub fn input_keys(key: &Key) -> Vec<InputKey> {
@@ -8050,7 +8067,7 @@ pub(crate) mod tests {
         press_html_edit(&mut ui, WindowId::NPC_HTML);
         ui.open_dialog(&Dialog::PetName, &World::default(), None, Instant::now());
         assert_eq!(ui.key(InputKey::Char('W')), KeyAction::Consumed);
-        assert!(ui.field_chars(&Key::Character("o".into())));
+        assert!(ui.field_chars(&Key::Character("o".into()), None));
         for c in "lfie".chars() { ui.key(InputKey::Char(c)); }
         assert_eq!(ui.dialog.as_ref().unwrap().view.input.as_ref().unwrap().text, "Wolfie");
         assert_eq!(html_field_text(&ui, WindowId::NPC_HTML), "");
@@ -9885,6 +9902,18 @@ pub(crate) mod tests {
         assert!(ui.html_form_focused());
         click(&mut ui);
         assert!(!ui.html_form_focused());
+    }
+
+    #[test]
+    fn the_keys_of_the_match_observer_work_on_a_cyrillic_layout() {
+        let mut ui = game_ui((1558, 933));
+        let g = Key::Character("\u{43f}".into());
+        assert!(!ui.field_chars(&g, Some(u32::from('G'))));
+        ui.desktop.window_mut(WindowId::BROADCAST_OBSERVER).unwrap().visible = true;
+        assert!(ui.field_chars(&g, Some(u32::from('G'))));
+        assert_eq!(ui.typed_key(InputKey::Char('\u{43f}'), Some(u32::from('G'))), KeyAction::Consumed);
+        assert!(!ui.chat.focused);
+        assert!(!ui.field_chars(&Key::Character("\u{44f}".into()), Some(u32::from('Z'))));
     }
 
     #[test]

@@ -53,7 +53,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ue2_level::{BspTree, Level};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -3084,6 +3084,13 @@ impl App {
                 hud.set_modifiers(state.alt_key(), state.control_key(), state.shift_key());
                 KeyAction::Ignored
             }
+            WindowEvent::Ime(Ime::Commit(text)) if hud.chat_focused() => {
+                commit_text(text, |key| {
+                    hud.input(key);
+                    true
+                });
+                KeyAction::Consumed
+            }
             WindowEvent::KeyboardInput { event: KeyEvent { physical_key: PhysicalKey::Code(code), logical_key, state, repeat, .. }, .. } => {
                 let pressed = state.is_pressed();
                 if hud.chat_focused() || hud.dialog_open() {
@@ -3218,8 +3225,15 @@ impl App {
                 self.moves = Movement::default();
                 KeyAction::Consumed
             }
-            WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. }
-                if !ui.keys.alt && !ui.keys.ctrl && ui.field_chars(logical_key) =>
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                let taken = commit_text(text, |key| ui.key(key) != KeyAction::Ignored);
+                if taken {
+                    self.moves = Movement::default();
+                }
+                consumed(taken)
+            }
+            WindowEvent::KeyboardInput { event: KeyEvent { physical_key, logical_key, state: ElementState::Pressed, .. }, .. }
+                if !ui.keys.alt && !ui.keys.ctrl && ui.field_chars(logical_key, vk_of(physical_key)) =>
             {
                 self.moves = Movement::default();
                 KeyAction::Consumed
@@ -3234,10 +3248,7 @@ impl App {
                 KeyAction::Consumed
             }
             WindowEvent::KeyboardInput { event: KeyEvent { physical_key, logical_key, state: ElementState::Pressed, .. }, .. } => {
-                let vk = match physical_key {
-                    PhysicalKey::Code(code) => ui_keys::virtual_key(*code),
-                    PhysicalKey::Unidentified(_) => None,
-                };
+                let vk = vk_of(physical_key);
                 let mut action = KeyAction::Ignored;
                 for key in ui2d::input_keys(logical_key) {
                     match ui.typed_key(key, vk) {
@@ -3402,6 +3413,10 @@ impl App {
             {
                 true
             }
+            WindowEvent::Ime(Ime::Commit(text)) => commit_text(text, |key| {
+                c4.key(key, false, &mut self.lobby, &ui.small);
+                true
+            }),
             WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. } => {
                 let shift = self.lobby_shift;
                 if matches!(logical_key, Key::Named(NamedKey::Tab)) {
@@ -4344,16 +4359,15 @@ impl App {
         self.profile.lap("egui", Instant::now());
         let mut output = egui.ctx.end_pass();
         egui.state.handle_platform_output(&stage.window, output.platform_output);
-        let chat_focused = self.game_ui.as_ref().is_some_and(|ui| ui.chat_focused());
-        if cfg!(any(target_os = "ios", target_os = "android")) {
-            let lobby_text = lobby_c4 && self.lobby_c4.as_ref().is_some_and(|c4| c4.wants_text(self.lobby.screen));
-            let wanted = chat_focused || lobby_text;
-            if wanted != self.keyboard_shown {
-                stage.window.set_ime_allowed(wanted);
-                self.keyboard_shown = wanted;
-            }
-        } else if chat_focused {
-            stage.window.set_ime_allowed(true);
+        let wanted = self.game_ui.as_ref().is_some_and(|ui| ui.wants_text())
+            || self.hud_h5.as_ref().is_some_and(|hud| hud.chat_focused())
+            || lobby_c4 && self.lobby_c4.as_ref().is_some_and(|c4| c4.wants_text(self.lobby.screen))
+            || egui.ctx.egui_wants_keyboard_input();
+        // egui turns the input method off when a field of its own loses the focus, so a desktop window asks each frame
+        let ask_again = wanted && cfg!(not(any(target_os = "ios", target_os = "android")));
+        if wanted != self.keyboard_shown || ask_again {
+            stage.window.set_ime_allowed(wanted);
+            self.keyboard_shown = wanted;
         }
         let jobs = egui.ctx.tessellate(output.shapes, output.pixels_per_point);
         let screen = ScreenDescriptor { size_in_pixels: [size.0, size.1], pixels_per_point: output.pixels_per_point };
@@ -4870,6 +4884,23 @@ fn text_shortcut(code: KeyCode, clipboard: &mut clipboard::Clipboard, mut send: 
     }
 }
 
+/// The text that an input method composed: accented letters of dead keys, Chinese, Japanese, Korean. `send` is that of
+/// `text_shortcut`.
+fn commit_text(text: &str, mut send: impl FnMut(InputKey) -> bool) -> bool {
+    let mut taken = false;
+    for c in text.chars().filter(|c| !c.is_control()) {
+        taken |= send(InputKey::Char(c));
+    }
+    taken
+}
+
+fn vk_of(key: &PhysicalKey) -> Option<u32> {
+    match key {
+        PhysicalKey::Code(code) => ui_keys::virtual_key(*code),
+        PhysicalKey::Unidentified(_) => None,
+    }
+}
+
 const PASTE_NOTHING: char = '\u{16}';
 
 /// Above the longest field limit, the messenger line's 0x12c0 (4800). Each typed character is inserted into a
@@ -5204,6 +5235,16 @@ mod tests {
             });
             assert_eq!((result, sent), (taken, vec![InputKey::Char(PASTE_NOTHING)]));
         }
+    }
+
+    #[test]
+    fn composed_text_goes_to_the_field_that_has_the_keyboard() {
+        let mut ui = ui2d::fixture_ui((1558, 933));
+        assert!(!ui.wants_text());
+        ui.chat.focused = true;
+        assert!(ui.wants_text());
+        assert!(commit_text("\u{e9}\u{65e5}\u{672c}\n", |key| ui.key(key) != KeyAction::Ignored));
+        assert_eq!(ui.chat.input.text, "\u{e9}\u{65e5}\u{672c}", "without the control character");
     }
 
     #[test]
