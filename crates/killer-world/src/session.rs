@@ -359,6 +359,12 @@ impl Session {
                 world(il::read_gm_view_character_info(body).map(|info| WorldEvent::GmViewCharacterInfo(Box::new(info))))
             }
             l2_net::game::packets::OP_GM_VIEW_ITEM_LIST if in_world => world(il::read_gm_view_item_list(body).map(WorldEvent::GmViewItemList)),
+            OP_MULTI_SELL_LIST if in_world => world(il::read_multi_sell_list(body).map(WorldEvent::MultiSellList)),
+            OP_WAREHOUSE_DEPOSIT_LIST if in_world => world(il::read_warehouse_list(body).map(WorldEvent::WarehouseDepositList)),
+            OP_WAREHOUSE_WITHDRAW_LIST if in_world => world(il::read_warehouse_list(body).map(WorldEvent::WarehouseWithdrawList)),
+            OP_GM_VIEW_WAREHOUSE_WITHDRAW_LIST if in_world => {
+                world(il::read_gm_view_warehouse_withdraw_list(body).map(WorldEvent::GmViewWarehouseWithdrawList))
+            }
             l2_net::game::packets::OP_SYSTEM_MESSAGE if in_world => world(il::read_system_message(body).map(WorldEvent::SystemMessage)),
             l2_net::game::packets::OP_PET_INFO if in_world => world(il::read_pet_info(body).map(|v| WorldEvent::PetInfo(Box::new(v)))),
             l2_net::game::packets::OP_PET_STATUS_UPDATE if in_world => world(il::read_pet_status_update(body).map(WorldEvent::PetStatusUpdate)),

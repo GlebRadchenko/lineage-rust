@@ -22,6 +22,8 @@ const CHAR_WEAPON_SLOTS: [usize; 2] = [c4::EQUIP_RHAND, c4::EQUIP_LRHAND];
 /// `UserInfo` and `CharInfo` end with the title colour and the level of the cursed weapon.
 const TITLE_COLOR_FROM_END: usize = 2 * 4;
 const ITEM_SIZE: usize = 36;
+/// Follows an item in the lists that show its augmentation.
+const ITEM_AUGMENTATION: usize = 8;
 
 const SHORTCUT_ITEM: i32 = 1;
 const SHORTCUT_SKILL: i32 = 2;
@@ -651,6 +653,64 @@ pub fn read_gm_view_item_list(body: &[u8]) -> Result<c4::GmViewItemList> {
     c4::read_gm_view_item_list(&s.out)
 }
 
+/// Two more ints in each entry; augmentation and mana after each item.
+pub fn read_multi_sell_list(body: &[u8]) -> Result<c4::MultiSellList> {
+    let mut s = Splice::new(body);
+    s.keep(1 + 4 * 4)?;
+    let entries = s.peek_d_at(s.at)?;
+    s.keep(4)?;
+    for _ in 0..entries {
+        s.keep(4)?;
+        s.skip(2 * 4)?;
+        s.keep(1)?;
+        let products = s.peek_h()?;
+        s.keep(2)?;
+        let ingredients = s.peek_h()?;
+        s.keep(2)?;
+        for _ in 0..products {
+            s.keep(14)?;
+            s.skip(ITEM_AUGMENTATION)?;
+        }
+        for _ in 0..ingredients {
+            s.keep(10)?;
+            s.skip(ITEM_AUGMENTATION)?;
+        }
+    }
+    c4::read_multi_sell_list(&s.out)
+}
+
+/// Both lists of a warehouse, for deposit and for withdrawal.
+pub fn read_warehouse_list(body: &[u8]) -> Result<c4::WarehouseList> {
+    let mut s = Splice::new(body);
+    s.keep(1 + 2 + 4)?;
+    let items = s.peek_h()?;
+    s.keep(2)?;
+    for _ in 0..items {
+        s.keep(32)?;
+        s.skip(ITEM_AUGMENTATION)?;
+    }
+    c4::read_warehouse_deposit_list(&s.out)
+}
+
+pub fn read_gm_view_warehouse_withdraw_list(body: &[u8]) -> Result<c4::GmViewWarehouseWithdrawList> {
+    let mut s = Splice::new(body);
+    s.keep(1)?;
+    s.keep_string()?;
+    s.keep(4)?;
+    let items = s.peek_h()?;
+    s.keep(2)?;
+    for _ in 0..items {
+        let equipable = s.peek_h()? <= 3;
+        s.keep(18)?;
+        if equipable {
+            s.keep(10)?;
+            s.skip(ITEM_AUGMENTATION)?;
+        }
+        s.keep(4)?;
+    }
+    c4::read_gm_view_warehouse_withdraw_list(&s.out)
+}
+
 fn read_item(r: &mut Reader) -> Result<InventoryItem> {
     let type1 = r.read_h()? as i16;
     let object_id = r.read_d()?;
@@ -1184,6 +1244,113 @@ mod tests {
         let answer = dlg_answer(1842, 1, requester);
         assert_eq!(answer.len(), 13);
         assert_eq!(answer[9..], 268_480_001i32.to_le_bytes());
+    }
+
+    #[test]
+    fn multi_sell_list_skips_the_two_entry_ints_and_the_augmentation() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_MULTI_SELL_LIST);
+        for v in [311262501, 1, 1, 40, 2] {
+            w.write_d(v);
+        }
+        for (entry_id, prod_id, ing_id) in [(1, 1459u16, 5575u16), (2, 1460, 57)] {
+            w.write_d(entry_id);
+            w.write_d(0);
+            w.write_d(0);
+            w.write_c(1);
+            w.write_h(1);
+            w.write_h(1);
+            w.write_h(prod_id);
+            w.write_d(0);
+            w.write_h(5);
+            w.write_d(10);
+            w.write_h(0);
+            w.write_d(0);
+            w.write_d(0);
+            w.write_h(ing_id);
+            w.write_h(5);
+            w.write_d(500);
+            w.write_h(0);
+            w.write_d(0);
+            w.write_d(0);
+        }
+        let body = w.into_bytes();
+        let list = read_multi_sell_list(&body).unwrap();
+        assert_eq!((list.list_id, list.page, list.finished, list.page_size), (311262501, 1, true, 40));
+        assert_eq!(list.entries.len(), 2);
+        assert_eq!(list.entries[0].products[0].item_id, 1459);
+        assert_eq!(list.entries[0].ingredients[0].item_id, 5575);
+        assert_eq!(list.entries[1].products[0].item_id, 1460);
+        assert_eq!(list.entries[1].ingredients[0].item_id, 57);
+        assert!(read_multi_sell_list(&body[..body.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn warehouse_list_skips_augmentation_bytes_per_item() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_WAREHOUSE_DEPOSIT_LIST);
+        w.write_h(1);
+        w.write_d(50_000);
+        w.write_h(2);
+        for (obj_id, item_id, aug_low, aug_high) in [(1001, 57, 0, 0), (1002, 6364, 0x1234, 0x5678)] {
+            w.write_h(0);
+            w.write_d(obj_id);
+            w.write_d(item_id);
+            w.write_d(1);
+            w.write_h(0);
+            w.write_h(0);
+            w.write_d(0x4000);
+            w.write_h(3);
+            w.write_h(0);
+            w.write_h(0);
+            w.write_d(obj_id);
+            w.write_d(aug_low);
+            w.write_d(aug_high);
+        }
+        let body = w.into_bytes();
+        let list = read_warehouse_list(&body).unwrap();
+        assert_eq!((list.warehouse_type, list.adena, list.items.len()), (1, 50_000, 2));
+        assert_eq!((list.items[0].item.item_id, list.items[0].warehouse_id), (57, 1001));
+        assert_eq!((list.items[1].item.item_id, list.items[1].warehouse_id, list.items[1].item.enchant), (6364, 1002, 3));
+        assert!(read_warehouse_list(&body[..body.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn gm_view_warehouse_withdraw_list_skips_augmentation_on_equipables() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_GM_VIEW_WAREHOUSE_WITHDRAW_LIST);
+        w.write_s("Target");
+        w.write_d(100_000);
+        w.write_h(2);
+        w.write_h(0);
+        for v in [5001, 6364, 1] {
+            w.write_d(v);
+        }
+        w.write_h(0);
+        w.write_h(0);
+        w.write_d(0x4000);
+        w.write_h(7);
+        w.write_h(2);
+        w.write_h(2);
+        w.write_d(0x1111);
+        w.write_d(0x2222);
+        w.write_d(0);
+        // an item of kind 4 has neither the equipment fields nor the augmentation
+        w.write_h(4);
+        for v in [5002, 57, 5000] {
+            w.write_d(v);
+        }
+        w.write_h(5);
+        w.write_h(0);
+        w.write_d(0);
+        let body = w.into_bytes();
+        let list = read_gm_view_warehouse_withdraw_list(&body).unwrap();
+        assert_eq!((list.name.as_str(), list.header_value, list.items.len()), ("Target", 100_000, 2));
+        assert_eq!(list.items[0].values, [5001, 6364, 1]);
+        assert_eq!(list.items[0].details, Some((0x4000, [7, 2, 2])));
+        assert_eq!(list.items[1].values, [5002, 57, 5000]);
+        assert_eq!(list.items[1].details, None);
+        assert!(read_gm_view_warehouse_withdraw_list(&body[..body.len() - 1]).is_err());
     }
 
     #[test]
