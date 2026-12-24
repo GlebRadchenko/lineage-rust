@@ -794,7 +794,7 @@ impl Runtime {
         self.shakes.update(dt);
         for fade in self.cache.take_screen_fades() {self.fade.blink(fade.fade_out_duration,fade.fade_out_color,fade.fade_in_duration,fade.black_out_duration);}
         if std::mem::take(&mut self.world.observer.fade_out_pending) {
-            self.fade.fade_out(killer_world::observer::FADE_MS,killer_world::observer::FADE_COLOR,killer_world::observer::TELEPORT_FADE_ID);
+            self.fade.teleport_out();
         }
         if std::mem::take(&mut self.world.observer.camera_default_pending) {self.orbit.observer_default_camera();}
         for op in std::mem::take(&mut self.ui.keys.olympiad.mark_ops) {self.console_mark.apply(op,&mut self.options.l2_mark);}

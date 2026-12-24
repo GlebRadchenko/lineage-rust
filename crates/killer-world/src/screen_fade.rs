@@ -1,3 +1,5 @@
+use crate::observer::{FADE_COLOR, FADE_MS, TELEPORT_FADE_ID};
+
 const MINIMUM_FRACTION: f32 = f32::from_bits(0x38d1b717);
 const BLINK: i32 = 2;
 
@@ -63,6 +65,14 @@ impl ScreenFade {
             self.fading_out = true;
             self.id = id;
         }
+    }
+
+    /// The player moves when this fade ends, so it replaces another one that is running.
+    pub fn teleport_out(&mut self) {
+        if !self.fading_out || self.id != TELEPORT_FADE_ID {
+            *self = Self::default();
+        }
+        self.fade_out(FADE_MS, FADE_COLOR, TELEPORT_FADE_ID);
     }
 
     pub fn fade_in(&mut self, duration: f32, id: i32) {
@@ -132,6 +142,22 @@ mod tests {
             elapsed += step;
         }
         samples
+    }
+
+    #[test]
+    fn a_teleport_fade_ends_whatever_was_running_before_it() {
+        let ends = |fade: &mut ScreenFade| {
+            fade.update(0.1);
+            fade.teleport_out();
+            (0..20).filter_map(|_| fade.update(0.1)).any(|done| done.id == TELEPORT_FADE_ID)
+        };
+        let mut blinking = ScreenFade::default();
+        blinking.blink(1000.0, [0; 4], 1000.0, 500.0);
+        let mut fading_in = ScreenFade::default();
+        fading_in.fade_in(1000.0, 0);
+        let mut teleporting = ScreenFade::default();
+        teleporting.teleport_out();
+        assert!(ends(&mut blinking) && ends(&mut fading_in) && ends(&mut teleporting));
     }
 
     #[test]

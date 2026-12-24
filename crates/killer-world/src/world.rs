@@ -1405,6 +1405,8 @@ impl World {
             WorldEvent::TeleportToLocation(t) => {
                 let mine = self.me.as_ref().is_some_and(|me| me.object_id == t.target_id);
                 if mine {
+                    self.observer.cancel_teleport();
+                    self.teleport_announce = false;
                     self.teleport_start(t.target_id);
                     self.forget_surroundings();
                 }
@@ -3784,6 +3786,10 @@ mod tests {
         assert!(world.teleport_announce && world.observer.fade_out_pending);
         assert!(world.observer_fade_done());
         assert_eq!(world.me.as_ref().unwrap().position, Vec3::new(500.0, 600.0, -700.0 + height + 10.0));
+        world.apply_world(&WorldEvent::TeleportToLocation(TeleportToLocation { target_id: id, x: 7, y: 8, z: 9, instant: 0 }));
+        world.apply_world(&WorldEvent::TeleportToLocation(TeleportToLocation { target_id: id, x: 1, y: 2, z: 3, instant: 1 }));
+        assert!(!world.observer_fade_done() && !world.teleport_announce);
+        assert_eq!(world.me.as_ref().unwrap().position, Vec3::new(1.0, 2.0, 3.0));
         let mut instant = World { teleport_fades: true, ..World::default() };
         instant.apply(&SessionEvent::UserInfo(Box::new(head())));
         instant.apply_world(&WorldEvent::TeleportToLocation(TeleportToLocation { target_id: id, x: 1, y: 2, z: 3, instant: 1 }));
