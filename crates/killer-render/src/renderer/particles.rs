@@ -41,6 +41,30 @@ pub struct RibbonInput {
     pub instance: bool,
 }
 
+/// The strips of every particle draw of a frame, in one vertex and one index buffer.
+pub(super) struct ParticleGeometry {
+    vertices: Vec<Vertex>,
+    indices: Vec<u32>,
+    vertex_buffer: wgpu::Buffer,
+    index_buffer: wgpu::Buffer,
+}
+
+impl ParticleGeometry {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            vertex_buffer: dynamic_buffer(device, 0, wgpu::BufferUsages::VERTEX),
+            index_buffer: dynamic_buffer(device, 0, wgpu::BufferUsages::INDEX),
+        }
+    }
+
+    fn geometry(&self) -> super::Geometry {
+        let (vertices, indices) = (self.vertex_buffer.clone(), self.index_buffer.clone());
+        super::Geometry { vertices, indices, base_vertex: 0, first_index: 0 }
+    }
+}
+
 fn ribbon_emitters(definition: &ue2_level::Emitter) -> Vec<Option<RibbonEmitter>> {
     definition
         .sprites
@@ -114,7 +138,8 @@ impl Renderer {
             let mut output = Vec::new();
             for (source_index, source) in part.draws.iter().enumerate() {
                 for _ in 0..copies(e) {
-                    if let Some(mut gpu) = self.gpu_draw_at(source, textures, usize::MAX, u32::from(source.zone), None) {
+                    let geometry = self.particle_geometry.geometry();
+                    if let Some(mut gpu) = self.gpu_draw_with(source, textures, usize::MAX, u32::from(source.zone), None, geometry) {
                         gpu.source = source_index;
                         output.push(gpu);
                     }
@@ -329,6 +354,7 @@ impl Renderer {
         let dt = self.particle_delta.unwrap_or_else(|| self.viewer.map_or((self.time - self.particle_time).max(0.0), |v| v.dt));
         self.particle_time = self.time;
         let target = self.view_target.unwrap_or(camera.eye);
+        let mut materials = Vec::new();
         for actor in &mut self.particle_actors {
             let visible = emitter_visible(&self.tiles, actor, target);
             actor.system.random = self.corona_random;
@@ -436,30 +462,58 @@ impl Renderer {
                             vertex.color = color.extend(1.0).to_array();
                         }
                     }
-                    write_buffer(&self.device, &self.queue, &mut draw.vertices, bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX);
-                    write_buffer(&self.device, &self.queue, &mut draw.indices, bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX);
+                    draw.base_vertex = self.particle_geometry.vertices.len() as i32;
+                    draw.first_index = self.particle_geometry.indices.len() as u32;
                     draw.index_count = indices.len() as u32;
                     draw.center = Vec3::from(actor.system.actor.location);
                     draw.radius = vertices.iter().map(|v| Vec3::from(v.position).distance(draw.center)).fold(0.0, f32::max);
+                    self.particle_geometry.vertices.append(&mut vertices);
+                    self.particle_geometry.indices.append(&mut indices);
                     for pass in &draw.material.passes {
                         let mut gpu = MaterialGpu::new(&draw.material.material, &draw.material.material.passes[pass.pass], &draw.material.context, state.elapsed);
                         gpu.padding[0] = u32::from(definition.disable_fogging || actor.system.actor.disable_fogging);
                         if own_blend { gpu.tfactor = factor; }
-                        self.materials.write(&self.queue, pass.slot, &gpu);
+                        materials.push((pass.slot, gpu));
                     }
                 }
             }
             self.corona_random = actor.system.random;
             self.particle_seeded_random = actor.system.seeded_random;
         }
+        materials.sort_unstable_by_key(|&(slot, _)| slot);
+        let mut emit = |offset, bytes: &[u8]| self.queue.write_buffer(&self.materials.buffer, offset, bytes);
+        for (slot, material) in &materials {
+            self.material_upload.push(*slot, material, &mut emit);
+        }
+        self.material_upload.flush(&mut emit);
+        self.upload_particle_geometry();
+    }
+
+    fn upload_particle_geometry(&mut self) {
+        let ParticleGeometry { vertices, indices, vertex_buffer, index_buffer } = &mut self.particle_geometry;
+        if indices.is_empty() { return; }
+        write_buffer(&self.device, &self.queue, vertex_buffer, bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX);
+        write_buffer(&self.device, &self.queue, index_buffer, bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX);
+        vertices.clear();
+        indices.clear();
+        let draws = self.particle_actors.iter_mut().flat_map(|actor| actor.draws.iter_mut().flatten());
+        for draw in draws.filter(|draw| draw.index_count > 0) {
+            draw.vertices = vertex_buffer.clone();
+            draw.indices = index_buffer.clone();
+        }
     }
 }
 
 fn copies(e: &ue2_level::SpriteEmitter) -> u32 { if e.mesh.as_ref().or(e.vertex_mesh.as_ref()).is_some_and(|m| m.own_blend) { e.max_particles } else { 1 } }
 
+fn dynamic_buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    let (size, usage) = (size.max(4).next_power_of_two(), usage | wgpu::BufferUsages::COPY_DST);
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some("particles"), size, usage, mapped_at_creation: false })
+}
+
 fn write_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &mut wgpu::Buffer, bytes: &[u8], usage: wgpu::BufferUsages) {
-    if buffer.size() < bytes.len() as u64 || !buffer.usage().contains(wgpu::BufferUsages::COPY_DST) {
-        *buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("partículas"), size: (bytes.len().max(4) as u64).next_power_of_two(), usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    if buffer.size() < bytes.len() as u64 {
+        *buffer = dynamic_buffer(device, bytes.len() as u64, usage);
     }
     queue.write_buffer(buffer, 0, bytes);
 }
@@ -501,6 +555,27 @@ mod tests {
         let sprite = SpriteEmitter { class: "SpriteEmitter".into(), disabled, max_particles: 2, spawn_on_trigger: [1.0, 1.0], ..Default::default() };
         let definition = Emitter { location, tag: tag.map(str::to_owned), sprites: vec![sprite], l2_events, ..Default::default() };
         EmitterAsset { definition, parts: vec![EmitterPart::default()], zone: 0, range: 12288.0, lighting: None }
+    }
+
+    fn sprite_draw() -> MeshDraw {
+        let corner = Vertex { position: [0.0; 3], normal: [0.0; 3], uv: [0.0; 2], mask_uv: [0.0; 2], color: [1.0; 4] };
+        MeshDraw {
+            instances: Vec::new(),
+            vertices: vec![corner],
+            indices: vec![0; 3],
+            material: texture_material("White"),
+            mask: None,
+            kind: DrawKind::Particle,
+            sun_affect: false,
+            pass: Pass::Translucent,
+            zone: 0,
+            lightmap: None,
+            modulate_2x: false,
+            sector: None,
+            fade: None,
+            tint: None,
+            actor: None,
+        }
     }
 
     fn disabled(renderer: &Renderer) -> Vec<bool> {
@@ -579,6 +654,40 @@ mod tests {
     }
 
     #[test]
+    fn effects_draw_their_own_ranges_of_the_shared_particle_buffers() {
+        let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
+        headless.renderer.set_particle_delta(Some(1.0));
+        let mut asset = emitter([0.0; 3], None, vec![], false);
+        asset.definition.sprites[0].lifetime = [4.0; 2];
+        asset.parts[0].draws.push(sprite_draw());
+        let ids = [0.0, 50.0, 100.0].map(|x| {
+            let id = headless.renderer.add_effect(&asset, &mut Checker);
+            let location = Vec3::new(x, 0.0, 0.0);
+            headless.renderer.place_effect(id, EffectPlacement { location, rotation: [0; 3], zone: 0, visible: true });
+            id
+        });
+        let camera = Camera {
+            eye: Vec3::new(0.0, -500.0, 0.0),
+            target: Vec3::ZERO,
+            fov_x_deg: 60.0,
+            near: 1.0,
+            far: 10000.0,
+        };
+        let mut ranges = |removed: Option<EffectId>| {
+            if let Some(id) = removed { headless.renderer.remove_effect(id); }
+            for _ in 0..4 { headless.render(&camera, &crate::environment::Environment::default()).unwrap(); }
+            let shared = &headless.renderer.particle_geometry;
+            let draws = headless.renderer.particle_actors.iter().map(|actor| &actor.draws[0][0]);
+            draws.map(|draw| {
+                assert!(draw.vertices == shared.vertex_buffer && draw.indices == shared.index_buffer);
+                (draw.base_vertex, draw.first_index, draw.index_count)
+            }).collect::<Vec<_>>()
+        };
+        assert_eq!(ranges(None), [(0, 0, 12), (8, 12, 12), (16, 24, 12)]);
+        assert_eq!(ranges(Some(ids[1])), [(0, 0, 12), (8, 12, 12)]);
+    }
+
+    #[test]
     fn zones_of_effects_and_flares_follow_the_removal_of_an_earlier_tile() {
         let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
         let renderer = &mut headless.renderer;
@@ -588,24 +697,7 @@ mod tests {
         renderer.add_tile("20_18", &west, &mut Checker);
         renderer.add_tile("21_18", &east, &mut Checker);
         let mut asset = emitter([0.0; 3], None, vec![], false);
-        let corner = Vertex { position: [0.0; 3], normal: [0.0; 3], uv: [0.0; 2], mask_uv: [0.0; 2], color: [1.0; 4] };
-        asset.parts[0].draws.push(MeshDraw {
-            instances: Vec::new(),
-            vertices: vec![corner],
-            indices: vec![0; 3],
-            material: texture_material("White"),
-            mask: None,
-            kind: DrawKind::Particle,
-            sun_affect: false,
-            pass: Pass::Translucent,
-            zone: 0,
-            lightmap: None,
-            modulate_2x: false,
-            sector: None,
-            fade: None,
-            tint: None,
-            actor: None,
-        });
+        asset.parts[0].draws.push(sprite_draw());
         for (x, zone) in [(100.0, 2), (TILE_SIZE + 100.0, 1)] {
             let effect = renderer.add_effect(&asset, &mut Checker);
             let location = Vec3::new(x, 100.0, 0.0);
