@@ -230,12 +230,12 @@ fn nearby_kind(entity: &Entity) -> NearbyKind {
 
 fn question_of(index: usize, dialog: &Dialog) -> Option<Question> {
     let (kind, text) = match dialog {
-        Dialog::JoinParty(ask) => (QuestionKind::Party, format!("{} convida para o grupo", ask.requestor_name)),
-        Dialog::JoinPledge(ask) => (QuestionKind::Pledge, format!("convite para o clã {}", ask.pledge_name)),
-        Dialog::JoinAlliance(ask) => (QuestionKind::Alliance, format!("{} convida para a aliança {}", ask.requestor_name, ask.requestor_ally_name)),
-        Dialog::TradeRequest { requestor_id } => (QuestionKind::Trade, format!("pedido de troca de #{requestor_id}")),
-        Dialog::FriendRequest { requestor_name } => (QuestionKind::Friend, format!("{requestor_name} quer ser seu amigo")),
-        Dialog::Confirm(message, _) => (QuestionKind::Confirm, format!("confirmação #{}", message.id)),
+        Dialog::JoinParty(ask) => (QuestionKind::Party, format!("{} invites you to a party", ask.requestor_name)),
+        Dialog::JoinPledge(ask) => (QuestionKind::Pledge, format!("invitation to the clan {}", ask.pledge_name)),
+        Dialog::JoinAlliance(ask) => (QuestionKind::Alliance, format!("{} invites you to the alliance {}", ask.requestor_name, ask.requestor_ally_name)),
+        Dialog::TradeRequest { requestor_id } => (QuestionKind::Trade, format!("trade request from #{requestor_id}")),
+        Dialog::FriendRequest { requestor_name } => (QuestionKind::Friend, format!("{requestor_name} wants to be your friend")),
+        Dialog::Confirm(message, ..) => (QuestionKind::Confirm, format!("confirmation #{}", message.id)),
         _ => return None,
     };
     Some(Question { index, kind, text })

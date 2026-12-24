@@ -844,7 +844,8 @@ pub enum WorldEvent {
     SetSummonRemainTime(SetSummonRemainTime),
     Dice(Dice),
     ChairSit(ChairSit),
-    ConfirmDlg(SystemMessage, i32),
+    /// The question, the id of whoever asked and the time to answer in milliseconds, 0 when the server sets none.
+    ConfirmDlg(SystemMessage, i32, i32),
     PartySpelled(PartySpelled),
     ShortBuffStatusUpdate(ShortBuffStatusUpdate),
     SellList(ShopList),
@@ -1676,7 +1677,9 @@ impl World {
                     self.requests.push(NetCommand::AnswerJoinAlly { accept: false });
                 }
             }
-            WorldEvent::ConfirmDlg(dlg, requester) => self.dialogs.push(Dialog::Confirm(dlg.clone(), *requester)),
+            WorldEvent::ConfirmDlg(dlg, requester, time_ms) => {
+                self.dialogs.push(Dialog::Confirm(dlg.clone(), *requester, *time_ms))
+            }
             WorldEvent::DoorInfo(d) => {
                 let door = self.doors.entry(d.object_id).or_default();
                 door.door_id = d.door_id;
@@ -4953,12 +4956,13 @@ mod frente_p_tests {
         world.apply_world(&WorldEvent::ConfirmDlg(
             SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Luzal".into())] },
             268_480_001,
+            30_000,
         ));
         assert_eq!(world.dialogs.pending.len(), 4);
         assert!(matches!(world.dialogs.take(), Some(Dialog::JoinParty(ask)) if ask.requestor_name == "Luzal"));
         assert!(matches!(world.dialogs.take(), Some(Dialog::JoinPledge(ask)) if ask.pledge_name == "Canastra"));
         assert!(matches!(world.dialogs.take(), Some(Dialog::JoinAlliance(_))));
-        assert!(matches!(world.dialogs.take(), Some(Dialog::Confirm(m, 268_480_001)) if m.id == 1510));
+        assert!(matches!(world.dialogs.take(), Some(Dialog::Confirm(m, 268_480_001, 30_000)) if m.id == 1510));
         assert!(world.dialogs.take().is_none());
     }
 

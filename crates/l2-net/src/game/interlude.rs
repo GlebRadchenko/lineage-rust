@@ -418,12 +418,12 @@ pub fn read_ex_cursed_weapon_location(body: &[u8]) -> Result<Vec<CursedWeaponLoc
         .collect()
 }
 
-/// A system message followed by the timeout and the id of whoever asked, which the answer carries back.
-pub fn read_confirm_dlg(body: &[u8]) -> Result<(SystemMessage, i32)> {
+/// A system message followed by the timeout in milliseconds (0 when the server sets none) and the id of whoever asked,
+/// which the answer carries back.
+pub fn read_confirm_dlg(body: &[u8]) -> Result<(SystemMessage, i32, i32)> {
     let message = read_system_message(body)?;
-    let tail = body.len().checked_sub(4).ok_or(WireError::Short)?;
-    let requester = i32::from_le_bytes([body[tail], body[tail + 1], body[tail + 2], body[tail + 3]]);
-    Ok((message, requester))
+    let mut tail = Reader::new(&body[body.len().checked_sub(8).ok_or(WireError::Short)?..]);
+    Ok((message, tail.read_d()?, tail.read_d()?))
 }
 
 pub fn dlg_answer(message_id: i32, answer: i32, requester: i32) -> Vec<u8> {
@@ -1053,8 +1053,8 @@ mod tests {
         w.write_s("Observer");
         w.write_d(15000);
         w.write_d(268_480_001);
-        let (message, requester) = read_confirm_dlg(&w.into_bytes()).unwrap();
-        assert_eq!((message.id, requester), (1842, 268_480_001));
+        let (message, time_ms, requester) = read_confirm_dlg(&w.into_bytes()).unwrap();
+        assert_eq!((message.id, time_ms, requester), (1842, 15000, 268_480_001));
         assert_eq!(message.args, [SystemMessageArg::Text("Observer".into())]);
         let answer = dlg_answer(1842, 1, requester);
         assert_eq!(answer.len(), 13);

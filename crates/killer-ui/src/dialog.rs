@@ -250,6 +250,7 @@ pub struct DialogView {
     pub message: String,
     pub labels: (String, String),
     pub timer_elapsed_ms: Option<i32>,
+    pub timer_total_ms: i32,
     pub dialog_type: i32,
     pub input: Option<CountInput>,
     pub geometry: DialogGeometry,
@@ -263,6 +264,7 @@ impl DialogView {
             message: message.to_string(),
             labels: (first.into(), second.into()),
             timer_elapsed_ms: None,
+            timer_total_ms: TIMER_TOTAL_MS,
             dialog_type: 0,
             input: None,
             geometry: geometry(),
@@ -396,7 +398,7 @@ pub fn paint_dialog(
     view.paint_message(list, (x + tx, y + ty), font);
     if let Some(elapsed) = view.timer_elapsed_ms {
         let Rect { x: rx, y: ry, w: rw, h: rh } = g.timer;
-        DIALOG_TIMER.paint(list, x + rx, y + ry, rw, rh, elapsed.min(TIMER_TOTAL_MS), TIMER_TOTAL_MS);
+        DIALOG_TIMER.paint(list, x + rx, y + ry, rw, rh, elapsed.min(view.timer_total_ms), view.timer_total_ms);
     }
     let [first, second] = view.buttons();
     first.paint(list, x, y, pressed == Some(DialogButton::First), font);
