@@ -1765,7 +1765,16 @@ impl LoadedCharacter {
         }
     }
 
-    pub fn palette(&self, part: usize, master_pose: &[Mat4], collision: Collision) -> Option<Vec<Mat4>> {
+    /// `palette` for the parts of one pose. The skinned parts move with the same matrices, so they share the palette
+    /// of the one with the most bones.
+    fn palettes(&self, master_pose: &[Mat4], collision: Collision) -> impl Fn(usize) -> Option<Arc<[Mat4]>> {
+        let skinned = |part: &usize| matches!(self.kinds[*part], PartKind::Skinned);
+        let longest = (0..self.parts.len()).filter(skinned).max_by_key(|part| self.parts[*part].1.bones.len());
+        let skin = longest.and_then(|part| self.palette(part, master_pose, collision));
+        move |part| if skinned(&part) { skin.clone() } else { self.palette(part, master_pose, collision) }
+    }
+
+    pub fn palette(&self, part: usize, master_pose: &[Mat4], collision: Collision) -> Option<Arc<[Mat4]>> {
         let (_, mesh) = &self.parts[part];
         let master = &self.parts.get(self.master)?.1;
         match self.kinds[part] {
@@ -1776,24 +1785,26 @@ impl LoadedCharacter {
                     })
                     .collect(),
             ),
-            PartKind::Extra => Some(vec![Mat4::IDENTITY; mesh.bones.len()]),
+            PartKind::Extra => Some(vec![Mat4::IDENTITY; mesh.bones.len()].into()),
             PartKind::DynamicHair { head } => {
                 let head_pose = *master_pose.get(head?)?;
                 let root_inverse = *mesh.inverse_bind.first()?;
-                Some(vec![head_pose * root_inverse; mesh.bones.len()])
+                Some(vec![head_pose * root_inverse; mesh.bones.len()].into())
             }
             PartKind::Attached { bone, local, dual_fist } => {
                 let bone = bone?;
                 let pose = *master_pose.get(bone)?;
                 let scale = dual_fist.map_or_else(|| attached_scale(mesh, collision), |d| Vec3::splat(d.scale));
-                Some(vec![attached_palette(pose, master, self.draw_scale, local, scale, dual_fist); mesh.bones.len()])
+                let matrix = attached_palette(pose, master, self.draw_scale, local, scale, dual_fist);
+                Some(vec![matrix; mesh.bones.len()].into())
             }
             PartKind::Enchanted { bone, scale, offset, dual_fist } => {
                 let bone = bone?;
                 let pose = *master_pose.get(bone)?;
                 let local = Mat4::from_translation(offset - mesh.origin / self.draw_scale);
                 let scale = scale * self.weapon_scale(collision);
-                Some(vec![attached_palette(pose, master, self.draw_scale, local, scale, dual_fist); mesh.bones.len()])
+                let matrix = attached_palette(pose, master, self.draw_scale, local, scale, dual_fist);
+                Some(vec![matrix; mesh.bones.len()].into())
             }
         }
     }
@@ -2885,11 +2896,12 @@ pub fn instances_drawn(
                 ribbon,
             });
         }
+        let palettes = character.palettes(&master_pose, collision);
         for part in 0..character.parts.len() {
             if character.hidden(part, hide) {
                 continue;
             }
-            let Some(palette) = character.palette(part, &master_pose, collision) else { continue };
+            let Some(palette) = palettes(part) else { continue };
             let mesh_part = &character.parts[part].1;
             if mesh_part.slot == killer_assets::pawn::SLOT_RIGHT_HAND
                 && let (Some(skin), Some(bind)) = (palette.get(killer_assets::fishing_float::LINE_ROD_BONE), mesh_part.bind.get(killer_assets::fishing_float::LINE_ROD_BONE))
@@ -2921,11 +2933,12 @@ pub fn instances_drawn(
         if let (Some(pose), Some(mount_character)) = (mount_pose.as_ref(), mount_slot.as_deref()) {
             let (mount_center, mount_radius) = mount_character.light_sphere(entity.position, entity.heading);
             let mount_lighting = lights_of(Query { position: entity.position, center: mount_center, radius: mount_radius, bounds: mount_character.light_bounds(entity.position, entity.heading) });
+            let palettes = mount_character.palettes(pose, collision);
             for part in 0..mount_character.parts.len() {
                 if mount_character.hidden(part, HideWeapons::default()) {
                     continue;
                 }
-                let Some(palette) = mount_character.palette(part, pose, collision) else { continue };
+                let Some(palette) = palettes(part) else { continue };
                 out.push(CharacterInstance {
                     overlay: cache.overlays.get(&entity.object_id).copied().unwrap_or([0.0; 4]),
                     actor_id: entity.object_id,
@@ -6012,6 +6025,30 @@ mod tests {
             Bone { name: "Bip01".into(), parent: 0, rotation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] },
             Bone { name: "Bip01_Spine".into(), parent: 0, rotation: [0.0, 0.0, 0.0, 1.0], position: [5.0, 0.0, 0.0] },
         ]
+    }
+
+    #[test]
+    fn skinned_parts_share_the_palette_of_the_one_with_the_most_bones() {
+        let mut master = CharacterMesh::empty();
+        master.bones = synthetic_bones();
+        master.inverse_bind = vec![Mat4::IDENTITY; 2];
+        let skinned = |bones: usize| {
+            let mut mesh = CharacterMesh::empty();
+            mesh.placement = Placement::Skinned;
+            mesh.bones = vec![synthetic_bones().remove(0); bones];
+            mesh
+        };
+        let mut sword = skinned(1);
+        sword.placement = Placement::Attached { bone: "Bip01_Spine" };
+        let parts = [master, skinned(1), skinned(3), sword].map(|mesh| (CharacterId(0), Arc::new(mesh)));
+        let character = LoadedCharacter::new(parts.into(), None, 1.0, 0).unwrap();
+        let pose = [1.0, 2.0].map(|x| Mat4::from_translation(Vec3::new(x, 0.0, 0.0)));
+        let collision = Collision { radius: 1.0, height: 1.0 };
+        let palettes = character.palettes(&pose, collision);
+        let shared = palettes(0).unwrap();
+        assert_eq!(shared[..], [pose[0], pose[1], Mat4::IDENTITY]);
+        assert!([1, 2].iter().all(|&part| Arc::ptr_eq(&shared, &palettes(part).unwrap())));
+        assert_eq!(palettes(3), character.palette(3, &pose, collision));
     }
 
     fn synthetic_animation() -> MeshAnimation {
