@@ -365,9 +365,7 @@ impl ShadowTargets {
 
 struct ShadowProjector {
     material: GpuMaterial,
-    projection: crate::shadow::Projection,
-    /// What `Projection::silhouette` gave for the actor.
-    silhouette: (glam::Vec2, glam::Vec2),
+    volume: crate::shadow::ShadowVolume,
 }
 
 /// What the projector of one shadow target keeps from frame to frame: only the projection changes per frame, so the
@@ -1701,7 +1699,6 @@ impl Renderer {
             });
         }
         // The objects go to the GPU grouped by mesh, so `draw_characters` draws each mesh's instances in one call.
-        // The instances keep their order: it decides which actors get one of the shadow targets.
         let mut order: Vec<usize> = (0..self.instances.len()).collect();
         order.sort_by_key(|&index| self.instances[index].character);
         for (element, &index) in order.iter().enumerate() {
@@ -1944,7 +1941,7 @@ impl Renderer {
         self.shadow_projectors.clear();
     }
 
-    fn render_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, environment: &Environment) {
+    fn render_shadows(&mut self, encoder: &mut wgpu::CommandEncoder, environment: &Environment, view: &Frustum) {
         if !self.pawn_shadow || self.keep_min_frame_rate {
             return;
         }
@@ -1962,8 +1959,14 @@ impl Renderer {
             actor.radius = actor.radius.max(instance.radius);
             parts.push(*instance);
         }
+        // A crowd has more actors than there are targets: the nearest ones in view get them.
+        actors.sort_by(|(a, _), (b, _)| {
+            let distance = |actor: &DrawInstance| actor.position.distance_squared(viewer.position);
+            distance(a).total_cmp(&distance(b))
+        });
         // Each actor's light, tile and camera first: the silhouettes then go to the atlas in a single pass.
-        let mut shadows: Vec<(usize, crate::shadow::Projection, wgpu::BindGroup, Vec<DrawInstance>)> = Vec::new();
+        use crate::shadow::{Projection, ShadowVolume};
+        let mut shadows: Vec<(usize, Projection, ShadowVolume, wgpu::BindGroup, Vec<DrawInstance>)> = Vec::new();
         for (instance, parts) in actors {
             if crate::shadow::hidden(false, true, instance.position.to_array(), None, Some(crate::shadow::Viewer { controller: viewer.position.to_array(), pawn: None }), 0.2) {
                 continue;
@@ -1982,9 +1985,15 @@ impl Renderer {
                 collision_height: instance.collision_height,
             });
             let projection = crate::shadow::projection(instance.position, instance.radius, glam::Vec3::from(light.direction), light.distance);
+            let silhouette = projection.silhouette(parts.iter().flat_map(|part| self.skinned_corners(part)));
+            let volume = projection.volume(silhouette);
+            let (min, max) = volume.bounds();
+            if !view.contains_box(min, max) {
+                continue;
+            }
             let Some(target_index) = self.shadow_targets.acquire(instance.actor_id) else { break };
             let group0 = self.shadow_group0(&projection);
-            shadows.push((target_index, projection, group0, parts));
+            shadows.push((target_index, projection, volume, group0, parts));
         }
         if shadows.is_empty() {
             return;
@@ -1999,7 +2008,7 @@ impl Renderer {
             pass.set_pipeline(&self.pipelines.shadow);
             pass.set_bind_group(1, &self.object_buffers.bind_group, &[]);
             let size = crate::shadow::SHADOW_SIZE;
-            for (target_index, _, group0, parts) in &shadows {
+            for (target_index, _, _, group0, parts) in &shadows {
                 let (x, y) = ShadowTargets::tile(*target_index);
                 pass.set_viewport(x as f32, y as f32, size as f32, size as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, size, size);
@@ -2015,10 +2024,9 @@ impl Renderer {
             }
         }
         self.shadow_blur.draw(encoder, &self.shadow_targets.blur_group, &self.shadow_targets.blurred_view);
-        for (target_index, projection, _, parts) in shadows {
-            let silhouette = projection.silhouette(parts.iter().flat_map(|part| self.skinned_corners(part)));
+        for (target_index, projection, volume, _, _) in shadows {
             if let Some(material) = self.shadow_material(target_index, &projection) {
-                self.shadow_projectors.push(ShadowProjector { material, projection, silhouette });
+                self.shadow_projectors.push(ShadowProjector { material, volume });
             }
         }
     }
@@ -2032,8 +2040,9 @@ impl Renderer {
         let ground = |draw: &&GpuDraw| draw.pass == Pass::Opaque
             && draw.material.material.passes.iter().all(|pass| pass.alpha_test.is_none())
             && matches!(draw.material.context.kind, DrawKind::Bsp | DrawKind::Terrain | DrawKind::StaticMesh);
-        let volumes: Vec<_> = self.shadow_projectors.iter().map(|projector| projector.projection.volume(projector.silhouette)).collect();
-        let (low, high) = volumes.iter().map(|volume| volume.bounds()).fold((glam::Vec3::MAX, glam::Vec3::MIN), |(min, max), (a, b)| (min.min(a), max.max(b)));
+        let nothing = (glam::Vec3::MAX, glam::Vec3::MIN);
+        let bounds = self.shadow_projectors.iter().map(|projector| projector.volume.bounds());
+        let (low, high) = bounds.fold(nothing, |(min, max), (a, b)| (min.min(a), max.max(b)));
         let view = Frustum::new(camera);
         // Once per frame instead of once per projector (20 projectors x ~10k draws): the ground in view near any shadow.
         let candidates: Vec<&GpuDraw> = self.draws.iter()
@@ -2042,8 +2051,8 @@ impl Renderer {
             .filter(|draw| self.tile_visible(draw) && view.contains_box(draw.bounds.0, draw.bounds.1))
             .collect();
         let mut runs: Vec<std::ops::Range<u32>> = Vec::new();
-        for (projector, volume) in self.shadow_projectors.iter().zip(&volumes) {
-            let Some(gpu_pass) = projector.material.passes.first() else { continue };
+        for ShadowProjector { material, volume } in &self.shadow_projectors {
+            let Some(gpu_pass) = material.passes.first() else { continue };
             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);
             let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
             for &draw in &candidates {
@@ -2152,7 +2161,7 @@ impl Renderer {
         self.queue.write_buffer(&self.env_buffer, 0, bytemuck::bytes_of(&env_uniform));
         self.uniform_slots.get_mut().next = 0;
         if !skipped("shadows") {
-            self.render_shadows(encoder, environment);
+            self.render_shadows(encoder, environment, &camera.frustum(aspect));
         }
         let viewer_zone = self.viewer.map_or_else(ZoneLighting::default, |viewer| self.zone(self.zone_base_at(viewer.position) + u32::from(viewer.zone)));
         let clear = match (viewer_zone.clear_to_fog, viewer_zone.fog) {
