@@ -2301,7 +2301,7 @@ impl GameUi {
 
     pub fn chat_line(&mut self, line: &str, world: &World) -> Vec<killer_ui::chat_line::LineEffect> {
         let context = killer_ui::chat_line::LineContext { tab: self.chat.active_tab, old_chat: self.chat.old_chat, builder_level: world.builder_level };
-        let expand = |word: &str| crate::ui_keys::expand_name_token(world, word);
+        let expand = |word: &str| crate::ui_keys::expand_name_token(world, &self.keys.npc_names, word);
         killer_ui::chat_line::process_line(line, &context, &mut self.chat.limiter, &mut self.chat.tells, &expand)
     }
 
