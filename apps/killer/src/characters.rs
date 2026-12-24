@@ -451,6 +451,9 @@ pub struct EffectModifiers {
     pub life: Option<f32>,
     pub size_scale: Option<f32>,
     pub delay: Option<(f32, bool, i32)>,
+    /// An emitter that `life` would leave without particles keeps the times and the count of its class. The effects of
+    /// `skill.usk` ask for it (INFERRED); the hard-coded ones lose the emitter, as in the engine.
+    pub spare_emptied: bool,
     /// Where the beams that end at an actor go to.
     pub beam_end: Option<Vec3>,
 }
@@ -462,11 +465,17 @@ const BEAM_ENDS_AT_POINT: u8 = 5;
 impl EffectModifiers {
     pub fn apply(&self, definition: &mut ue2_level::Emitter) {
         if let Some(life) = self.life {
+            let class = if self.spare_emptied { definition.sprites.clone() } else { Vec::new() };
             killer_assets::weapon_effects::adjust_particle_life(definition, life);
             // A wrapped negative count (the engine's, see the parity test of `adjust_particle_life`) would allocate billions.
             for sprite in definition.sprites.iter_mut().filter(|sprite| sprite.forced_max_particles) {
                 if (sprite.max_particles as i32) < 0 {
                     sprite.max_particles = 0;
+                }
+            }
+            for (sprite, class) in definition.sprites.iter_mut().zip(class) {
+                if sprite.max_particles == 0 && class.max_particles > 0 {
+                    *sprite = class;
                 }
             }
         }
@@ -994,7 +1003,7 @@ fn run_visual_skill_effects<'a>(
             for placement in killer_assets::skill_visual::cast(visual, &cast) {
                 // The beam of a channelled skill stands on the target and ends at an actor that the engine names at run
                 // time: the caster (INFERRED, the tag of the class names no actor of the game).
-                let modifiers = EffectModifiers { life, beam_end: Some(caster.position), ..visual_modifiers(&placement) };
+                let modifiers = EffectModifiers { life, spare_emptied: true, beam_end: Some(caster.position), ..visual_modifiers(&placement) };
                 spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, modifiers, None);
             }
         }
@@ -4155,6 +4164,22 @@ mod tests {
         assert_eq!(emitter.sprites[0].max_particles, 0);
         EffectModifiers { life: Some(8.0), ..Default::default() }.apply(&mut emitter);
         assert_eq!(emitter.sprites[0].max_particles, 30);
+    }
+
+    #[test]
+    fn an_emitter_that_the_cast_would_empty_keeps_its_class() {
+        let stretched = ue2_level::SpriteEmitter { forced_life_time: true, lifetime: [1.0; 2], ..Default::default() };
+        let slow = ue2_level::SpriteEmitter {
+            forced_max_particles: true,
+            initial_particles_per_second: 10.0,
+            max_particles: 7,
+            lifetime: [4.0, 6.0],
+            ..Default::default()
+        };
+        let mut emitter = ue2_level::Emitter { sprites: vec![stretched, slow.clone()], ..Default::default() };
+        EffectModifiers { life: Some(3.0), spare_emptied: true, ..Default::default() }.apply(&mut emitter);
+        assert_eq!(emitter.sprites[0].lifetime, [3.0; 2], "the rule holds for the others");
+        assert_eq!(emitter.sprites[1], slow);
     }
 
     #[test]
