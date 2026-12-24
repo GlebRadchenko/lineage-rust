@@ -45,6 +45,14 @@ impl<'a> SeamedGrid<'a> {
         }
     }
 
+    /// Whether the quad under a point in heightmap units has its four corners; outside the grid there is none to miss.
+    fn covers(&self, at: [f32;3]) -> bool {
+        let [x,y,_] = at.map(f32::floor);
+        if x < 0.0 || y < 0.0 || x >= self.own.size[0] as f32 || y >= self.own.size[1] as f32 { return true; }
+        let (x,y) = (x as usize,y as usize);
+        [(x+1,y),(x,y+1),(x+1,y+1)].into_iter().all(|(x,y)| self.position(x,y).is_some())
+    }
+
     fn quad(&self, terrain: &ue2_level::Terrain, x: usize, y: usize) -> Option<Quad> {
         let vertices = [self.position(x,y)?,self.position(x+1,y)?,self.position(x+1,y+1)?,self.position(x,y+1)?];
         let w = self.own.size[0];
@@ -53,6 +61,19 @@ impl<'a> SeamedGrid<'a> {
         Some(Quad { vertices,turned:edge_turned(&terrain.edge_turn,w,x,y),inverted:terrain.inverted,
             visible:seam || quad_visible(&terrain.visible_quads,w,x,y),deleted:false })
     }
+}
+
+/// Whether the ground under `point` is loaded: its tile is among the views and, where the point is over the seam
+/// column or row of a terrain, so is the neighbour whose heights that seam ends on. Views that are not tiles have no
+/// neighbours.
+pub fn ground_loaded(client: &mut Client, resources: &mut Resources, views: &[View], point: Vec3) -> Result<bool,String> {
+    if views.iter().all(|view| TileId::parse(&view.name).is_none()) { return Ok(true); }
+    let id = TileId::of(point.x,point.y);
+    let Some(view) = views.iter().find(|view| TileId::parse(&view.name) == Some(id)) else { return Ok(false); };
+    let tile = resources.tile(client,&view.name,&view.level)?;
+    let seam = seam_tiles(client,resources,views,&view.name)?;
+    let covered = |coords,own| SeamedGrid::new(own,&seam).covers(super::terrain::transform_point_by(coords,point.to_array()));
+    Ok(view.level.terrains.iter().zip(&tile.terrains).all(|(terrain,own)| terrain.native.to_heightmap.is_none_or(|coords| covered(coords,own))))
 }
 
 pub struct Pose {
@@ -484,6 +505,28 @@ pub fn water_surface_crossed(client: &mut Client, resources: &mut Resources, vie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_seam_quads_of_a_terrain_wait_for_the_neighbour_they_end_on() {
+        let terrain = || Vertices { size: [3, 3], points: vec![[0.0; 3]; 9] };
+        let neighbour = || {
+            let grid = super::super::grid::Grid::default();
+            let (actors, names, volumes, music_volumes) = (Vec::new(), Default::default(), Vec::new(), Vec::new());
+            let terrains = vec![terrain()];
+            Some(Arc::new(Tile { actors, grid, names, volumes, default_volume: None, music_volumes, terrains }))
+        };
+        let own = terrain();
+        let covers = |seam: &[Option<Arc<Tile>>; 3], x: f32, y: f32| SeamedGrid::new(&own, seam).covers([x, y, 0.0]);
+        let alone = [None, None, None];
+        assert!(covers(&alone, 0.5, 1.5), "a quad of the tile itself");
+        assert!(!covers(&alone, 2.5, 0.5) && !covers(&alone, 0.5, 2.5) && !covers(&alone, 2.5, 2.5));
+        let right = [neighbour(), None, None];
+        assert!(covers(&right, 2.5, 0.5) && !covers(&right, 0.5, 2.5) && !covers(&right, 2.5, 2.5));
+        let top = [None, neighbour(), None];
+        assert!(covers(&top, 0.5, 2.5) && !covers(&top, 2.5, 0.5) && !covers(&top, 2.5, 2.5));
+        assert!(covers(&[neighbour(), neighbour(), neighbour()], 2.5, 2.5));
+        assert!(covers(&alone, -0.5, 1.0) && covers(&alone, 3.5, 1.0), "outside the terrain");
+    }
 
     #[test]
     fn a_posed_actor_is_found_away_from_its_place_and_the_order_is_the_one_of_the_tile() {
