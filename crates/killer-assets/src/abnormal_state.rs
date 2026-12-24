@@ -17,6 +17,10 @@ pub const STATE_BIG_HEAD: u32 = 0x2000;
 pub const STATE_FLAME: u32 = 0x4000;
 pub const STATE_MATERIAL_SEQUENCE: u32 = 0x8000;
 pub const STATE_GROW: u32 = 0x10000;
+/// The states below came after Chronicle 4. The names are those of the server's `AbnormalVisualEffect`.
+pub const STATE_FLOATING_ROOT: u32 = 0x20000;
+pub const STATE_DANCE_ROOT: u32 = 0x40000;
+pub const STATE_GHOST_STUN: u32 = 0x80000;
 
 pub const GROW_IDLE: u32 = 0;
 pub const GROW_GROWING: u32 = 1;
@@ -39,6 +43,19 @@ pub const ALIAS_BONE: &str = "e_bone";
 pub const SIZE_RADIUS_DIVISOR: f32 = 9.0;
 pub const SCALE_REFERENCE: f64 = 207.0;
 pub const CREATION_LIMIT: u32 = 0x20000;
+
+/// The mask with the holds of Interlude (Force Meditation, Frintezza's skills) shown as the root or the stun of
+/// Chronicle 4. Which effect the later engine gives them is not known.
+pub fn with_later_holds(mask: u32) -> u32 {
+    let mut shown = mask & !(STATE_FLOATING_ROOT | STATE_DANCE_ROOT | STATE_GHOST_STUN);
+    if mask & STATE_FLOATING_ROOT != 0 {
+        shown |= STATE_ROOT;
+    }
+    if mask & (STATE_DANCE_ROOT | STATE_GHOST_STUN) != 0 {
+        shown |= STATE_STUN;
+    }
+    shown
+}
 
 pub fn effect_class(mask: u32) -> Option<&'static str> {
     match mask {
