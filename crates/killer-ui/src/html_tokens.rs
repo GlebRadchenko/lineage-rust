@@ -15,6 +15,8 @@ pub const KIND_TD: u32 = 42;
 pub const KIND_HTML: u32 = 43;
 pub const ATTR_HTML_TEXTANI: usize = 5;
 pub const KIND_BODY: u32 = 44;
+pub const KIND_TITLE: u32 = 46;
+const ATTR_FONT_COLOR: usize = 1;
 pub const KIND_BUTTON: u32 = 49;
 pub const KIND_MULTIEDIT: u32 = 50;
 pub const KIND_EDIT: u32 = 51;
@@ -208,17 +210,6 @@ fn skip_extend(text: &[char], start: usize, tag: usize) -> usize {
     }
 }
 
-fn find_text(haystack: &[char], needle: &str, from: usize) -> usize {
-    let needle: Vec<char> = needle.chars().collect();
-    if needle.is_empty() {
-        return from.min(haystack.len());
-    }
-    if haystack.len() < needle.len() {
-        return usize::MAX;
-    }
-    (from..=haystack.len() - needle.len()).find(|&start| haystack[start..start + needle.len()] == needle[..]).unwrap_or(usize::MAX)
-}
-
 fn collapse(text: &mut Vec<char>, markers: bool) {
     let mut index = 0;
     let (mut seen, mut pending) = (false, false);
@@ -252,11 +243,42 @@ fn erase(text: &mut Vec<char>, start: usize, count: usize) {
     replace_range(text, start, count, &[]);
 }
 
-fn mid(text: &[char], start: usize, count: usize) -> Vec<char> {
-    if start >= text.len() {
-        return Vec::new();
+/// Takes the font tags out of `text`. A coloured run also goes to `colors`, behind its colour between markers.
+/// Interlude reads the tag as any other, so the quotes are optional and the attributes stand in any order.
+fn split_fonts(text: &[char], colors: &mut Vec<char>) -> Vec<char> {
+    let font = lookup_tag("FONT").unwrap_or_default();
+    let mut display = Vec::with_capacity(text.len());
+    let mut open: Vec<Option<String>> = Vec::new();
+    let mut run_starts = false;
+    let mut index = 0;
+    while index < text.len() {
+        let close = tag_at(text, index, "</font");
+        if close || tag_at(text, index, "<font") {
+            let end = tag_end(text, index);
+            if close {
+                open.pop();
+            } else {
+                let mut tag = Token::default();
+                let attributes = text.get(index + "<font".len()..end - 1).unwrap_or_default();
+                parse_attributes(attributes, 0, font, &mut tag);
+                open.push(tag.attribute(ATTR_FONT_COLOR).map(str::to_string));
+            }
+            run_starts = true;
+            index = end;
+            continue;
+        }
+        if let Some(Some(color)) = open.last() {
+            if std::mem::take(&mut run_starts) {
+                colors.push(MARKER);
+                colors.extend(color.chars());
+                colors.push(MARKER);
+            }
+            colors.push(text[index]);
+        }
+        display.push(text[index]);
+        index += 1;
     }
-    text[start..start.saturating_add(count).min(text.len())].to_vec()
+    display
 }
 
 fn text_token(text: &[char], start: usize, resolve: &dyn Fn(crate::html::Marker, i32) -> Option<String>) -> (Token, usize) {
@@ -282,32 +304,7 @@ fn text_token(text: &[char], start: usize, resolve: &dyn Fn(crate::html::Marker,
     has_font = has_font && find_tag(&display, 0, "<font").is_some();
     let mut colors: Vec<char> = Vec::new();
     if has_font {
-        let marker = [MARKER];
-        loop {
-            let color_at = find_text(&display, "color=", 1);
-            let mut quote = find_text(&display, "\"", color_at);
-            if quote != 0 && quote < display.len() {
-                replace_range(&mut display, quote, 1, &marker);
-            }
-            quote = find_text(&display, "\"", quote);
-            if quote != 0 && quote < display.len() {
-                replace_range(&mut display, quote, 1, &marker);
-            }
-            let close_angle = find_text(&display, ">", color_at);
-            let font_end = find_text(&display, "</font>", close_angle);
-            if color_at > display.len() {
-                break;
-            }
-            let span = close_angle.wrapping_sub(color_at);
-            colors.extend(mid(&display, color_at + 6, span.wrapping_sub(6)));
-            let tail = font_end.wrapping_sub(close_angle);
-            colors.extend(mid(&display, close_angle.wrapping_add(1), tail.wrapping_sub(1)));
-            erase(&mut display, color_at.wrapping_sub(6), span.wrapping_add(7));
-            erase(&mut display, color_at.wrapping_add(tail).wrapping_sub(7), 7);
-            if color_at > display.len() {
-                break;
-            }
-        }
+        display = split_fonts(&display, &mut colors);
     }
     collapse(&mut display, false);
     collapse(&mut colors, true);
@@ -492,6 +489,22 @@ mod unpaired_font_tests {
         assert_eq!(text.len(), 1);
         assert_eq!(text[0].text, "746");
         assert!(!text[0].colors.is_empty());
+    }
+
+    #[test]
+    fn a_font_is_read_like_any_other_tag() {
+        let read = |html: &str| {
+            let tokens = tokenize(html, &|_, _| None);
+            let text = tokens.into_iter().find(|token| token.kind == KIND_TEXT).unwrap();
+            (text.text, text.colors.replace(MARKER, "|"))
+        };
+        let is = |text: &str, colors: &str| (text.to_string(), colors.to_string());
+        assert_eq!(read("<font name=\"hs9\" color=\"CD9000\">Adena</font>"), is("Adena", "|CD9000|Adena"));
+        assert_eq!(read("<font color=\"CD9000\" name=\"hs9\">Adena</font>"), is("Adena", "|CD9000|Adena"));
+        assert_eq!(read("<font color=LEVEL>Gold</font>"), is("Gold", "|LEVEL|Gold"));
+        assert_eq!(read("<font name=\"hs12\">Plain</font> text"), is("Plain text", ""));
+        assert_eq!(read("<font color=A>a<font color=B>b</font>c</font>d"), is("abcd", "|A|a|B|b|A|c"));
+        assert_eq!(read("<font color=A></font>x<font </font>"), is("x", ""));
     }
 }
 

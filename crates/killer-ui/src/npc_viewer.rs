@@ -68,6 +68,12 @@ pub fn round_to_line(value: i32) -> i32 {
     (LINE_STEP - 1 + value) / LINE_STEP * LINE_STEP
 }
 
+/// The `<title>` of an Interlude page names its window (NWindow 10087dca); C4 has only `default`.
+fn window_title(doc: &Document, default: &str, interlude: bool) -> String {
+    let own = doc.title.as_deref().map(str::trim).filter(|own| interlude && !own.is_empty());
+    own.unwrap_or(default).to_string()
+}
+
 impl NpcViewer {
     pub fn new(title: &str, html_text: &str, font: &BitmapFont) -> NpcViewer {
         NpcViewer::with_markers(title, html_text, font, &|_, _| None)
@@ -83,7 +89,7 @@ impl NpcViewer {
         let (w, h) = content_size();
         let mut bar = crate::scroll::ScrollWnd::new(w, h);
         bar.slider.set_range(height, h);
-        NpcViewer { title: title.to_string(), doc, lines, height, scroll: 0, form, bar, bar_pressed: None, pressed: None, pointer: None, anim_on: std::cell::Cell::new(text_anim), anim_start_ms: std::cell::Cell::new(None), clock_ms: std::cell::Cell::new(0) }
+        NpcViewer { title: window_title(&doc, title, crate::html_layout::is_interlude()), doc, lines, height, scroll: 0, form, bar, bar_pressed: None, pressed: None, pointer: None, anim_on: std::cell::Cell::new(text_anim), anim_start_ms: std::cell::Cell::new(None), clock_ms: std::cell::Cell::new(0) }
     }
 
     pub fn max_scroll(&self) -> i32 {
@@ -312,19 +318,9 @@ fn paint_html_nodes(
             }
             list.draw_fill(cx + fill.x, cy + top, fill.w.min(content.w - fill.x), fill.h, fill.color);
         }
-        for rule in &line.rules {
-            if rule.x0 >= content.w {
-                continue;
-            }
-            let y0 = rule.y0 - scroll;
-            if rule.y0 == rule.y1 {
-                if y0 >= 0 && y0 < content.h {
-                    list.draw_hline(cx + rule.x0, cy + y0, rule.x1 - rule.x0 + 1, rule.color);
-                }
-            } else {
-                list.draw_vline(cx + rule.x0, cy + y0, rule.y1 - rule.y0 + 1, rule.color);
-            }
-        }
+    }
+    // Text can stand above the top of the image it lies on, so the images come first.
+    for line in lines {
         let top = line.y - scroll;
         for widget in &line.widgets {
             let outside = if partial { top + widget.height <= 0 || top >= content.h } else { top < 0 || top + widget.height > content.h };
@@ -361,6 +357,24 @@ fn paint_html_nodes(
                 }
             }
         }
+    }
+    for line in lines {
+        for rule in &line.rules {
+            if rule.x0 >= content.w {
+                continue;
+            }
+            let y0 = rule.y0 - scroll;
+            if rule.y0 == rule.y1 {
+                if y0 >= 0 && y0 < content.h {
+                    list.draw_hline(cx + rule.x0, cy + y0, rule.x1 - rule.x0 + 1, rule.color);
+                }
+            } else {
+                list.draw_vline(cx + rule.x0, cy + y0, rule.y1 - rule.y0 + 1, rule.color);
+            }
+        }
+    }
+    for line in lines {
+        let top = line.y - scroll;
         let hidden = if partial { top + step <= 0 || top >= content.h } else { top < 0 || top + step > content.h };
         if line.spans.is_empty() || hidden {
             continue;
@@ -480,6 +494,30 @@ mod tests {
                 && q.y == 32.0)
         );
         assert_eq!(viewer.link_at(7 + 10, 30 + 1 + 7, &font), Some("bypass -h npc_1_Chat 0"));
+    }
+
+    #[test]
+    fn a_page_title_names_only_an_interlude_window() {
+        let title = |html: &str, interlude| window_title(&html::parse(html), "Chat", interlude);
+        let page = "<html><head><title> Shop </title></head><body>Welcome</body></html>";
+        assert_eq!((title(page, true).as_str(), title(page, false).as_str()), ("Shop", "Chat"));
+        assert_eq!(title("<html><title></title><body>Welcome</body></html>", true), "Chat");
+    }
+
+    #[test]
+    fn text_that_starts_above_an_image_is_painted_over_it() {
+        let font = font();
+        let bar = "<tr><td><img src=\"L2UI_CH3.br_bar1_hp\" width=250 height=16></td></tr>";
+        let number = "<table cellpadding=0 cellspacing=0><tr><td>104</td></tr></table>";
+        let raised = format!("<tr><td><table cellpadding=0 cellspacing=-13><tr><td>{number}</td></tr></table></td></tr>");
+        let table = format!("<table width=250 cellpadding=0 cellspacing=0>{bar}{raised}</table>");
+        let viewer = NpcViewer::new("Chat", &format!("<html><body>{table}</body></html>"), &font);
+        let mut list = DrawList { capture_text: true, ..Default::default() };
+        viewer.paint(&mut list, 0, 0, &font, 1.0);
+        let bar = list.quads.iter().position(|quad| quad.texture == "L2UI_CH3.br_bar1_hp").unwrap();
+        let number = list.text_runs.iter().find(|run| run.text == "104").unwrap();
+        assert!(number.rect[1] < list.quads[bar].y, "the text starts above the bar");
+        assert!(number.quads.start > bar);
     }
 
     const FORM: &str = "<html><body><edit var=\"name\" width=100 height=15 length=8 action=\"bypass -h npc_1_create $name\"><br><a action=\"bypass -h npc_1_create $name\">Create</a><br><a action=\"bypass -h npc_1_Buy 5\" msg=\"1983;Pet\">Buy</a></body></html>";
