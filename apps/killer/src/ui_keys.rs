@@ -3196,6 +3196,15 @@ impl KeyWindows {
         }
     }
 
+    /// The shortcut that a command names. A macro starts with the next `sync`: a macro whose first command names its own
+    /// shortcut would otherwise start itself without end.
+    fn use_shortcut_command(&mut self, world: &World, slot: usize) {
+        match world.shortcut(slot as i32).map(|shortcut| &shortcut.kind) {
+            Some(&ShortcutKind::Macro { id }) => self.macros.run = Some(id),
+            _ => self.use_shortcut(world, slot),
+        }
+    }
+
     fn use_shortcut(&mut self, world: &World, slot: usize) {
         let Some(shortcut) = world.shortcut(slot as i32) else {
             log::info!("shortcut {slot}: no entry in world.shortcuts");
@@ -3266,8 +3275,9 @@ impl KeyWindows {
     /// `FUN_100a8120`, which reads the same field `+0xd8` of the command: `1` = skill (id in the field
     /// `+0xe0`, our `skill_id`), `2` = action (same field, id of `actionname-e.dat`), `3` = free text, `6`
     /// = plain wait (`fildl 0xe4(%edi); fstps 0xf0(%edi)`: converts the integer of the field `+0xe4`, our
-    /// `shortcut_id`, straight into a delay in seconds). `4` (shortcut) and `5` are not ported: both read
-    /// fields whose exact meaning has not been traced to the end.
+    /// `shortcut_id`, straight into a delay in seconds). `4` = shortcut, with the page and the slot that the
+    /// editor saves for `/useshortcut` (`0x100aa964`), both from 0. `5` is not ported: it reads fields whose
+    /// exact meaning has not been traced to the end.
     fn fire_macro_command(&mut self, world: &World, index: usize) {
         let Some(command) = world
             .macros
@@ -3298,6 +3308,13 @@ impl KeyWindows {
             }
             3 => {
                 self.run_macro_text_command(world, &command.command);
+                0.0
+            }
+            4 => {
+                let (page, slot) = (command.skill_id, i32::from(command.shortcut_id));
+                if (0..10).contains(&page) && (0..12).contains(&slot) {
+                    self.use_shortcut_command(world, (page * 12 + slot) as usize);
+                }
                 0.0
             }
             // The delay goes in the 4-byte field of the command: the Save parser writes `index, 6, <seconds>, 0,
@@ -3501,7 +3518,7 @@ impl KeyWindows {
             // 1)`, exactly as the original computes it.
             0x1b..=0x1d => {
                 if let Some(slot) = macro_shortcut_slot(&args) {
-                    self.use_shortcut(world, slot);
+                    self.use_shortcut_command(world, slot);
                 }
             }
             // equip: the same page+slot calculation as `/useshortcut`, but `FUN_1007a1e0` acts only if the cell of
@@ -6439,6 +6456,27 @@ mod tests {
                 UiCommand::Log("macro command \"\" (kind 5) is not ported".into()),
             ]
         );
+    }
+
+    #[test]
+    fn a_macro_uses_the_shortcut_that_its_command_names_and_can_name_its_own() {
+        let (mut keys, _, mut bar, mut world) = setup();
+        world.shortcuts = vec![
+            l2_net::game::Shortcut { slot: 0, kind: ShortcutKind::Macro { id: 7 }, character_type: 1 },
+            l2_net::game::Shortcut { slot: 14, kind: ShortcutKind::Skill { skill_id: 1177, level: 1 }, character_type: 1 },
+        ];
+        world.apply_world(&WorldEvent::SendMacroList(macro_with(vec![cmd(0, 4, 1, 2), cmd(1, 4, 0, 12), cmd(2, 4, 10, 0)])));
+        keys.run_macro(&world, 7);
+        let skill = UiCommand::Net(NetCommand::UseSkill { skill_id: 1177, ctrl: false, shift: false });
+        assert_eq!(run_until_macro_ends(&mut keys, &world), vec![skill], "page 2, slot 3; the others do not exist");
+        let own = l2_net::game::packets::MacroCommand { command: "/useshortcutforce 1 1".into(), ..cmd(0, 3, 0, 0) };
+        keys.commandname = [("useshortcutforce".to_string(), 0x1c)].into_iter().collect();
+        for command in [cmd(0, 4, 0, 0), own] {
+            world.apply_world(&WorldEvent::SendMacroList(macro_with(vec![command])));
+            keys.run_macro(&world, 7);
+            assert_eq!(keys.macros.run, Some(7));
+            keys.sync(&world, None, &mut bar, Instant::now());
+        }
     }
 
     #[test]
