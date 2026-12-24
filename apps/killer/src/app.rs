@@ -3657,8 +3657,11 @@ impl App {
             hour: self.game_hour(Instant::now()),
         });
         let audible = match (&self.world_view, listener) {
-            (Some(view), Some(listener)) => crate::ambient_sound::audible(crate::ambient_sound::levels(&view.neighbours), &listener),
-            _ => Vec::new(),
+            (Some(view), Some(listener)) => {
+                crate::ambient_sound::audible(crate::ambient_sound::of_tiles(&view.neighbours), &listener)
+            }
+            _ if in_world => Vec::new(),
+            _ => self.lobby.audible(self.hour.unwrap_or_else(|| self.lobby.hour())),
         };
         let Some(host) = &mut self.audio else { return };
         let camera_to_world = if in_world { self.world_view.as_ref().map(WorldView::current) } else { Some(self.lobby.camera()) }

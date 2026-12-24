@@ -6,6 +6,7 @@ pub mod panels;
 pub mod scene;
 pub mod turn;
 
+use crate::ambient_sound::{self, Audible, Listener};
 use crate::characters::{self, CharacterCache, DisplaySettings, Frame, demo_entity, project};
 use crate::ground::GroundGrid;
 use crate::pace;
@@ -102,6 +103,7 @@ pub struct LoadedLobby {
     pub timeenv: TimeEnv,
     pub bsp_tree: BspTree,
     pub bsp_render: ue2_level::BspRender,
+    pub ambient_sounds: Vec<ue2_level::AmbientSound>,
     pub book: SceneBook,
     pub logongrp: Logongrp,
     pub server_names: HashMap<u32, String>,
@@ -134,6 +136,7 @@ pub struct LobbyView {
     pub lighting: LightMap,
     pub bsp_tree: BspTree,
     pub bsp_render: ue2_level::BspRender,
+    pub ambient_sounds: Vec<ue2_level::AmbientSound>,
     pub ground: GroundGrid,
     pub timeenv: TimeEnv,
     pub book: SceneBook,
@@ -321,6 +324,7 @@ pub fn load_lobby(
         timeenv,
         bsp_tree: loaded.level.bsp_tree,
         bsp_render: loaded.level.bsp_render,
+        ambient_sounds: loaded.level.ambient_sounds,
         book,
         logongrp,
         server_names,
@@ -575,6 +579,7 @@ impl Lobby {
             lighting: std::mem::take(&mut loaded.lighting),
             bsp_tree: std::mem::take(&mut loaded.bsp_tree),
             bsp_render: std::mem::take(&mut loaded.bsp_render),
+            ambient_sounds: std::mem::take(&mut loaded.ambient_sounds),
             ground: GroundGrid::default(),
             timeenv: loaded.timeenv.clone(),
             book: loaded.book.clone(),
@@ -850,6 +855,13 @@ impl Lobby {
 
     pub fn hour(&self) -> f32 {
         lobby_hour(self.elapsed)
+    }
+
+    /// The sounds of the login map that the camera hears.
+    pub fn audible(&self, hour: f32) -> Vec<Audible<'_>> {
+        let Some(view) = &self.view else { return Vec::new() };
+        let listener = Listener { position: self.camera().eye, under_water: false, hour };
+        ambient_sound::audible(std::iter::once((ambient_sound::LOBBY, &*view.ambient_sounds)), &listener)
     }
 
     pub fn instances(
@@ -1223,6 +1235,7 @@ mod tests {
             lighting: LightMap::default(),
             bsp_tree: BspTree::default(),
             bsp_render: ue2_level::BspRender::default(),
+            ambient_sounds: Vec::new(),
             ground: GroundGrid::default(),
             timeenv: TimeEnv::parse(""),
             book,
@@ -1244,6 +1257,26 @@ mod tests {
         let wide = widened_fov_x(50.0, 1916.0 / 997.0);
         let fov_y = |fov_x: f32, aspect: f32| 2.0 * ((fov_x.to_radians() / 2.0).tan() / aspect).atan();
         assert!((fov_y(wide, 1916.0 / 997.0) - fov_y(50.0, 16.0 / 9.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_camera_hears_the_sounds_of_the_login_map_around_it() {
+        let sound = |x: f32| ue2_level::AmbientSound {
+            sound: "AmbSound.Wind.wind_04".into(),
+            location: [x, 0.0, 0.0],
+            kind: ue2_level::AmbientSoundKind::Always,
+            chance: None,
+            start_time: 0.0,
+            radius: 64.0,
+            volume: 190,
+            pitch: 64,
+        };
+        let mut lobby = lobby();
+        lobby.view.as_mut().unwrap().ambient_sounds = vec![sound(0.0), sound(10_000.0)];
+        let heard = |lobby: &Lobby| lobby.audible(12.0).iter().map(|heard| heard.sound.location[0]).collect::<Vec<_>>();
+        assert_eq!(heard(&lobby), [0.0]);
+        lobby.drop_view();
+        assert!(heard(&lobby).is_empty());
     }
 
     fn lobby() -> Lobby {
