@@ -75,3 +75,27 @@ fn render_1069a520_can_load_original_lods_without_replacing_the_default_reader()
         assert_eq!(lower.sections.len(), lower.materials.len());
     }
 }
+
+#[test]
+#[ignore]
+fn the_meshes_that_store_no_normals_have_one_at_each_vertex_of_a_face() {
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+    let meshes = [
+        ("LineageMonsters", "baium_m00"),
+        ("LineageMonsters", "drake_m00"),
+        ("LineageMonsters3", "Lidia_von_helmann_m00"),
+    ];
+    for (name, mesh) in meshes {
+        let path = root.join("animations").join(format!("{name}.ukx"));
+        let encoded = std::fs::read(&path).unwrap();
+        let file = l2_crypto::decrypt(&encoded, &path).unwrap().into_owned();
+        let package = Package::parse(&file).unwrap();
+        let named = |export: &&ue2_package::Export| package.name(export.name).eq_ignore_ascii_case(mesh);
+        let export = package.exports().iter().find(named).unwrap();
+        let skinned = read_skeletal_mesh(&package, &file, export).unwrap();
+        for &index in &skinned.indices {
+            let length = skinned.vertices[usize::from(index)].normal.iter().map(|part| part * part).sum::<f32>().sqrt();
+            assert!((length - 1.0).abs() < 1e-3, "{mesh} vertex {index}: {length}");
+        }
+    }
+}

@@ -250,7 +250,7 @@ fn rigid_stream(
 }
 
 /// The older layout: a vertex per wedge, weighted by its point's four heaviest influences, with sections
-/// made of consecutive faces that share a material. It carries no normals.
+/// made of consecutive faces that share a material. It carries no normals: they come from the faces.
 fn from_wedges(
     points: &[[f32; 3]],
     wedges: &[(u16, [f32; 2])],
@@ -258,18 +258,52 @@ fn from_wedges(
     influences: &[(f32, u16, u16)],
 ) -> Result<Lod, Error> {
     let weights = heaviest_influences(points.len(), influences)?;
+    let normals = point_normals(points, wedges, faces)?;
     let mut lod = Lod { vertices: Vec::with_capacity(wedges.len()), indices: Vec::new(), sections: Vec::new() };
     for &(point, uv) in wedges {
         let point = usize::from(point);
         let (&position, &slots) = points.get(point).zip(weights.get(point)).ok_or(Error::BadMesh)?;
+        let normal = *normals.get(point).ok_or(Error::BadMesh)?;
         let (bones, weights) = (slots.map(|slot| slot.0), slots.map(|slot| slot.1));
-        lod.vertices.push(SkinVertex { position, normal: [0.0; 3], uv, bones, weights });
+        lod.vertices.push(SkinVertex { position, normal, uv, bones, weights });
     }
     for run in faces.chunk_by(|a, b| a.1 == b.1) {
         let indices: Vec<u16> = run.iter().flat_map(|face| face.0).collect();
         push_section(&mut lod, run.first().map_or(0, |face| face.1), &indices, 0)?;
     }
     Ok(lod)
+}
+
+/// The normal of each point: the sum of the faces around it, the larger ones counting more, as in the
+/// normals that the newer layouts store. The wedges of a point share it.
+fn point_normals(
+    points: &[[f32; 3]],
+    wedges: &[(u16, [f32; 2])],
+    faces: &[([u16; 3], u16)],
+) -> Result<Vec<[f32; 3]>, Error> {
+    let mut normals = vec![[0.0_f32; 3]; points.len()];
+    for (corners, _) in faces {
+        let mut face = [0; 3];
+        for (point, &corner) in face.iter_mut().zip(corners) {
+            *point = usize::from(wedges.get(usize::from(corner)).ok_or(Error::BadMesh)?.0);
+        }
+        let [a, b, c] = face.map(|point| points.get(point).copied());
+        let (Some(a), Some(b), Some(c)) = (a, b, c) else { return Err(Error::BadMesh) };
+        let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|i| c[i] - a[i]), std::array::from_fn(|i| b[i] - a[i]));
+        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        for point in face {
+            for (sum, part) in normals[point].iter_mut().zip(cross) {
+                *sum += part;
+            }
+        }
+    }
+    for normal in &mut normals {
+        let length = normal.iter().map(|part| part * part).sum::<f32>().sqrt();
+        if length > 0.0 {
+            *normal = normal.map(|part| part / length);
+        }
+    }
+    Ok(normals)
 }
 
 fn heaviest_influences(points: usize, influences: &[(f32, u16, u16)]) -> Result<Vec<[(u16, f32); 4]>, Error> {
@@ -380,6 +414,20 @@ mod tests {
             .map(|&(material, section)| (material, section.first_index, section.primitives))
             .collect();
         assert_eq!(sections, [(0, 0, 2), (1, 6, 1)]);
+    }
+
+    #[test]
+    fn the_older_layout_takes_its_normals_from_the_faces_around_each_point() {
+        let points = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let wedges = [(0, [0.0; 2]), (1, [0.0; 2]), (2, [0.0; 2]), (0, [0.5; 2]), (2, [0.5; 2]), (3, [0.5; 2])];
+        let faces = [([0, 2, 1], 0), ([3, 5, 4], 0)];
+
+        let lod = from_wedges(&points, &wedges, &faces, &[]).unwrap();
+
+        let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+        let normals: Vec<_> = lod.vertices.iter().map(|vertex| vertex.normal).collect();
+        let [floor, wall, edge] = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [diagonal, 0.0, diagonal]];
+        assert_eq!(normals, [edge, floor, edge, edge, edge, wall]);
     }
 
     #[test]
