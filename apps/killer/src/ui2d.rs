@@ -4584,7 +4584,8 @@ impl GameUi {
         if let Some((id, lx, ly)) = self.window_under(x, y)
             && self.keys.handles(id)
         {
-            return self.keys.wheel(id, lx, ly, (ticks * killer_ui::inventory::WHEEL_DELTA as f32).round() as i32);
+            self.keys.wheel(id, lx, ly, (ticks * killer_ui::inventory::WHEEL_DELTA as f32).round() as i32);
+            return true;
         }
         if let Some((WindowId::SHORTCUT, lx, ly)) = self.window_under(x, y)
             && self.shortcut.auto_wheel(lx, ly, ticks.round() as i32)
@@ -4647,7 +4648,8 @@ impl GameUi {
                 self.tutorial.viewer.scroll_by((-ticks * killer_ui::tutorial::HTML_WHEEL_STEP as f32).round() as i32);
                 true
             }
-            _ => false,
+            // a window without a list still keeps the wheel from the camera behind it
+            under => under.is_some(),
         }
     }
 
@@ -7515,7 +7517,8 @@ pub(crate) mod tests {
             }
             assert!(ui.wheel_over(x, y, 100.0, &[]));
             assert_eq!(ui.keys.recipes.book.grid.scroll_row, 0);
-            assert!(!ui.wheel_over(rect.x + 10, rect.y + 35, -1.0, &[]));
+            assert!(ui.wheel_over(rect.x + 10, rect.y + 35, -1.0, &[]));
+            assert_eq!(ui.keys.recipes.book.grid.scroll_row, 0);
         }
     }
 
@@ -9683,6 +9686,14 @@ pub(crate) mod tests {
         ui.chat.input.text = "oi".into();
         ui.keys.enter_chatting = true;
         assert_eq!(ui.key(InputKey::Enter), KeyAction::Say("oi".into()));
+    #[test]
+    fn the_wheel_over_a_window_without_a_list_does_not_reach_the_camera() {
+        let mut ui = game_ui((1280, 720));
+        let rect = ui.desktop.window(WindowId::STATUS).unwrap().rect;
+        assert!(ui.wheel_over(rect.x + 20, rect.y + 20, 1.0, &[]));
+        assert!(!ui.wheel_over(640, 300, 1.0, &[]));
+    }
+
         assert!(!ui.chat.focused);
     }
 
