@@ -133,6 +133,23 @@ pub struct SoundPlan {
     pub skip_if_playing: bool,
 }
 
+/// `TransientSoundVolume` of `Mover` and `TransientSoundRadius` of `Actor` (Engine.u), with which a script plays a sound.
+const MOVER_VOLUME: f32 = 1.0;
+const MOVER_RADIUS: f32 = 300.0;
+
+impl From<killer_render::renderer::DoorSound> for SoundPlan {
+    fn from(sound: killer_render::renderer::DoorSound) -> Self {
+        Self {
+            actor: sound.object_id,
+            name: sound.name,
+            position: sound.position,
+            volume: MOVER_VOLUME,
+            radius: MOVER_RADIUS,
+            skip_if_playing: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct WorldSound {
     pub actor: u64,

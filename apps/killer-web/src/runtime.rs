@@ -713,6 +713,7 @@ impl Runtime {
         self.advance_neighbours(renderer);
         renderer.set_movers_auto_tick(false);
         renderer.tick_movers(dt);
+        for sound in renderer.take_door_sounds() {self.cache.push_sound_plan(sound.into());}
         self.moving_trace.sync(renderer);
         let before=self.walk_state.snapshot(&self.world);
         self.world.pawn_clipping=self.display.pawn_clipping;

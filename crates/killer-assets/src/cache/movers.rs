@@ -73,6 +73,12 @@ pub(super) fn write<W: Write>(w: &mut Writer<W>, a: &MovingAsset) {
         }
         w.f32(m.move_time);
         w.bool(m.glide);
+        for name in &m.sounds {
+            w.bool(name.is_some());
+            if let Some(name) = name {
+                w.str(name);
+            }
+        }
     }
     for draws in std::iter::once(&a.draws).chain(&a.grades) {
         w.len(draws.len());
@@ -124,7 +130,13 @@ pub(super) fn read<I: Read>(r: &mut Reader<I>) -> R<MovingAsset> {
             }
         }
         let server_id = if r.bool()? { Some(r.i32()?) } else { None };
-        Some(Mover { base, key_pos, key_rot, meshes, server_id, move_time: r.f32()?, glide: r.bool()? })
+        let mut mover = Mover { base, key_pos, key_rot, meshes, server_id, move_time: r.f32()?, glide: r.bool()?, sounds: Default::default() };
+        for name in &mut mover.sounds {
+            if r.bool()? {
+                *name = Some(r.str()?);
+            }
+        }
+        Some(mover)
     } else {
         None
     };

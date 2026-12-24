@@ -3,7 +3,7 @@ use glam::{Mat3, Mat4, Vec3};
 use killer_assets::scene::{Vertex, movers::MovingAsset, transform::placement_matrix};
 use ue2_level::{
     Placement,
-    movers::{MovementState, MoverState},
+    movers::{MovementState, MoverSound, MoverState},
 };
 
 #[derive(Clone, Copy)]
@@ -12,10 +12,20 @@ pub(super) struct DoorBinding {
     status: Option<(bool, i32, bool)>,
 }
 
+/// A sound that a door makes at `position`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoorSound {
+    pub object_id: i32,
+    pub name: String,
+    pub position: Vec3,
+}
+
 pub(super) struct MovingState {
     asset: MovingAsset,
     movement: MovementState,
     door: Option<MoverState>,
+    /// The door turns because its status changed, not because it was loaded or seen for the first time.
+    sounding: bool,
     pose: Placement,
     grade: Option<usize>,
     object_id: Option<i32>,
@@ -31,7 +41,19 @@ pub(super) struct MovingDraw {
     center: Vec3,
 }
 
+impl MovingState {
+    fn sound(&self, sound: MoverSound) -> Option<DoorSound> {
+        let name = self.asset.mover.as_ref()?.sounds[sound as usize].clone()?;
+        Some(DoorSound { object_id: self.object_id?, name, position: Vec3::from(self.pose.location) })
+    }
+}
+
 impl Renderer {
+    /// The sounds of the doors since the last call.
+    pub fn take_door_sounds(&mut self) -> Vec<DoorSound> {
+        std::mem::take(&mut self.door_sounds)
+    }
+
     pub fn set_movers_auto_tick(&mut self, enabled: bool) {
         self.movers_auto_tick = enabled;
     }
@@ -42,6 +64,7 @@ impl Renderer {
                 asset: asset.clone(),
                 movement: MovementState::default(),
                 door: asset.mover.as_ref().map(MoverState::new),
+                sounding: false,
                 pose: asset.mover.as_ref().map_or(asset.origin, |m| m.key(0)),
                 grade: None,
                 object_id: None,
@@ -91,10 +114,15 @@ impl Renderer {
         let Some(binding) = self.door_bindings.get_mut(&object_id) else {
             return;
         };
+        let turned = binding.status.is_some_and(|(was_closed, ..)| was_closed != closed);
         binding.status = Some((closed, damage, attackable));
         for state in self.tiles.iter_mut().flat_map(|t| &mut t.moving) {
             if state.object_id != Some(object_id) {
                 continue;
+            }
+            if turned {
+                state.sounding = true;
+                self.door_sounds.extend(state.sound(if closed { MoverSound::Closing } else { MoverSound::Opening }));
             }
             if let (Some(def), Some(door)) = (&state.asset.mover, &mut state.door)
                 && door.on_door_status_update(def, closed, damage, attackable)
@@ -120,6 +148,11 @@ impl Renderer {
                 }
                 if let (Some(def), Some(door)) = (&state.asset.mover, &mut state.door) {
                     state.pose = door.phys_moving_brush(def, dt);
+                    if state.sounding && !door.moving {
+                        state.sounding = false;
+                        let sound = if door.open { MoverSound::Opened } else { MoverSound::Closed };
+                        self.door_sounds.extend(state.sound(sound));
+                    }
                 }
                 if old != state.pose {
                     for (pose, attachment) in state.attached.iter_mut().zip(&state.asset.attached) {
@@ -254,6 +287,7 @@ mod tests {
             server_id: Some(123),
             move_time: 1.0,
             glide: true,
+            sounds: Default::default(),
         };
         door.key_rot[1] = [0, 16384, 0];
         let emitter = EmitterAsset {
