@@ -863,7 +863,7 @@ impl Runtime {
         }
         renderer.set_lines(&lines);
         instances.extend(self.items.instances(dt,&view,renderer,Some(&mut self.client)));
-        instances.extend(self.effects.arrow_instances(&view));
+        instances.extend(self.effects.arrow_instances(&self.cache,&view));
         for request in self.items.take_sounds() {
             if let Err(error)=self.audio.pickup(request.actor,&request.sound.encoded,request.position,request.volume,self.audio_frame) {log::warn!("som do item {}: {error}",request.sound.name);}
         }

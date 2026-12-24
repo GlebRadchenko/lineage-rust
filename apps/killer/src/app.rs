@@ -2483,7 +2483,7 @@ impl App {
         self.fences.sync(&self.world,&mut stage.renderer);
         stage.renderer.set_lines(&crate::server_objects::lines(&self.world));
         instances.extend(self.items.instances(dt,view,&mut stage.renderer,open_uploader(&mut self.uploader,&self.client_root).ok()));
-        instances.extend(self.effects.arrow_instances(&*view));
+        instances.extend(self.effects.arrow_instances(&self.cache,&*view));
         for request in self.items.take_sounds() {
             if let Some(host) = &mut self.audio && let Some(device) = &mut host.device
                 && let Err(error) = device.play_pickup(&request,host.frame) { log::warn!("som do item {}: {error}",request.sound.name); }
