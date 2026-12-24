@@ -2720,6 +2720,34 @@ impl GameUi {
                 _ => {}
             }
         }
+        if let killer_world::WorldEvent::TeleportToLocation(teleport) = event
+            && world.is_me(teleport.target_id)
+        {
+            let left_behind = |dialog: &ActiveDialog| {
+                matches!(
+                    dialog.answer,
+                    DialogAnswer::Shop
+                        | DialogAnswer::ShopPreview
+                        | DialogAnswer::PrivateShop
+                        | DialogAnswer::RecipeShop
+                        | DialogAnswer::Warehouse
+                        | DialogAnswer::ManorShop
+                        | DialogAnswer::Delivery
+                        | DialogAnswer::MultiSellCount
+                )
+            };
+            if self.parked_dialog.as_ref().is_some_and(left_behind)
+                && let Some(parked) = self.parked_dialog.take()
+                && let Some(window) = self.desktop.window_mut(parked.window)
+            {
+                window.visible = false;
+            }
+            if self.dialog.as_ref().is_some_and(left_behind) {
+                self.close_dialog();
+            }
+            self.close_npc_html();
+            self.keys.teleported(&mut self.desktop);
+        }
         self.tutorial.world_event(event, &mut self.desktop, &self.small, self.html_tables.as_deref());
         self.keys.world_event(event, &mut self.desktop, world);
         self.keys.party_room_chat(event, &self.small);
@@ -9314,6 +9342,45 @@ pub(crate) mod tests {
             "saiu {sent:?}"
         );
         assert!(!ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible);
+
+        // the close button of the frame gives up the scroll like Cancel
+        ui.world_event(&event, &world);
+        let close = (rect.x + killer_ui::enchant_wnd::SIZE.0 - killer_ui::frame::CLOSE_INSET + 1, rect.y + killer_ui::frame::BUTTON_Y + 1);
+        assert!(ui.mouse_down(close.0, close.1));
+        assert!(ui.take_commands().contains(&crate::ui_keys::UiCommand::Net(killer_world::NetCommand::EnchantItem { object_id: -1 })));
+        assert!(!ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible);
+    }
+
+    #[test]
+    fn a_teleport_closes_the_windows_of_those_left_behind() {
+        let mut ui = game_ui((1280, 720));
+        let world = world();
+        let store = killer_world::WorldEvent::PrivateStoreManageListSell(l2_net::game::PrivateStoreManageListSell {
+            object_id: 1,
+            package_sale: false,
+            adena: 500,
+            available: vec![],
+            selling: vec![],
+        });
+        ui.private_shop_event(&store, Some(&tables()));
+        let windows = [WindowId::PRIVATE_SHOP, WindowId::SHOP, WindowId::WAREHOUSE, WindowId::MULTISELL, WindowId::TRAIN, WindowId::ITEM_ENCHANT, WindowId::HENNA_LIST];
+        for id in windows {
+            ui.desktop.window_mut(id).unwrap().visible = true;
+        }
+        ui.desktop.window_mut(WindowId::INVENTORY).unwrap().visible = true;
+        ui.take_commands();
+        let teleport = |target_id| {
+            killer_world::WorldEvent::TeleportToLocation(l2_net::game::TeleportToLocation { target_id, x: 83400, y: 148600, z: -3400, instant: 0 })
+        };
+        ui.world_event(&teleport(2), &world);
+        assert!(windows.iter().all(|id| ui.desktop.window(*id).unwrap().visible), "another player teleported");
+        ui.world_event(&teleport(1), &world);
+        assert!(windows.iter().all(|id| !ui.desktop.window(*id).unwrap().visible));
+        assert!(ui.desktop.window(WindowId::INVENTORY).unwrap().visible);
+        let sent = ui.take_commands();
+        for command in [killer_world::NetCommand::PrivateStoreQuitSell, killer_world::NetCommand::EnchantItem { object_id: -1 }] {
+            assert!(sent.contains(&crate::ui_keys::UiCommand::Net(command.clone())), "{command:?} missing in {sent:?}");
+        }
     }
 
     #[test]

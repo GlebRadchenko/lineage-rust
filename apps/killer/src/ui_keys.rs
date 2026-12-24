@@ -1651,6 +1651,41 @@ impl KeyWindows {
         keys::hook_shortcut_key(msg, vk, lparam, state, bar)
     }
 
+    /// Closes the windows in which the player deals with a merchant, a trainer, a warehouse keeper or a store.
+    fn close_dealing_windows(&mut self, desktop: &mut Desktop) {
+        self.delivery.clear();
+        self.select_delivery.clear();
+        set_visible(desktop, WindowId::DELIVERY, false);
+        set_visible(desktop, WindowId::SELECT_DELIVERY, false);
+        self.warehouse.clear();
+        set_visible(desktop, WindowId::WAREHOUSE, false);
+        self.manor_shop.clear();
+        set_visible(desktop, WindowId::MANOR_SHOP, false);
+        self.shop.clear();
+        set_visible(desktop, WindowId::SHOP, false);
+        if desktop.window(WindowId::PRIVATE_SHOP).is_some_and(|w| w.visible)
+            && let Some(command) = self.private_shop.private_quit()
+        {
+            self.send(command);
+        }
+        self.private_shop.clear();
+        set_visible(desktop, WindowId::PRIVATE_SHOP, false);
+        self.shop_preview.clear();
+        set_visible(desktop, WindowId::SHOP_PREVIEW, false);
+        self.multisell.clear(desktop);
+        self.train.view.clear();
+        set_visible(desktop, WindowId::TRAIN, false);
+    }
+
+    /// After a teleport nobody that the player dealt with is near any more.
+    pub fn teleported(&mut self, desktop: &mut Desktop) {
+        self.close_dealing_windows(desktop);
+        self.cancel_enchant(desktop);
+        for id in [WindowId::HENNA_LIST, WindowId::HENNA_INFO, WindowId::RECIPE_SHOP] {
+            set_visible(desktop, id, false);
+        }
+    }
+
     pub fn apply_effects(
         &mut self,
         hooked: &Hooked,
@@ -1682,51 +1717,16 @@ impl KeyWindows {
                     {
                         self.party_room_actions(vec![action], desktop);
                     }
-                    self.delivery.clear();
-                    self.select_delivery.clear();
-                    set_visible(desktop, WindowId::DELIVERY, false);
-                    set_visible(desktop, WindowId::SELECT_DELIVERY, false);
-                    self.warehouse.clear();
-                    set_visible(desktop, WindowId::WAREHOUSE, false);
                     self.gm_store.clear();
                     set_visible(desktop, WindowId::GM_STORE, false);
-                    self.manor_shop.clear();
-                    set_visible(desktop, WindowId::MANOR_SHOP, false);
-                    self.shop.clear();
-                    set_visible(desktop, WindowId::SHOP, false);
-                    if desktop.window(WindowId::PRIVATE_SHOP).is_some_and(|w| w.visible)
-                        && let Some(command) = self.private_shop.private_quit()
-                    {
-                        self.send(command);
-                    }
-                    self.private_shop.clear();
-                    set_visible(desktop, WindowId::PRIVATE_SHOP, false);
-                    self.shop_preview.clear();
-                    set_visible(desktop, WindowId::SHOP_PREVIEW, false);
-                    self.multisell.clear(desktop);
-                    self.train.view.clear();
-                    set_visible(desktop, WindowId::TRAIN, false);
+                    self.close_dealing_windows(desktop);
                     self.macros.clear(desktop);
                     self.hidden = !self.hidden;
                 }
                 Effect::CloseAll => {
-                    self.delivery.clear();
-                    self.select_delivery.clear();
-                    set_visible(desktop, WindowId::DELIVERY, false);
-                    set_visible(desktop, WindowId::SELECT_DELIVERY, false);
-                    self.warehouse.clear();
-                    set_visible(desktop, WindowId::WAREHOUSE, false);
                     self.gm_store.clear();
                     set_visible(desktop, WindowId::GM_STORE, false);
-                    self.manor_shop.clear();
-                    set_visible(desktop, WindowId::MANOR_SHOP, false);
-                    self.shop.clear();
-                    set_visible(desktop, WindowId::SHOP, false);
-                    self.private_shop.clear();
-                    set_visible(desktop, WindowId::PRIVATE_SHOP, false);
-                    self.multisell.clear(desktop);
-                    self.train.view.clear();
-                    set_visible(desktop, WindowId::TRAIN, false);
+                    self.close_dealing_windows(desktop);
                     self.macros.clear(desktop);
                     set_visible(desktop, WindowId::INVENTORY, false);
                 }
@@ -2106,12 +2106,17 @@ impl KeyWindows {
                     self.send(NetCommand::EnchantItem { object_id });
                 }
             }
-            killer_ui::enchant_wnd::EnchantHit::Cancel => {
-                self.send(NetCommand::EnchantItem { object_id: killer_ui::enchant_wnd::CANCEL_OBJECT_ID });
-                self.hide_enchant(desktop);
-            }
+            killer_ui::enchant_wnd::EnchantHit::Cancel => self.cancel_enchant(desktop),
             _ => {}
         }
+    }
+
+    /// The server keeps the scroll in use until it hears that the player gave up.
+    fn cancel_enchant(&mut self, desktop: &mut Desktop) {
+        if desktop.window(WindowId::ITEM_ENCHANT).is_some_and(|window| window.visible) {
+            self.send(NetCommand::EnchantItem { object_id: killer_ui::enchant_wnd::CANCEL_OBJECT_ID });
+        }
+        self.hide_enchant(desktop);
     }
 
     /// `NCItemEnchantWnd::Hide @ 0x100940f0` empties the grid (`FUN_100fe5e0`) before it calls the `Hide`
@@ -2280,6 +2285,7 @@ impl KeyWindows {
                 set_visible(desktop, WindowId::ITEM_ENCHANT, true);
             }
             WorldEvent::EnchantResult(_) => self.hide_enchant(desktop),
+            WorldEvent::SkillCoolTime(cool) => self.skill_cool_time(cool),
             _ => {}
         }
         match event {
@@ -2857,6 +2863,13 @@ impl KeyWindows {
             })
             .unwrap_or_default();
         self.inventory.update_rows();
+    }
+
+    /// The packet has every reuse that still runs, so one that it leaves out is over. `sync_cooldowns` reads the list
+    /// again, also when it is the same as the last one.
+    fn skill_cool_time(&mut self, cool: &l2_net::game::SkillCoolTime) {
+        self.cooldowns.retain(|id, cooldown| cooldown.flash.is_some() || cool.entries.iter().any(|reuse| reuse.skill_id == *id));
+        self.cooldown_seen.clear();
     }
 
     fn sync_cooldowns(&mut self, world: &World, now: Instant) {
@@ -3849,7 +3862,7 @@ impl KeyWindows {
             match self.enchant.pressed {
                 Some(killer_ui::enchant_wnd::EnchantHit::Close) => {
                     self.enchant.pressed = None;
-                    self.hide_enchant(desktop);
+                    self.cancel_enchant(desktop);
                 }
                 Some(killer_ui::enchant_wnd::EnchantHit::Slot(index)) => self.enchant.grid.selected = Some(index),
                 Some(killer_ui::enchant_wnd::EnchantHit::Scroll(hit)) => {
@@ -7430,6 +7443,28 @@ mod tests {
         ];
         keys.sync(&world, None, &mut bar, Instant::now());
         assert!(keys.cooldowns.contains_key(&3) && !keys.cooldowns.contains_key(&1) && !keys.cooldowns.contains_key(&2));
+    }
+
+    #[test]
+    fn a_reuse_that_the_skill_cool_time_packet_leaves_out_is_over() {
+        let (mut keys, mut desktop, mut bar, mut world) = setup();
+        let now = Instant::now();
+        let reuse = |skill_id| l2_net::game::SkillReuse { skill_id, level: 1, reuse: 30, remaining: 20 };
+        let mut receive = |keys: &mut KeyWindows, entries: Vec<l2_net::game::SkillReuse>| {
+            let event = WorldEvent::SkillCoolTime(l2_net::game::SkillCoolTime { entries });
+            world.apply_world(&event);
+            keys.world_event(&event, &mut desktop, &world);
+            keys.sync(&world, None, &mut bar, now);
+            let mut running: Vec<i32> = keys.cooldowns.keys().copied().collect();
+            running.sort_unstable();
+            running
+        };
+        assert_eq!(receive(&mut keys, vec![reuse(3), reuse(4)]), [3, 4]);
+        assert_eq!(receive(&mut keys, vec![reuse(3)]), [3]);
+        assert!(receive(&mut keys, Vec::new()).is_empty());
+        // the same list again ends the reuse of a cast that began in between
+        keys.cooldowns.insert(5, Cooldown { level: 1, started: now, reuse: 9.0, remaining: 9.0, flash: None, stopped: false });
+        assert!(receive(&mut keys, Vec::new()).is_empty());
     }
 
     #[test]

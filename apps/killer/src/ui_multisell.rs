@@ -14,6 +14,8 @@ pub struct MultiSellWindow {
     pub view: MultiSellView,
     pressed: Option<MultiSellHit>,
     pending_count: Option<(i32, i32)>,
+    /// The offer that the open count dialog asks about.
+    asked_count: Option<(i32, i32)>,
     last_tick: Option<killer_platform::time::Instant>,
     pub dismiss_dialog: bool,
     pub commands: Vec<UiCommand>,
@@ -21,7 +23,7 @@ pub struct MultiSellWindow {
 
 impl MultiSellWindow {
     pub fn new(lookup: impl Fn(u32) -> Option<String>) -> Self {
-        Self { view: MultiSellView::new(lookup), pressed: None, pending_count: None, last_tick: None, dismiss_dialog: false, commands: Vec::new() }
+        Self { view: MultiSellView::new(lookup), pressed: None, pending_count: None, asked_count: None, last_tick: None, dismiss_dialog: false, commands: Vec::new() }
     }
 
     pub fn world_event(&mut self, event: &WorldEvent, world: &World, tables: Option<&DatTables>, desktop: &mut Desktop) -> bool {
@@ -61,6 +63,7 @@ impl MultiSellWindow {
         self.view.clear();
         self.pressed = None;
         self.pending_count = None;
+        self.asked_count = None;
         show(desktop, false);
     }
 
@@ -109,19 +112,18 @@ impl MultiSellWindow {
     }
 
     pub fn take_dialog(&mut self, tables: Option<&DatTables>) -> Option<DialogView> {
-        let (list_id, entry_id) = self.pending_count?;
+        self.asked_count = Some(self.pending_count.take()?);
         let text = crate::ui2d::system_text(tables, 1383, &[]);
         let mut view = DialogView::with_count(DialogKind::OkCancel, &text, if self.view.selected_offer().is_some_and(|o| o.stackable) { 2_000_000_000 } else { 1 });
         view.dialog_type = 0x51;
         if let (Some(input), Some(text)) = (view.input.as_mut(), self.view.quantity.get_text()) {
             text.chars().for_each(|c| input.push(c));
         }
-        self.pending_count = Some((list_id, entry_id));
         Some(view)
     }
 
     pub fn answer_text(&mut self, text: Option<&str>) {
-        let Some((list_id, entry_id)) = self.pending_count.take() else { return; };
+        let Some((list_id, entry_id)) = self.asked_count.take() else { return; };
         let amount = text.and_then(|value| value.parse::<i32>().ok()).unwrap_or(0).max(0);
         if amount > 0 { self.commands.push(UiCommand::Net(NetCommand::MultiSellChoose { list_id, entry_id, amount })); }
     }
@@ -180,6 +182,19 @@ mod tests {
     use killer_ui::multisell;
     use killer_ui::window::{Rect, Window};
     use l2_dat::itemicons::{ItemIcon, ItemKind};
+
+    #[test]
+    fn the_count_dialog_of_a_dead_player_does_not_come_back() {
+        let mut ui = crate::ui2d::fixture_ui((1024, 768));
+        let mut world = World::default();
+        let now = killer_platform::time::Instant::now();
+        ui.keys.multisell.pending_count = Some((42, 7));
+        ui.tick_dialog(&mut world, None, now);
+        assert!(ui.dialog.is_some());
+        ui.close_dialog();
+        ui.tick_dialog(&mut world, None, now);
+        assert!(ui.dialog.is_none());
+    }
 
     #[test]
     fn multisell_confirmation_uses_the_original_type_and_packet_values() {

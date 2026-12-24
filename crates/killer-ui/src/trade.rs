@@ -12,6 +12,8 @@ use crate::window::Rect;
 
 pub const TRADE_SIZE: (i32, i32) = layout::SIZE;
 pub const TRADE_BACK: &str = "L2UI_ch3.TradeWnd.Trade_Back";
+/// The cover of a list that its owner has confirmed.
+pub const SLOT_LOCK: &str = "L2UI_ch3.TradeWnd.trade_slotlock";
 pub const ADD_BUTTON: &str = "l2ui_ch3.button.downbutton";
 pub const BTN_NORMAL: &str = "L2UI_ch3.button.btn1_normal";
 pub const BTN_DOWN: &str = "L2UI_ch3.button.btn1_normalon";
@@ -157,6 +159,8 @@ pub struct TradeView {
     pub add_pressed: bool,
     pub ok_pressed: bool,
     pub cancel_pressed: bool,
+    pub offered_locked: bool,
+    pub theirs_locked: bool,
     pub ok_label: String,
     pub cancel_label: String,
     pub my_list_label: String,
@@ -275,6 +279,8 @@ impl TradeView {
         self.mine_grid.clear();
         self.offered_grid.clear();
         self.theirs_grid.clear();
+        self.offered_locked = false;
+        self.theirs_locked = false;
     }
 
     pub fn set_lists(&mut self, mine: Vec<TradeEntry>, offered: Vec<TradeEntry>, theirs: Vec<TradeEntry>) {
@@ -390,6 +396,13 @@ impl TradeView {
         self.mine_grid.paint(list, x, y, &self.grid_entries(TradeGrid::Mine), font);
         self.offered_grid.paint(list, x, y, &self.grid_entries(TradeGrid::Offered), font);
         self.theirs_grid.paint(list, x, y, &self.grid_entries(TradeGrid::Theirs), font);
+        // The Interlude `TradeWnd` script calls `SetFaded` on the list; the control then draws this cover (NWindow.dll
+        // 0x1003142c).
+        if g.interlude {
+            for (_, rect) in [(self.offered_locked, g.offered), (self.theirs_locked, g.theirs)].into_iter().filter(|(locked, _)| *locked) {
+                list.draw_texture(x + rect.x, y + rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h, SLOT_LOCK, 1.0);
+            }
+        }
         let add = g.add;
         list.draw_texture(x + add.x, y + add.y, add.w, add.h, 0, 0, add.w, add.h, ADD_BUTTON, 1.0);
         if let Some(weight) = g.weight {
@@ -521,6 +534,24 @@ mod tests {
         assert!(text.iter().any(|q| q.x == 11.0 && q.y == 313.0));
         assert!(list.quads.iter().any(|q| q.texture.contains("PS_weightbar") && q.x == 180.0 && q.y == 182.0));
         assert!(list.quads.iter().any(|q| q.texture == BTN_NORMAL && q.x == 51.0 && q.y == 442.0));
+    }
+
+    #[test]
+    fn a_confirmed_list_is_covered_until_the_trade_ends() {
+        let font = font();
+        let covers = |view: &TradeView| {
+            let mut list = DrawList::default();
+            view.paint(&mut list, 0, 0, &font, 1.0);
+            list.quads.iter().filter(|quad| quad.texture == SLOT_LOCK).map(|quad| (quad.x, quad.y)).collect::<Vec<_>>()
+        };
+        let mut view = TradeView::with_geometry(INTERLUDE_GEOMETRY, |_| None);
+        assert!(covers(&view).is_empty());
+        view.theirs_locked = true;
+        assert_eq!(covers(&view), [(9.0, 329.0)]);
+        view.offered_locked = true;
+        assert_eq!(covers(&view), [(9.0, 202.0), (9.0, 329.0)]);
+        view.clear();
+        assert!(covers(&view).is_empty());
     }
 
     #[test]
