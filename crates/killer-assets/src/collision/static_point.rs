@@ -76,7 +76,7 @@ impl Mesh<'_> {
             std::array::from_fn::<f32,3,_>(|k| ((f64::from(max[k])-f64::from(min[k]))*0.5) as f32)
         };
         let mut walk = Filter { mesh: self, to_world, flip, location, extent, center, local_extent, best: 100000.0, hit };
-        let found = walk.node(0);
+        let found = walk.check();
         if found { hit.normal = normalize(hit.normal); }
         found
     }
@@ -103,39 +103,62 @@ struct Filter<'a, 'b, 'c> {
 }
 
 impl Filter<'_, '_, '_> {
-    fn node(&mut self, mut index: i32) -> bool {
-        let mut found = false;
-        while index != -1 {
-            let Some(node) = usize::try_from(index).ok().and_then(|i| self.mesh.nodes.get(i)) else { break; };
-            let Some(triangle) = usize::try_from(node.indices[0]).ok().and_then(|i| self.mesh.triangles.get(i)) else { break; };
-            let min: [f32;3] = std::array::from_fn(|k| (f64::from(node.bounds[0][k])-f64::from(self.local_extent[k])) as f32);
-            let max: [f32;3] = std::array::from_fn(|k| (f64::from(node.bounds[1][k])+f64::from(self.local_extent[k])) as f32);
-            let c = self.center;
-            let outside = |k: usize| less(c[k], min[k]) || !matches!(c[k].partial_cmp(&max[k]), Some(Ordering::Less | Ordering::Equal));
-            if outside(0) || outside(1) || outside(2) { break; }
-            let [nx,ny,nz,w] = triangle.planes[0].map(f64::from);
-            let [lx,ly,lz] = self.center.map(f64::from);
-            let dist = (((nx*lx+lz*nz)+ly*ny)-w) as f32;
-            let [ex,ey,ez] = self.local_extent.map(f64::from);
-            let reach = (f64::from((ez*nz) as f32).abs()+f64::from((ey*ny) as f32).abs()+f64::from((nx*ex) as f32).abs()) as f32;
-            if !less(-reach, dist) { index = node.indices[2]; continue; }
-            if !less(dist, reach) { index = node.indices[3]; continue; }
-            let front = usize::from(less(0.0, dist));
-            if self.node(node.indices[2+front]) || self.node(node.indices[1]) { found = true; }
-            let mut probe = Probe { center: self.location, extent: self.extent, normal: self.hit.normal, best: self.best };
-            if self.triangle(triangle, &mut probe) {
-                let [nx,ny,nz] = probe.normal.map(f64::from);
-                let best = f64::from(probe.best);
-                self.hit.location = [(nx*best+f64::from(self.location[0])) as f32,(ny*best+f64::from(self.location[1])) as f32,
-                    (f64::from((nz*best) as f32)+f64::from(self.location[2])) as f32];
-                self.hit.normal = probe.normal;
-                self.hit.item = node.indices[0];
-                found = true;
-                self.best = probe.best;
-            }
-            index = node.indices[3-front];
+    /// Near side, coplanar nodes if the near side has no contact, own triangle, far side.
+    fn check(&mut self) -> bool {
+        enum Step {
+            Enter(i32),
+            /// `contacts` is the count when the walk entered the near side.
+            Coplanar { index: i32, contacts: usize },
+            Triangle { index: i32, far: i32 },
         }
-        found
+        let mut contacts = 0;
+        let mut steps = Vec::new();
+        let mut next = Some(Step::Enter(0));
+        while let Some(step) = next {
+            let mut index = match step {
+                Step::Enter(index) => index,
+                Step::Coplanar { index,contacts: before } => if contacts > before { -1 } else { index },
+                Step::Triangle { index,far } => {
+                    contacts += usize::from(self.contact(index));
+                    far
+                }
+            };
+            while let Some((node,triangle)) = self.mesh.node(index) {
+                let min: [f32;3] = std::array::from_fn(|k| (f64::from(node.bounds[0][k])-f64::from(self.local_extent[k])) as f32);
+                let max: [f32;3] = std::array::from_fn(|k| (f64::from(node.bounds[1][k])+f64::from(self.local_extent[k])) as f32);
+                let c = self.center;
+                let outside = |k: usize| less(c[k], min[k]) || !matches!(c[k].partial_cmp(&max[k]), Some(Ordering::Less | Ordering::Equal));
+                if outside(0) || outside(1) || outside(2) { break; }
+                let [nx,ny,nz,w] = triangle.planes[0].map(f64::from);
+                let [lx,ly,lz] = self.center.map(f64::from);
+                let dist = (((nx*lx+lz*nz)+ly*ny)-w) as f32;
+                let [ex,ey,ez] = self.local_extent.map(f64::from);
+                let reach = (f64::from((ez*nz) as f32).abs()+f64::from((ey*ny) as f32).abs()+f64::from((nx*ex) as f32).abs()) as f32;
+                if !less(-reach, dist) { index = node.indices[2]; continue; }
+                if !less(dist, reach) { index = node.indices[3]; continue; }
+                let front = usize::from(less(0.0, dist));
+                steps.push(Step::Triangle { index: node.indices[0],far: node.indices[3-front] });
+                steps.push(Step::Coplanar { index: node.indices[1],contacts });
+                index = node.indices[2+front];
+            }
+            next = steps.pop();
+        }
+        contacts > 0
+    }
+
+    fn contact(&mut self, index: i32) -> bool {
+        let triangle = usize::try_from(index).ok().and_then(|index| self.mesh.triangles.get(index));
+        let Some(triangle) = triangle else { return false; };
+        let mut probe = Probe { center: self.location, extent: self.extent, normal: self.hit.normal, best: self.best };
+        if !self.triangle(triangle, &mut probe) { return false; }
+        let [nx,ny,nz] = probe.normal.map(f64::from);
+        let best = f64::from(probe.best);
+        self.hit.location = [(nx*best+f64::from(self.location[0])) as f32,(ny*best+f64::from(self.location[1])) as f32,
+            (f64::from((nz*best) as f32)+f64::from(self.location[2])) as f32];
+        self.hit.normal = probe.normal;
+        self.hit.item = index;
+        self.best = probe.best;
+        true
     }
 
     fn triangle(&self, triangle: &ue2_assets::CollisionTriangle, probe: &mut Probe) -> bool {
