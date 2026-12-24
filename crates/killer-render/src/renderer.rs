@@ -117,6 +117,53 @@ struct ActorState {
     sway_slot: u32,
 }
 
+type StaticPasses = rustc_hash::FxHashMap<StaticPass, (u32, wgpu::BindGroup)>;
+
+/// The parts of a tile that are not on the GPU yet; `Renderer::continue_tile` counts through them.
+#[derive(Default)]
+struct TileUpload {
+    draw: usize,
+    emitter: usize,
+    mover: usize,
+    projectors: Vec<Option<usize>>,
+    geometry: Option<SharedGeometry>,
+    passes: StaticPasses,
+}
+
+/// Buffers for the meshes of the next `draws` draws. They stay mapped until the last mesh is in.
+struct SharedGeometry {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    draws: usize,
+    next_vertex: usize,
+    next_index: usize,
+}
+
+impl SharedGeometry {
+    fn push(&mut self, draw: &MeshDraw) -> Option<Geometry> {
+        let (base_vertex, first_index) = (self.next_vertex as i32, self.next_index as u32);
+        copy_mapped(&self.vertices, self.next_vertex * size_of::<killer_assets::scene::Vertex>(), &draw.vertices)?;
+        copy_mapped(&self.indices, self.next_index * size_of::<u32>(), &draw.indices)?;
+        self.next_vertex += draw.vertices.len();
+        self.next_index += mapped_indices(draw);
+        Some(Geometry { vertices: self.vertices.clone(), indices: self.indices.clone(), base_vertex, first_index })
+    }
+}
+
+/// A mapped range starts at a multiple of 8 bytes, so every mesh takes an even number of indices.
+fn mapped_indices(draw: &MeshDraw) -> usize {
+    draw.indices.len().next_multiple_of(2)
+}
+
+fn copy_mapped<T: bytemuck::Pod>(buffer: &wgpu::Buffer, at: usize, data: &[T]) -> Option<()> {
+    let data: &[u8] = bytemuck::cast_slice(data);
+    if !data.is_empty() {
+        let at = at as u64;
+        buffer.slice(at..at + data.len() as u64).get_mapped_range_mut().ok()?.copy_from_slice(data);
+    }
+    Some(())
+}
+
 const SHARED_VERTEX_BYTES: u64 = 48 << 20;
 const SHARED_INDEX_BYTES: u64 = 24 << 20;
 
@@ -174,6 +221,8 @@ struct GpuTile {
     fog_infos: Vec<L2FogInfo>,
     views: Vec<ActorState>,
     view_ids: rustc_hash::FxHashMap<u32, usize>,
+    /// Set while the tile is not whole; it is not drawn until then.
+    upload: Option<TileUpload>,
 }
 
 /// Where the viewer stands this frame: the local zone of the tile that contains `position`, the position, the frame time
@@ -510,8 +559,8 @@ pub struct Renderer {
     keep_min_frame_rate: bool,
     materials: MaterialSlots,
     material_upload: MaterialUpload,
-    /// The passes that the draws of the tile being added can share; `None` outside of `add_tile`.
-    static_passes: Option<rustc_hash::FxHashMap<StaticPass, (u32, wgpu::BindGroup)>>,
+    /// The passes that the draws of one tile share; `None` when the draw being uploaded has none to share.
+    static_passes: Option<StaticPasses>,
     time: f32,
     terrain_range: f32,
     view_target: Option<glam::Vec3>,
@@ -963,7 +1012,7 @@ impl Renderer {
     }
 
     pub fn set_tile_visible(&mut self, name: &str, visible: bool) {
-        for tile in self.tiles.iter_mut().filter(|tile| tile.name == name) {
+        for tile in self.tiles.iter_mut().filter(|tile| tile.name == name && tile.upload.is_none()) {
             tile.visible = visible;
         }
     }
@@ -1184,6 +1233,8 @@ impl Renderer {
     }
 
     fn refresh_materials(&mut self) {
+        let uploads = self.tiles.iter_mut().filter_map(|tile| tile.upload.as_mut()).map(|upload| &mut upload.passes);
+        uploads.chain(&mut self.static_passes).for_each(StaticPasses::clear);
         let time = self.time;
         let mut done = rustc_hash::FxHashMap::<u32, wgpu::BindGroup>::default();
         let mut refresh = |device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, materials: &MaterialSlots, samplers: &[wgpu::Sampler; 4], material: &mut GpuMaterial| {
@@ -1244,9 +1295,14 @@ impl Renderer {
     }
 
     pub fn add_tile(&mut self, name: &str, scene: &Scene, textures: &mut dyn TextureSource) {
+        self.begin_tile(name, scene);
+        while !self.continue_tile(name, scene, textures, || true) {}
+    }
+
+    /// Makes room for a tile. `continue_tile` uploads its parts, and `remove_tile` also drops an unfinished one.
+    pub fn begin_tile(&mut self, name: &str, scene: &Scene) {
         self.remove_tile(name);
         self.reserve_materials(scene.draws.iter().map(|draw| draw.material.passes.len() as u32).sum());
-        self.terrain_range = scene.terrain_range;
         let highest_zone = scene.draws.iter().map(|draw| usize::from(draw.zone)).max().unwrap_or(0);
         let zone_count = scene.zones.len().max(highest_zone + 1);
         let zone_base = self.zones.len() as u32;
@@ -1263,27 +1319,93 @@ impl Renderer {
             let view = self.textures.data_array_view(&self.device, &self.queue, &format!("{name}#lightmap{index}"), &layers);
             self.lightmaps.push((view, layers.len() as u32));
         }
-        let tile = self.tiles.len();
+        let mut projectors = vec![None; scene.draws.len()];
+        for (projector, state) in scene.projectors.iter().enumerate() {
+            for &draw in &state.draws {
+                if let Some(index) = projectors.get_mut(draw) { *index = Some(projector); }
+            }
+        }
+        self.tiles.push(GpuTile {
+            projectors: scene.projectors.clone(),
+            visible_projectors: Vec::new(),
+            moving: Vec::new(),
+            name: name.to_owned(),
+            zone_base,
+            zone_count,
+            lightmap_base,
+            lightmap_count: scene.lightmaps.len(),
+            visible: false,
+            fog_infos: scene.fog_infos.clone(),
+            views: Vec::new(),
+            view_ids: rustc_hash::FxHashMap::default(),
+            upload: Some(TileUpload { projectors, ..Default::default() }),
+        });
+        self.update_projector_visibility();
+    }
+
+    /// Uploads parts of a tile while `more` allows it, at least one. `true` when the tile is whole and drawn from then on.
+    pub fn continue_tile(
+        &mut self,
+        name: &str,
+        scene: &Scene,
+        textures: &mut dyn TextureSource,
+        mut more: impl FnMut() -> bool,
+    ) -> bool {
+        let Some(tile) = self.tiles.iter().position(|tile| tile.name == name) else { return true };
+        loop {
+            let Some(mut upload) = self.tiles[tile].upload.take() else { return true };
+            if self.upload_part(tile, &mut upload, scene, textures) {
+                self.tiles[tile].upload = Some(upload);
+            } else {
+                self.finish_tile(tile, scene, textures);
+                return true;
+            }
+            if !more() { return false; }
+        }
+    }
+
+    /// `false` when nothing was left to upload.
+    fn upload_part(
+        &mut self,
+        tile: usize,
+        upload: &mut TileUpload,
+        scene: &Scene,
+        textures: &mut dyn TextureSource,
+    ) -> bool {
+        if let Some(draw) = scene.draws.get(upload.draw) {
+            let shared = upload.geometry.get_or_insert_with(|| self.shared_geometry(&scene.draws[upload.draw..]));
+            let geometry = shared.push(draw).unwrap_or_else(|| self.own_geometry(draw));
+            shared.draws -= 1;
+            if shared.draws == 0 {
+                shared.vertices.unmap();
+                shared.indices.unmap();
+                upload.geometry = None;
+            }
+            self.static_passes = Some(std::mem::take(&mut upload.passes));
+            if let Some(mut gpu) = self.gpu_draw_geometry(draw, textures, tile, geometry) {
+                gpu.projector = upload.projectors[upload.draw];
+                self.draws.push(gpu);
+            }
+            upload.passes = self.static_passes.take().unwrap_or_default();
+            upload.draw += 1;
+        } else if let Some(emitter) = scene.emitters.get(upload.emitter) {
+            self.upload_particles(std::slice::from_ref(emitter), textures, tile);
+            upload.emitter += 1;
+        } else if let Some(mover) = scene.moving.get(upload.mover) {
+            self.upload_movers(std::slice::from_ref(mover), textures, tile);
+            upload.mover += 1;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn finish_tile(&mut self, tile: usize, scene: &Scene, textures: &mut dyn TextureSource) {
+        self.terrain_range = scene.terrain_range;
         self.global_fog = scene.global_fog;
         self.fog_level = scene.global_fog.level;
         self.wind = scene.wind;
-        self.tiles.push(GpuTile { projectors: scene.projectors.clone(), visible_projectors: Vec::new(), moving: Vec::new(), name: name.to_owned(), zone_base, zone_count, lightmap_base, lightmap_count: scene.lightmaps.len(), visible: true, fog_infos: scene.fog_infos.clone(), views: Vec::new(), view_ids: rustc_hash::FxHashMap::default() });
-        self.update_projector_visibility();
-        let mut projector_indices = vec![None; scene.draws.len()];
-        for (projector, state) in scene.projectors.iter().enumerate() {
-            for &draw in &state.draws {
-                if let Some(index) = projector_indices.get_mut(draw) { *index = Some(projector); }
-            }
-        }
-        let geometries = self.shared_geometry(&scene.draws);
-        self.static_passes = Some(Default::default());
-        for ((draw, projector), geometry) in scene.draws.iter().zip(projector_indices).zip(geometries) {
-            if let Some(mut gpu) = self.gpu_draw_geometry(draw, textures, tile, geometry) {
-                gpu.projector = projector;
-                self.draws.push(gpu);
-            }
-        }
-        self.static_passes = None;
+        let zone_base = self.tiles[tile].zone_base;
         let sky_zone = scene.sky_bodies.first().map_or(zone_base, |body| zone_base + u32::from(body.zone));
         for light in &scene.coronas {
             let context = DrawContext { ambient: Default::default(), kind: DrawKind::Sprite, sun_affect: false, zone: zone_base, has_mask: false, lightmap_slices: 0, modulate_2x: false, fade: None, tint: None };
@@ -1304,8 +1426,8 @@ impl Renderer {
             let (vertices, indices) = self.quad_buffers();
             self.flares.push(GpuFlare { flare: flare.clone(), vertices, indices, material, tile });
         }
-        self.upload_particles(&scene.emitters, textures, tile);
-        self.upload_movers(&scene.moving, textures, tile);
+        self.bind_doors();
+        self.tiles[tile].visible = true;
     }
 
     fn quad_buffers(&self) -> (wgpu::Buffer, wgpu::Buffer) {
@@ -1414,59 +1536,27 @@ impl Renderer {
         Geometry { vertices, indices, base_vertex: 0, first_index: 0 }
     }
 
-    fn shared_geometry(&self, draws: &[MeshDraw]) -> Vec<Geometry> {
-        let mut output: Vec<Option<Geometry>> = (0..draws.len()).map(|_| None).collect();
-        let mut start = 0;
-        while start < draws.len() {
-            let mut end = start;
-            let (mut vertex_bytes, mut index_bytes) = (0u64, 0u64);
-            while end < draws.len() {
-                let vertices = std::mem::size_of_val(draws[end].vertices.as_slice()) as u64;
-                let indices = std::mem::size_of_val(draws[end].indices.as_slice()) as u64;
-                if end > start && (vertex_bytes + vertices > SHARED_VERTEX_BYTES || index_bytes + indices > SHARED_INDEX_BYTES) {
-                    break;
-                }
-                vertex_bytes += vertices;
-                index_bytes += indices;
-                end += 1;
+    /// Mapped buffers for as many of the first draws as fit under the size limits.
+    fn shared_geometry(&self, draws: &[MeshDraw]) -> SharedGeometry {
+        let (mut count, mut vertex_bytes, mut index_bytes) = (0, 0u64, 0u64);
+        for draw in draws {
+            let vertices = size_of_val(draw.vertices.as_slice()) as u64;
+            let indices = (mapped_indices(draw) * size_of::<u32>()) as u64;
+            let full = vertex_bytes + vertices > SHARED_VERTEX_BYTES || index_bytes + indices > SHARED_INDEX_BYTES;
+            if count > 0 && full {
+                break;
             }
-            let group = &draws[start..end];
-            if vertex_bytes == 0 || index_bytes == 0 {
-                for (slot, draw) in output[start..end].iter_mut().zip(group) {
-                    *slot = Some(self.own_geometry(draw));
-                }
-                start = end;
-                continue;
-            }
-            let vertices = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("malhas do mapa"), size: vertex_bytes, usage: wgpu::BufferUsages::VERTEX, mapped_at_creation: true });
-            let indices = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("índices do mapa"), size: index_bytes, usage: wgpu::BufferUsages::INDEX, mapped_at_creation: true });
-            {
-                let (Ok(mut vertex_view), Ok(mut index_view)) = (vertices.slice(..).get_mapped_range_mut(), indices.slice(..).get_mapped_range_mut()) else {
-                    for (slot, draw) in output[start..end].iter_mut().zip(group) {
-                        *slot = Some(self.own_geometry(draw));
-                    }
-                    start = end;
-                    continue;
-                };
-                let (mut vertex_at, mut index_at) = (0usize, 0usize);
-                let (mut base_vertex, mut first_index) = (0i32, 0u32);
-                for (slot, draw) in output[start..end].iter_mut().zip(group) {
-                    let vertex_data: &[u8] = bytemuck::cast_slice(&draw.vertices);
-                    let index_data: &[u8] = bytemuck::cast_slice(&draw.indices);
-                    vertex_view.slice(vertex_at..vertex_at + vertex_data.len()).copy_from_slice(vertex_data);
-                    index_view.slice(index_at..index_at + index_data.len()).copy_from_slice(index_data);
-                    *slot = Some(Geometry { vertices: vertices.clone(), indices: indices.clone(), base_vertex, first_index });
-                    vertex_at += vertex_data.len();
-                    index_at += index_data.len();
-                    base_vertex += draw.vertices.len() as i32;
-                    first_index += draw.indices.len() as u32;
-                }
-            }
-            vertices.unmap();
-            indices.unmap();
-            start = end;
+            count += 1;
+            vertex_bytes += vertices;
+            index_bytes += indices;
         }
-        output.into_iter().flatten().collect()
+        let buffer = |label, size, usage| {
+            let mapped_at_creation = true;
+            self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation })
+        };
+        let vertices = buffer("map meshes", vertex_bytes, wgpu::BufferUsages::VERTEX);
+        let indices = buffer("map indices", index_bytes, wgpu::BufferUsages::INDEX);
+        SharedGeometry { vertices, indices, draws: count, next_vertex: 0, next_index: 0 }
     }
 
     fn gpu_draw_with(&mut self, draw: &MeshDraw, textures: &mut dyn TextureSource, tile: usize, zone: u32, lightmap: Option<usize>, geometry: Geometry) -> Option<GpuDraw> {

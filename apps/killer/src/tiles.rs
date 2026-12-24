@@ -5,13 +5,17 @@ use killer_assets::client::Client;
 use killer_assets::options::ClientOptions;
 use killer_assets::scene::actor_lighting::LightMap;
 use killer_assets::scene::{MeshDraw, Neighbours, Scene, build_scene_with, terrain_draws, zone_lighting};
-use killer_assets::textures::TextureBank;
+use killer_assets::textures::{BankSource, TextureBank};
 use killer_assets::tiles::{LoadRequest, TileId, TileWindow};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use killer_platform::time::Instant;
+use killer_platform::time::{Duration, Instant};
+use killer_render::renderer::Renderer;
 use ue2_level::{BspTree, Level};
+
+/// What a frame spends on the upload of a neighbour: a quarter of a frame at 60 Hz.
+const UPLOAD_TIME: Duration = Duration::from_millis(4);
 
 /// One loaded level besides the main one, with what the app queries on the CPU.
 pub struct NeighbourTile {
@@ -31,7 +35,7 @@ pub struct LoadedNeighbour {
     pub scene: Scene,
     pub bank: TextureBank,
     pub collision: killer_assets::collision::resources::Resources,
-    pub elapsed: killer_platform::time::Duration,
+    pub elapsed: Duration,
 }
 
 pub struct Reseamed {
@@ -239,25 +243,70 @@ pub fn load_neighbour(root: &Path, tile: TileId, options: &ClientOptions, seam: 
     Ok(LoadedNeighbour { tile, scene, bank, collision, elapsed: started.elapsed() })
 }
 
+/// Uploads the next parts of a neighbour that `Renderer::begin_tile` made room for; `true` when it is whole.
+pub fn upload_neighbour(
+    renderer: &mut Renderer,
+    name: &str,
+    scene: &Scene,
+    bank: &mut TextureBank,
+    client: &mut Client,
+) -> bool {
+    let end = Instant::now() + UPLOAD_TIME;
+    let mut source = BankSource { bank, catalog: client.catalog() };
+    let whole = renderer.continue_tile(name, scene, &mut source, || Instant::now() < end);
+    if whole {
+        client.catalog().release_files();
+    }
+    whole
+}
+
+/// A neighbour of the web client, which has no thread to load it: reading, upload and collision take their own frames.
 #[cfg(target_arch = "wasm32")]
-pub fn load_neighbour_uploaded(root: &Path, tile: TileId, options: &ClientOptions, seam: [Option<Arc<Level>>; 3], renderer: &mut killer_render::renderer::Renderer) -> Result<NeighbourTile, String> {
-    let name = tile.name();
-    let mut client = Client::open(root).map_err(|e| e.to_string())?;
-    let loaded = client.load_level(&name).map_err(|e| e.to_string())?;
-    let level = Arc::new(loaded.level);
-    let mut scene = build_scene_with(&mut client, &level, options, neighbours_of(&seam));
-    let mut bank = TextureBank::new();
-    renderer.add_tile(&name, &scene, &mut killer_assets::textures::BankSource {bank: &mut bank, catalog: client.catalog()});
-    drop(bank);
-    scene.lightmaps = Vec::new();
-    client.catalog().release_files();
-    let ground = GroundGrid::build(&scene);
-    let lighting = LightMap::new(&level, &scene.lights);
-    let zones = scene.zones.len();
-    let draws = scene.draws.len();
-    let triangles = scene.draws.iter().map(|draw| draw.world_index_count() / 3).sum();
-    let trace = TraceMesh::from_owned_scene(scene);
-    Ok(NeighbourTile {name, trace, ground, bsp_tree: level.bsp_tree.clone(), zones, lighting, level, draws, triangles})
+pub struct ArrivingNeighbour {
+    name: String,
+    client: Client,
+    level: Arc<Level>,
+    scene: Scene,
+    bank: TextureBank,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl ArrivingNeighbour {
+    pub fn read(
+        root: &Path,
+        tile: TileId,
+        options: &ClientOptions,
+        seam: [Option<Arc<Level>>; 3],
+    ) -> Result<Self, String> {
+        let name = tile.name();
+        let mut client = Client::open(root).map_err(|e| e.to_string())?;
+        let loaded = client.load_level(&name).map_err(|e| e.to_string())?;
+        let level = Arc::new(loaded.level);
+        let scene = build_scene_with(&mut client, &level, options, neighbours_of(&seam));
+        Ok(Self { name, client, level, scene, bank: TextureBank::new() })
+    }
+
+    pub fn begin(&self, renderer: &mut Renderer) {
+        renderer.begin_tile(&self.name, &self.scene);
+    }
+
+    pub fn upload(&mut self, renderer: &mut Renderer) -> bool {
+        upload_neighbour(renderer, &self.name, &self.scene, &mut self.bank, &mut self.client)
+    }
+
+    pub fn finish(self) -> NeighbourTile {
+        let Self { name, level, mut scene, bank, .. } = self;
+        drop(bank);
+        scene.lightmaps = Vec::new();
+        let ground = GroundGrid::build(&scene);
+        let lighting = LightMap::new(&level, &scene.lights);
+        let zones = scene.zones.len();
+        let draws = scene.draws.len();
+        let triangles = scene.draws.iter().map(|draw| draw.world_index_count() / 3).sum();
+        let trace = TraceMesh::from_owned_scene(scene);
+        let bsp_tree = level.bsp_tree.clone();
+        NeighbourTile { name, trace, ground, bsp_tree, zones, lighting, level, draws, triangles }
+    }
 }
 
 pub fn reseam(root: &Path, name: &str, level: Arc<Level>, seam: [Option<Arc<Level>>; 3]) -> Result<Reseamed, String> {

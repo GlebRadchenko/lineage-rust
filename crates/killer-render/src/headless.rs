@@ -1827,6 +1827,38 @@ mod tests {
     }
 
     #[test]
+    fn a_tile_uploaded_in_parts_is_not_drawn_before_the_last_one_and_then_looks_like_a_tile_added_at_once() {
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let color = [0.0, 0.0, 0.3, 1.0];
+        let mut west = Scene { zones: vec![unlit_zone(), unlit_zone()], ..Default::default() };
+        west.draws.push(flat(facing_south(-1000.0, 0.0, 0.0, color), 1));
+        let zones = vec![ZoneLighting::default(), unlit_zone(), unlit_zone()];
+        let mut east = Scene { zones, ..Default::default() };
+        east.draws.push(flat(facing_south(0.0, 50.0, 0.0, color), 0));
+        east.draws.push(flat(facing_south(50.0, 1000.0, 0.0, color), 2));
+        headless.upload(&east, &mut Checker);
+        let whole = headless.render(&camera(), &noon()).unwrap();
+
+        headless.renderer.clear();
+        headless.renderer.add_tile("west", &west, &mut Checker);
+        let alone = headless.render(&camera(), &noon()).unwrap();
+        headless.renderer.begin_tile("east", &east);
+        assert!(!headless.renderer.continue_tile("east", &east, &mut Checker, || false));
+        headless.renderer.set_tile_visible("east", true);
+        assert!(headless.render(&camera(), &noon()).unwrap() == alone);
+        // The zones of the east tile move while its second draw is still missing.
+        headless.renderer.remove_tile("west");
+        assert!(!headless.renderer.continue_tile("east", &east, &mut Checker, || false));
+        assert!(headless.renderer.continue_tile("east", &east, &mut Checker, || true));
+        assert!(headless.render(&camera(), &noon()).unwrap() == whole);
+
+        headless.renderer.begin_tile("west", &west);
+        headless.renderer.remove_tile("west");
+        assert!(headless.renderer.continue_tile("west", &west, &mut Checker, || true));
+        assert_eq!(headless.renderer.tiles().collect::<Vec<_>>(), ["east"]);
+    }
+
+    #[test]
     fn sky_zone_is_seen_from_the_sky_location_with_the_camera_rotation_only() {
         let Ok(mut headless) = Headless::new(64, 64) else { return };
         let sky_location = [100_000.0, 0.0, 0.0];

@@ -11,7 +11,7 @@ use crate::lobby::demo::LobbyDemo;
 use crate::lobby::{Lobby, LobbyCommand, LobbyPart};
 use crate::pace::{self, ValidatePacer};
 use crate::profile::FrameProfile;
-use crate::tiles::{Job, NeighbourResult, NeighbourSet, load_neighbour, reseam};
+use crate::tiles::{Job, LoadedNeighbour, NeighbourResult, NeighbourSet, load_neighbour, reseam, upload_neighbour};
 use crate::trace::TraceMesh;
 use crate::ui::{self, HudInfo, HudMode};
 use crate::ui2d::{self, DialogAnswer, GameUi, KeyAction};
@@ -271,6 +271,7 @@ pub struct App {
     world_view: Option<WorldView>,
     pending: Option<Receiver<Result<LoadedTile, String>>>,
     neighbour_pending: Option<Receiver<Result<NeighbourResult, String>>>,
+    neighbour_upload: Option<Box<LoadedNeighbour>>,
     load_error: Option<String>,
     net: Option<NetHandle>,
     lobby: Lobby,
@@ -452,6 +453,7 @@ impl App {
             world_view: None,
             pending: None,
             neighbour_pending: None,
+            neighbour_upload: None,
             load_error: None,
             net: None,
             lobby: Lobby::new(ServerConfig::load()),
@@ -560,6 +562,7 @@ impl App {
         self.tile = Some(tile.clone());
         self.load_error = None;
         self.neighbour_pending = None;
+        self.neighbour_upload = None;
         if let Some(view) = self.world_view.as_mut() {
             view.neighbours.cancel_all();
         }
@@ -2073,6 +2076,7 @@ impl App {
         let ground = loaded.ground;
         let neighbours = NeighbourSet::new(TileId::parse(&tile).unwrap_or(TileId { x: 0, y: 0 }), loaded.level.clone());
         self.neighbour_pending = None;
+        self.neighbour_upload = None;
         if self.demo && self.net.is_none() && self.world.me.is_none() {
             self.world = characters::demo_world(camera.target, camera.facing(), self.demo_crowd);
             ui_keys::demo_fill(&mut self.world);
@@ -2213,23 +2217,16 @@ impl App {
         self.neighbour_pending = None;
         let Some(view) = self.world_view.as_mut() else { return };
         let job = view.neighbours.running.take();
-        let Some(me) = self.world.me.as_ref().map(|me| me.position) else { return };
+        if self.world.me.is_none() {
+            return;
+        }
         match result {
-            Ok(NeighbourResult::Loaded(mut loaded)) => {
-                if let (Some(stage), Ok(client)) = (self.stage.as_mut(), open_uploader(&mut self.uploader, &self.client_root)) {
-                    let started = Instant::now();
-                    let mut source = BankSource { bank: &mut loaded.bank, catalog: client.catalog() };
-                    stage.renderer.add_tile(&loaded.tile.name, &loaded.scene, &mut source);
-                    client.catalog().release_files();
-                    log::info!("vizinho {}: {} draws, {} triângulos, carga {:.1?}, upload {:.1?}", loaded.tile.name, loaded.tile.draws, loaded.tile.triangles, loaded.elapsed, started.elapsed());
+            Ok(NeighbourResult::Loaded(loaded)) => {
+                if let Some(stage) = self.stage.as_mut() {
+                    stage.renderer.begin_tile(&loaded.tile.name, &loaded.scene);
                 }
-                self.walk.absorb(std::mem::take(&mut loaded.collision));
-                for name in view.neighbours.attach(loaded.tile, me) {
-                    if let Some(stage) = self.stage.as_mut() {
-                        stage.renderer.remove_tile(&name);
-                    }
-                    log::info!("tile {name} expulso: mais de 4 vizinhos");
-                }
+                view.neighbours.running = job;
+                self.neighbour_upload = Some(loaded);
             }
             Ok(NeighbourResult::Reseamed(mut seamed)) => {
                 let terrain = std::mem::take(&mut seamed.ground);
@@ -2252,6 +2249,29 @@ impl App {
                     view.neighbours.fail(tile);
                 }
             }
+        }
+    }
+
+    /// Uploads the next parts of the neighbour that arrived; it joins the world when all of it is on the GPU.
+    fn continue_neighbour(&mut self) {
+        let Some(me) = self.world.me.as_ref().map(|me| me.position) else { return };
+        let Some(view) = self.world_view.as_mut() else { return };
+        let Some(mut loaded) = self.neighbour_upload.take() else { return };
+        if let (Some(stage), Ok(client)) = (self.stage.as_mut(), open_uploader(&mut self.uploader, &self.client_root))
+            && !upload_neighbour(&mut stage.renderer, &loaded.tile.name, &loaded.scene, &mut loaded.bank, client)
+        {
+            self.neighbour_upload = Some(loaded);
+            return;
+        }
+        let LoadedNeighbour { tile, collision, elapsed, .. } = *loaded;
+        log::info!("neighbour {}: {} draws, {} triangles, load {elapsed:.1?}", tile.name, tile.draws, tile.triangles);
+        view.neighbours.running = None;
+        self.walk.absorb(collision);
+        for name in view.neighbours.attach(tile, me) {
+            if let Some(stage) = self.stage.as_mut() {
+                stage.renderer.remove_tile(&name);
+            }
+            log::info!("tile {name} removed: more than 4 neighbours");
         }
     }
 
@@ -3887,6 +3907,7 @@ impl App {
         self.poll_net();
         self.poll_loaded();
         self.poll_neighbours();
+        self.continue_neighbour();
         self.advance_neighbours();
         self.update_tile_visibility();
         let downloading = self.downloading();

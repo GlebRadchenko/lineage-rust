@@ -59,6 +59,7 @@ pub struct Runtime {
     level: Arc<ue2_level::Level>,
     zones: usize,
     neighbours: crate::tiles::NeighbourSet,
+    arriving: Option<crate::tiles::ArrivingNeighbour>,
     moving_trace: crate::trace::MovingTrace,
     options: killer_assets::options::ClientOptions,
     video: Option<options::Video>,
@@ -170,7 +171,7 @@ impl Runtime {
         let mut shared=Shared::default();
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("colisão do tile: {error}");}
-        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sound_bank:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
+        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sound_bank:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,arriving:None,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
             bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),fishing_target:None,appendix:Default::default(),level_ups:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
@@ -357,6 +358,7 @@ impl Runtime {
                 if let Err(error)=self.shared.collision.tile(&mut self.client,&tile,&self.level) {log::warn!("colisão do tile {tile}: {error}");}
                 self.zones=scene.zones.len();
                 self.neighbours=crate::tiles::NeighbourSet::new(killer_assets::tiles::TileId::of(position.x,position.y),self.level.clone());
+                self.arriving=None;
                 self.options=options;
                 self.moving_trace=Default::default();
                 self.cache=CharacterCache::default();
@@ -1020,15 +1022,27 @@ impl Runtime {
         use crate::tiles::Job;
         let Some(position)=self.world.me.as_ref().map(|me|me.position) else {return;};
         for name in self.neighbours.follow(position) {renderer.remove_tile(&name);}
-        if let Some(job)=self.neighbours.jobs.pop_front() {
+        if let Some(mut arriving)=self.arriving.take() {
+            if arriving.upload(renderer) {
+                let loaded=arriving.finish();
+                self.neighbours.running=None;
+                if let Err(error)=self.shared.collision.tile(&mut self.client,&loaded.name,&loaded.level) {
+                    log::warn!("collision of neighbour {}: {error}",loaded.name);
+                }
+                for name in self.neighbours.attach(loaded,position) {renderer.remove_tile(&name);}
+            } else {
+                self.arriving=Some(arriving);
+            }
+        } else if let Some(job)=self.neighbours.jobs.pop_front() {
             let root=std::path::Path::new("/client");
             match job {
                 Job::Load(tile)=>{
                     let seam=self.neighbours.seam_levels(tile);
-                    match crate::tiles::load_neighbour_uploaded(root,tile,&self.options,seam,renderer) {
-                        Ok(loaded)=>{
-                            if let Err(error)=self.shared.collision.tile(&mut self.client,&loaded.name,&loaded.level) {log::warn!("colisão do vizinho {}: {error}",loaded.name);}
-                            for name in self.neighbours.attach(loaded,position) {renderer.remove_tile(&name);}
+                    match crate::tiles::ArrivingNeighbour::read(root,tile,&self.options,seam) {
+                        Ok(arriving)=>{
+                            arriving.begin(renderer);
+                            self.neighbours.running=Some(job);
+                            self.arriving=Some(arriving);
                         }
                         Err(error)=>{self.neighbours.fail(tile);log::error!("vizinho: {error}");}
                     }
