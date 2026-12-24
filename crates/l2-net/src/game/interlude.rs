@@ -386,6 +386,11 @@ pub fn read_ex_enchant_skill_info(body: &[u8]) -> Result<c4::EnchantSkillInfo> {
 pub const EX_CURSED_WEAPON_LIST: u16 = 0x45;
 pub const EX_CURSED_WEAPON_LOCATION: u16 = 0x46;
 pub const EX_USE_SHARED_GROUP_ITEM: u16 = 0x49;
+pub const EX_DUEL_ASK_START: u16 = 0x4b;
+pub const EX_DUEL_READY: u16 = 0x4c;
+pub const EX_DUEL_START: u16 = 0x4d;
+pub const EX_DUEL_END: u16 = 0x4e;
+pub const EX_DUEL_UPDATE_USER_INFO: u16 = 0x4f;
 
 pub fn request_cursed_weapon_list() -> Vec<u8> {
     vec![0xd0, 0x22, 0x00]
@@ -431,6 +436,73 @@ pub fn read_ex_cursed_weapon_location(body: &[u8]) -> Result<Vec<CursedWeaponLoc
             })
         })
         .collect()
+}
+
+/// Somebody on the other side of a duel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuelOpponent {
+    pub name: String,
+    pub object_id: i32,
+    pub class_id: i32,
+    pub level: i32,
+    /// Current and maximum.
+    pub hp: (i32, i32),
+    pub mp: (i32, i32),
+    pub cp: (i32, i32),
+}
+
+/// What the server says about a duel. `party` tells a duel of two parties from one of two characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DuelEvent {
+    Ask { challenger: String, party: bool },
+    Ready { party: bool },
+    Start { party: bool },
+    End { party: bool },
+    Opponent(DuelOpponent),
+}
+
+pub fn read_ex_duel(body: &[u8]) -> Result<DuelEvent> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    Ok(match r.read_h()? {
+        EX_DUEL_ASK_START => DuelEvent::Ask { challenger: r.read_s()?, party: r.read_d()? != 0 },
+        EX_DUEL_READY => DuelEvent::Ready { party: r.read_d()? != 0 },
+        EX_DUEL_START => DuelEvent::Start { party: r.read_d()? != 0 },
+        EX_DUEL_END => DuelEvent::End { party: r.read_d()? != 0 },
+        _ => DuelEvent::Opponent(DuelOpponent {
+            name: r.read_s()?,
+            object_id: r.read_d()?,
+            class_id: r.read_d()?,
+            level: r.read_d()?,
+            hp: (r.read_d()?, r.read_d()?),
+            mp: (r.read_d()?, r.read_d()?),
+            cp: (r.read_d()?, r.read_d()?),
+        }),
+    })
+}
+
+pub fn request_duel_start(name: &str, party: bool) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.write_c(0xd0);
+    w.write_h(0x27);
+    w.write_s(name);
+    w.write_d(i32::from(party));
+    w.into_bytes()
+}
+
+/// `refusing` is the option that turns every challenge down.
+pub fn request_duel_answer_start(party: bool, refusing: bool, accept: bool) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.write_c(0xd0);
+    w.write_h(0x28);
+    for value in [party, refusing, accept] {
+        w.write_d(i32::from(value));
+    }
+    w.into_bytes()
+}
+
+pub fn request_duel_surrender() -> Vec<u8> {
+    vec![0xd0, 0x30, 0x00]
 }
 
 /// The items of a group cannot be used again before the time of the one that was used is over. Times are in seconds.
@@ -1304,6 +1376,41 @@ mod tests {
         w.write_d(0);
         w.write_d(0);
         assert_eq!(read_ex_cursed_weapon_location(&w.into_bytes()).unwrap(), []);
+    }
+
+    #[test]
+    fn a_duel_is_asked_for_followed_and_given_up() {
+        let packet = |sub: u16, name: &str, values: &[i32]| {
+            let mut w = Writer::new();
+            w.write_c(0xfe);
+            w.write_h(sub);
+            if !name.is_empty() {
+                w.write_s(name);
+            }
+            for value in values {
+                w.write_d(*value);
+            }
+            read_ex_duel(&w.into_bytes()).unwrap()
+        };
+        assert_eq!(packet(0x4b, "Alice", &[1]), DuelEvent::Ask { challenger: "Alice".into(), party: true });
+        assert_eq!(packet(0x4c, "", &[0]), DuelEvent::Ready { party: false });
+        assert_eq!(packet(0x4d, "", &[1]), DuelEvent::Start { party: true });
+        assert_eq!(packet(0x4e, "", &[0]), DuelEvent::End { party: false });
+        assert_eq!(
+            packet(0x4f, "Bob", &[7, 88, 76, 900, 1000, 300, 400, 50, 60]),
+            DuelEvent::Opponent(DuelOpponent {
+                name: "Bob".into(),
+                object_id: 7,
+                class_id: 88,
+                level: 76,
+                hp: (900, 1000),
+                mp: (300, 400),
+                cp: (50, 60),
+            })
+        );
+        assert_eq!(request_duel_start("Al", true), [0xd0, 0x27, 0, b'A', 0, b'l', 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(request_duel_answer_start(true, false, true), [0xd0, 0x28, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(request_duel_surrender(), [0xd0, 0x30, 0]);
     }
 
     #[test]

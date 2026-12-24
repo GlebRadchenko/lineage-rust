@@ -123,6 +123,7 @@ pub enum QuestionKind {
     Alliance,
     Trade,
     Friend,
+    Duel,
     Confirm,
 }
 
@@ -235,6 +236,8 @@ fn question_of(index: usize, dialog: &Dialog) -> Option<Question> {
         Dialog::JoinAlliance(ask) => (QuestionKind::Alliance, format!("{} invites you to the alliance {}", ask.requestor_name, ask.requestor_ally_name)),
         Dialog::TradeRequest { requestor_id } => (QuestionKind::Trade, format!("trade request from #{requestor_id}")),
         Dialog::FriendRequest { requestor_name } => (QuestionKind::Friend, format!("{requestor_name} wants to be your friend")),
+        Dialog::Duel { challenger, party: false } => (QuestionKind::Duel, format!("{challenger} challenges you to a duel")),
+        Dialog::Duel { challenger, party: true } => (QuestionKind::Duel, format!("{challenger} challenges your party to a duel")),
         Dialog::Confirm(message, ..) => (QuestionKind::Confirm, format!("confirmation #{}", message.id)),
         _ => return None,
     };

@@ -64,6 +64,8 @@ pub const TRADE_REQUEST_SYSMSG: u32 = 100;
 /// the name (`"S"`) and opens the dialog; `$s1` is that name. Confirmed in the `systemmsg` of the
 /// client.
 pub const FRIEND_INVITE_SYSMSG: u32 = 516;
+/// systemmsg 1938 = "$s1 has challenged you to a duel. Will you accept?", 1939 the same for a duel of two parties.
+pub const DUEL_ASK_SYSMSG: [u32; 2] = [1938, 1939];
 pub const DIALOG_TYPE_PARTY: i32 = 10;
 pub const DIALOG_TYPE_PLEDGE: i32 = 14;
 pub const DIALOG_TYPE_ALLIANCE: i32 = 51;
@@ -181,6 +183,7 @@ pub enum DialogAnswer {
     Notice,
     Trade,
     Friend,
+    Duel { party: bool },
     UseItem { object_id: i32 },
     OustPledgeMember { name: String },
     AbortQuest { quest_id: i32 },
@@ -313,6 +316,10 @@ pub fn dialog_request(
                 &system_text(tables, FRIEND_INVITE_SYSMSG, &[text(requestor_name)]),
             );
             (view, DialogAnswer::Friend, WindowId::DIALOG_BOTTOM)
+        }
+        Dialog::Duel { challenger, party } => {
+            let message = system_text(tables, DUEL_ASK_SYSMSG[usize::from(*party)], &[text(challenger)]);
+            (DialogView::new(DialogKind::YesNo, &message), DialogAnswer::Duel { party: *party }, WindowId::DIALOG_BOTTOM)
         }
         Dialog::UseItemPopup { object_id, message_id, item_name } => {
             let view = DialogView::new(DialogKind::OkCancel, &system_text(tables, *message_id as u32, &[text(item_name)]));
@@ -654,6 +661,12 @@ impl GameUi {
         }
         if let Some(timed_out) = self.dialog_timed_out(now) {
             return Some(timed_out);
+        }
+        if self.interlude.as_ref().is_some_and(crate::ui_interlude::InterludeUi::refuses_duels)
+            && let Some(index) = world.dialogs.pending.iter().position(|dialog| matches!(dialog, Dialog::Duel { .. }))
+            && let Dialog::Duel { party, .. } = world.dialogs.pending.remove(index)
+        {
+            self.keys.push_command(UiCommand::Net(NetCommand::DuelAnswer { party, refusing: true, accept: false }));
         }
         let replaceable = self.dialog.as_ref().is_some_and(|d| {
             matches!(d.answer, DialogAnswer::RecipeShop | DialogAnswer::Shop | DialogAnswer::PrivateShop | DialogAnswer::Warehouse | DialogAnswer::GmStore | DialogAnswer::ManorShop | DialogAnswer::Delivery | DialogAnswer::TradeCount | DialogAnswer::ManorSetting)
@@ -2364,7 +2377,7 @@ impl GameUi {
                 self.script_natives_reported = interlude.runtime.host.unhandled_natives.len();
             }
             self.apply_script_events(pending);
-        } else if let Some(interlude) = self.interlude.as_mut().filter(|interlude| !script_clicks.is_empty() || interlude.drawer.is_some() || !interlude.extra_visible.is_empty()) {
+        } else if let Some(interlude) = self.interlude.as_mut().filter(|interlude| !script_clicks.is_empty() || interlude.scripts_on_screen() || !interlude.runtime.host.queue.is_empty()) {
             // classic HUD: the script runs only for its drawer; only its sounds and the raid record are kept
             interlude.runtime.load();
             interlude.sync(world);
@@ -2377,6 +2390,7 @@ impl GameUi {
                 interlude.runtime.click(window, button);
             }
             interlude.glue_drawer(crate::interlude_script::minimap_wnd::GUIDE_WND, map_rect, now);
+            interlude.place_generic(self.desktop.size);
             let pending = interlude.runtime.drain();
             for error in interlude.runtime.errors.drain(..) {
                 log::warn!("interface.u: {error}");
@@ -2433,10 +2447,32 @@ impl GameUi {
         self.sync_option_window();
     }
 
+    /// The scripts outlive the session: a duel that the player leaves is over for them too.
+    pub fn end_script_session(&mut self) {
+        use crate::interlude_script::events::EVENT_DUEL_END;
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
+            interlude.deliver(EVENT_DUEL_END, "");
+        }
+    }
+
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
-        use crate::interlude_script::events::{EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START};
+        use crate::interlude_script::events::{EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START};
         // the classic HUD runs scripts only for what it opens beside its own windows: the waiting list takes just its events
         let waiting_list = matches!(event_id, EVENT_PARTY_WAIT_LIST_START | EVENT_PARTY_WAIT_LIST);
+        // and the windows that have no native one; `sync_windows` takes what their scripts ask for
+        if matches!(event_id, EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO)
+            && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
+        {
+            interlude.runtime.load();
+            if interlude.runtime.host.tables.is_none()
+                && let Some(tables) = &self.html_tables
+            {
+                interlude.runtime.host.attach_tables(tables.clone());
+            }
+            interlude.place_generic(self.desktop.size);
+            interlude.deliver(event_id, param);
+            return;
+        }
         let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled || (waiting_list && !interlude.extra_visible.is_empty())) else { return };
         let pending = interlude.script_event(event_id, param);
         self.apply_script_events(pending);
@@ -5313,6 +5349,7 @@ pub fn dialog_command(answer: DialogAnswer, accept: bool) -> Option<NetCommand> 
         DialogAnswer::Notice | DialogAnswer::HtmlLink { .. } | DialogAnswer::RecipeShop | DialogAnswer::Shop | DialogAnswer::ShopPreview | DialogAnswer::PrivateShop | DialogAnswer::Warehouse | DialogAnswer::GmStore | DialogAnswer::ManorShop | DialogAnswer::Delivery | DialogAnswer::TradeCount | DialogAnswer::MultiSellCount | DialogAnswer::ManorSetting => return None,
         DialogAnswer::Trade => NetCommand::AnswerTrade { accept },
         DialogAnswer::Friend => NetCommand::AnswerFriendInvite { accept },
+        DialogAnswer::Duel { party } => NetCommand::DuelAnswer { party, refusing: false, accept },
         DialogAnswer::UseItem { object_id } => {
             if !accept {
                 return None;
@@ -5523,6 +5560,75 @@ pub(crate) mod tests {
             assert!(w >= RELATION_ICON_WIDTH as f32 && h >= RELATION_ICON_HEIGHT as f32, "{name} {w}x{h}");
         }
         assert_eq!(bank.missing().collect::<Vec<_>>(), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_challenge_to_a_duel_is_answered_from_a_question() {
+        let mut ui = game_ui((1280, 720));
+        let mut world = World::default();
+        world.dialogs.push(Dialog::Duel { challenger: "Alice".into(), party: true });
+        assert_eq!(ui.tick_dialog(&mut world, None, Instant::now()), None);
+        let dialog = ui.dialog.as_ref().unwrap();
+        assert_eq!(dialog.answer, DialogAnswer::Duel { party: true });
+        assert_eq!(dialog.view.kind, DialogKind::YesNo);
+        for accept in [true, false] {
+            let answer = NetCommand::DuelAnswer { party: true, refusing: false, accept };
+            assert_eq!(dialog_command(DialogAnswer::Duel { party: true }, accept), Some(answer));
+        }
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_duel_window_of_the_client_follows_the_duel_in_the_classic_hud() {
+        use l2_net::game::interlude::{DuelEvent, DuelOpponent};
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        let world = World { me: Some(me()), ..Default::default() };
+        let send = |ui: &mut GameUi, world: &World, event: DuelEvent| {
+            for (id, param) in crate::interlude_script::events::bridge(&killer_world::WorldEvent::Duel(event), world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+            ui.sync_windows(world, Some(&tables), Instant::now());
+        };
+        let opponent = |name: &str, object_id| {
+            DuelEvent::Opponent(DuelOpponent { name: name.into(), object_id, class_id: 88, level: 76, hp: (900, 1200), mp: (300, 400), cp: (50, 200) })
+        };
+        let window = |ui: &GameUi| {
+            let interlude = ui.interlude.as_ref().unwrap();
+            let index = interlude.generic.iter().position(|entry| entry.name == "DuelManager").unwrap();
+            interlude.generic_shown(index).then(|| interlude.generic[index].rect)
+        };
+        ui.sync_windows(&world, Some(&tables), Instant::now());
+        assert_eq!(window(&ui), None);
+        send(&mut ui, &world, DuelEvent::Ready { party: true });
+        send(&mut ui, &world, DuelEvent::Start { party: true });
+        send(&mut ui, &world, opponent("Alice", 7));
+        send(&mut ui, &world, opponent("Bob", 8));
+        let rect = window(&ui).unwrap();
+        assert_eq!((rect.x + rect.w, rect.h), (1024, 2 * 46));
+        let overlay = &ui.interlude.as_ref().unwrap().runtime.host.overlay;
+        assert_eq!(overlay.points.get("DuelManager.PartyStatusWnd1.barHP"), Some(&(900, 1200)));
+
+        assert!(ui.mouse_down_at(rect.x + 60, rect.y + 50, Instant::now(), &world));
+        ui.sync_windows(&world, Some(&tables), Instant::now());
+        assert!(ui.keys.take_commands().contains(&UiCommand::ScriptTarget(8)));
+
+        let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+        let bars = list.quads.iter().filter(|quad| quad.texture.eq_ignore_ascii_case("L2UI_CH3.SmallWnd.HpBar"));
+        assert_eq!(bars.map(|quad| quad.y as i32 - rect.y).collect::<Vec<_>>(), [28, 28 + 46]);
+
+        send(&mut ui, &world, DuelEvent::End { party: true });
+        assert_eq!(window(&ui), None);
+
+        send(&mut ui, &world, DuelEvent::Ready { party: false });
+        send(&mut ui, &world, opponent("Alice", 7));
+        assert_eq!(window(&ui).map(|rect| rect.h), Some(46));
+        ui.end_script_session();
+        assert_eq!(window(&ui), None);
     }
 
     #[test]

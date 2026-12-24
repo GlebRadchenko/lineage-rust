@@ -1,5 +1,6 @@
 use killer_assets::client::DatTables;
 use killer_world::{World, WorldEvent};
+use l2_net::game::interlude::DuelEvent;
 use l2_net::game::{self, PartyMember, PledgeMember};
 
 use super::param_add;
@@ -108,6 +109,10 @@ pub const EVENT_TUTORIAL_HTML: i32 = 2430;
 pub const EVENT_ITEM_LIST: i32 = 2570;
 pub const EVENT_ITEM_LIST_SHOW: i32 = 2580;
 pub const EVENT_INVENTORY_TRADE: i32 = 2590;
+pub const EVENT_DUEL_READY: i32 = 2710;
+pub const EVENT_DUEL_START: i32 = 2720;
+pub const EVENT_DUEL_END: i32 = 2730;
+pub const EVENT_DUEL_USER_INFO: i32 = 2740;
 
 pub fn spec(id: i32) -> Option<&'static EventSpec> {
     SPECS.iter().find(|spec| spec.id == id)
@@ -630,6 +635,25 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             param_add(&mut param, "RoomName", &detail.title);
             out.push((EVENT_PARTY_ROOM_DETAIL, param));
         }
+        // the native dialog asks
+        WorldEvent::Duel(DuelEvent::Ask { .. }) => {}
+        WorldEvent::Duel(DuelEvent::Ready { party }) => out.push((EVENT_DUEL_READY, format!("type={}", flag(*party)))),
+        WorldEvent::Duel(DuelEvent::Start { party }) => out.push((EVENT_DUEL_START, format!("type={}", flag(*party)))),
+        WorldEvent::Duel(DuelEvent::End { party }) => out.push((EVENT_DUEL_END, format!("type={}", flag(*party)))),
+        WorldEvent::Duel(DuelEvent::Opponent(opponent)) => {
+            let mut param = String::new();
+            param_add(&mut param, "userName", &opponent.name);
+            int(&mut param, "ID", opponent.object_id);
+            int(&mut param, "class", opponent.class_id);
+            int(&mut param, "level", opponent.level);
+            int(&mut param, "currentHP", opponent.hp.0);
+            int(&mut param, "maxHP", opponent.hp.1);
+            int(&mut param, "currentMP", opponent.mp.0);
+            int(&mut param, "maxMP", opponent.mp.1);
+            int(&mut param, "currentCP", opponent.cp.0);
+            int(&mut param, "maxCP", opponent.cp.1);
+            out.push((EVENT_DUEL_USER_INFO, param));
+        }
         _ => {}
     }
     out
@@ -851,7 +875,7 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 2710, params: &[ParamSpec { name: "type", kind: ParamKind::Int }], source: "0x1015ade0#1" },
     EventSpec { id: 2720, params: &[ParamSpec { name: "type", kind: ParamKind::Int }], source: "0x1015aea0#1" },
     EventSpec { id: 2730, params: &[ParamSpec { name: "type", kind: ParamKind::Int }], source: "0x1015af60#1" },
-    EventSpec { id: 2740, params: &[ParamSpec { name: "userName", kind: ParamKind::Str }, ParamSpec { name: "class", kind: ParamKind::Int }, ParamSpec { name: "level", kind: ParamKind::Int }, ParamSpec { name: "currentHP", kind: ParamKind::Int }, ParamSpec { name: "maxHP", kind: ParamKind::Int }, ParamSpec { name: "currentMP", kind: ParamKind::Int }, ParamSpec { name: "maxMP", kind: ParamKind::Int }, ParamSpec { name: "currentCP", kind: ParamKind::Int }, ParamSpec { name: "maxCP", kind: ParamKind::Int }], source: "0x1015b020#1" },
+    EventSpec { id: 2740, params: &[ParamSpec { name: "userName", kind: ParamKind::Str }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "class", kind: ParamKind::Int }, ParamSpec { name: "level", kind: ParamKind::Int }, ParamSpec { name: "currentHP", kind: ParamKind::Int }, ParamSpec { name: "maxHP", kind: ParamKind::Int }, ParamSpec { name: "currentMP", kind: ParamKind::Int }, ParamSpec { name: "maxMP", kind: ParamKind::Int }, ParamSpec { name: "currentCP", kind: ParamKind::Int }, ParamSpec { name: "maxCP", kind: ParamKind::Int }], source: "0x1015b020#1" },
     EventSpec { id: 2750, params: &[ParamSpec { name: "userName", kind: ParamKind::Str }, ParamSpec { name: "bEnemy", kind: ParamKind::Int }], source: "0x1015b2e0#1" },
     EventSpec { id: 2760, params: &[], source: "0x1015fe30#1" },
     EventSpec { id: 2770, params: &[ParamSpec { name: "TargetItemServerID", kind: ParamKind::Int }, ParamSpec { name: "TargetItemClassID", kind: ParamKind::Int }, ParamSpec { name: "Result", kind: ParamKind::Int }], source: "0x1015ff90#1" },

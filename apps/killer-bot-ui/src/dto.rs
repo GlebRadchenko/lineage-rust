@@ -775,6 +775,7 @@ pub fn world(snapshot: &Snapshot, chat: &ChatBoxes, names: &dyn Names, extras: &
                     killer_bot_core::snapshot::QuestionKind::Alliance => "alliance",
                     killer_bot_core::snapshot::QuestionKind::Trade => "trade",
                     killer_bot_core::snapshot::QuestionKind::Friend => "friend",
+                    killer_bot_core::snapshot::QuestionKind::Duel => "duel",
                     killer_bot_core::snapshot::QuestionKind::Confirm => "confirm",
                 },
                 text: question.text.clone(),

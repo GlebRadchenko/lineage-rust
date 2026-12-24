@@ -196,6 +196,9 @@ pub enum NetCommand {
     ShowMinimap,
     CursedWeaponList,
     CursedWeaponLocation,
+    DuelStart { name: String, party: bool },
+    DuelAnswer { party: bool, refusing: bool, accept: bool },
+    DuelSurrender,
     FriendInvite { name: String },
     AnswerFriendInvite { accept: bool },
     FriendList,
@@ -281,6 +284,11 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
         match command {
             NetCommand::CursedWeaponList => return Some(l2_net::game::interlude::request_cursed_weapon_list()),
             NetCommand::CursedWeaponLocation => return Some(l2_net::game::interlude::request_cursed_weapon_location()),
+            NetCommand::DuelStart { name, party } => return Some(l2_net::game::interlude::request_duel_start(name, *party)),
+            NetCommand::DuelAnswer { party, refusing, accept } => {
+                return Some(l2_net::game::interlude::request_duel_answer_start(*party, *refusing, *accept));
+            }
+            NetCommand::DuelSurrender => return Some(l2_net::game::interlude::request_duel_surrender()),
             NetCommand::MultiPartyChannelMembers { leader_id } => {
                 return Some(l2_net::game::interlude::request_ex_mpcc_show_party_members_info(*leader_id));
             }
@@ -649,6 +657,9 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         // These came with Interlude; C4 has no such requests.
         NetCommand::CursedWeaponList
         | NetCommand::CursedWeaponLocation
+        | NetCommand::DuelStart { .. }
+        | NetCommand::DuelAnswer { .. }
+        | NetCommand::DuelSurrender
         | NetCommand::MultiPartyChannelMembers { .. } => None,
         NetCommand::FriendInvite { name } => Some(request_friend_invite(name)),
         NetCommand::AnswerFriendInvite { accept } => Some(request_answer_friend_invite(*accept)),

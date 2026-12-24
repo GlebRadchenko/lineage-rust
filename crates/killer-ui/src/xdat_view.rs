@@ -715,6 +715,13 @@ fn inherit(node: &mut Node, from: &Node) {
             inherit_int(&mut a.u_size, b.u_size);
             inherit_int(&mut a.v_size, b.v_size);
         }
+        // the rows of a party after the first name only their place
+        (Kind::Window(a), Kind::Window(b)) => {
+            inherit_str(&mut a.back_tex, &b.back_tex);
+            if a.children.is_empty() {
+                a.children = b.children.clone();
+            }
+        }
         (Kind::CheckBox(a), Kind::CheckBox(b)) => {
             inherit_int(&mut a.title_index, b.title_index);
             inherit_str(&mut a.check_texture, &b.check_texture);
@@ -945,7 +952,14 @@ pub fn paint(
 ) {
     paint_frame_ctrl(list, data, window, x, y, layout.size, font, alpha);
     paint_window_back(list, data, window, Rect::new(x, y, layout.size.0, layout.size.1), alpha);
-    let hidden = layout.hidden_paths(window, state);
+    let key_of = |placed: &Placed| {
+        let scope = scope_of(window, &placed.path);
+        if scope.is_empty() { placed.name.clone() } else { format!("{scope}.{}", placed.name) }
+    };
+    let mut hidden = layout.hidden_paths(window, state);
+    // the backgrounds are painted before the windows that hold them are reached
+    let nested = layout.placed.iter().filter(|placed| placed.class == "Window");
+    hidden.extend(nested.filter(|placed| data.hidden(&key_of(placed))).map(|placed| placed.path.clone()));
     let background = |placed: &Placed| matches!(node_at(window, &placed.path).map(|node| &node.kind), Some(Kind::Texture(texture)) if texture.layer == TextureLayer::Background);
     let ordered = layout
         .placed
@@ -958,8 +972,7 @@ pub fn paint(
             continue;
         }
         let Some(node) = node_at(window, &placed.path) else { continue };
-        let scope = scope_of(window, &placed.path);
-        let key = if scope.is_empty() { placed.name.clone() } else { format!("{scope}.{}", placed.name) };
+        let key = key_of(placed);
         if data.hidden(&key) {
             hidden_extra.push(placed.path.clone());
             continue;
@@ -2217,5 +2230,20 @@ mod tests {
         assert_eq!(layout.find("F3Tex").unwrap().rect, Rect::new(108, 6, 16, 16));
         let Kind::Texture(texture) = &wnd.children[2].kind else { unreachable!() };
         assert_eq!((texture.file.as_str(), texture.u, texture.u_size), ("Was.F1", 0, 0.0));
+    }
+
+    #[test]
+    fn a_window_that_extends_another_has_its_controls_at_its_own_place() {
+        let icon = texture("Icon", "Was.Icon", Some((16, 16)), (Alignment::None, Alignment::TopLeft, "", 5, 6), TextureKind::Stretch);
+        let row = |name: &str, extends: &str, y: i32, children: Vec<Node>| {
+            let mut row = window(name, (100, 46), children);
+            row.base.extends = extends.into();
+            row.base.anchor = Some(Anchor { parent: Alignment::None, this: Alignment::TopLeft, ctrl: String::new(), x: 12, y });
+            Node { base: row.base.clone(), kind: Kind::Window(Box::new(row)) }
+        };
+        let mut wnd = window("W", (112, 92), vec![row("Row0", "undefined", 0, vec![icon]), row("Row1", "Row0", 46, Vec::new())]);
+        resolve_extends(&mut wnd);
+        let icons: Vec<Rect> = layout(&wnd).placed.iter().filter(|placed| placed.name == "Icon").map(|placed| placed.rect).collect();
+        assert_eq!(icons, [Rect::new(17, 6, 16, 16), Rect::new(17, 52, 16, 16)]);
     }
 }

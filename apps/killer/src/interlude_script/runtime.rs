@@ -190,6 +190,11 @@ impl Runtime {
         self.call_script(window, "OnDBClickListCtrlRecord", vec![Value::Str(control.to_string())], |_, _| {})
     }
 
+    /// `UIScript::OnLButtonDown(a_WindowHandle, X, Y)`: a press at (`x`, `y`) of the screen that no control took.
+    pub fn press(&mut self, window: &str, x: i32, y: i32) -> bool {
+        self.call_script(window, "OnLButtonDown", vec![Value::Handle(window.to_string()), Value::Int(x), Value::Int(y)], |_, _| {})
+    }
+
     pub fn timer(&mut self, window: &str, timer_id: i32) -> bool {
         self.call_script(window, "OnTimer", vec![Value::Int(timer_id)], |script, api| script.on_timer(api, timer_id))
     }
