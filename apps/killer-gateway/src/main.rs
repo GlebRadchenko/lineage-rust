@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
-use tokio::time::{MissedTickBehavior,interval,timeout};
+use tokio::time::{MissedTickBehavior,interval,sleep,timeout};
 use tokio_tungstenite::tungstenite::{Message, handshake::server::{Request, Response, ErrorResponse}, protocol::WebSocketConfig};
 
 #[derive(Parser)]
@@ -43,7 +43,8 @@ impl Trace {
         self.buffer.extend_from_slice(bytes);
         while self.buffer.len()>=3 {
             let length=usize::from(u16::from_le_bytes([self.buffer[0],self.buffer[1]]));
-            if length<3 || self.buffer.len()<length {break;}
+            if length<3 {self.buffer.clear();break;}
+            if self.buffer.len()<length {break;}
             let opcode=self.buffer[2];
             self.buffer.drain(..length);
             if self.seen.len()==24 {self.seen.pop_front();}
@@ -155,12 +156,19 @@ async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let limit=Arc::new(Semaphore::new(args.max_connections));
     println!("Gateway at {}",listener.local_addr()?);
     loop {
-        let (socket,_)=listener.accept().await?;
-        let Ok(permit)=limit.clone().try_acquire_owned() else {drop(socket);continue;};
+        let (socket,peer)=match listener.accept().await {
+            Ok(accepted)=>accepted,
+            Err(error)=>{
+                eprintln!("a connection was not accepted: {error}");
+                sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let Ok(permit)=limit.clone().try_acquire_owned() else {eprintln!("{} refused: {} connections are open",peer.ip(),args.max_connections);continue;};
         let args=args.clone();
         tokio::spawn(async move {
             let _permit=permit;
-            if relay(socket,&args).await.is_err() {eprintln!("connection closed or refused");}
+            if let Err(error)=relay(socket,&args).await {eprintln!("{} refused or closed: {error}",peer.ip());}
         });
     }
 }
@@ -205,6 +213,15 @@ mod tests {
         assert_eq!(result,[5,0,1,2,3,4,0,8,9]);
         echo.await.unwrap();
         server.await.unwrap();
+    }
+
+    #[test]
+    fn a_length_that_no_packet_has_does_not_keep_the_trace_growing() {
+        let mut trace=Trace::new();
+        for _ in 0..100 {trace.feed("C->S",0.0,&[0;1000]);}
+        assert!(trace.buffer.is_empty());
+        trace.feed("C->S",0.0,&[4,0,7,1,3,0,8]);
+        assert_eq!(trace.seen,["0.00s C->S 0x07 (4b)","0.00s C->S 0x08 (3b)"]);
     }
 
     /// Runs a relay with an idle timeout of a second for a browser that `reads`, and so answers pings, or does not.
