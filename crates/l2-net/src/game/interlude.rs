@@ -319,6 +319,56 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
     Ok(SystemMessage { id, args })
 }
 
+/// A requirement count is 64-bit on L2J Mobius and 32-bit in the original packet. The rows fill the rest of the body,
+/// so its length tells them apart.
+pub fn read_acquire_skill_info(body: &[u8]) -> Result<c4::AcquireSkillInfo> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    let (id, level, sp_cost, mode) = (r.read_d()?, r.read_d()?, r.read_d()?, r.read_d()?);
+    let declared = r.read_d()?;
+    let count = counted(&r, declared, 16)?;
+    let wide = r.remaining() != count * 16;
+    let requirements = (0..count)
+        .map(|_| {
+            Ok(c4::SkillRequirement {
+                kind: r.read_d()?,
+                item_id: r.read_d()?,
+                count: if wide { i32::try_from(r.read_q()?).unwrap_or(i32::MAX) } else { r.read_d()? },
+                unknown: r.read_d()?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(c4::AcquireSkillInfo { id, level, sp_cost, mode, requirements })
+}
+
+/// The experience cost is 64-bit in Interlude.
+pub fn read_ex_enchant_skill_list(body: &[u8]) -> Result<c4::EnchantSkillList> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    let declared = r.read_d()?;
+    let count = counted(&r, declared, 20)?;
+    let entries = (0..count)
+        .map(|_| Ok([r.read_d()?, r.read_d()?, r.read_d()?, i32::try_from(r.read_q()?).unwrap_or(i32::MAX)]))
+        .collect::<Result<_>>()?;
+    Ok(c4::EnchantSkillList { entries })
+}
+
+/// The experience cost is 64-bit in Interlude.
+pub fn read_ex_enchant_skill_info(body: &[u8]) -> Result<c4::EnchantSkillInfo> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    let (id, level, sp_cost) = (r.read_d()?, r.read_d()?, r.read_d()?);
+    let exp_cost = i32::try_from(r.read_q()?).unwrap_or(i32::MAX);
+    let header = [id, level, sp_cost, exp_cost, r.read_d()?];
+    let declared = r.read_d()?;
+    let count = counted(&r, declared, 16)?;
+    let entries =
+        (0..count).map(|_| Ok([r.read_d()?, r.read_d()?, r.read_d()?, r.read_d()?])).collect::<Result<_>>()?;
+    Ok(c4::EnchantSkillInfo { header, entries })
+}
+
 pub const EX_CURSED_WEAPON_LIST: u16 = 0x45;
 pub const EX_CURSED_WEAPON_LOCATION: u16 = 0x46;
 
@@ -733,6 +783,54 @@ mod tests {
         assert_eq!((info.title.as_str(), info.clan_id, info.heading), ("Title", 5, 4096));
         assert_eq!((info.active_class_id, info.mount_npc_id, info.enchant_effect), (12, 0, 3));
         assert_eq!(info.name_color, 0x00ff_ffff);
+    }
+
+    #[test]
+    fn acquire_skill_info_reads_both_widths_of_a_requirement_count() {
+        let body = |wide: bool| {
+            let mut w = Writer::new();
+            w.write_c(c4::OP_ACQUIRE_SKILL_INFO);
+            [1234, 3, 250_000, 0, 2].into_iter().for_each(|v| w.write_d(v));
+            for (item_id, count) in [(8399, 1), (57, 7000)] {
+                w.write_d(99);
+                w.write_d(item_id);
+                if wide { w.write_q(count) } else { w.write_d(count as i32) }
+                w.write_d(50);
+            }
+            w.into_bytes()
+        };
+        for wide in [true, false] {
+            let body = body(wide);
+            let info = read_acquire_skill_info(&body).unwrap();
+            assert_eq!((info.id, info.level, info.sp_cost, info.mode), (1234, 3, 250_000, 0));
+            let rows: Vec<_> = info.requirements.iter().map(|r| (r.kind, r.item_id, r.count, r.unknown)).collect();
+            assert_eq!(rows, [(99, 8399, 1, 50), (99, 57, 7000, 50)]);
+            assert!(read_acquire_skill_info(&body[..body.len() - 1]).is_err());
+        }
+    }
+
+    #[test]
+    fn the_experience_cost_of_an_enchant_is_64_bit() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_EX_PACKET);
+        w.write_h(c4::EX_ENCHANT_SKILL_LIST);
+        w.write_d(2);
+        for id in [1234, 1235] {
+            [id, 101, 500_000].into_iter().for_each(|v| w.write_d(v));
+            w.write_q(1_500_000);
+        }
+        let list = read_ex_enchant_skill_list(&w.into_bytes()).unwrap();
+        assert_eq!(list.entries, [[1234, 101, 500_000, 1_500_000], [1235, 101, 500_000, 1_500_000]]);
+
+        let mut w = Writer::new();
+        w.write_c(c4::OP_EX_PACKET);
+        w.write_h(c4::EX_RECEIVE_ENCHANT_SKILL_INFO);
+        [1234, 101, 500_000].into_iter().for_each(|v| w.write_d(v));
+        w.write_q(1_500_000);
+        [82, 1, 4, 6622, 1, 0].into_iter().for_each(|v| w.write_d(v));
+        let info = read_ex_enchant_skill_info(&w.into_bytes()).unwrap();
+        assert_eq!(info.header, [1234, 101, 500_000, 1_500_000, 82]);
+        assert_eq!(info.entries, [[4, 6622, 1, 0]]);
     }
 
     #[test]
