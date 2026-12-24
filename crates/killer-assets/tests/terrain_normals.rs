@@ -1,12 +1,14 @@
 use killer_assets::{
     client::Client,
     scene::{
+        DrawKind, Vertex, build_scene,
         terrain::load_grid,
         terrain_normals::{face_buffer, sector_point, update_faces, vertex_normal},
     },
 };
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     io::Write,
     path::PathBuf,
     process::{Command, Stdio},
@@ -147,5 +149,22 @@ fn update_vertices_106d6df0_and_sector_normals_match_entire_projector_heightmaps
             assert_eq!(face_buffer(terrain, &grid).unwrap(), faces);
             eprintln!("{tile}: {} pares de faces e {} normais contra engine/core", faces.len(), points.len());
         }
+    }
+}
+
+#[test]
+#[ignore]
+fn the_draws_that_share_a_point_of_the_ground_have_the_same_normal_there() {
+    let mut client = Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").unwrap())).unwrap();
+    for tile in ["22_22", "19_21", "23_19"] {
+        let loaded = client.load_level(tile).unwrap();
+        let scene = build_scene(&mut client, &loaded.level);
+        let mut points: HashMap<[u32; 3], Vec<&Vertex>> = HashMap::new();
+        for vertex in scene.draws.iter().filter(|draw| draw.kind == DrawKind::Terrain).flat_map(|draw| &draw.vertices) {
+            points.entry(vertex.position.map(f32::to_bits)).or_default().push(vertex);
+        }
+        let shared: Vec<_> = points.values().filter(|vertices| vertices.len() > 1).collect();
+        let bent = shared.iter().filter(|vertices| vertices.iter().any(|v| v.normal != vertices[0].normal)).count();
+        assert_eq!(bent, 0, "{tile}: of {} shared points", shared.len());
     }
 }
