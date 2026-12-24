@@ -349,7 +349,9 @@ pub fn build_static_mesh_with_states(
         if projector.flags & STATIC_MESH == 0 {
             continue;
         }
+        let Some(texture) = projector.texture.as_deref() else { continue };
         let Some(projection) = projector_projection(client, projector) else { continue };
+        let parameters = projector_parameters(client, projector, &projection);
         for actor in level.actors.iter().filter(|actor| actor.l2_movement.is_none() && actor.mover.is_none() && !actor.hidden) {
             let Some(mesh_path) = actor.static_mesh.as_deref() else { continue };
             let key = mesh_path.to_lowercase();
@@ -375,7 +377,9 @@ pub fn build_static_mesh_with_states(
                     continue;
                 }
                 let material_path = section_material(&actor.skins, &mesh.materials, section_index);
-                let Some(material) = projector_material(client, projector, material_path.as_deref()) else { continue };
+                let base = material_path.as_deref();
+                let material = client.catalog().dynamic_projector_material(texture, base, &parameters);
+                let Some(material) = material else { continue };
                 let first = section.first_index as usize;
                 let count = section.index_count() as usize;
                 let Some(section_indices) = mesh.mesh.indices.get(first..first + count) else { continue };
@@ -428,6 +432,15 @@ pub fn build_static_mesh_with_states(
 pub fn projector_material(client: &mut Client, projector: &Projector, base: Option<&str>) -> Option<Material> {
     let path = projector.texture.as_deref()?;
     let projection = projector_projection(client, projector)?;
+    let parameters = projector_parameters(client, projector, &projection);
+    client.catalog().dynamic_projector_material(path, base, &parameters)
+}
+
+fn projector_parameters(
+    client: &mut Client,
+    projector: &Projector,
+    projection: &Projection,
+) -> DynamicProjectorParameters {
     let gradient = if projector.flags & GRADIENT != 0 {
         projector
             .gradient_texture
@@ -437,7 +450,7 @@ pub fn projector_material(client: &mut Client, projector: &Projector, base: Opti
     } else {
         None
     };
-    let parameters = DynamicProjectorParameters {
+    DynamicProjectorParameters {
         material_blend: projector.material_blend,
         frame_blend: projector.frame_blend,
         projected: projector.fov != 0,
@@ -446,8 +459,7 @@ pub fn projector_material(client: &mut Client, projector: &Projector, base: Opti
         projection: projection.matrix.to_cols_array_2d(),
         normal: projection.normal_matrix().to_cols_array_2d(),
         gradient: gradient.and_then(|_| projector.gradient_texture.clone()).map(|gradient| (gradient, projection.gradient.to_cols_array_2d())),
-    };
-    client.catalog().dynamic_projector_material(path, base, &parameters)
+    }
 }
 
 fn projector_projection(client: &mut Client, projector: &Projector) -> Option<Projection> {
