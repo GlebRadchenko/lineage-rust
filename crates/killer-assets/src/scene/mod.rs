@@ -473,23 +473,6 @@ pub fn seam_draws(mut draws: Vec<MeshDraw>) -> Vec<MeshDraw> {
     draws
 }
 
-pub(crate) fn flat_normals(vertices: &mut [Vertex], indices: &[u32]) {
-    for tri in indices.as_chunks::<3>().0 {
-        let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
-        let pa = glam::Vec3::from(vertices[a].position);
-        let pb = glam::Vec3::from(vertices[b].position);
-        let pc = glam::Vec3::from(vertices[c].position);
-        let n = (pb - pa).cross(pc - pa).normalize_or_zero();
-        for i in [a, b, c] {
-            let acc = glam::Vec3::from(vertices[i].normal) + n;
-            vertices[i].normal = acc.to_array();
-        }
-    }
-    for v in vertices {
-        v.normal = glam::Vec3::from(v.normal).normalize_or(glam::Vec3::Z).to_array();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

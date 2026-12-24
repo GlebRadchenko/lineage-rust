@@ -1,5 +1,5 @@
 use super::lights::{PointLight, TERRAIN_POINT_SCALE, point_term, sector_lights};
-use super::{DrawKind, LightmapGroup, MeshDraw, Pass, SectorBounds, Vertex, flat_normals, resolve_material};
+use super::{DrawKind, LightmapGroup, MeshDraw, Pass, SectorBounds, Vertex, resolve_material, terrain_normals};
 use crate::client::Client;
 use crate::textures::{TextureFormatKind, alpha_map_image};
 use glam::Vec3;
@@ -184,15 +184,6 @@ pub fn quad_triangles(i00: u32, i10: u32, i01: u32, i11: u32, turned: bool) -> [
     if turned { [i00, i01, i10, i01, i11, i10] } else { [i00, i01, i11, i00, i11, i10] }
 }
 
-pub fn terrain_normals(vertices: &mut [Vertex], indices: &[u32], inverted: bool) {
-    flat_normals(vertices, indices);
-    if !inverted {
-        for vertex in vertices {
-            vertex.normal = vertex.normal.map(|n| -n);
-        }
-    }
-}
-
 pub fn grid_indices(width: usize, height: usize, visible: &[u32], edge_turn: &[u32]) -> Vec<u32> {
     let mut indices = Vec::new();
     if width < 2 || height < 2 {
@@ -361,6 +352,7 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
         seam.corner.map(|t| t.native.vertex_colors.as_slice()),
     );
     let visible = seamless_visibility(&terrain.visible_quads, hx, hy);
+    let faces = terrain_normals::face_buffer(terrain, &grid).unwrap_or_default();
     let materials: Vec<Material> = terrain.layers.iter().map(|layer| resolve_material(client, &layer.material)).collect();
     let layers: Vec<(&TerrainLayer, &Material)> = terrain.layers.iter().zip(&materials).collect();
     let mut alpha_maps: HashMap<String, Option<AlphaMap>> = HashMap::new();
@@ -396,7 +388,9 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
                     [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, 1.0]
                 });
                 let (position, mask_uv) = (grid.position(gx, gy), mask_uv(gx, gy, hx, hy));
-                corners.push(Vertex { position, normal: [0.0; 3], uv: [0.0; 2], mask_uv, color });
+                let point = terrain_normals::sector_point(sector.offset.map(|offset| offset as usize), [x, y]);
+                let normal = terrain_normals::vertex_normal(&faces, hx, hx * hy, point, terrain.inverted);
+                corners.push(Vertex { position, normal, uv: [0.0; 2], mask_uv, color });
             }
         }
         let bounds = SectorBounds { location, ..sector_bounds(&corners) };
@@ -423,7 +417,6 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
             for vertex in &mut vertices {
                 vertex.uv = layer_uv(vertex.position, layer, terrain.scale);
             }
-            terrain_normals(&mut vertices, &indices, terrain.inverted);
             light_vertices(&mut vertices, &lights);
             let mut material = material.clone();
             if pass_index > 0 && let Some(pass) = material.passes.first_mut() {
@@ -616,19 +609,12 @@ mod tests {
         let grid = Grid::from_samples(3, 3, &[32767; 9], [0.0, 0.0, 0.0], [100.0, 100.0, 76.0]);
         for turn in [vec![], vec![0xFFFF_FFFFu32]] {
             let indices = grid_indices(grid.width, grid.height, &[], &turn);
-            let mut vertices: Vec<Vertex> = (0..grid.height)
-                .flat_map(|y| (0..grid.width).map(move |x| (x, y)))
-                .map(|(x, y)| Vertex { position: grid.position(x, y), normal: [0.0; 3], uv: [0.0; 2], mask_uv: [0.0; 2], color: [1.0; 4] })
-                .collect();
-            flat_normals(&mut vertices, &indices);
-            assert!(vertices.iter().all(|v| v.normal[2] < -0.99), "{:?}", vertices[0].normal);
-            let reset = |vertices: &mut Vec<Vertex>| vertices.iter_mut().for_each(|v| v.normal = [0.0; 3]);
-            reset(&mut vertices);
-            terrain_normals(&mut vertices, &indices, false);
-            assert!(vertices.iter().all(|v| v.normal[2] > 0.99), "{:?}", vertices[0].normal);
-            reset(&mut vertices);
-            terrain_normals(&mut vertices, &indices, true);
-            assert!(vertices.iter().all(|v| v.normal[2] < -0.99), "{:?}", vertices[0].normal);
+            for &[a, b, c] in indices.as_chunks::<3>().0 {
+                let point = |index: u32| Vec3::from(grid.position(index as usize % grid.width, index as usize / grid.width));
+                let [a, b, c] = [a, b, c].map(point);
+                let normal = (b - a).cross(c - a).normalize();
+                assert!(normal.z < -0.99, "{normal}");
+            }
         }
     }
 
