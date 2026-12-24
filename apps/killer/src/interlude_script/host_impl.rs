@@ -132,9 +132,11 @@ pub enum ScriptRequest {
     ClanUnregisterCrest,
     ClanRegisterEmblem,
     ClanUnregisterEmblem,
-    SetSeed { manor_id: i32, seeds: Vec<(i32, i32)> },
-    SetCrop { manor_id: i32, crops: Vec<(i32, i32)> },
-    ProcureCropList { crops: Vec<(i32, i32, i32)> },
+    SetSeed { manor_id: i32, seeds: Vec<(i32, i32, i32)> },
+    /// The crop, the amount to buy, the price and the kind of the reward.
+    SetCrop { manor_id: i32, crops: Vec<[i32; 4]> },
+    /// The object, the crop, the manor that buys it and the amount.
+    ProcureCropList { crops: Vec<[i32; 4]> },
     LoadAllItem,
     ActionList { kind: i32 },
     ChatLine { message: String, kind: i32 },
