@@ -390,9 +390,11 @@ fn attach_of(action: &LocateEffect) -> Attach {
     }
 }
 
-/// `TriggerCasting` (Engine.dll): one notify per casting action.
+/// `TriggerCasting` and `TriggerChanneling` (Engine.dll): one notify per action. The server starts the channel of a skill
+/// together with its cast, so both run at the start of the cast (INFERRED).
 pub fn cast(visual: &SkillVisualEffect, cast: &Cast) -> Vec<Placement> {
-    visual.casting.iter().filter_map(|action| place(&action.locate_effect, cast)).collect()
+    let actions = visual.casting.iter().chain(&visual.channeling);
+    actions.filter_map(|action| place(&action.locate_effect, cast)).collect()
 }
 
 /// What one shot action of `TriggerShot` (Engine.dll) becomes. An attached emitter never flies, as in the
@@ -902,6 +904,22 @@ mod tests {
         let classless = LocateEffect { effect_class: String::new(), ..notify(false) };
         assert_eq!(place(&classless, &acting(caster, None, false)), None);
         assert_eq!(place(&notify(true), &acting(caster, None, false)), None);
+    }
+
+    #[test]
+    fn a_channelled_skill_places_its_channeling_with_the_cast() {
+        let action = |class: &str, spawn_on_target| SkillActionRef {
+            locate_effect: LocateEffect { effect_class: class.into(), ..notify(spawn_on_target) },
+            specific_stage: 0,
+        };
+        let visual = SkillVisualEffect {
+            casting: vec![action("ring", false)],
+            channeling: vec![action("beam", true), action("circle", false)],
+            ..SkillVisualEffect::default()
+        };
+        let placed = cast(&visual, &acting(pawn(0.0, 0.0, 20.0), Some(pawn(500.0, 0.0, 30.0)), false));
+        let placed: Vec<_> = placed.iter().map(|placement| (placement.class.as_str(), placement.on_target)).collect();
+        assert_eq!(placed, [("ring", false), ("beam", true), ("circle", false)]);
     }
 
     #[test]

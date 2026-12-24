@@ -451,7 +451,13 @@ pub struct EffectModifiers {
     pub life: Option<f32>,
     pub size_scale: Option<f32>,
     pub delay: Option<(f32, bool, i32)>,
+    /// Where the beams that end at an actor go to.
+    pub beam_end: Option<Vec3>,
 }
+
+/// `DetermineEndPointBy` of `BeamEmitter`: `PTEP_Actor` and `PTEP_OffsetAsAbsolute`.
+const BEAM_ENDS_AT_ACTOR: u8 = 3;
+const BEAM_ENDS_AT_POINT: u8 = 5;
 
 impl EffectModifiers {
     pub fn apply(&self, definition: &mut ue2_level::Emitter) {
@@ -470,10 +476,19 @@ impl EffectModifiers {
         if let Some((time, all, index)) = self.delay {
             killer_assets::weapon_effects::set_delayed(definition, time, all, index);
         }
+        if let Some(end) = self.beam_end {
+            let beams = definition.sprites.iter_mut().filter_map(|sprite| sprite.beam.as_mut());
+            for beam in beams.filter(|beam| beam.endpoint_by == BEAM_ENDS_AT_ACTOR) {
+                beam.endpoint_by = BEAM_ENDS_AT_POINT;
+                for endpoint in &mut beam.endpoints {
+                    endpoint.offset = end.to_array().map(|value| [value, value]);
+                }
+            }
+        }
     }
 
     fn of(planned: &killer_assets::skill_effects::Planned) -> Self {
-        Self { speed_rate: planned.speed_rate, life: planned.life, size_scale: planned.size_scale, delay: planned.delayed.map(|(time, all, index)| (time, all != 0, index)) }
+        Self { speed_rate: planned.speed_rate, life: planned.life, size_scale: planned.size_scale, delay: planned.delayed.map(|(time, all, index)| (time, all != 0, index)), ..Self::default() }
     }
 }
 
@@ -974,7 +989,10 @@ fn run_visual_skill_effects<'a>(
             // The cast emitter outlives the cast (INFERRED: the engine destroys it with the end of the cast). A life
             // shorter than the emitter's forced lifetime makes its particle count negative (`adjust_particle_life`).
             for placement in killer_assets::skill_visual::cast(visual, &cast) {
-                spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, visual_modifiers(&placement), None);
+                // The beam of a channelled skill stands on the target and ends at an actor that the engine names at run
+                // time: the caster (INFERRED, the tag of the class names no actor of the game).
+                let modifiers = EffectModifiers { beam_end: Some(caster.position), ..visual_modifiers(&placement) };
+                spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, modifiers, None);
             }
         }
         Phase::PreShot => {
@@ -1028,7 +1046,7 @@ fn run_visual_skill_effects<'a>(
 /// the cast, which the host cannot hand the emitter (see `Phase::Cast`), so it plays undelayed.
 fn visual_modifiers(placement: &killer_assets::skill_visual::Placement) -> EffectModifiers {
     let delay = (placement.delay > 0.0).then_some((placement.delay, true, 0));
-    EffectModifiers { speed_rate: None, life: None, size_scale: placement.size, delay }
+    EffectModifiers { size_scale: placement.size, delay, ..EffectModifiers::default() }
 }
 
 fn spawn_visual_placement(
@@ -3840,6 +3858,7 @@ mod tests {
             assert_eq!(spawn.location, caster.position);
             assert!(spawn.projectile.is_none());
             assert_eq!(spawn.modifiers.life, None);
+            assert_eq!(spawn.modifiers.beam_end, Some(caster.position));
             run_skill_effects(&mut cache, &find, Phase::Shot, 7, key, 2, 1, 8, 1.0, &[], &zone_of, &tables, &no_flies);
             let spawns = cache.take_world_spawns();
             assert_eq!(spawn_classes(&spawns), ["LineageEffect.visual_shot", "LineageEffect.visual_boom"]);
@@ -4132,6 +4151,23 @@ mod tests {
         assert_eq!(emitter.sprites[0].max_particles, 0);
         EffectModifiers { life: Some(8.0), ..Default::default() }.apply(&mut emitter);
         assert_eq!(emitter.sprites[0].max_particles, 30);
+    }
+
+    #[test]
+    fn a_beam_end_replaces_only_the_actor_a_beam_ends_at() {
+        let beam = |endpoint_by| ue2_level::SpriteEmitter {
+            beam: Some(ue2_level::BeamShape {
+                endpoint_by,
+                endpoints: vec![ue2_level::BeamEndpoint { actor_tag: None, offset: [[-128.0, 128.0]; 3], weight: 1.0 }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut emitter = ue2_level::Emitter { sprites: vec![beam(BEAM_ENDS_AT_ACTOR), beam(2)], ..Default::default() };
+        EffectModifiers { beam_end: Some(Vec3::new(1.0, 2.0, 3.0)), ..Default::default() }.apply(&mut emitter);
+        let [aimed, other] = [0, 1].map(|index| emitter.sprites[index].beam.as_ref().unwrap());
+        assert_eq!((aimed.endpoint_by, aimed.endpoints[0].offset), (BEAM_ENDS_AT_POINT, [[1.0; 2], [2.0; 2], [3.0; 2]]));
+        assert_eq!(other, beam(2).beam.as_ref().unwrap());
     }
 
     fn explosion_context() -> killer_assets::skill_effects::Context {
