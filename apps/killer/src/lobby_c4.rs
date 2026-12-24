@@ -1001,8 +1001,8 @@ mod tests {
     fn entry(name: &str, class_id: i32, level: i32, delete_days: i32, last_used: bool) -> CharSelectEntry {
         CharSelectEntry {
             name: name.into(), char_id: 1, login: String::new(), clan_id: 0, sex: 0, race: 0, base_class_id: class_id, active: 0,
-            x: 0, y: 0, z: 0, hp: 800.0, mp: 300.0, sp: 1234, exp: 9000, level, karma: 0, paperdoll_objects: [0; 16],
-            paperdoll_items: [0; 16], hair_style: 0, hair_color: 0, face: 0, max_hp: 1000.0, max_mp: 400.0, delete_days, class_id,
+            x: 0, y: 0, z: 0, hp: 800.0, mp: 300.0, sp: 1234, exp: 9000, level, karma: 0, paperdoll_objects: [0; l2_net::game::PAPERDOLL_SLOTS],
+            paperdoll_items: [0; l2_net::game::PAPERDOLL_SLOTS], hair_style: 0, hair_color: 0, face: 0, max_hp: 1000.0, max_mp: 400.0, delete_days, class_id,
             last_used: i32::from(last_used), enchant_effect: 0, weapon_augmentation: 0,
         }
     }

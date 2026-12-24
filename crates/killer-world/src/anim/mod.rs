@@ -3,8 +3,8 @@ use l2_dat::chargrp;
 use l2_dat::equipment::weapon_anim_type;
 use l2_dat::{Equipped, Items};
 use l2_net::game::packets::{
-    EQUIP_BACK, EQUIP_CHEST, EQUIP_FEET, EQUIP_GLOVES, EQUIP_HAIR, EQUIP_HEAD, EQUIP_LEGS, EQUIP_LHAND, EQUIP_LRHAND,
-    EQUIP_RHAND, VISIBLE_EQUIP_SLOTS,
+    EQUIP_BACK, EQUIP_CHEST, EQUIP_FEET, EQUIP_GLOVES, EQUIP_HAIR, EQUIP_HAIR2, EQUIP_HEAD, EQUIP_LEGS, EQUIP_LHAND,
+    EQUIP_LRHAND, EQUIP_RHAND, VISIBLE_EQUIP_SLOTS,
 };
 
 use crate::world::EntityKind;
@@ -63,6 +63,7 @@ pub fn equipped_of(visible: &[i32; VISIBLE_EQUIP_SLOTS]) -> Equipped {
         back: visible[EQUIP_BACK],
         lrhand: visible[EQUIP_LRHAND],
         hair: visible[EQUIP_HAIR],
+        hair2: visible[EQUIP_HAIR2],
     }
 }
 
@@ -122,7 +123,7 @@ mod tests {
 
     #[test]
     fn equipped_follows_the_char_info_slot_order_and_npcs_only_carry_hands() {
-        let visible = [100, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600];
+        let visible = [100, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700];
         let e = equipped_of(&visible);
         assert_eq!(
             e,
@@ -137,6 +138,7 @@ mod tests {
                 back: 1400,
                 lrhand: 1500,
                 hair: 1600,
+                hair2: 1700,
             }
         );
         let mut kind = player(0, 0, 0);

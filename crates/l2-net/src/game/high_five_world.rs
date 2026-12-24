@@ -2668,7 +2668,7 @@ mod tests {
     use super::*;
     use crate::game::packets::{
         ARGUMENT_ITEM_NAME, ARGUMENT_NUMBER, ARGUMENT_SKILL_NAME, ARGUMENT_TEXT, CHAT_ALL, CHAT_SHOUT, MacroCommand,
-        PAPERDOLL_CHEST, PAPERDOLL_HAIR, PAPERDOLL_R_HAND,
+        PAPERDOLL_CHEST, PAPERDOLL_HAIR, PAPERDOLL_HAIR2, PAPERDOLL_R_HAND,
     };
 
     fn ds(op: u8, values: &[i32]) -> Vec<u8> {
@@ -2772,6 +2772,7 @@ mod tests {
         assert_eq!(head.paperdoll[PAPERDOLL_R_HAND].item_id, 1007);
         assert_eq!(head.paperdoll[PAPERDOLL_CHEST].item_id, 1010);
         assert_eq!(head.paperdoll[PAPERDOLL_HAIR].item_id, 1015);
+        assert_eq!(head.paperdoll[PAPERDOLL_HAIR2].item_id, 1016);
         assert_eq!(extras.paperdoll_items.len(), 26);
         assert_eq!(extras.paperdoll_augmentations[25], 2025);
         assert_eq!((extras.talisman_slots, extras.can_equip_cloak), (3, true));
@@ -2875,7 +2876,7 @@ mod tests {
         assert_eq!((info.x, info.y, info.z, info.object_id), (10, 20, 30, 555));
         assert_eq!(info.heading, 49152);
         assert_eq!((info.name.as_str(), info.race, info.sex, info.class_id), ("Outro", 1, 0, 10));
-        assert_eq!(info.equipped, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(info.equipped, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         assert_eq!(extras.paperdoll_augmentations[0], 101);
         assert_eq!((info.pvp_flag, info.karma, info.m_atk_speed, info.p_atk_speed), (2, 1, 333, 444));
         assert_eq!(info.run_speed, 120);

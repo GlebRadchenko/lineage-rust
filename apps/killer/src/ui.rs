@@ -257,7 +257,7 @@ mod tests {
         gremlin.dead = true;
         assert!(entity_line(&gremlin, 1.0).ends_with("morto"));
         let mut player = npc("");
-        player.kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped: [0; 11], hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
+        player.kind = EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped: [0; l2_net::game::VISIBLE_EQUIP_SLOTS], hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
         player.sitting = true;
         assert_eq!(entity_line(&player, 1000.0), "?                  1000  jogador sentado");
         let mut adena = npc("");

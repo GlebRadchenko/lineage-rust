@@ -20,7 +20,9 @@ pub const SLOT_RIGHT_ARM: u8 = 10;
 pub const SLOT_LEFT_ARM: u8 = 11;
 pub const SLOT_CLOAK: u8 = 12;
 pub const SLOT_CLOAK_COVER: u8 = 13;
-pub const SLOTS: u8 = 14;
+/// The second hair accessory. The number is not from the client.
+pub const SLOT_HAIR2: u8 = 14;
+pub const SLOTS: u8 = 15;
 
 pub const RIGHT_HAND_BONE: &str = "Weapon_R_Bone";
 pub const LEFT_HAND_BONE: &str = "Weapon_L_Bone";
@@ -568,10 +570,10 @@ impl<'a> Player<'a> {
         }
     }
 
-    pub fn accessory_placement(&self) -> Placement {
+    pub fn accessory_placement(&self, slot: u8) -> Placement {
         let mut placement = Placement::Helm { offset: [0.0; 3], rotation: [0; 3] };
-        if self.equipped.hair > 0
-            && let Some(mesh) = self.pc_mesh_name(SLOT_HELM)
+        if (slot == SLOT_HAIR2 || self.equipped.hair > 0)
+            && let Some(mesh) = self.pc_mesh_name(slot)
             && let Some(loc) = l2_dat::hairaccessorylocgrp::find(self.tables.accessory_locs, &mesh)
         {
             placement =
@@ -582,14 +584,13 @@ impl<'a> Player<'a> {
 
     pub fn set_pawn_resource(&self) -> Appearance {
         let mut appearance = Appearance { class_name: ClassSource::Player { row: self.row }.name(), ..Appearance::default() };
-        let accessory = self.accessory_placement();
         for slot in 0..SLOTS {
             if self.mounted.is_some() && (SLOT_RIGHT_HAND..=SLOT_LEFT_ARM).contains(&slot) {
                 continue;
             }
             if let Some(mesh) = self.pc_mesh_name(slot) {
                 let textures = (0..self.pc_tex_num(slot)).map(|i| self.pc_tex_name(slot, i)).collect();
-                push_part(&mut appearance, slot, mesh, textures, accessory);
+                push_part(&mut appearance, slot, mesh, textures, self.accessory_placement(slot));
             }
             if let Some(ex_mesh) = self.pc_ex_mesh_name(slot) {
                 let textures = vec![self.pc_ex_tex_name(slot)];
@@ -700,7 +701,7 @@ pub fn head_gear() -> Part {
 fn push_part(appearance: &mut Appearance, slot: u8, mesh: String, textures: Vec<Option<String>>, accessory: Placement) {
     let placement = match slot {
         SLOT_FACE => Placement::Master,
-        SLOT_HELM => accessory,
+        SLOT_HELM | SLOT_HAIR2 => accessory,
         SLOT_RIGHT_HAND => Placement::Attached { bone: RIGHT_HAND_BONE },
         SLOT_LEFT_HAND => Placement::Attached { bone: LEFT_HAND_BONE },
         SLOT_RIGHT_ARM => Placement::Attached { bone: RIGHT_ARM_BONE },
@@ -759,6 +760,7 @@ pub fn sub_mesh(slot: u8) -> Option<SubMesh> {
         SLOT_HAIR_B => SubMesh::HairB,
         SLOT_HAIR_A => SubMesh::HairA,
         SLOT_HELM => SubMesh::Helm,
+        SLOT_HAIR2 => SubMesh::Hair2,
         SLOT_FACE => SubMesh::Face,
         SLOT_RIGHT_HAND => SubMesh::RightHand,
         SLOT_LEFT_HAND => SubMesh::LeftHand,
@@ -1329,6 +1331,10 @@ mod tests {
             a.part(SLOT_HELM).map(|p| p.placement),
             Some(Placement::Helm { offset: [3.4, 0.0, 1.8], rotation: [16384, 32768, 0] })
         );
+        let both = fixture.player(0, Equipped { hair: 7836, hair2: 7837, ..Default::default() }).set_pawn_resource();
+        assert_eq!(both.part(SLOT_HELM), cap.set_pawn_resource().part(SLOT_HELM));
+        let second = both.part(SLOT_HAIR2).unwrap();
+        assert_eq!((Some(&second.mesh), second.placement), (a.part(SLOT_HELM).map(|p| &p.mesh), a.part(SLOT_HELM).unwrap().placement));
         let mut helmet_only = self::fixture();
         helmet_only.accessories.clear();
         let a = helmet_only.player(0, Equipped { hair: 7836, ..Default::default() }).set_pawn_resource();

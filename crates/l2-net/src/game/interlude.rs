@@ -13,7 +13,6 @@ use crate::wire::{Reader, Result, WireError, Writer};
 pub const PROTOCOL_VERSION: i32 = 746;
 pub const KEY_PACKET_LEN: usize = 23;
 
-const PAPERDOLL_SLOTS: usize = 17;
 const USER_AUGMENTATION_BLOCK: usize = 68;
 const CHAR_AUGMENTATION_BLOCK: usize = 48;
 /// Both blocks hold four bytes per paperdoll slot. These are the right hand and the two-handed slot in each order.
@@ -91,19 +90,13 @@ pub fn read_char_select_info(body: &[u8]) -> Result<Vec<CharSelectEntry>> {
         for _ in 0..9 {
             r.read_d()?;
         }
-        let mut paperdoll_objects = [0i32; 16];
-        for slot in 0..PAPERDOLL_SLOTS {
-            let value = r.read_d()?;
-            if let Some(target) = paperdoll_objects.get_mut(slot) {
-                *target = value;
-            }
+        let mut paperdoll_objects = [0i32; c4::PAPERDOLL_SLOTS];
+        for slot in &mut paperdoll_objects {
+            *slot = r.read_d()?;
         }
-        let mut paperdoll_items = [0i32; 16];
-        for slot in 0..PAPERDOLL_SLOTS {
-            let value = r.read_d()?;
-            if let Some(target) = paperdoll_items.get_mut(slot) {
-                *target = value;
-            }
+        let mut paperdoll_items = [0i32; c4::PAPERDOLL_SLOTS];
+        for slot in &mut paperdoll_items {
+            *slot = r.read_d()?;
         }
         let hair_style = r.read_d()?;
         let hair_color = r.read_d()?;
@@ -217,8 +210,10 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     s.keep(4 * 4)?;
     let exp = s.take_exp()?;
     s.keep(14 * 4)?;
-    for _ in 0..2 {
-        s.keep(16 * 4)?;
+    let mut hair2 = [0; 2];
+    for id in &mut hair2 {
+        s.keep(c4::PAPERDOLL_HAIR2 * 4)?;
+        *id = s.peek_d_at(s.at)?;
         s.skip(4)?;
     }
     let weapon_augmentation = weapon_augmentation(&s, USER_WEAPON_SLOTS)?;
@@ -233,14 +228,17 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     s.out.extend_from_slice(&[0u8; 28]);
     s.keep_rest();
     let title_color = s.peek_d_at(body.len() - TITLE_COLOR_FROM_END)?;
-    Ok(UserInfoHead { exp, weapon_augmentation, title_color, ..c4::read_user_info_head(&s.out)? })
+    let mut head = UserInfoHead { exp, weapon_augmentation, title_color, ..c4::read_user_info_head(&s.out)? };
+    head.paperdoll[c4::PAPERDOLL_HAIR2] = c4::PaperdollSlot { object_id: hair2[0], item_id: hair2[1] };
+    Ok(head)
 }
 
 pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     let mut s = Splice::new(body);
     s.keep(1 + 5 * 4)?;
     s.keep_string()?;
-    s.keep(3 * 4 + 11 * 4)?;
+    s.keep(3 * 4 + c4::EQUIP_HAIR2 * 4)?;
+    let hair2 = s.peek_d_at(s.at)?;
     s.skip(4)?;
     let weapon_augmentation = weapon_augmentation(&s, CHAR_WEAPON_SLOTS)?;
     s.skip(CHAR_AUGMENTATION_BLOCK)?;
@@ -256,6 +254,7 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     // the three ints are class id, max CP and CP here; C4 reads the first as the mount
     info.active_class_id = info.mount_npc_id;
     info.mount_npc_id = 0;
+    info.equipped[c4::EQUIP_HAIR2] = hair2;
     Ok(info)
 }
 
@@ -866,7 +865,7 @@ mod tests {
         }
         let info = read_char_info(&w.into_bytes()).unwrap();
         assert_eq!((info.object_id, info.name.as_str(), info.class_id), (777, "Bot", 12));
-        assert_eq!(info.equipped, [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+        assert_eq!(info.equipped, [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111]);
         assert_eq!((info.m_atk_speed, info.p_atk_speed, info.run_speed, info.walk_speed), (333, 444, 120, 80));
         assert_eq!((info.title.as_str(), info.clan_id, info.heading), ("Title", 5, 4096));
         assert_eq!((info.active_class_id, info.mount_npc_id, info.enchant_effect), (12, 0, 3));
@@ -875,12 +874,16 @@ mod tests {
     }
 
     #[test]
-    fn user_info_ends_with_the_title_color_and_the_cursed_weapon_level() {
+    fn user_info_has_the_second_hair_slot_and_the_title_color() {
         let mut w = Writer::new();
         w.write_c(c4::OP_USER_INFO);
         w.write_b(&[0; 5 * 4]);
         w.write_s("Alice");
-        w.write_b(&[0; 4 * 4 + 8 + 14 * 4 + 2 * PAPERDOLL_SLOTS * 4 + USER_AUGMENTATION_BLOCK + 20 * 4 + 4 * 8 + 4 * 4]);
+        w.write_b(&[0; 4 * 4 + 8 + 14 * 4]);
+        for first in [100, 200] {
+            (first..first + c4::PAPERDOLL_SLOTS as i32).for_each(|id| w.write_d(id));
+        }
+        w.write_b(&[0; USER_AUGMENTATION_BLOCK + 20 * 4 + 4 * 8 + 4 * 4]);
         w.write_s("Title");
         w.write_b(&[0; 5 * 4 + 3 + 2 * 4 + 2 + 6 + 4 + 2 * 2 + 4 + 2 + 4 * 4 + 2 + 4 + 3 + 3 * 4]);
         w.write_d(0x00ff_ffff);
@@ -890,6 +893,8 @@ mod tests {
         }
         let head = read_user_info(&w.into_bytes()).unwrap();
         assert_eq!((head.title.as_str(), head.name_color, head.title_color), ("Title", 0x00ff_ffff, 0x00ec_f9a2));
+        assert_eq!(head.paperdoll[c4::PAPERDOLL_HAIR], c4::PaperdollSlot { object_id: 115, item_id: 215 });
+        assert_eq!(head.paperdoll[c4::PAPERDOLL_HAIR2], c4::PaperdollSlot { object_id: 116, item_id: 216 });
     }
 
     #[test]

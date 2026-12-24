@@ -397,7 +397,7 @@ pub struct EquipDto {
     pub known: bool,
 }
 
-const EQUIP_LABELS: [&str; 11] = ["Underwear", "Head", "Right hand", "Left hand", "Gloves", "Chest", "Legs", "Feet", "Back", "Two-handed", "Hair"];
+const EQUIP_LABELS: [&str; l2_net::game::VISIBLE_EQUIP_SLOTS] = ["Underwear", "Head", "Right hand", "Left hand", "Gloves", "Chest", "Legs", "Feet", "Back", "Two-handed", "Hair", "Hair 2"];
 
 fn equip_dto(slot: &'static str, item_id: i32, names: &dyn Names) -> EquipDto {
     EquipDto { slot, item_id, name: names.item(item_id), add_name: names.item_add_name(item_id), grade: names.item_grade(item_id), known: names.is_known_item(item_id) }
@@ -922,7 +922,7 @@ mod tests {
                 None
             }
         }
-        let mut equipped = [0; 11];
+        let mut equipped = [0; l2_net::game::VISIBLE_EQUIP_SLOTS];
         equipped[2] = 25;
         let kind = killer_world::EntityKind::Player { class_id: 0, race: 0, sex: 0, equipped, hair_style: 0, hair_color: 0, face: 0, enchant_effect: 0, hero: false };
         let pieces = equipment_of(&kind, &Plain);
