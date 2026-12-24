@@ -59,6 +59,7 @@ fn reject() -> ErrorResponse {
 }
 
 async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::Error + Send + Sync>> {
+    socket.set_nodelay(true)?;
     let mut target=None;
     let mut route_name=None;
     #[allow(clippy::result_large_err)]
