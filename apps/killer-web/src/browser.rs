@@ -359,10 +359,6 @@ impl WebClient {
                 runtime.name_zones(&mut event);
                 runtime.apply(&event,&mut self.renderer).map_err(error)?;
                 if matches!(event,killer_world::session::SessionEvent::ServerClosed) {runtime.world.dialogs.push(killer_world::Dialog::Disconnected {reason:2});}
-                if let (killer_world::session::SessionEvent::World(killer_world::WorldEvent::SsqInfo(info)),Some(weather),Some(clock))=(&event,&mut self.timeenv,&runtime.world.clock) {
-                    let hour=clock.hour(killer_platform::time::Instant::now());
-                    if let Err(failure)=weather.change_env(info.env(),info.immediate(),0.02,0.02,1.0,hour) {log::warn!("SSQInfo: ChangeEnv refused: {failure:?}");}
-                }
                 if teleported && !runtime.world.teleport_announce {runtime.teleported();}
                 if entering && matches!(event,killer_world::session::SessionEvent::UserInfo(_)) {
                     if let Some(me)=&runtime.world.me {
@@ -830,6 +826,10 @@ impl WebClient {
         if let Some(runtime) = &mut self.runtime {
             if let (Some(weather),Some(clock))=(&mut self.timeenv,&runtime.world.clock) {
                 let hour=clock.hour(killer_platform::time::Instant::now());
+                let last=runtime.world.rare.ssq_sky.map(|info| (info.env(),info.immediate()));
+                if let Err(failure)=weather.follow(last,hour) {
+                    log::warn!("SSQInfo: ChangeEnv refused: {failure:?}");
+                }
                 weather.state.update(hour);
                 self.environment=Environment::from_weather(weather,hour);
             }

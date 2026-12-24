@@ -13,8 +13,6 @@ const FTOL_EPSILON: f32 = 1e-3;
 fn ftol(value: f32) -> f32 {
     (value + FTOL_EPSILON.copysign(value)).trunc()
 }
-/// The weather the killer runs in: `UL2NEnvManager` EnvType 0, no transition.
-pub const CURRENT_ENV_TYPE: u8 = 0;
 
 pub fn sky_camera(camera: &Camera, sky_location: Vec3) -> Camera {
     Camera { eye: sky_location, target: sky_location + (camera.target - camera.eye), ..*camera }
@@ -58,7 +56,7 @@ pub fn place_body(body: &SkyBodyDraw, sky: &SkyState) -> Option<BodyPlacement> {
             half: body.half_width_per_scale * sky.sun_scale,
             color: [sky.sun_sprite[0], sky.sun_sprite[1], sky.sun_sprite[2], 1.0],
         }),
-        BodyKind::Moon => (sky.moon_visible && body.env_type == CURRENT_ENV_TYPE).then(|| BodyPlacement {
+        BodyKind::Moon => (sky.moon_visible && body.env_type == sky.env_type).then(|| BodyPlacement {
             center: origin + sky.moon_body * body.radius,
             half: body.half_width_per_scale * sky.moon_scale,
             color: [1.0; 4],
@@ -126,6 +124,8 @@ pub fn pixel_projection(width: f32, height: f32) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::environment::sky_state_weather;
+    use killer_assets::{scene::sky::body_material, timeenv::TimeEnv, weather::Weather};
     use glam::{Vec4, vec3};
 
     #[test]
@@ -136,6 +136,26 @@ mod tests {
         assert_eq!(sky.target - sky.eye, camera.target - camera.eye);
         let ahead = sky.view_proj(1.0) * Vec4::new(100_000.0, 500.0, 0.0, 1.0);
         assert!((ahead.x / ahead.w).abs() < 1e-4 && (ahead.y / ahead.w).abs() < 1e-4);
+    }
+
+    #[test]
+    fn only_the_moons_of_the_weather_are_drawn() {
+        let mut weather = Weather::with_types(vec![TimeEnv::parse(""); 3]);
+        let moon = |env_type| SkyBodyDraw {
+            kind: BodyKind::Moon,
+            env_type,
+            origin: [0.0; 3],
+            radius: 245.0,
+            half_width_per_scale: 16.0,
+            material: body_material("L2_Skies.moon.Default_Moon"),
+            zone: 0,
+        };
+        for current in 0..3 {
+            weather.change_env(current, true, 0.0, 0.0, 1.0, 4.0).unwrap();
+            let sky = sky_state_weather(&weather, 4.0);
+            let drawn = [0, 1, 2].map(|env_type| place_body(&moon(env_type), &sky).is_some());
+            assert_eq!(drawn, [0, 1, 2].map(|env_type| env_type == current));
+        }
     }
 
     fn giran_flares() -> Vec<Flare> {

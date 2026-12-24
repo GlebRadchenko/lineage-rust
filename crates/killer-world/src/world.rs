@@ -2224,7 +2224,7 @@ impl World {
             WorldEvent::ShowXMasSeal(seal) => self.rare.xmas_seal = Some(seal.item_id),
             WorldEvent::SsqStatus(status) => self.rare.ssq_status = Some(status.clone()),
             WorldEvent::AgitDecoInfo(deco) => self.rare.agit_deco = Some(deco.agit_id),
-            WorldEvent::SsqInfo(info) => self.rare.ssq_sky = Some(info.sky),
+            WorldEvent::SsqInfo(info) => self.rare.ssq_sky = Some(*info),
             WorldEvent::ActionFailed(_)
             | WorldEvent::Say2(_)
             | WorldEvent::NpcSay(_)
@@ -6422,7 +6422,7 @@ mod siege_and_recipe_tests {
         world.apply_world(&WorldEvent::SsqInfo(SsqInfo { sky: SSQ_SKY_DAWN }));
         assert_eq!(
             (world.rare.calculator, world.rare.xmas_seal, world.rare.agit_deco, world.rare.ssq_sky),
-            (Some(4393), Some(5555), Some(21), Some(SSQ_SKY_DAWN))
+            (Some(4393), Some(5555), Some(21), Some(SsqInfo { sky: SSQ_SKY_DAWN }))
         );
         assert!(world.rare.race.is_some());
         assert_eq!(world.rare.ssq_status.as_ref().unwrap().page, 9);

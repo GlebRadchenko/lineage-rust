@@ -788,7 +788,7 @@ pub struct Rare {
     pub race: Option<MonRaceInfo>,
     pub xmas_seal: Option<i32>,
     pub ssq_status: Option<SsqStatus>,
-    pub ssq_sky: Option<u16>,
+    pub ssq_sky: Option<l2_net::game::packets::SsqInfo>,
     pub agit_deco: Option<i32>,
 }
 

@@ -32,6 +32,8 @@ pub struct Environment {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SkyState {
     pub phase: u8,
+    /// `UL2NEnvManager` EnvType, 1 and 2 for the two sides of the Seven Signs: only the moons of this type are drawn.
+    pub env_type: u8,
     pub sky_box: [f32; 3],
     pub hazering: [f32; 3],
     pub clouds: [[f32; 3]; MAX_CLOUD_LAYERS],
@@ -97,7 +99,8 @@ pub fn sky_state(env: &TimeEnv, hour: f32) -> SkyState {
 }
 
 pub fn sky_state_weather(weather: &Weather, hour: f32) -> SkyState {
-    sky_state_with(hour, &|get| weather.mix3(hour, get), &|scale, at| weather.scale(at, scale))
+    let sky = sky_state_with(hour, &|get| weather.mix3(hour, get), &|scale, at| weather.scale(at, scale));
+    SkyState { env_type: weather.state.current(), ..sky }
 }
 
 type ColorGetter<'a> = &'a dyn Fn(&TimeEnv) -> [f32; 3];
@@ -132,6 +135,7 @@ fn sky_state_with(hour: f32, color: ColorMixer, scale: ScaleMixer) -> SkyState {
     }
     SkyState {
         phase,
+        env_type: 0,
         sky_box: bytes(color(&|env| env.sky_box_color(hour))),
         hazering: bytes(color(&|env| env.hazering_color(hour))),
         clouds,

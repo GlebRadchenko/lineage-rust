@@ -1123,12 +1123,6 @@ impl App {
                     if let (WorldEvent::ShopPreviewInfo(info), Some(tables)) = (&event, &self.tables) {
                         self.world.apply_shop_preview_info(info, |id| u32::try_from(id).ok().and_then(|id| tables.armorgrp.get(&id)).map(|armor| armor.body_part));
                     }
-                    if let (WorldEvent::SsqInfo(info), Some(view)) = (&event, self.world_view.as_mut()) {
-                        let hour = self.hour.or_else(|| self.world.clock.map(|clock| clock.hour(Instant::now()))).unwrap_or(DEFAULT_HOUR);
-                        if let Err(error) = view.weather.change_env(info.env(), info.immediate(), SSQ_ENV_END, SSQ_ENV_RAMP, SSQ_ENV_TARGET, hour) {
-                            log::warn!("SSQInfo: ChangeEnv recusado: {error:?}");
-                        }
-                    }
                     if let Some(stage) = self.stage.as_mut() {
                         match &event {
                             WorldEvent::DoorInfo(d) => stage.renderer.door_info(d.object_id, d.door_id),
@@ -3943,6 +3937,10 @@ impl App {
         self.request_characters();
         let hour = self.game_hour(Instant::now());
         if let Some(view) = self.world_view.as_mut() {
+            let last = self.world.rare.ssq_sky.map(|info| (info.env(), info.immediate()));
+            if let Err(error) = view.weather.follow(last, hour) {
+                log::warn!("SSQInfo: ChangeEnv refused: {error:?}");
+            }
             view.weather.state.update(hour);
         }
         self.update_lens_flare(hour, dt);
@@ -4957,9 +4955,6 @@ fn viewer_position(world: &World, camera: &OrbitCamera) -> Vec3 {
 /// the original and the frame has twice the pixels. The 3D world gains resolution, and the interface is
 /// laid out in the space of the client and enlarged by the GPU (`Renderer::set_ui_size`), so it keeps
 /// the size on screen of the original.
-const SSQ_ENV_END: f32 = 0.02;
-const SSQ_ENV_RAMP: f32 = 0.02;
-const SSQ_ENV_TARGET: f32 = 1.0;
 fn ui_scale_for(window: &Window) -> f32 {
     let factor = window.scale_factor() as f32;
     if cfg!(any(target_os = "ios", target_os = "android")) {
