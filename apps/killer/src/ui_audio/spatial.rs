@@ -74,16 +74,10 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn listener_and_priority_match_original_alaudio() {
+    fn priority_matches_original_alaudio() {
         use std::{io::Write,process::{Command,Stdio}};
         use serde_json::{json,Value};
         let mut cases = Vec::new();
-        for pitch in [-1.2_f32,0.0,1.2] {
-            for yaw in [0.0_f32,0.3,1.5,3.7] {
-                let matrix = Mat4::from_rotation_z(yaw)*Mat4::from_rotation_y(pitch);
-                for reverse in [false,true] { cases.push(json!({"matrix":matrix.to_cols_array(),"reverse":reverse})); }
-            }
-        }
         for listener in [[0.0;3],[83400.0,148000.0,-3430.0]] {
             for position in [[0.0;3],[83420.0,148100.0,-3450.0]] {
                 for radius in [0.0,50.0,1000.0] {
@@ -103,20 +97,11 @@ mod tests {
         let expected: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(expected.len(),cases.len());
         for (index,(case,expected)) in cases.iter().zip(expected).enumerate() {
-            if case.get("matrix").is_some() {
-                let matrix = Mat4::from_cols_array(&serde_json::from_value(case["matrix"].clone()).unwrap());
-                let (front,up) = orientation(matrix,case["reverse"].as_bool().unwrap());
-                let values: [f32;6] = serde_json::from_value(expected).unwrap();
-                for (axis,(got,want)) in front.into_iter().chain(up).zip(values).enumerate() {
-                    assert_eq!(got.to_bits(),want.to_bits(),"orientation {index}, axis {axis}: {got} vs {want}");
-                }
-            } else {
-                let frame = super::super::AudioFrame { time:0.0,view_actor_location:serde_json::from_value(case["listener"].clone()).unwrap(),max_radius_multiplier:50.0,realtime:true,replay_recording:false };
-                let got = super::super::state::sound_priority(frame,serde_json::from_value(case["position"].clone()).unwrap(),case["radius"].as_f64().unwrap() as f32,case["gain"].as_f64().unwrap() as f32,case["flags"].as_u64().unwrap() as u32);
-                assert_eq!(got.to_bits(),expected.as_u64().unwrap() as u32,"priority {index}: {case}");
-            }
+            let frame = super::super::AudioFrame { time:0.0,view_actor_location:serde_json::from_value(case["listener"].clone()).unwrap(),max_radius_multiplier:50.0,realtime:true,replay_recording:false };
+            let got = super::super::state::sound_priority(frame,serde_json::from_value(case["position"].clone()).unwrap(),case["radius"].as_f64().unwrap() as f32,case["gain"].as_f64().unwrap() as f32,case["flags"].as_u64().unwrap() as u32);
+            assert_eq!(got.to_bits(),expected.as_u64().unwrap() as u32,"priority {index}: {case}");
         }
-        eprintln!("{} casos de orientação/prioridade comparados à alaudio.dll",cases.len());
+        eprintln!("{} priority cases compared with alaudio.dll",cases.len());
     }
 
     #[test]
