@@ -1337,7 +1337,7 @@ fn detail_text(detail: &DetailStatusView, ctrl: &str) -> Option<String> {
         "txtHP" => pair(detail.hp),
         "txtMP" => pair(detail.mp),
         "txtCP" => pair(detail.cp),
-        "txtExp" => format!("{:.2}%", detail.exp_percent()),
+        "txtExp" => format!("{:.2}%", crate::interlude_script::vm_host_data::exp_rate(detail.exp, detail.level) * 100.0),
         "txtWeight" => pair((detail.load, detail.max_load)),
         "txtSP" => detail.sp.to_string(),
         "txtPhysicalAttack" => detail.p_atk.to_string(),

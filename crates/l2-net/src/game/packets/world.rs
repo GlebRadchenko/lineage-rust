@@ -801,9 +801,9 @@ pub struct PetInfo {
     pub max_mp: i32,
     pub sp: i32,
     pub level: i32,
-    pub exp: i32,
-    pub exp_this_level: i32,
-    pub exp_next_level: i32,
+    pub exp: i64,
+    pub exp_this_level: i64,
+    pub exp_next_level: i64,
     pub load: i32,
     pub max_load: i32,
     pub p_atk: i32,
@@ -867,9 +867,9 @@ pub fn read_pet_info(body: &[u8]) -> Result<PetInfo> {
     let max_mp = r.read_d()?;
     let sp = r.read_d()?;
     let level = r.read_d()?;
-    let exp = r.read_d()?;
-    let exp_this_level = r.read_d()?;
-    let exp_next_level = r.read_d()?;
+    let exp = i64::from(r.read_d()?);
+    let exp_this_level = i64::from(r.read_d()?);
+    let exp_next_level = i64::from(r.read_d()?);
     let load = r.read_d()?;
     let max_load = r.read_d()?;
     let p_atk = r.read_d()?;
@@ -963,9 +963,9 @@ pub struct PetStatusUpdate {
     pub mp: i32,
     pub max_mp: i32,
     pub level: i32,
-    pub exp: i32,
-    pub exp_this_level: i32,
-    pub exp_next_level: i32,
+    pub exp: i64,
+    pub exp_this_level: i64,
+    pub exp_next_level: i64,
 }
 
 pub fn read_pet_status_update(body: &[u8]) -> Result<PetStatusUpdate> {
@@ -984,9 +984,9 @@ pub fn read_pet_status_update(body: &[u8]) -> Result<PetStatusUpdate> {
     let mp = r.read_d()?;
     let max_mp = r.read_d()?;
     let level = r.read_d()?;
-    let exp = r.read_d()?;
-    let exp_this_level = r.read_d()?;
-    let exp_next_level = r.read_d()?;
+    let exp = i64::from(r.read_d()?);
+    let exp_this_level = i64::from(r.read_d()?);
+    let exp_next_level = i64::from(r.read_d()?);
     Ok(PetStatusUpdate {
         summon_type,
         object_id,

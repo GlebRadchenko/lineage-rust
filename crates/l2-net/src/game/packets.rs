@@ -133,7 +133,7 @@ pub struct UserInfoHead {
     pub sex: i32,
     pub class_id: i32,
     pub level: i32,
-    pub exp: i32,
+    pub exp: i64,
     pub max_hp: i32,
     pub hp: i32,
     pub max_mp: i32,
@@ -300,7 +300,7 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
     let sex = r.read_d()?;
     let class_id = r.read_d()?;
     let level = r.read_d()?;
-    let exp = r.read_d()?;
+    let exp = i64::from(r.read_d()?);
     let str_ = r.read_d()?;
     let dex = r.read_d()?;
     let con = r.read_d()?;

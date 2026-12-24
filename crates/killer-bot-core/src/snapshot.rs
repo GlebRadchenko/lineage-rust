@@ -156,7 +156,7 @@ pub struct CharacterView {
     pub hp: i32,
     pub mp: i32,
     pub sp: i32,
-    pub exp: i32,
+    pub exp: i64,
     pub level: i32,
     pub karma: i32,
 }
@@ -177,7 +177,7 @@ pub struct Snapshot {
     pub inventory: Vec<ItemView>,
     pub nearby: Vec<NearbyView>,
     pub adena: i32,
-    pub exp: i32,
+    pub exp: i64,
     pub karma: i32,
     pub stats: StatsView,
     pub death: Option<DeathView>,
@@ -387,7 +387,7 @@ impl Snapshot {
                     hp: entry.hp as i32,
                     mp: entry.mp as i32,
                     sp: entry.sp,
-                    exp: i32::try_from(entry.exp).unwrap_or(i32::MAX),
+                    exp: entry.exp,
                     level: entry.level,
                     karma: entry.karma,
                 })

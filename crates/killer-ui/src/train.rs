@@ -96,7 +96,7 @@ pub struct TrainView {
     pub frame: FrameCtrl,
     pub first_row: usize,
     pub player_sp: Option<i32>,
-    pub player_exp: Option<i32>,
+    pub player_exp: Option<i64>,
     pub enchant_list: bool,
     labels: [String; 11],
 }
@@ -294,8 +294,8 @@ pub fn grip() -> Rect {
 
 const EXP_THRESHOLDS: [i32; 79] = [0, 0, 68, 363, 1168, 2884, 6038, 11287, 19423, 31378, 48229, 71202, 101677, 141193, 191454, 254330, 331867, 426288, 540000, 675596, 835862, 1023784, 1242546, 1495543, 1786379, 2118876, 2497077, 2925250, 3407897, 3949754, 4555796, 5231246, 5981576, 6812513, 7730044, 8740422, 9850166, 11066072, 12395215, 13844951, 15422929, 17137087, 18995665, 21007203, 23180550, 25524868, 28049635, 30764654, 33680052, 36806289, 40154162, 45525133, 51262490, 57383988, 63907911, 70853089, 80700831, 91162654, 102265881, 114038596, 126509653, 146308200, 167244337, 189364894, 212717908, 237352644, 271975263, 308443198, 346827154, 387199547, 429634523, 474207979, 532694979, 606322775, 696381369, 804225364, 931275828, 1151275834, 1511275834];
 
-pub fn enchant_available_exp(level: i32, exp: i32) -> Option<i32> {
-    (1..=78).contains(&level).then(|| exp.wrapping_sub(EXP_THRESHOLDS[level as usize]))
+pub fn enchant_available_exp(level: i32, exp: i64) -> Option<i64> {
+    (1..=78).contains(&level).then(|| exp - i64::from(EXP_THRESHOLDS[level as usize]))
 }
 
 #[cfg(test)]

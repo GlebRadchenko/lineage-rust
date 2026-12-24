@@ -302,7 +302,7 @@ mod tests {
                 train.view.selected = usize::try_from(n("selected")).ok();
                 assert_eq!(train.view.skill_at(n("x"), n("y")), usize::try_from(n("result")).ok(), "{case}");
             } else if case["kind"] == "exp" {
-                let values: Vec<_> = killer_ui::train::enchant_available_exp(n("level"), n("exp")).map(|n| n.to_string()).into_iter().collect();
+                let values: Vec<_> = killer_ui::train::enchant_available_exp(n("level"), n("exp").into()).map(|n| n.to_string()).into_iter().collect();
                 assert_eq!(case["values"], serde_json::json!(values), "{case}");
             } else if case["kind"] == "enchant" {
                 train.world_event(&WorldEvent::EnchantSkillInfo(l2_net::game::EnchantSkillInfo { header: [n("skill"), n("level"), 1, 2, 3], entries: vec![] }), &World::default(), None, &mut desktop);
