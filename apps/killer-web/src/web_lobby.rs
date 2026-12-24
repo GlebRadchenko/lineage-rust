@@ -13,6 +13,8 @@ pub struct WebLobby {
     pub audio: crate::audio::Audio,
     audio_time: f64,
     audio_frame: Option<crate::audio::AudioFrame>,
+    sound_bank: crate::world_sound::SoundBank,
+    ambient_sounds: crate::ambient_sound::AmbientSounds,
     pub loading_stats: String,
     client: Client,
     tables: Arc<DatTables>,
@@ -35,6 +37,7 @@ impl WebLobby {
         let system=killer_ui::ini::parse_ini(&client.read_system_text("l2.ini").map_err(|e|e.to_string())?);
         let mut audio=crate::audio::Audio::new(crate::audio::InitConfig::read(&crate::audio::config::AudioIni {option:&option,alaudio:&alaudio}),system.int("ALAudio.ALAudioSubsystem","Channels").unwrap_or(0));
         audio.configure_lobby(&alaudio);
+        if let Err(error)=crate::audio::spatial_state::Config::read(&system).and_then(|config|audio.configure_spatial(config)) {log::warn!("spatial audio: {error}");}
         let open_ms=started.elapsed().as_secs_f64()*1000.0;
         report("open",open_ms);
         let loaded=client.load_level(crate::lobby::LOBBY_MAP).map_err(|e|e.to_string())?;
@@ -73,7 +76,7 @@ impl WebLobby {
         report("upload",upload_ms);
         renderer.set_instances(&[]);
         renderer.clear_ui();
-        let mut data=LoadedLobby {lighting:LightMap::new(&loaded.level,&scene.lights),scene,bank,timeenv,bsp_tree:loaded.level.bsp_tree,bsp_render:loaded.level.bsp_render,book,logongrp,server_names,idc_names,class_info,rotation_defaults:crate::lobby::load_rotation_defaults(&mut client),elapsed:Default::default()};
+        let mut data=LoadedLobby {lighting:LightMap::new(&loaded.level,&scene.lights),scene,bank,timeenv,bsp_tree:loaded.level.bsp_tree,bsp_render:loaded.level.bsp_render,ambient_sounds:loaded.level.ambient_sounds,book,logongrp,server_names,idc_names,class_info,rotation_defaults:crate::lobby::load_rotation_defaults(&mut client),elapsed:Default::default()};
         lobby.install(&mut data);
         lobby.install_ground(ground);
         let font=crate::ui2d::load_lobby_font(&mut client).map_err(|e|e.to_string())?;
@@ -81,7 +84,7 @@ impl WebLobby {
         client.catalog().release_files();
         let total_ms=started.elapsed().as_secs_f64()*1000.0;
         let loading_stats=serde_json::json!({"tile":"lobby","read_tables_ms":read_ms,"open_ms":open_ms,"level_ms":level_ms-open_ms,"config_ms":config_ms-level_ms,"tables_ms":read_ms-config_ms,"ground_ms":ground_ms-scene_ms,"upload_ms":upload_ms-ground_ms,"scene_ms":scene_ms-read_ms,"ground_upload_ms":upload_ms-scene_ms,"install_ms":total_ms-upload_ms,"total_ms":total_ms}).to_string();
-        Ok(Self {audio,audio_time:0.0,audio_frame:None,lobby,loading_stats,client,tables,cache:Default::default(),shared:Default::default(),effects:Default::default(),font,credit_font,c4:None,ui_bank:TextureBank::new(),options:None})
+        Ok(Self {audio,audio_time:0.0,audio_frame:None,sound_bank:Default::default(),ambient_sounds:Default::default(),lobby,loading_stats,client,tables,cache:Default::default(),shared:Default::default(),effects:Default::default(),font,credit_font,c4:None,ui_bank:TextureBank::new(),options:None})
     }
 
     fn interface_sound(&mut self,name: &str) {
@@ -107,7 +110,13 @@ impl WebLobby {
         };
         let frame=crate::audio::AudioFrame {time:self.audio_time,view_actor_location:self.lobby.camera().eye.to_array(),max_radius_multiplier:50.0,realtime:false,replay_recording:false};
         self.audio_frame=Some(frame);
+        let audible=self.lobby.audible(self.lobby.hour());
+        let positions=crate::ambient_sound::positions(&audible).collect();
+        if let Err(error)=self.audio.update_spatial(Some(frame),self.lobby.camera().view().inverse(),&positions) {log::warn!("spatial audio: {error}");}
         if let Err(error)=self.audio.update_lobby(std::path::Path::new("/client"),frame,state,self.lobby.create.race.map(|race|race as i32)) {log::warn!("áudio do lobby: {error}");}
+        let (client,bank,cache)=(&mut self.client,&mut self.sound_bank,&mut self.cache);
+        let mut out=crate::audio::AmbientDevice {audio:&mut self.audio,frame};
+        self.ambient_sounds.play(audible,frame.time,|name|bank.load(client,name),||cache.crt_rand(),&mut out);
         let credits=self.c4.as_ref().is_some_and(|c4|c4.credits_visible());
         if let Err(error)=self.audio.set_credits(std::path::Path::new("/client"),frame,credits,(self.audio_time*1000.0) as u32) {log::warn!("música dos créditos: {error}");}
         let dt=self.lobby.tick(std::time::Duration::from_secs_f32(dt));

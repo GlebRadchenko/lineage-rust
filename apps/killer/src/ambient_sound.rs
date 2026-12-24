@@ -5,7 +5,7 @@ use glam::Vec3;
 use killer_assets::tiles::TileId;
 use killer_assets::timeenv::{PHASE_NIGHT, phase};
 use std::sync::Arc;
-use ue2_level::{AmbientSound, AmbientSoundKind, Level};
+use ue2_level::{AmbientSound, AmbientSoundKind};
 
 const AMBIENT_ACTOR: u64 = 1 << 48;
 /// `GAudioMaxRadiusMultiplier` (core.dll, 0x101352ec).
@@ -40,18 +40,23 @@ pub struct Audible<'a> {
     pub sound: &'a AmbientSound,
 }
 
-/// The levels of a tile and of its loaded neighbours.
-pub fn levels(set: &NeighbourSet) -> impl Iterator<Item = (TileId, &Level)> {
+/// The place of the login map, which is not a tile, in the actor ids.
+pub const LOBBY: TileId = TileId { x: 0, y: 0 };
+
+/// The sounds of a tile and of its loaded neighbours.
+pub fn of_tiles(set: &NeighbourSet) -> impl Iterator<Item = (TileId, &[AmbientSound])> {
     let neighbours = set.tiles.iter().filter_map(|(name, tile)| Some((TileId::parse(name)?, &*tile.level)));
-    std::iter::once((set.window.main, &*set.main_level)).chain(neighbours)
+    std::iter::once((set.window.main, &*set.main_level))
+        .chain(neighbours)
+        .map(|(tile, level)| (tile, &*level.ambient_sounds))
 }
 
 /// What the listener can hear now. A sound that leaves this list stops at once.
-pub fn audible<'a>(levels: impl Iterator<Item = (TileId, &'a Level)>, listener: &Listener) -> Vec<Audible<'a>> {
-    levels
-        .flat_map(|(tile, level)| {
-            let level_actor = AMBIENT_ACTOR | u64::from(tile.x as u8) << 40 | u64::from(tile.y as u8) << 32;
-            (level_actor..).zip(&level.ambient_sounds)
+pub fn audible<'a>(maps: impl Iterator<Item = (TileId, &'a [AmbientSound])>, listener: &Listener) -> Vec<Audible<'a>> {
+    maps
+        .flat_map(|(tile, sounds)| {
+            let first_actor = AMBIENT_ACTOR | u64::from(tile.x as u8) << 40 | u64::from(tile.y as u8) << 32;
+            (first_actor..).zip(sounds)
         })
         .filter(|(_, sound)| listener.hears(sound))
         .map(|(actor, sound)| Audible { actor, sound })
@@ -147,39 +152,39 @@ mod tests {
         }
     }
 
-    fn heard(level: &Level, x: f32, under_water: bool, hour: f32) -> Vec<AmbientSoundKind> {
+    fn heard(sounds: &[AmbientSound], x: f32, under_water: bool, hour: f32) -> Vec<AmbientSoundKind> {
         let listener = Listener { position: Vec3::new(x, 0.0, 0.0), under_water, hour };
         let tile = TileId { x: 22, y: 21 };
-        audible(std::iter::once((tile, level)), &listener).iter().map(|heard| heard.sound.kind).collect()
+        audible(std::iter::once((tile, sounds)), &listener).iter().map(|heard| heard.sound.kind).collect()
     }
 
     #[test]
     fn the_kind_of_a_sound_the_hour_and_the_water_decide_what_is_heard() {
         use AmbientSoundKind::{Always, Day, Night, Water};
-        let level = Level { ambient_sounds: [Always, Day, Night, Water].map(|kind| sound(kind, 0.0)).into(), ..Level::default() };
-        assert_eq!(heard(&level, 0.0, false, 12.0), [Always, Day]);
+        let sounds = [Always, Day, Night, Water].map(|kind| sound(kind, 0.0));
+        assert_eq!(heard(&sounds, 0.0, false, 12.0), [Always, Day]);
         for hour in [0.0, 5.9, 22.0] {
-            assert_eq!(heard(&level, 0.0, false, hour), [Always, Night], "{hour}");
+            assert_eq!(heard(&sounds, 0.0, false, hour), [Always, Night], "{hour}");
         }
-        assert_eq!(heard(&level, 0.0, false, 6.0), [Always, Day]);
-        assert_eq!(heard(&level, 0.0, true, 12.0), [Water]);
+        assert_eq!(heard(&sounds, 0.0, false, 6.0), [Always, Day]);
+        assert_eq!(heard(&sounds, 0.0, true, 12.0), [Water]);
     }
 
     #[test]
     fn a_sound_is_heard_up_to_fifty_times_its_radius() {
-        let level = Level { ambient_sounds: vec![sound(AmbientSoundKind::Always, 0.0)], ..Level::default() };
-        assert_eq!(heard(&level, 3199.0, false, 12.0).len(), 1);
-        assert!(heard(&level, 3200.0, false, 12.0).is_empty());
+        let sounds = [sound(AmbientSoundKind::Always, 0.0)];
+        assert_eq!(heard(&sounds, 3199.0, false, 12.0).len(), 1);
+        assert!(heard(&sounds, 3200.0, false, 12.0).is_empty());
     }
 
     #[test]
-    fn the_sounds_of_two_levels_have_different_actors() {
-        let level = Level { ambient_sounds: vec![sound(AmbientSoundKind::Always, 0.0); 2], ..Level::default() };
+    fn the_sounds_of_two_maps_have_different_actors() {
+        let sounds = vec![sound(AmbientSoundKind::Always, 0.0); 2];
         let listener = Listener { position: Vec3::ZERO, under_water: false, hour: 12.0 };
-        let levels = [TileId { x: 22, y: 21 }, TileId { x: 21, y: 22 }];
-        let heard = audible(levels.iter().map(|tile| (*tile, &level)), &listener);
+        let maps = [TileId { x: 22, y: 21 }, TileId { x: 21, y: 22 }, LOBBY];
+        let heard = audible(maps.iter().map(|tile| (*tile, &*sounds)), &listener);
         let actors: std::collections::HashSet<u64> = heard.iter().map(|heard| heard.actor).collect();
-        assert_eq!(actors.len(), 4);
+        assert_eq!(actors.len(), 6);
     }
 
     #[test]
@@ -215,7 +220,7 @@ mod tests {
         let giran = Vec3::new(83400.0, 148000.0, -3430.0);
         for hour in [12.0, 0.0] {
             let listener = Listener { position: giran, under_water: false, hour };
-            let heard = audible(std::iter::once((tile, &level)), &listener);
+            let heard = audible(std::iter::once((tile, &*level.ambient_sounds)), &listener);
             let loops = heard.iter().filter(|heard| heard.sound.chance.is_none()).count();
             assert!(!heard.is_empty(), "{hour}");
             eprintln!("hour {hour}: {} sounds in range, {loops} of them loops", heard.len());

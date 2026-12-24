@@ -531,6 +531,28 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_of_the_login_map_plays_as_long_as_the_camera_hears_it() {
+        use crate::ambient_sound::{AmbientSounds,LOBBY,Listener,audible,positions};
+        let wind=ue2_level::AmbientSound {sound:"AmbSound.Wind.wind_04".into(),location:[0.0;3],kind:ue2_level::AmbientSoundKind::Always,chance:None,start_time:0.0,radius:64.0,volume:190,pitch:64};
+        let heard=|x: f32|audible(std::iter::once((LOBBY,std::slice::from_ref(&wind))),&Listener {position:Vec3::X*x,under_water:false,hour:12.0});
+        let mut audio=audio(4);
+        audio.configure_spatial(spatial_state::Config {rolloff:0.5,doppler:1.0,reverse:false,disable_pitch:false}).unwrap();
+        let mut ambient=AmbientSounds::default();
+        let mut commands=|x: f32,time: f64| {
+            let frame=AudioFrame {time,view_actor_location:[x,0.0,0.0],..frame()};
+            audio.update_spatial(Some(frame),Mat4::IDENTITY,&positions(&heard(x)).collect()).unwrap();
+            ambient.play(heard(x),time,|_|Some([1].into()),||0,&mut AmbientDevice {audio:&mut audio,frame});
+            let commands=audio.drain();
+            let count=|test: fn(&Command)->bool|commands.iter().filter(|command|test(command)).count();
+            (count(|command|matches!(command,Command::Play {..})),count(|command|matches!(command,Command::Stop(_))))
+        };
+        assert_eq!(commands(0.0,1.0),(1,0));
+        assert_eq!(commands(10.0,2.0),(0,0));
+        assert_eq!(commands(20.0,3.0),(0,0));
+        assert_eq!(commands(4000.0,4.0),(0,1));
+    }
+
+    #[test]
     fn source_velocity_preserves_original_second_scale_and_teleport_limit() {
         assert_eq!(spatial_state::source_velocity(Vec3::new(100.0,-100.0,50.0)),[-0.16,0.16,-0.08]);
         assert_eq!(spatial_state::source_velocity(Vec3::X*8000.0),[0.0;3]);
