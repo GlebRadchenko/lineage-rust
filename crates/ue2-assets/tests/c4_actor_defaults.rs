@@ -17,7 +17,7 @@ fn l2_color_modifier_default_properties_are_read_from_engine_package() {
             .exports()
             .iter()
             .find(|export| package.class_name(export) == "Class" && package.name(export.name) == class)
-            .unwrap_or_else(|| panic!("classe {class} ausente"));
+            .unwrap_or_else(|| panic!("class {class} is missing"));
         let properties = class_default_properties(&package, &file, export).unwrap();
         eprintln!(
             "Engine.{class} super={} export@{:x}: {properties:?}",
@@ -105,7 +105,7 @@ fn l2_color_modifier_default_properties_are_read_from_engine_package() {
                     ]
                 );
                 eprintln!(
-                    "TextBuffer: editor={editor_state:?}, {} bytes de fonte, {} operações",
+                    "TextBuffer: editor={editor_state:?}, {} bytes of source, {} operations",
                     source.len(),
                     names.len()
                 );
@@ -131,7 +131,7 @@ fn serialize_expr_10132200_reads_defaults_of_every_engine_and_warrior_class() {
             count += 1;
         }
         assert!(count > 0);
-        eprintln!("{name}: {count} classes com defaults lidos");
+        eprintln!("{name}: {count} classes with defaults read");
     }
 }
 
@@ -171,7 +171,7 @@ fn render_1069a520_reads_actor_lod_defaults_including_scripted_classes() {
             let export = package.exports().iter().find(|export| {
                 package.class_name(export) == "Class" && package.name(export.name).eq_ignore_ascii_case(class)
             });
-            let export = export.unwrap_or_else(|| panic!("{name}.{class} ausente"));
+            let export = export.unwrap_or_else(|| panic!("{name}.{class} is missing"));
             eprintln!("{name}.{class}: super={}", package.object_path(export.super_class));
             let properties = class_default_properties(&package, &file, export)
                 .unwrap_or_else(|error| panic!("{name}.{class}: {error:?}"));
@@ -195,5 +195,5 @@ fn render_1069a520_reads_actor_lod_defaults_including_scripted_classes() {
         }
     }
     assert_eq!(inspected, 19);
-    eprintln!("{inspected} classes lidas incluindo Pawn e PlayerController");
+    eprintln!("{inspected} classes read, Pawn and PlayerController included");
 }

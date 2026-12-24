@@ -1025,9 +1025,9 @@ mod tests {
         w.write_d(7);
         w.write_d(33);
         w.write_s("Canastra");
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(44);
-        w.write_s("Aliados");
+        w.write_s("Allies");
         w.write_d(1000);
         w.write_d(2000);
         let lisvus_prefix = w.into_bytes();
@@ -1037,7 +1037,7 @@ mod tests {
         assert_eq!((info.castle_id, info.owner_flags, info.owner_id), (3, 7, 33));
         assert_eq!(
             (info.pledge_name.as_str(), info.leader_name.as_str(), info.ally_id, info.ally_name.as_str()),
-            ("Canastra", "Luzal", 44, "Aliados")
+            ("Canastra", "Alice", 44, "Allies")
         );
         assert_eq!((info.now, info.siege_time), (1000, 2000));
         assert!(info.choices.is_empty());
@@ -1228,7 +1228,7 @@ mod tests {
                     (70, 45, 72, 55)
                 );
             }
-            other => panic!("esperava a página 1, veio {other:?}"),
+            other => panic!("expected page 1, got {other:?}"),
         }
         assert!(read_ssq_status(&body[..body.len() - 1]).is_err());
         let mut w = Writer::new();
@@ -1258,7 +1258,7 @@ mod tests {
                 assert_eq!(festival.dusk_members, vec!["A".to_string(), "B".to_string()]);
                 assert!(festival.dawn_members.is_empty());
             }
-            other => panic!("esperava a página 2, veio {other:?}"),
+            other => panic!("expected page 2, got {other:?}"),
         }
         let s = read_ssq_status(&[OP_SSQ_STATUS, 3, 2, 10, 35, 1, 1, 2, 60, 40]).unwrap();
         assert_eq!(

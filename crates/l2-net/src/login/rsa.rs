@@ -108,9 +108,9 @@ mod tests {
 
     #[test]
     fn credentials_block_places_user_and_password_at_the_client_offsets() {
-        let block = credentials_block(b"conta", b"senha").unwrap();
-        assert_eq!(&block[0x5e..0x63], b"conta");
-        assert_eq!(&block[0x6c..0x71], b"senha");
+        let block = credentials_block(b"alice", b"pass1").unwrap();
+        assert_eq!(&block[0x5e..0x63], b"alice");
+        assert_eq!(&block[0x6c..0x71], b"pass1");
         assert!(block[..0x5e].iter().all(|b| *b == 0));
         assert!(block[0x63..0x6c].iter().all(|b| *b == 0));
         assert!(block[0x71..].iter().all(|b| *b == 0));
@@ -129,7 +129,7 @@ mod tests {
         let phi = (&p - 1u8) * (&q - 1u8);
         let d = modular_inverse(&BigUint::from(EXPONENT), &phi);
         let modulus = n.to_bytes_be();
-        let block = credentials_block(b"conta", b"senha").unwrap();
+        let block = credentials_block(b"alice", b"pass1").unwrap();
         let sealed = encrypt_no_padding(&modulus, &block).unwrap();
         assert_eq!(sealed.len(), modulus.len());
         let plain = BigUint::from_bytes_be(&sealed).modpow(&d, &n).to_bytes_be();

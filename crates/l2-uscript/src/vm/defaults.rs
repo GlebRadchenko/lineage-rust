@@ -10,13 +10,13 @@ pub fn apply_tag(
     tag: &PropertyTag,
     values: &mut [Value],
 ) -> Result<(), Error> {
-    let meta = vm.classes.get(&class).ok_or_else(|| Error::new("classe sem layout"))?;
+    let meta = vm.classes.get(&class).ok_or_else(|| Error::new("class without a layout"))?;
     let index = meta
         .layout
         .iter()
         .rposition(|prop| vm.props.get(prop).is_some_and(|p| p.name.eq_ignore_ascii_case(&tag.name)))
-        .ok_or_else(|| Error::new("propriedade desconhecida"))?;
-    let prop = vm.props.get(&meta.layout[index]).ok_or_else(|| Error::new("propriedade sem metadados"))?;
+        .ok_or_else(|| Error::new("unknown property"))?;
+    let prop = vm.props.get(&meta.layout[index]).ok_or_else(|| Error::new("property without metadata"))?;
     let kind = prop.kind.clone();
     let value = match &tag.value {
         TagValue::Bool(b) => Value::Bool(*b),
@@ -25,7 +25,7 @@ pub fn apply_tag(
             decode(vm, owner.package, &kind, tag.kind, &mut reader)?
         }
     };
-    let slot = values.get_mut(index).ok_or_else(|| Error::new("índice fora do layout"))?;
+    let slot = values.get_mut(index).ok_or_else(|| Error::new("index outside the layout"))?;
     if prop.array_dim > 1 {
         let element = usize::try_from(tag.array_index).unwrap_or(0);
         if let Value::Array(items) = slot
@@ -40,7 +40,7 @@ pub fn apply_tag(
 }
 
 fn decode(vm: &Vm, package: usize, kind: &ValueKind, tag_kind: u8, reader: &mut Reader<'_>) -> Result<Value, Error> {
-    let read = |error: ue2_core::ReadError| Error::new(format!("leitura do valor padrão: {error}"));
+    let read = |error: ue2_core::ReadError| Error::new(format!("reading the default value: {error}"));
     Ok(match kind {
         ValueKind::Bool => Value::Bool(reader.u8().map_err(read)? != 0),
         ValueKind::Byte => Value::Byte(reader.u8().map_err(read)?),

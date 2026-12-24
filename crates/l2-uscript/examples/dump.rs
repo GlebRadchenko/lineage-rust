@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 fn main() {
     let mut args = std::env::args().skip(1);
     let Some(path) = args.next() else {
-        eprintln!("uso: dump <pacote.u> [Classe[.Funcao]] [--natives <Core.u> ...]");
+        eprintln!("usage: dump <package.u> [Class[.Function]] [--natives <Core.u> ...]");
         std::process::exit(2);
     };
     let wanted: Vec<String> = args.collect();
-    let data = std::fs::read(&path).expect("leitura do pacote");
-    let script = Script::parse(&data).expect("pacote");
+    let data = std::fs::read(&path).expect("read the package");
+    let script = Script::parse(&data).expect("package");
     let mut natives = Natives::default();
     natives.add(&script, &stem(&path));
     let dir = Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
@@ -31,9 +31,9 @@ fn main() {
         None => (filter.clone(), None),
     };
     let errors: Vec<_> = script.errors().collect();
-    println!("{} exports, {} com erro", script.objects.len(), errors.len());
+    println!("{} exports, {} with an error", script.objects.len(), errors.len());
     for (object, error) in errors.iter().take(20) {
-        println!("  erro {} ({}): {error}", object.path, object.class);
+        println!("  error {} ({}): {error}", object.path, object.class);
     }
     for object in &script.objects {
         let Kind::Class(class) = &object.kind else { continue };
@@ -60,7 +60,7 @@ fn main() {
                         continue;
                     }
                     println!(
-                        "  function {} (flags {:#x}, native {}, prec {}, script {} bytes mem / {} bytes arquivo)",
+                        "  function {} (flags {:#x}, native {}, prec {}, script {} bytes mem / {} bytes file)",
                         child.name,
                         function.flags,
                         function.native_index,

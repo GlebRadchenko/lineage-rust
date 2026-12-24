@@ -1,11 +1,10 @@
 use crate::{DatReader, Error};
 
-/// Uma linha de `hennagrp-e.dat`. A ordem vem do serializador do registro
-/// (`0x104329f0`, chamado pelo `FL2GameData::HennaDataLoad @ 0x10458ab0` uma vez por registro
-/// depois de ler a contagem): dois inteiros de 4 bytes e quatro `FString`, nos campos `+0x00`,
-/// `+0x04`, `+0x08`, `+0x14`, `+0x20` e `+0x2c` do registro de `0x38` bytes. Os nomes saem do
-/// caminho de texto da mesma função, que preenche os mesmos campos por nome: `symbol_id`,
-/// `dye_item_id`, `han_name`, `symbol_icon`, `symbol_description` e `symbol_add_name`.
+/// One row of `hennagrp-e.dat`. The order is that of the record serializer (`0x104329f0`, called by
+/// `FL2GameData::HennaDataLoad @ 0x10458ab0` once per record after the count): two 4 byte integers and four `FString`,
+/// at `+0x00`, `+0x04`, `+0x08`, `+0x14`, `+0x20` and `+0x2c` of the `0x38` byte record. The names come from the text
+/// path of the same function, which fills the same fields by name: `symbol_id`, `dye_item_id`, `han_name`,
+/// `symbol_icon`, `symbol_description` and `symbol_add_name`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HennaGrp {
     pub symbol_id: u32,
@@ -49,13 +48,13 @@ mod tests {
         out.extend(dye_item_id.to_le_bytes());
         out.extend(ascf(name));
         out.extend(ascf("icon.henna"));
-        out.extend(ascf("descricao"));
+        out.extend(ascf("description"));
         out.extend(ascf("+STR -CON"));
         out
     }
 
-    /// A ordem dos campos é a do serializador do registro em `0x104329f0`: `symbol_id`,
-    /// `dye_item_id`, e então nome, ícone, descrição e nome adicional.
+    /// The field order is that of the record serializer at `0x104329f0`: `symbol_id`, `dye_item_id`, then name, icon,
+    /// description and additional name.
     #[test]
     fn records_are_two_ids_and_four_strings_in_the_serializer_order() {
         let mut body = 2u32.to_le_bytes().to_vec();
@@ -70,11 +69,11 @@ mod tests {
                 dye_item_id: 4445,
                 name: "Symbol of Power".into(),
                 icon: "icon.henna".into(),
-                description: "descricao".into(),
+                description: "description".into(),
                 add_name: "+STR -CON".into(),
             }
         );
         assert_eq!(rows[1].symbol_id, 2);
-        assert!(read(&body[..body.len() - 1]).is_err(), "registro truncado é erro");
+        assert!(read(&body[..body.len() - 1]).is_err(), "a truncated record is an error");
     }
 }

@@ -43,7 +43,7 @@ pub fn invoke(
     function: GlobalRef,
     args: Vec<Value>,
 ) -> Result<Value, Error> {
-    let meta = vm.functions.get(&function).ok_or_else(|| Error::new("função sem metadados"))?.clone();
+    let meta = vm.functions.get(&function).ok_or_else(|| Error::new("function without metadata"))?.clone();
     if meta.is_native() {
         let mut values = args;
         let this_value = Value::Object(this);
@@ -51,7 +51,7 @@ pub fn invoke(
         return host.call_native(&class, &meta.name, Some(&this_value), &mut values);
     }
     if vm.depth >= super::MAX_DEPTH {
-        return Err(Error { message: "recursão profunda".into(), function: vm.function_name(function), offset: 0 });
+        return Err(Error { message: "recursion too deep".into(), function: vm.function_name(function), offset: 0 });
     }
     let mut locals: Vec<Value> = meta.locals.iter().map(|local| vm.prop_default(*local)).collect();
     for (index, param) in meta.params.iter().enumerate() {
@@ -105,13 +105,13 @@ fn run(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, body: &Arc<Disassemb
         frame.offset = instruction.offset;
         vm.steps += 1;
         if vm.steps > STEP_BUDGET {
-            return Err(fail(frame, vm, "laço sem fim"));
+            return Err(fail(frame, vm, "endless loop"));
         }
         match step(vm, host, frame, &instruction.expr)? {
             Flow::Next => pc += 1,
             Flow::Jump(target) => {
-                let meta = vm.functions.get(&frame.function).ok_or_else(|| fail(frame, vm, "função sumiu"))?;
-                pc = *meta.offsets.get(&target).ok_or_else(|| fail(frame, vm, format!("salto para {target:#x}")))?;
+                let meta = vm.functions.get(&frame.function).ok_or_else(|| fail(frame, vm, "the function is gone"))?;
+                pc = *meta.offsets.get(&target).ok_or_else(|| fail(frame, vm, format!("jump to {target:#x}")))?;
             }
             Flow::Return(value) => return Ok(Some(value)),
         }
@@ -143,7 +143,7 @@ fn step(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) -> Res
         Expr::Case { value: None, .. } | Expr::Nothing | Expr::EndFunctionParms => Flow::Next,
         Expr::LabelTable(_) => Flow::Next,
         Expr::GotoLabel(_) | Expr::Iterator { .. } | Expr::IteratorPop | Expr::IteratorNext => {
-            return Err(fail(frame, vm, "token sem suporte (labels/iterator)"));
+            return Err(fail(frame, vm, "unsupported token (labels/iterator)"));
         }
         Expr::Assert { condition, .. } => {
             eval(vm, host, frame, condition)?;
@@ -195,18 +195,18 @@ fn prop_name(vm: &Vm, package: usize, object: ObjectRef) -> String {
 pub fn place(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) -> Result<Place, Error> {
     Ok(match expr {
         Expr::LocalVariable(object) | Expr::NativeParm(object) => {
-            Place::Local(local_slot(vm, frame, *object).ok_or_else(|| fail(frame, vm, "local desconhecida"))?)
+            Place::Local(local_slot(vm, frame, *object).ok_or_else(|| fail(frame, vm, "unknown local"))?)
         }
         Expr::InstanceVariable(object) => {
             let slot = instance_slot(vm, frame.this, frame.package, *object).ok_or_else(|| {
-                fail(frame, vm, format!("propriedade {} desconhecida", prop_name(vm, frame.package, *object)))
+                fail(frame, vm, format!("unknown property {}", prop_name(vm, frame.package, *object)))
             })?;
             Place::Instance(frame.this, slot)
         }
         Expr::DefaultVariable(object) => {
-            let class = vm.objects.get(frame.this.0).map(|o| o.class).ok_or_else(|| fail(frame, vm, "self sumiu"))?;
+            let class = vm.objects.get(frame.this.0).map(|o| o.class).ok_or_else(|| fail(frame, vm, "self is gone"))?;
             let slot = default_slot(vm, class, frame.package, *object)
-                .ok_or_else(|| fail(frame, vm, "propriedade padrão desconhecida"))?;
+                .ok_or_else(|| fail(frame, vm, "unknown default property"))?;
             Place::Default(class, slot)
         }
         Expr::BoolVariable(inner) | Expr::Skip { expr: inner, .. } | Expr::LineNumber { expr: inner, .. } => {
@@ -242,7 +242,7 @@ pub fn place(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) -
             match member.as_ref() {
                 Expr::DefaultVariable(object) | Expr::InstanceVariable(object) => {
                     let slot = default_slot(vm, class, frame.package, *object)
-                        .ok_or_else(|| fail(frame, vm, "propriedade padrão de classe desconhecida"))?;
+                        .ok_or_else(|| fail(frame, vm, "unknown class default property"))?;
                     Place::Default(class, slot)
                 }
                 other => Place::Temp(eval(vm, host, frame, other)?),
@@ -497,7 +497,7 @@ pub fn eval(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) ->
             match member.as_ref() {
                 Expr::FinalFunction { function, args } => {
                     let Some(target) = vm.resolve(frame.package, *function) else {
-                        return Err(fail(frame, vm, "função estática não resolvida"));
+                        return Err(fail(frame, vm, "static function not resolved"));
                     };
                     call_function(vm, host, frame, None, target, args)?
                 }
@@ -512,7 +512,7 @@ pub fn eval(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) ->
                 }
                 Expr::DefaultVariable(object) | Expr::InstanceVariable(object) => {
                     let slot = default_slot(vm, class, frame.package, *object)
-                        .ok_or_else(|| fail(frame, vm, "propriedade padrão de classe desconhecida"))?;
+                        .ok_or_else(|| fail(frame, vm, "unknown class default property"))?;
                     read_place(vm, frame, &Place::Default(class, slot))
                 }
                 other => eval(vm, host, frame, other)?,
@@ -531,9 +531,9 @@ pub fn eval(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) ->
         Expr::GlobalFunction { name, args } => call_by_name(vm, host, frame, name, args, false)?,
         Expr::DelegateFunction { name, args, .. } => call_by_name(vm, host, frame, name, args, true)?,
         Expr::Native { index, args } => super::core::call_core(vm, host, frame, *index, args)?,
-        Expr::New { .. } => return Err(fail(frame, vm, "new sem suporte")),
+        Expr::New { .. } => return Err(fail(frame, vm, "unsupported new")),
         Expr::Iterator { .. } | Expr::GotoLabel(_) | Expr::LabelTable(_) => {
-            return Err(fail(frame, vm, "token sem suporte (labels/iterator)"));
+            return Err(fail(frame, vm, "unsupported token (labels/iterator)"));
         }
         Expr::Return(_)
         | Expr::ReturnNothing
@@ -612,7 +612,7 @@ fn call_by_name(
     args: &[Expr],
     use_state: bool,
 ) -> Result<Value, Error> {
-    let object = vm.objects.get(frame.this.0).ok_or_else(|| fail(frame, vm, "self sumiu"))?;
+    let object = vm.objects.get(frame.this.0).ok_or_else(|| fail(frame, vm, "self is gone"))?;
     let class = object.class;
     let state = if use_state { object.state.clone() } else { None };
     match vm.find_function(class, name, state.as_deref()) {
@@ -634,7 +634,7 @@ fn call_on_handle(
     match member {
         Expr::FinalFunction { function, args } => match vm.resolve(frame.package, *function) {
             Some(target) => {
-                let meta = vm.functions.get(&target).cloned().ok_or_else(|| fail(frame, vm, "função sem metadados"))?;
+                let meta = vm.functions.get(&target).cloned().ok_or_else(|| fail(frame, vm, "function without metadata"))?;
                 let class = vm.class_name(meta.class).to_string();
                 call_host(vm, host, frame, &class, &meta.name, Some(handle.clone()), args, Some(&meta))
             }
@@ -723,7 +723,7 @@ pub fn call_function(
     target: GlobalRef,
     args: &[Expr],
 ) -> Result<Value, Error> {
-    let meta = vm.functions.get(&target).cloned().ok_or_else(|| fail(frame, vm, "função sem metadados"))?;
+    let meta = vm.functions.get(&target).cloned().ok_or_else(|| fail(frame, vm, "function without metadata"))?;
     if meta.native_index != 0 {
         return super::core::call_core(vm, host, frame, meta.native_index, args);
     }
@@ -754,7 +754,7 @@ pub fn call_function(
         }
     }
     if vm.depth >= super::MAX_DEPTH {
-        return Err(fail(frame, vm, "recursão profunda"));
+        return Err(fail(frame, vm, "recursion too deep"));
     }
     let mut callee =
         Frame { this: callee_this, function: target, package: target.package, locals, switch: None, offset: 0 };

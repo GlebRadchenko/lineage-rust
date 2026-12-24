@@ -12,7 +12,7 @@ fn package_dir() -> Option<PathBuf> {
 fn load(name: &str) -> Option<Script> {
     let path = package_dir()?.join(name);
     let data = std::fs::read(path).ok()?;
-    Some(Script::parse(&data).expect("pacote"))
+    Some(Script::parse(&data).expect("package"))
 }
 
 fn script_errors(script: &Script) -> Vec<String> {
@@ -33,11 +33,11 @@ fn every_script_object_consumes_exactly_its_serial_size() {
     let Some(dir) = package_dir() else { return };
     for name in ["Core.u", "Engine.u", "NWindow.u", "interface.u"] {
         let Ok(data) = std::fs::read(dir.join(name)) else { continue };
-        let script = Script::parse(&data).expect("pacote");
+        let script = Script::parse(&data).expect("package");
         let errors = script_errors(&script);
-        assert!(errors.is_empty(), "{name}: {} objetos com erro, por exemplo {:?}", errors.len(), errors.first());
+        assert!(errors.is_empty(), "{name}: {} objects with an error, for example {:?}", errors.len(), errors.first());
         let scripted = script.objects.iter().filter(|object| matches!(object.kind, Kind::Function(_))).count();
-        assert!(scripted > 0, "{name} sem funções");
+        assert!(scripted > 0, "{name} has no functions");
     }
 }
 
@@ -117,7 +117,7 @@ fn chat_wnd_has_the_functions_of_the_shipped_script() {
         "InitScrollBarPosition",
         "OnCompleteEditBox",
     ] {
-        assert!(names.contains(&expected), "falta {expected} em {names:?}");
+        assert!(names.contains(&expected), "{expected} is missing in {names:?}");
     }
 }
 

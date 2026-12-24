@@ -28,12 +28,12 @@ pub enum SwfError {
 impl std::fmt::Display for SwfError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Truncated(at) => write!(f, "SWF truncado em {at:#x}"),
-            Self::Signature => write!(f, "assinatura SWF/GFX desconhecida"),
-            Self::Inflate => write!(f, "corpo zlib do SWF inválido"),
-            Self::Length => write!(f, "tamanho do SWF não bate com o cabeçalho"),
-            Self::Shape(at) => write!(f, "forma de glifo inválida em {at:#x}"),
-            Self::Font(id) => write!(f, "fonte {id} inválida"),
+            Self::Truncated(at) => write!(f, "SWF truncated at {at:#x}"),
+            Self::Signature => write!(f, "unknown SWF/GFX signature"),
+            Self::Inflate => write!(f, "invalid zlib body of the SWF"),
+            Self::Length => write!(f, "the SWF length does not match its header"),
+            Self::Shape(at) => write!(f, "invalid glyph shape at {at:#x}"),
+            Self::Font(id) => write!(f, "invalid font {id}"),
         }
     }
 }

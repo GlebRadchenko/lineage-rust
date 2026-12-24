@@ -3,27 +3,27 @@ use std::path::PathBuf;
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let path = PathBuf::from(args.next().expect("caminho do interface.xdat"));
-    let data = std::fs::read(&path).expect("ler o arquivo");
+    let path = PathBuf::from(args.next().expect("path of interface.xdat"));
+    let data = std::fs::read(&path).expect("read the file");
     let xdat = l2_xdat::read_file(&data, &path).expect("ler o xdat");
     let wanted: Vec<String> = args.collect();
     if wanted.is_empty() {
         for window in &xdat.windows {
             println!(
-                "{}  filhos {}  {:?}",
+                "{}  children {}  {:?}",
                 window.base.name,
                 window.nodes().len(),
                 window.base.size.as_ref().map(|s| (s.width, s.height))
             );
         }
-        println!("atalhos:");
+        println!("shortcuts:");
         for shortcut in &xdat.shortcuts {
-            println!("  {} {} ({} ações)", shortcut.unk0, shortcut.unk1, shortcut.actions.len());
+            println!("  {} {} ({} actions)", shortcut.unk0, shortcut.unk1, shortcut.actions.len());
         }
-        println!("posições padrão:");
+        println!("default positions:");
         for p in xdat.wnd_def_pos() {
             println!(
-                "  {} {:?} ({}, {}) {}x{} mover pai {}",
+                "  {} {:?} ({}, {}) {}x{} moves parent {}",
                 p.wnd, p.alignment, p.x, p.y, p.width, p.height, p.move_parent
             );
         }
@@ -32,7 +32,7 @@ fn main() {
     for name in wanted {
         match xdat.window(&name) {
             Some(window) => dump_window(window),
-            None => println!("{name}: não existe"),
+            None => println!("{name}: does not exist"),
         }
     }
 }
@@ -54,7 +54,7 @@ fn dump_node(node: &Node, depth: usize) {
         .as_ref()
         .map(|s| match &s.percent {
             Some(rate) => format!(
-                "{}x{} ({}*pai+{}, {}*pai+{} de {:?})",
+                "{}x{} ({}*parent+{}, {}*parent+{} of {:?})",
                 s.width, s.height, rate.width, s.width, rate.height, s.height, rate.relative_to
             ),
             None => format!("{}x{}", s.width, s.height),
@@ -66,7 +66,7 @@ fn dump_node(node: &Node, depth: usize) {
         .map(|a| format!("{:?}/{:?} {:?} ({}, {})", a.parent, a.this, a.ctrl, a.x, a.y))
         .unwrap_or_default();
     println!(
-        "{pad}{} {} {size} {anchor} top/back ({}, {}) pai {:?} tab ({:?}, {:?}) anchored {} virtual/pass/unk68 ({}, {}, {}) tooltip {:?}/{}",
+        "{pad}{} {} {size} {anchor} top/back ({}, {}) parent {:?} tab ({:?}, {:?}) anchored {} virtual/pass/unk68 ({}, {}, {}) tooltip {:?}/{}",
         node.kind.class_name(),
         b.name,
         b.always_on_top,

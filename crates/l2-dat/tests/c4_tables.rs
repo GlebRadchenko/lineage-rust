@@ -35,10 +35,10 @@ fn item_drop_headers_10437e40_preserve_every_mesh_and_material_in_all_three_tabl
                 unqualified += usize::from(!path.is_empty() && !path.eq_ignore_ascii_case("None") && !path.contains('.'));
             }
         }
-        eprintln!("{file}: {} registros, {with_mesh} com mesh de drop, {unqualified} nomes sem pacote", rows.len());
+        eprintln!("{file}: {} records, {with_mesh} with a drop mesh, {unqualified} names without a package", rows.len());
         assert!(with_mesh > 0);
     }
-    eprintln!("estilo/efeito de drop: {modes:?}");
+    eprintln!("drop style/effect: {modes:?}");
 }
 
 #[test]
@@ -529,27 +529,26 @@ fn commandname_matches_the_c4_export_and_the_macro_stepper_token_groups() {
     assert_eq!(rows[0], l2_dat::CommandName { id: 1, token: 0, name: "loc".into() });
     assert_eq!(rows[109], l2_dat::CommandName { id: 110, token: 109, name: "olympiadstat".into() });
     let map = commandname::by_name(rows);
-    // Grupo "resolve nome" (FUN_100ab3b6, 0x100ab100 no nwindow.dll): target/targetnext/assist.
+    // The group that resolves a name (FUN_100ab3b6, 0x100ab100 in nwindow.dll): target/targetnext/assist.
     assert_eq!(map.get("target"), Some(&0xc));
     assert_eq!(map.get("targetnext"), Some(&0xd));
     assert_eq!(map.get("assist"), Some(&0xf));
-    // Grupo "sem espera extra" (mesmo tratamento de kind==1/skill): useskill*, pickup.
+    // The group without an extra wait (treated like kind==1/skill): useskill*, pickup.
     assert_eq!(map.get("pickup"), Some(&0xe));
     assert_eq!(map.get("useskill"), Some(&0x18));
     assert_eq!(map.get("useskillforce"), Some(&0x19));
     assert_eq!(map.get("useskillstand"), Some(&0x1a));
-    // Grupo "lê dois argumentos numéricos" (FUN_100ab236): useshortcutforce/useshortcutstand.
+    // The group that reads two numbers (FUN_100ab236): useshortcutforce/useshortcutstand.
     assert_eq!(map.get("useshortcutforce"), Some(&0x1c));
     assert_eq!(map.get("useshortcutstand"), Some(&0x1d));
     assert_eq!(map.get("delay"), Some(&0x4c));
-    assert_eq!(map.get("TARGET"), None, "a chave é sempre minúscula");
+    assert_eq!(map.get("TARGET"), None, "the key is always lowercase");
 }
 
-/// `hennagrp-e.dat` inteiro: 180 linhas, uma por `symbol_id` de 1 a 180, lidas na ordem do
-/// serializador do registro (`0x104329f0`, chamado pelo `FL2GameData::HennaDataLoad @ 0x10458ab0`).
-/// O arquivo é 15 blocos de 12 linhas; cada bloco fixa um par (bônus, penalidade) e repete os
-/// mesmos 12 pares de atributos, com `dye_item_id = 4444 + symbol_id` e `symbol_description`
-/// igual ao `symbol_add_name`.
+/// The whole `hennagrp-e.dat`: 180 rows, one per `symbol_id` from 1 to 180, read in the order of the record serializer
+/// (`0x104329f0`, called by `FL2GameData::HennaDataLoad @ 0x10458ab0`). The file is 15 blocks of 12 rows. Each block
+/// has one (bonus, penalty) pair and repeats the same 12 attribute pairs, with `dye_item_id = 4444 + symbol_id` and
+/// `symbol_description` equal to `symbol_add_name`.
 #[test]
 #[ignore]
 fn henna_data_load_10458ab0_matches_every_original_row() {
@@ -588,10 +587,9 @@ fn henna_data_load_10458ab0_matches_every_original_row() {
     assert!(body.ends_with(b"\x0cSafePackage\0"));
 }
 
-/// `Recipe-c.dat` inteiro pelo serializador `0x10449440`: o arquivo é consumido até o rodapé
-/// `SafePackage` que o `CheckSafePackage` confere, cada `id` é único, e todo produto, material e item de receita existe no
-/// `itemname-e.dat` do mesmo cliente. O item de receita (`recipe_id`) é um etcitem da família
-/// receita.
+/// The whole `Recipe-c.dat` through the serializer `0x10449440`: the file is consumed up to the `SafePackage` footer
+/// that `CheckSafePackage` checks, every `id` is unique, and every product, material and recipe item exists in
+/// `itemname-e.dat` of the same client. The recipe item (`recipe_id`) is an etcitem of the recipe family.
 #[test]
 #[ignore]
 fn recipe_data_load_10462870_reads_every_original_row() {
@@ -602,16 +600,16 @@ fn recipe_data_load_10462870_reads_every_original_row() {
     assert_eq!(rows.len(), count);
     let consumed: usize = 4 + rows.iter().map(|row| row.name.len() + 2 + 32 + 8 * row.materials.len()).sum::<usize>();
     let tail = &body[consumed..];
-    assert_eq!(tail, b"\x0cSafePackage\0", "só o rodapé de CheckSafePackage sobra");
+    assert_eq!(tail, b"\x0cSafePackage\0", "only the footer of CheckSafePackage is left");
     let names: std::collections::HashMap<_, _> = l2_dat::itemname::read(&system_file("itemname-e.dat").unwrap()).unwrap()
         .into_iter().map(|row| (row.id as i32, row.name)).collect();
     let etc: std::collections::HashMap<_, _> = l2_dat::etcitemgrp::read(&system_file("etcitemgrp.dat").unwrap()).unwrap()
         .into_iter().map(|row| (row.id as i32, row.family)).collect();
     let mut ids = std::collections::HashSet::new();
     for row in &rows {
-        assert!(ids.insert(row.id), "id repetido {}", row.id);
-        assert!(names.contains_key(&row.product_id), "{} produto {}", row.name, row.product_id);
-        assert_eq!(etc.get(&row.recipe_id), Some(&l2_dat::etcitemgrp::ETCITEM_TYPE_RECIPE), "{} receita {}", row.name, row.recipe_id);
+        assert!(ids.insert(row.id), "repeated id {}", row.id);
+        assert!(names.contains_key(&row.product_id), "{} product {}", row.name, row.product_id);
+        assert_eq!(etc.get(&row.recipe_id), Some(&l2_dat::etcitemgrp::ETCITEM_TYPE_RECIPE), "{} recipe {}", row.name, row.recipe_id);
         assert!(!row.materials.is_empty() && row.materials.len() <= 20, "{}", row.name);
         for material in &row.materials {
             assert!(names.contains_key(&material.item_id), "{} material {}", row.name, material.item_id);
@@ -619,7 +617,7 @@ fn recipe_data_load_10462870_reads_every_original_row() {
         }
         assert!(row.product_num > 0 && (0..=100).contains(&row.success_rate) && row.level > 0);
     }
-    eprintln!("Recipe-c.dat: {} receitas", rows.len());
+    eprintln!("Recipe-c.dat: {} recipes", rows.len());
 }
 
 #[test]
@@ -628,7 +626,7 @@ fn castlename_matches_the_c4_file() {
     let Some(body) = system_file("castlename-e.dat") else { return };
     let (castles, tail) = l2_dat::castlename::read_with_tail(&body).unwrap();
     assert_eq!(castles.len(), 38);
-    assert_eq!(tail, b"\x0cSafePackage\0", "só o rodapé de CheckSafePackage sobra");
+    assert_eq!(tail, b"\x0cSafePackage\0", "only the footer of CheckSafePackage is left");
     assert!(castles.iter().enumerate().all(|(i, c)| c.index as usize == i && c.present == 1));
     let gludio = &castles[0];
     assert_eq!((gludio.id, gludio.name.as_str(), gludio.location.as_str(), gludio.description.as_str()), (1, "Gludio Castle", "Gludio", ""));
@@ -644,7 +642,7 @@ fn staticobject_matches_the_c4_file() {
     let Some(body) = system_file("staticobject-e.dat") else { return };
     let (objects, tail) = l2_dat::staticobject::read_with_tail(&body).unwrap();
     assert_eq!(objects.len(), 261);
-    assert_eq!(tail, b"\x0cSafePackage\0", "só o rodapé de CheckSafePackage sobra");
+    assert_eq!(tail, b"\x0cSafePackage\0", "only the footer of CheckSafePackage is left");
     assert_eq!((objects[0].id, objects[0].name.as_str()), (17220001, "Clan Hall Door"));
     assert_eq!((objects[100].id, objects[100].name.as_str()), (22250011, "Water Wall"));
     assert_eq!((objects[260].id, objects[260].name.as_str()), (24160024, "Throne"));

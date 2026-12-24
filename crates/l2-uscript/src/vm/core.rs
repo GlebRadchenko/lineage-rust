@@ -70,7 +70,7 @@ pub fn call_core(
     args: &[Expr],
 ) -> Result<Value, Error> {
     let Some(global) = vm.core.get(&index).copied() else {
-        return Err(fail(frame, vm, format!("native {index} do Core sem definição")));
+        return Err(fail(frame, vm, format!("native {index} of Core has no definition")));
     };
     let name = vm.functions.get(&global).map(|meta| meta.name.clone()).unwrap_or_default();
     let is_compound = name.starts_with("MultiplyEqual_")
@@ -80,7 +80,7 @@ pub fn call_core(
         || name.starts_with("AddAdd_")
         || name.starts_with("SubtractSubtract_");
     if is_compound {
-        let target = place(vm, host, frame, args.first().ok_or_else(|| fail(frame, vm, "operador sem operando"))?)?;
+        let target = place(vm, host, frame, args.first().ok_or_else(|| fail(frame, vm, "operator without an operand"))?)?;
         let current = read_place(vm, frame, &target);
         let operand = match args.get(1) {
             Some(expr) => exec::eval(vm, host, frame, expr)?,
@@ -92,19 +92,19 @@ pub fn call_core(
     }
     match name.as_str() {
         "AndAnd_BoolBool" => {
-            let a = exec::eval(vm, host, frame, args.first().ok_or_else(|| fail(frame, vm, "&& sem operando"))?)?;
+            let a = exec::eval(vm, host, frame, args.first().ok_or_else(|| fail(frame, vm, "&& without an operand"))?)?;
             if !a.as_bool() {
                 return Ok(Value::Bool(false));
             }
-            let b = exec::eval(vm, host, frame, args.get(1).ok_or_else(|| fail(frame, vm, "&& sem operando"))?)?;
+            let b = exec::eval(vm, host, frame, args.get(1).ok_or_else(|| fail(frame, vm, "&& without an operand"))?)?;
             return Ok(Value::Bool(b.as_bool()));
         }
         "OrOr_BoolBool" => {
-            let a = exec::eval(vm, host, frame, args.first().ok_or_else(|| fail(frame, vm, "|| sem operando"))?)?;
+            let a = exec::eval(vm, host, frame, args.first().ok_or_else(|| fail(frame, vm, "|| without an operand"))?)?;
             if a.as_bool() {
                 return Ok(Value::Bool(true));
             }
-            let b = exec::eval(vm, host, frame, args.get(1).ok_or_else(|| fail(frame, vm, "|| sem operando"))?)?;
+            let b = exec::eval(vm, host, frame, args.get(1).ok_or_else(|| fail(frame, vm, "|| without an operand"))?)?;
             return Ok(Value::Bool(b.as_bool()));
         }
         _ => {}
@@ -274,7 +274,7 @@ pub fn call_core(
                 vm.class_chain(class).iter().any(|global| vm.class_name(*global).eq_ignore_ascii_case(&wanted))
             }))
         }
-        other => return Err(fail(frame, vm, format!("native {index} ({other}) do Core sem implementação"))),
+        other => return Err(fail(frame, vm, format!("native {index} ({other}) of Core is not implemented"))),
     })
 }
 
@@ -366,7 +366,7 @@ fn compound(name: &str, current: &Value, operand: &Value) -> (Value, Value) {
 
 fn goto_state(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, state: &str) -> Result<(), Error> {
     let this = frame.this;
-    let class = vm.objects.get(this.0).map(|o| o.class).ok_or_else(|| fail(frame, vm, "self sumiu"))?;
+    let class = vm.objects.get(this.0).map(|o| o.class).ok_or_else(|| fail(frame, vm, "self is gone"))?;
     let previous = vm.objects.get(this.0).and_then(|o| o.state.clone());
     let next = if state.eq_ignore_ascii_case("None") || state.is_empty() { None } else { Some(state.to_string()) };
     if previous.as_deref().map(str::to_ascii_lowercase) == next.as_deref().map(str::to_ascii_lowercase) {

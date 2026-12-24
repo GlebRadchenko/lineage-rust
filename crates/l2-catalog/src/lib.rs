@@ -138,14 +138,14 @@ pub enum MissingAsset {
 impl std::fmt::Display for MissingAsset {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::BadPath => write!(f, "caminho sem pacote"),
-            Self::Package => write!(f, "pacote ausente"),
-            Self::Encrypted => write!(f, "pacote CAFEF00D: contêiner conhecido, não decifrável pelo porte"),
-            Self::UnreadablePackage => write!(f, "pacote ilegível"),
-            Self::Object => write!(f, "objeto ausente"),
-            Self::WrongClass(class) => write!(f, "objeto é {class}"),
+            Self::BadPath => write!(f, "path without a package"),
+            Self::Package => write!(f, "missing package"),
+            Self::Encrypted => write!(f, "CAFEF00D package: known container, this port cannot decrypt it"),
+            Self::UnreadablePackage => write!(f, "unreadable package"),
+            Self::Object => write!(f, "missing object"),
+            Self::WrongClass(class) => write!(f, "the object is a {class}"),
             Self::Undecodable { version, licensee, error } => {
-                write!(f, "indecodificável (v{version} licensee {licensee}: {error})")
+                write!(f, "cannot be decoded (v{version} licensee {licensee}: {error})")
             }
         }
     }
@@ -921,7 +921,7 @@ mod tests {
                 checked += 1;
             }
             eprintln!(
-                "{name}: {checked} exports iguais; pacote={} bytes; buffer={} bytes",
+                "{name}: {checked} equal exports; package={} bytes; buffer={} bytes",
                 bytes.len(),
                 catalog.cached_bytes()
             );
@@ -1172,7 +1172,7 @@ mod collision_tests {
             assert!(hidden.iter().any(|entry| entry.0 == name), "{name}");
         }
         eprintln!(
-            "{} pacotes, {total} caminhos StaticMesh, {} homônimos recuperados: {hidden:?}",
+            "{} packages, {total} StaticMesh paths, {} recovered namesakes: {hidden:?}",
             paths.len(),
             hidden.len()
         );
@@ -1188,7 +1188,7 @@ mod collision_tests {
         for path in
             catalog.source_paths().filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("usx")))
         {
-            let loaded = load(path).expect("pacote estático legível");
+            let loaded = load(path).expect("readable static package");
             let mut meshes = 0;
             for export in loaded
                 .package
@@ -1209,7 +1209,7 @@ mod collision_tests {
                 totals[4] += usize::from(collision.model != ObjectRef::Null);
                 if collision.model != ObjectRef::Null {
                     eprintln!(
-                        "Modelo simples: {}.{} -> {}",
+                        "Simple model: {}.{} -> {}",
                         path.file_stem().unwrap().to_string_lossy(),
                         loaded.package.name(export.name),
                         loaded.package.object_path(collision.model)
@@ -1221,19 +1221,19 @@ mod collision_tests {
                 for triangle in &triangles {
                     assert!(
                         triangle.indices[..3].iter().all(|&i| i >= 0 && (i as usize) < mesh.positions.len()),
-                        "{}: vértice de colisão",
+                        "{}: collision vertex",
                         loaded.package.name(export.name)
                     );
                 }
                 for node in &nodes {
                     assert!(
                         node.indices[0] >= 0 && (node.indices[0] as usize) < triangles.len(),
-                        "{}: face do nó",
+                        "{}: node face",
                         loaded.package.name(export.name)
                     );
                     assert!(
                         node.indices[1..].iter().all(|&i| i == -1 || (i >= 0 && (i as usize) < nodes.len())),
-                        "{}: filho do nó",
+                        "{}: node child",
                         loaded.package.name(export.name)
                     );
                 }
@@ -1246,7 +1246,7 @@ mod collision_tests {
         }
         assert!(totals[..4].iter().all(|count| *count > 0));
         eprintln!(
-            "Colisão: {} pacotes, {} meshes, {} triângulos, {} nós, {} modelos simples, {} meshes sem simple box",
+            "Collision: {} packages, {} meshes, {} triangles, {} nodes, {} simple models, {} meshes without a simple box",
             totals[0], totals[1], totals[2], totals[3], totals[4], totals[5]
         );
     }

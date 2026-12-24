@@ -187,7 +187,7 @@ fn d3d_color(op: ColorOp) -> u32 {
         ColorOp::ModulateInvColorAddAlpha => 21,
         ColorOp::DotProduct3 => 24,
         ColorOp::MultiplyAddCurrent => 25,
-        other => panic!("operação inesperada {other:?}"),
+        other => panic!("unexpected operation {other:?}"),
     }
 }
 
@@ -262,7 +262,7 @@ fn translated_catalog_passes_match_original_10009b0e_1000a0f9() {
                                 AlphaOp::Current => 2,
                                 AlphaOp::TFactor => 3,
                                 AlphaOp::Modulate => 4,
-                                other => panic!("alpha inesperado {other:?}"),
+                                other => panic!("unexpected alpha {other:?}"),
                             };
                             expected.push(Some([
                                 u32::from_le_bytes([b, g, r, a]),
@@ -303,14 +303,14 @@ fn translated_catalog_passes_match_original_10009b0e_1000a0f9() {
     for (index, (line, expected)) in output.lines().zip(&expected).enumerate() {
         let actual: Vec<u32> = line.split_whitespace().map(|value| value.parse().unwrap()).collect();
         if let Some(expected) = expected {
-            assert_eq!(actual, *expected, "caso {index}");
+            assert_eq!(actual, *expected, "case {index}");
             accepted += 1;
         } else {
-            assert!(matches!(actual[6], 13 | 15 | 22 | 23), "recusa indevida no caso {index}: {actual:?}");
+            assert!(matches!(actual[6], 13 | 15 | 22 | 23), "wrong refusal in case {index}: {actual:?}");
         }
     }
     eprintln!(
-        "{accepted} passes traduzidos e {} recusas explícitas comparados com o original",
+        "{accepted} translated passes and {} explicit refusals compared with the original",
         expected.len() - accepted
     );
 }

@@ -4,23 +4,23 @@ use ue2_core::{ReadError, Reader};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Error {
-    #[error("dados truncados em {0:#x}")]
+    #[error("truncated data at {0:#x}")]
     Truncated(usize),
-    #[error("índice compacto inválido em {0:#x}")]
+    #[error("invalid compact index at {0:#x}")]
     BadCompactIndex(usize),
-    #[error("texto inválido em {0:#x}")]
+    #[error("invalid text at {0:#x}")]
     InvalidString(usize),
-    #[error("contagem negativa em {0:#x}")]
+    #[error("negative count at {0:#x}")]
     NegativeCount(usize),
-    #[error("booleano {1} em {0:#x}")]
+    #[error("boolean {1} at {0:#x}")]
     BadBool(usize, i32),
-    #[error("índice {1} fora da tabela de {2} em {0:#x}")]
+    #[error("index {1} outside the table of {2} at {0:#x}")]
     BadIndex(usize, i32, &'static str),
-    #[error("tipo de controle desconhecido {1:?} em {0:#x}")]
+    #[error("unknown control type {1:?} at {0:#x}")]
     UnknownControl(usize, String),
-    #[error("{0} bytes sobraram depois do fim em {1:#x}")]
+    #[error("{0} bytes left after the end at {1:#x}")]
     Trailing(usize, usize),
-    #[error("cifra: {0}")]
+    #[error("cipher: {0}")]
     Crypto(String),
 }
 

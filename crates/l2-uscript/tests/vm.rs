@@ -16,7 +16,7 @@ fn load_vm() -> Option<Vm> {
     let mut packages = Vec::new();
     for name in ["Core", "Engine", "NWindow", "interface"] {
         let data = std::fs::read(dir.join(format!("{name}.u"))).ok()?;
-        packages.push((name.to_string(), Script::parse(&data).expect("pacote")));
+        packages.push((name.to_string(), Script::parse(&data).expect("package")));
     }
     Some(Vm::load(packages))
 }
@@ -192,7 +192,7 @@ fn chat_message_540_is_parsed_and_added_to_the_windows_whose_filter_accepts_it()
     let chat = vm.instantiate("ChatWnd").expect("ChatWnd");
     vm.call(&mut host, chat, "OnLoad", Vec::new()).expect("OnLoad");
     host.calls.clear();
-    let param = format!("Type=1 Msg={PARAM_DELIMITER}oi mundo{PARAM_DELIMITER} ColorR=10 ColorG=20 ColorB=30 ");
+    let param = format!("Type=1 Msg={PARAM_DELIMITER}hello world{PARAM_DELIMITER} ColorR=10 ColorG=20 ColorB=30 ");
     vm.call(&mut host, chat, "OnEvent", vec![Value::Int(540), Value::Str(param)]).expect("OnEvent");
     let parsed: Vec<String> =
         host.calls.iter().filter(|c| c.function.starts_with("Parse")).map(|c| c.args[1].as_str()).collect();
@@ -205,7 +205,7 @@ fn chat_message_540_is_parsed_and_added_to_the_windows_whose_filter_accepts_it()
     assert!(!added.is_empty(), "{:?}", host.names());
     for (this, text, color) in &added {
         assert!(matches!(this, Some(Value::Handle(_))), "{this:?}");
-        assert_eq!(text, "oi mundo");
+        assert_eq!(text, "hello world");
         assert_eq!(color.field("R"), Value::Byte(10));
         assert_eq!(color.field("G"), Value::Byte(20));
         assert_eq!(color.field("B"), Value::Byte(30));
@@ -259,7 +259,7 @@ fn inventory_wnd_loads_and_reacts_to_its_events_without_vm_errors() {
     assert!(!ids.is_empty(), "{:?}", host.names());
     for id in ids {
         vm.call(&mut host, inventory, "OnEvent", vec![Value::Int(id), Value::Str("ServerID=1 Type=1 ".into())])
-            .unwrap_or_else(|error| panic!("evento {id}: {error}"));
+            .unwrap_or_else(|error| panic!("event {id}: {error}"));
     }
     vm.call(&mut host, inventory, "OnShow", Vec::new()).expect("OnShow");
     vm.call(&mut host, inventory, "OnHide", Vec::new()).expect("OnHide");
@@ -313,20 +313,20 @@ fn every_parameterless_function_of_every_interface_class_runs() {
         .iter()
         .map(|(message, owners)| format!("{message}: {} ({})", owners.len(), owners[..owners.len().min(3)].join(", ")))
         .collect();
-    eprintln!("funções sem parâmetros: {total_functions}, executadas: {ran}, falhas: {}", total_functions - ran);
+    eprintln!("functions without parameters: {total_functions}, run: {ran}, failed: {}", total_functions - ran);
     for line in &summary {
         eprintln!("  {line}");
     }
-    eprintln!("nativas do host desconhecidas (classe fora de UIAPI/Handle/API): {}", host.unknown.len());
+    eprintln!("unknown natives of the host (class outside UIAPI/Handle/API): {}", host.unknown.len());
     for (name, count) in host.unknown.iter().take(40) {
         eprintln!("  {name} ×{count}");
     }
     let core_missing: Vec<&String> = failed
         .keys()
         .filter(|message| {
-            message.contains("sem implementação")
-                || message.contains("sem suporte")
-                || message.contains("sem definição")
+            message.contains("is not implemented")
+                || message.contains("unsupported")
+                || message.contains("has no definition")
         })
         .collect();
     assert!(core_missing.is_empty(), "{core_missing:?}");
@@ -378,19 +378,19 @@ fn survey_of_natives_used_by_the_interface_package() {
             }
         });
     }
-    eprintln!("tokens distintos: {}", tokens.len());
+    eprintln!("distinct tokens: {}", tokens.len());
     for (token, count) in &tokens {
         eprintln!("  token {token} ×{count}");
     }
-    eprintln!("natives do Core usadas: {}", core_natives.len());
+    eprintln!("natives of Core used: {}", core_natives.len());
     for (name, count) in &core_natives {
         eprintln!("  core {name} ×{count}");
     }
-    eprintln!("natives do host usadas: {}", host_natives.len());
+    eprintln!("natives of the host used: {}", host_natives.len());
     for (name, count) in &host_natives {
         eprintln!("  host {name} ×{count}");
     }
-    eprintln!("chamadas não resolvidas: {}", unresolved.len());
+    eprintln!("calls not resolved: {}", unresolved.len());
     for (name, count) in &unresolved {
         eprintln!("  ? {name} ×{count}");
     }

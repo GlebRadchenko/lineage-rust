@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn table_is_sorted_without_duplicates() {
         for pair in SERVER_NAMES.windows(2) {
-            assert!(pair[0].0 < pair[1].0, "{:#04x} antes de {:#04x}", pair[0].0, pair[1].0);
+            assert!(pair[0].0 < pair[1].0, "{:#04x} before {:#04x}", pair[0].0, pair[1].0);
         }
         assert_eq!(SERVER_NAMES.len(), 203);
     }

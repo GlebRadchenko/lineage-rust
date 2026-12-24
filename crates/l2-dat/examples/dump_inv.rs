@@ -12,14 +12,14 @@ fn main() {
             }
         }
     }
-    println!("=== janelas abertas por atalho (GamingState) ===");
+    println!("=== windows opened by a shortcut (GamingState) ===");
     for name in &wanted {
         match interface.windows.iter().find(|w| w.head.name.eq_ignore_ascii_case(name)) {
-            Some(w) => println!("{name}: {} controles, size {:?}", w.control_count(), w.head.size),
-            None => println!("{name}: SEM DEFINIÇÃO no xdat (função nativa do engine)"),
+            Some(w) => println!("{name}: {} controls, size {:?}", w.control_count(), w.head.size),
+            None => println!("{name}: NOT DEFINED in the xdat (native function of the engine)"),
         }
     }
-    println!("\n=== botões do SystemMenuWnd ===");
+    println!("\n=== buttons of SystemMenuWnd ===");
     if let Some(menu) = interface.windows.iter().find(|w| w.head.name.eq_ignore_ascii_case("SystemMenuWnd")) {
         fn walk(c: &l2_dat::xdat::Control, out: &mut Vec<String>) {
             if c.kind == "Button" { out.push(c.head.name.clone()); }

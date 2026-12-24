@@ -1567,25 +1567,25 @@ mod tests {
         assert!(read_ask_join_pledge(&body[..body.len() - 2]).is_err());
         let mut w = Writer::new();
         w.write_c(OP_ASK_JOIN_PARTY);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(2);
         let body = w.into_bytes();
         assert_eq!(
             read_ask_join_party(&body).unwrap(),
-            AskJoinParty { requestor_name: "Luzal".into(), item_distribution: 2 }
+            AskJoinParty { requestor_name: "Alice".into(), item_distribution: 2 }
         );
         assert!(read_ask_join_party(&body[..body.len() - 1]).is_err());
         let mut w = Writer::new();
         w.write_c(OP_ASK_JOIN_ALLIANCE);
         w.write_d(7);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_s("");
-        w.write_s("Aliados");
+        w.write_s("Allies");
         let body = w.into_bytes();
         let a = read_ask_join_alliance(&body).unwrap();
         assert_eq!(
             (a.requestor_id, a.requestor_name.as_str(), a.requestor_ally_name.as_str()),
-            (7, "Luzal", "Aliados")
+            (7, "Alice", "Allies")
         );
         assert!(read_ask_join_alliance(&body[..body.len() - 2]).is_err());
     }
@@ -1852,7 +1852,7 @@ mod tests {
         w.write_c(0);
         w.write_c(2);
         w.write_s("Wolf");
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(1);
         w.write_d(0);
         w.write_d(0);
@@ -1890,7 +1890,7 @@ mod tests {
         assert_eq!((p.run_speed, p.walk_speed), (120, 60));
         assert!(p.has_owner && p.running && !p.in_combat && !p.alike_dead);
         assert_eq!(p.spawn_animation, 2);
-        assert_eq!((p.name.as_str(), p.title.as_str()), ("Wolf", "Luzal"));
+        assert_eq!((p.name.as_str(), p.title.as_str()), ("Wolf", "Alice"));
         assert_eq!((p.fed, p.max_fed, p.hp, p.max_hp, p.mp, p.max_mp), (80, 100, 500, 600, 70, 90));
         assert_eq!((p.sp, p.level, p.exp, p.exp_this_level, p.exp_next_level), (11, 25, 1000, 900, 1500));
         assert_eq!((p.load, p.max_load, p.p_atk, p.cast_spd, p.abnormal_effect), (30, 200, 51, 60, 0));
@@ -1961,9 +1961,9 @@ mod tests {
         let mut w = Writer::new();
         w.write_c(OP_NICKNAME_CHANGED);
         w.write_d(7);
-        w.write_s("Herói");
+        w.write_s("H\u{e9}ro");
         let body = w.into_bytes();
-        assert_eq!(read_nickname_changed(&body).unwrap(), NicknameChanged { object_id: 7, title: "Herói".into() });
+        assert_eq!(read_nickname_changed(&body).unwrap(), NicknameChanged { object_id: 7, title: "H\u{e9}ro".into() });
         assert!(read_nickname_changed(&body[..body.len() - 2]).is_err());
     }
 
@@ -1974,10 +1974,10 @@ mod tests {
         w.write_d(1510);
         w.write_d(1);
         w.write_d(0);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         let m = read_confirm_dlg(&w.into_bytes()).unwrap();
         assert_eq!(m.id, 1510);
-        assert_eq!(m.args, vec![super::super::SystemMessageArg::Text("Luzal".into())]);
+        assert_eq!(m.args, vec![super::super::SystemMessageArg::Text("Alice".into())]);
         assert!(read_confirm_dlg(&[OP_CONFIRM_DLG, 1]).is_err());
     }
 
@@ -2060,9 +2060,9 @@ mod tests {
         assert_eq!(request_answer_join_pledge(true), ds(OP_REQUEST_ANSWER_JOIN_PLEDGE, &[1]));
         let mut w = Writer::new();
         w.write_c(OP_REQUEST_JOIN_PARTY);
-        w.write_s("Luzal");
+        w.write_s("Alice");
         w.write_d(2);
-        assert_eq!(request_join_party("Luzal", 2), w.into_bytes());
+        assert_eq!(request_join_party("Alice", 2), w.into_bytes());
         assert_eq!(request_answer_join_party(false), ds(OP_REQUEST_ANSWER_JOIN_PARTY, &[0]));
         assert_eq!(request_withdrawal_party(), [OP_REQUEST_WITHDRAWAL_PARTY]);
         assert_eq!(request_oust_party_member("L"), [OP_REQUEST_OUST_PARTY_MEMBER, b'L', 0, 0, 0]);

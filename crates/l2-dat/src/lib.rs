@@ -82,13 +82,13 @@ pub use zonename::ZoneName;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Error {
-    #[error("dados truncados em {0:#x}")]
+    #[error("truncated data at {0:#x}")]
     Truncated(usize),
-    #[error("índice compacto inválido em {0:#x}")]
+    #[error("invalid compact index at {0:#x}")]
     BadCompactIndex(usize),
-    #[error("texto inválido em {0:#x}")]
+    #[error("invalid text at {0:#x}")]
     InvalidString(usize),
-    #[error("contagem negativa em {0:#x}")]
+    #[error("negative count at {0:#x}")]
     NegativeCount(usize),
 }
 

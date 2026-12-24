@@ -19,10 +19,10 @@ fn every_high_five_skill_has_an_icon_type_inside_the_active_or_passive_group_ran
     let mut active = 0usize;
     let mut passive = 0usize;
     for skill in &skills {
-        let icon_type = skill.icon_type.expect("crônica High Five traz IconType");
+        let icon_type = skill.icon_type.expect("High Five has IconType");
         let (is_passive, group) = skill
             .icon_group()
-            .unwrap_or_else(|| panic!("skill {} nível {} com IconType {icon_type} fora das faixas do MagicSkillWnd.uc", skill.id, skill.level));
+            .unwrap_or_else(|| panic!("skill {} level {} with IconType {icon_type} outside the ranges of MagicSkillWnd.uc", skill.id, skill.level));
         if is_passive {
             assert!(group <= 5);
             passive += 1;

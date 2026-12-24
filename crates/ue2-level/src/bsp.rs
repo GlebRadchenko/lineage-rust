@@ -131,8 +131,8 @@ pub struct StaticLightMap {
 }
 
 impl StaticLightMap {
-    /// `FStaticLightMapTexture::GetTextureData` (engine.dll 1030aeac): recusa formato diferente do
-    /// atlas e devolve o mip inteiro. Detalhe em `docs/evidence/lightmap-texture-data.md`.
+    /// `FStaticLightMapTexture::GetTextureData` (engine.dll 1030aeac): refuses a format other than that of the atlas
+    /// and returns the whole mip. See `docs/evidence/lightmap-texture-data.md`.
     pub fn texture_data(&self, mip: usize, format: u8) -> Option<&[u8]> {
         if format != self.format {
             return None;

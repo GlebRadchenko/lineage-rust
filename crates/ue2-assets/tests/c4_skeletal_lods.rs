@@ -24,7 +24,7 @@ fn serialize_105a8550_preserves_lod_settings_across_all_core_c4_meshes() {
             count += 1;
         }
         assert!(count > 0, "{name}");
-        eprintln!("{name}: {count} SkeletalMesh, todos os níveis");
+        eprintln!("{name}: {count} SkeletalMesh, all levels");
         total += count;
     }
     assert_eq!(total, 553);

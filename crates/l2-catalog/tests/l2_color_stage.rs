@@ -92,7 +92,7 @@ fn l2_color_stage_10004fe0_matches_original_including_all_channel_alpha_pairs() 
     for (index, actual) in actual.iter().enumerate() {
         assert_eq!(*actual, expected[index], "case {:?}", cases[index]);
     }
-    eprintln!("{} estados comparados com d3ddrv 10004fe0", cases.len());
+    eprintln!("{} states compared with d3ddrv 10004fe0", cases.len());
 }
 
 #[test]
@@ -152,5 +152,5 @@ fn shader_and_simple_l2_modifier_blocks_10009b0e_1000a0f9_match_original() {
     for (index, (actual, expected)) in actual.iter().zip(&expected).enumerate() {
         assert_eq!(*actual, *expected, "case {index}");
     }
-    eprintln!("{} estados comparados nos dois trechos chamadores", expected.len());
+    eprintln!("{} states compared in the two calling blocks", expected.len());
 }

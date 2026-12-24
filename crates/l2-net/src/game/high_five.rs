@@ -381,21 +381,21 @@ mod tests {
         w.write_d(7);
         w.write_c(0);
         for (name, id) in characters {
-            w.write_b(&character_body(name, "conta", *id));
+            w.write_b(&character_body(name, "alice", *id));
         }
         w.into_bytes()
     }
 
     #[test]
     fn character_record_has_the_size_the_oracle_declares() {
-        let body = character_body("Luz", "conta", 1);
-        let strings = (("Luz".len() + 1) + ("conta".len() + 1)) * 2;
+        let body = character_body("Eve", "alice", 1);
+        let strings = (("Eve".len() + 1) + ("alice".len() + 1)) * 2;
         assert_eq!(body.len(), strings + CHARACTER_FIXED_BYTES);
     }
 
     #[test]
     fn char_select_info_reads_every_field_and_ends_exactly() {
-        let body = selection(&[("Luz", 268_480_001), ("Sombra", 268_480_002)]);
+        let body = selection(&[("Eve", 268_480_001), ("Shade", 268_480_002)]);
         let info = read_char_select_info(&body).unwrap();
         assert_eq!(info.max_slots, 7);
         assert_eq!(info.characters.len(), 2);
@@ -409,8 +409,8 @@ mod tests {
         assert_eq!(first.vitality, 20000);
         assert_eq!(first.paperdoll_items[25], 1025);
         let entry = &first.entry;
-        assert_eq!(entry.name, "Luz");
-        assert_eq!(entry.login, "conta");
+        assert_eq!(entry.name, "Eve");
+        assert_eq!(entry.login, "alice");
         assert_eq!(entry.char_id, 268_480_001);
         assert_eq!((entry.sex, entry.race, entry.base_class_id, entry.active), (0, 3, 1, 1));
         assert_eq!((entry.x, entry.y, entry.z), (-71000, 258000, -3000));
@@ -423,12 +423,12 @@ mod tests {
         assert_eq!((entry.hair_style, entry.hair_color, entry.face), (2, 1, 0));
         assert_eq!((entry.max_hp, entry.max_mp, entry.delete_days), (900.0, 400.0, 86400));
         assert_eq!((entry.class_id, entry.last_used, entry.enchant_effect), (88, 1, 16));
-        assert_eq!(info.characters[1].entry.name, "Sombra");
+        assert_eq!(info.characters[1].entry.name, "Shade");
     }
 
     #[test]
     fn char_select_info_rejects_truncation_and_absurd_counts() {
-        let body = selection(&[("Luz", 1)]);
+        let body = selection(&[("Eve", 1)]);
         assert!(read_char_select_info(&body[..body.len() - 1]).is_err());
         let mut empty = Writer::new();
         empty.write_c(OP_CHAR_SELECT_INFO);
@@ -448,9 +448,9 @@ mod tests {
     fn character_selected_reads_the_oracle_layout() {
         let mut w = Writer::new();
         w.write_c(OP_CHAR_SELECTED);
-        w.write_s("Luz");
+        w.write_s("Eve");
         w.write_d(5);
-        w.write_s("Titulo");
+        w.write_s("Title");
         for v in [0x1234, 9, 0, 1, 3, 4, 1, 10, 20, 30] {
             w.write_d(v);
         }
@@ -465,7 +465,7 @@ mod tests {
         w.write_d(0);
         let body = w.into_bytes();
         let selected = read_character_selected(&body).unwrap();
-        assert_eq!((selected.name.as_str(), selected.title.as_str(), selected.char_id), ("Luz", "Titulo", 5));
+        assert_eq!((selected.name.as_str(), selected.title.as_str(), selected.char_id), ("Eve", "Title", 5));
         assert_eq!((selected.sex, selected.race, selected.class_id), (1, 3, 4));
         assert_eq!((selected.x, selected.y, selected.z), (10, 20, 30));
         assert_eq!((selected.sp, selected.exp, selected.level), (99, 1 << 40, 20));

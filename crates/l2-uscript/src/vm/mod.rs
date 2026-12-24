@@ -289,12 +289,12 @@ impl Vm {
     }
 
     pub fn instantiate(&mut self, class: &str) -> Result<ObjId, Error> {
-        let global = self.class_by_name(class).ok_or_else(|| Error::new(format!("classe {class} não encontrada")))?;
+        let global = self.class_by_name(class).ok_or_else(|| Error::new(format!("class {class} not found")))?;
         self.instantiate_ref(global, class)
     }
 
     pub fn instantiate_ref(&mut self, class: GlobalRef, name: &str) -> Result<ObjId, Error> {
-        let meta = self.classes.get(&class).ok_or_else(|| Error::new("classe sem metadados"))?;
+        let meta = self.classes.get(&class).ok_or_else(|| Error::new("class without metadata"))?;
         let props = meta.default_values.clone();
         let id = ObjId(self.objects.len());
         self.objects.push(ScriptObject { class, name: name.to_string(), props, state: None });
@@ -371,12 +371,12 @@ impl Vm {
 
     pub fn call(&mut self, host: &mut dyn Host, this: ObjId, function: &str, args: Vec<Value>) -> Result<Value, Error> {
         self.steps = 0;
-        let object = self.object(this).ok_or_else(|| Error::new("objeto inexistente"))?;
+        let object = self.object(this).ok_or_else(|| Error::new("the object does not exist"))?;
         let class = object.class;
         let state = object.state.clone();
         let target = self
             .find_function(class, function, state.as_deref())
-            .ok_or_else(|| Error::new(format!("{}.{function} não existe", self.class_name(class))))?;
+            .ok_or_else(|| Error::new(format!("{}.{function} does not exist", self.class_name(class))))?;
         exec::invoke(self, host, this, target, args)
     }
 
