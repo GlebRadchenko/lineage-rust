@@ -42,8 +42,7 @@ impl Renderer {
         for draw in self.draws.drain(..) {
             if draw.spawned == Some(key) {
                 for pass in draw.material.passes {
-                    self.textures.release_material(pass.slot);
-                    self.materials.free.push(pass.slot);
+                    super::release_slot(&mut self.materials, &mut self.textures, pass.slot);
                 }
             } else {
                 kept.push(draw);
