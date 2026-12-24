@@ -46,6 +46,11 @@ fn the_interlude_client_skill_usk_loads_with_the_expected_shape() {
     assert!(cure.explosion.is_empty() && cure.channeling.is_empty());
     assert_eq!(cure.shot[0].locate_effect.effect_class, "LineageEffect.wh_cure_poison_ta");
 
+    // Paths of `skillgrp.dat` that name another group than the file: 365, 406, 1350 and 1352.
+    for path in ["skill.ph.271", "skill.wh.1043", "skill.sp.1069", "skill.sp.1040"] {
+        assert!(table.get(path).is_some_and(|effect| !effect.casting.is_empty()), "{path}");
+    }
+
     let judgement = table.get("skill.attack.401").expect("skill.attack.401");
     assert_eq!(judgement.casting.len(), 3);
     assert_eq!(judgement.shot.len(), 1);
