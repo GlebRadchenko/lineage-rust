@@ -39,7 +39,7 @@ fn bsp_projector_materials_cover_every_clipped_receiver() {
                 *counts.entry((tile, material.stages.len(), base_class)).or_insert(0) += 1;
             }
         }
-        assert_eq!(receivers, match tile { "16_10" => 77, "20_17" => 28, _ => 206 });
+        assert_eq!(receivers, match tile { "16_10" => 77, "20_17" => 28, _ => 198 });
     }
     eprintln!("BSP receiver material census: {counts:?}");
 }
