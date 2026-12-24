@@ -47,14 +47,14 @@ export function ScriptEditor({ world, send, onClose }: { world: World; send: Sen
           </span>
           <button type="button" className="btn" onClick={() => {
             const report = [
-              `estado: ${script.kind} / ${script.status}${script.paused ? " (pausado)" : ""}`,
-              `bot ligado: ${world.botOn ? "sim" : "não"}`,
-              `personagem: ${world.character.name} Lv ${world.character.level} HP ${world.character.hp.current}/${world.character.hp.max} MP ${world.character.mp.current}/${world.character.mp.max}`,
-              `skills ativas: ${world.catalog.skills.map(([id, skillName]) => `${id}=${skillName}`).join(", ") || "nenhuma"}`,
-              `variáveis: ${script.variables.map((variable) => `${variable.name}=${variable.value}`).join(", ") || "nenhuma"}`,
+              `state: ${script.kind} / ${script.status}${script.paused ? " (paused)" : ""}`,
+              `bot on: ${world.botOn ? "yes" : "no"}`,
+              `character: ${world.character.name} Lv ${world.character.level} HP ${world.character.hp.current}/${world.character.hp.max} MP ${world.character.mp.current}/${world.character.mp.max}`,
+              `active skills: ${world.catalog.skills.map(([id, skillName]) => `${id}=${skillName}`).join(", ") || "none"}`,
+              `variables: ${script.variables.map((variable) => `${variable.name}=${variable.value}`).join(", ") || "none"}`,
               "--- script ---",
               text,
-              "--- saída ---",
+              "--- output ---",
               ...script.log,
             ].join("\n");
             navigator.clipboard?.writeText(report);

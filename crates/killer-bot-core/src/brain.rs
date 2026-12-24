@@ -114,7 +114,7 @@ mod tests {
     }
 
     fn world(hp: i32) -> World {
-        let mut world = world_of(&[user_info(1, "Wender", &Vitals { hp, max_hp: 1000, ..Vitals::full() }, [0, 0, 0])]);
+        let mut world = world_of(&[user_info(1, "Carol", &Vitals { hp, max_hp: 1000, ..Vitals::full() }, [0, 0, 0])]);
         world.skills.push(SkillEntry { passive: false, level: 1, id: 1204 });
         world
     }

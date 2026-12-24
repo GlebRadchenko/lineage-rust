@@ -120,7 +120,7 @@ mod tests {
     }
 
     fn base() -> World {
-        world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0])])
+        world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0])])
     }
 
     fn member(id: i32, name: &str) -> PartyMember {
@@ -169,7 +169,7 @@ mod tests {
         world.party.members.push(member(3, "Healer"));
         let mut options = BotOptions::default();
         options.party.auto_invite = true;
-        options.party.auto_invite_names = "Healer, Tank, Ausente".into();
+        options.party.auto_invite_names = "Healer, Tank, Absent".into();
         options.party.loot_type = crate::options::LootType::ByTurn;
         let mut timers = Timers::default();
         assert_eq!(invites(&env(&world, &none, 0), &options, &mut timers), Some(NetCommand::JoinParty { name: "Tank".into(), item_distribution: 3 }));

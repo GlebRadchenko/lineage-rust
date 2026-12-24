@@ -10,9 +10,9 @@ pub enum Value {
 impl Value {
     pub fn type_name(&self) -> &'static str {
         match self {
-            Value::Num(_) => "número",
-            Value::Text(_) => "texto",
-            Value::Bool(_) => "booleano",
+            Value::Num(_) => "number",
+            Value::Text(_) => "text",
+            Value::Bool(_) => "boolean",
         }
     }
 
@@ -55,7 +55,7 @@ mod tests {
         assert_eq!(Value::Text("x".into()).truthy(), None);
         assert_eq!(Value::Bool(true).num(), Some(1));
         assert_eq!(Value::Text("1".into()).num(), None);
-        assert_eq!(Value::Text("a".into()).type_name(), "texto");
+        assert_eq!(Value::Text("a".into()).type_name(), "text");
         assert_eq!(Value::Num(7).to_string(), "7");
         assert_eq!(Value::Bool(false).to_string(), "false");
     }

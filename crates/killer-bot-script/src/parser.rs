@@ -75,7 +75,7 @@ impl Parser {
             TokenKind::End => Ok(()),
             _ => {
                 let token = self.peek().clone();
-                self.error(&token, "esperava o fim da linha")
+                self.error(&token, "expected the end of the line")
             }
         }
     }
@@ -99,10 +99,10 @@ impl Parser {
         let on = self.next();
         let name = match self.next() {
             Token { kind: TokenKind::Ident(name), .. } => name,
-            token => return self.error(&token, "esperava o nome do evento depois de on"),
+            token => return self.error(&token, "expected the name of the event after on"),
         };
         let Some(event) = EventKind::from_name(&name) else {
-            return self.error(&on, format!("evento desconhecido: {name}"));
+            return self.error(&on, format!("unknown event: {name}"));
         };
         let filter = match self.peek().kind.clone() {
             TokenKind::Text(text) => {
@@ -121,13 +121,13 @@ impl Parser {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             let token = self.peek().clone();
-            return self.error(&token, "blocos aninhados demais");
+            return self.error(&token, "blocks nested too deep");
         }
         let mut body = Vec::new();
         loop {
             self.skip_newlines();
             match &self.peek().kind {
-                TokenKind::End => return self.error(opened, "bloco aberto aqui e sem end"),
+                TokenKind::End => return self.error(opened, "block opened here without end"),
                 TokenKind::Ident(name) if stops.contains(&name.as_str()) => break,
                 _ => body.push(self.statement()?),
             }
@@ -139,18 +139,18 @@ impl Parser {
     fn statement(&mut self) -> Result<Stmt, ScriptError> {
         let token = self.next();
         let TokenKind::Ident(word) = token.kind.clone() else {
-            return self.error(&token, "esperava um comando");
+            return self.error(&token, "expected a command");
         };
         let line = token.line;
         match word.as_str() {
             "set" => {
                 let name = match self.next() {
                     Token { kind: TokenKind::Ident(name), .. } if !KEYWORDS.contains(&name.as_str()) => name,
-                    other => return self.error(&other, "esperava o nome da variável depois de set"),
+                    other => return self.error(&other, "expected the name of the variable after set"),
                 };
                 if !self.is_op("=") {
                     let found = self.peek().clone();
-                    return self.error(&found, "esperava = na atribuição");
+                    return self.error(&found, "expected = in the assignment");
                 }
                 self.next();
                 let value = self.expression()?;
@@ -212,8 +212,8 @@ impl Parser {
                 self.end_of_statement()?;
                 Ok(Stmt::Stop)
             }
-            "end" | "elif" | "else" | "then" => self.error(&token, format!("{word} sem o bloco correspondente")),
-            "on" => self.error(&token, "on só vale no começo do script, fora de blocos"),
+            "end" | "elif" | "else" | "then" => self.error(&token, format!("{word} without its block")),
+            "on" => self.error(&token, "on is only valid at the start of the script, outside blocks"),
             _ => {
                 let mut args = Vec::new();
                 while !matches!(self.peek().kind, TokenKind::Newline | TokenKind::End) {
@@ -233,7 +233,7 @@ impl Parser {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             let token = self.peek().clone();
-            return self.error(&token, "expressão aninhada demais");
+            return self.error(&token, "expression nested too deep");
         }
         let mut left = self.and()?;
         while self.is_ident("or") {
@@ -327,25 +327,25 @@ impl Parser {
                 let inner = self.expression()?;
                 if !self.is_op(")") {
                     let found = self.peek().clone();
-                    return self.error(&found, "esperava )");
+                    return self.error(&found, "expected )");
                 }
                 self.next();
                 Ok(inner)
             }
             TokenKind::Ident(name) if name == "true" => Ok(Expr::Bool(true)),
             TokenKind::Ident(name) if name == "false" => Ok(Expr::Bool(false)),
-            TokenKind::Ident(name) if KEYWORDS.contains(&name.as_str()) => self.error(&token, format!("{name} não é um valor")),
+            TokenKind::Ident(name) if KEYWORDS.contains(&name.as_str()) => self.error(&token, format!("{name} is not a value")),
             TokenKind::Ident(name) => {
                 let mut args = Vec::new();
                 for _ in 0..query_arity(&name) {
                     if matches!(self.peek().kind, TokenKind::Newline | TokenKind::End) {
-                        return self.error(&token, format!("{name} precisa de {} argumento(s)", query_arity(&name)));
+                        return self.error(&token, format!("{name} needs {} argument(s)", query_arity(&name)));
                     }
                     args.push(self.unary()?);
                 }
                 Ok(Expr::Name { name, args, line: token.line })
             }
-            _ => self.error(&token, "esperava um valor"),
+            _ => self.error(&token, "expected a value"),
         }
     }
 }
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn command_arguments_are_expressions() {
-        let body = stmts("move_to 1 -2 (x + 3)\nsay \"all\", \"oi\"\nuse_item item_count 57\n");
+        let body = stmts("move_to 1 -2 (x + 3)\nsay \"all\", \"hi\"\nuse_item item_count 57\n");
         let Stmt::Command { name, args, .. } = &body[0] else { panic!() };
         assert_eq!(name, "move_to");
         assert_eq!(args.len(), 3);
@@ -403,19 +403,19 @@ mod tests {
 
     #[test]
     fn on_event_with_filter() {
-        let program = parse("on death\nsay \"all\" \"morri\"\nend\non chat \"gm\"\nstop\nend\nattack\n").unwrap();
+        let program = parse("on death\nsay \"all\" \"dead\"\nend\non chat \"gm\"\nstop\nend\nattack\n").unwrap();
         assert_eq!(program.handlers.len(), 2);
         assert_eq!(program.handlers[0].event, EventKind::Death);
         assert_eq!(program.handlers[1].filter.as_deref(), Some("gm"));
         assert_eq!(program.body.len(), 1);
-        assert!(parse("on voar\nend\n").is_err());
+        assert!(parse("on fly\nend\n").is_err());
     }
 
     #[test]
     fn missing_end_reports_the_opening_line() {
         let error = parse("wait 1\nif hp < 3\nsit\n").unwrap_err();
         assert_eq!(error.line, 2);
-        assert!(error.message.contains("sem end"));
+        assert!(error.message.contains("without end"));
         assert!(parse("end\n").is_err());
         assert!(parse("set = 3\n").is_err());
         assert!(parse("set x 3\n").is_err());
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn garbage_never_panics() {
-        for source in ["(((((", ")", "if if if", "set x = (1 +", "on", "on death", "while", "repeat", "wait", "\"", "-", "set x = not", "if x\nelse\nelse\nend", "# só comentário", ""] {
+        for source in ["(((((", ")", "if if if", "set x = (1 +", "on", "on death", "while", "repeat", "wait", "\"", "-", "set x = not", "if x\nelse\nelse\nend", "# only a comment", ""] {
             let _ = parse(source);
         }
         let deep = format!("set x = {}1{}\n", "(".repeat(500), ")".repeat(500));

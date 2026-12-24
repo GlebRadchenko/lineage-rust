@@ -179,7 +179,7 @@ pub fn use_action(world: &World, names: &dyn Names, id: i32, out: &mut Vec<Macro
                     _ => NetCommand::ExAskJoinMpcc { name },
                 }));
             }
-            None => out.push(MacroEffect::Log("selecione um jogador".into())),
+            None => out.push(MacroEffect::Log("select a player".into())),
         },
         8 => out.push(net(NetCommand::WithdrawParty)),
         10 => out.push(net(NetCommand::PrivateStoreManageSell)),
@@ -206,7 +206,7 @@ pub fn use_action(world: &World, names: &dyn Names, id: i32, out: &mut Vec<Macro
         28 => out.push(net(NetCommand::PrivateStoreManageBuy)),
         40 => match player {
             Some(target) => out.push(net(NetCommand::VoteSociality { target_id: target.object_id })),
-            None => out.push(MacroEffect::Log("selecione um jogador".into())),
+            None => out.push(MacroEffect::Log("select a player".into())),
         },
         _ => out.push(net(NetCommand::UseAction { id, ctrl: false, shift: false })),
     }
@@ -242,7 +242,7 @@ impl MacroRunner {
 
     pub fn start(&mut self, now: Duration, world: &World, names: &dyn Names, id: i32, out: &mut Vec<MacroEffect>) {
         if !world.macros.macros.iter().any(|entry| entry.id == id) {
-            out.push(MacroEffect::Log(format!("macro {id} não está na lista do servidor")));
+            out.push(MacroEffect::Log(format!("macro {id} is not in the server's list")));
             return;
         }
         self.run = Some(Run { macro_id: id, index: 0, started: now, delay: 0.0, waiting_skill: None });
@@ -257,7 +257,7 @@ impl MacroRunner {
             ShortcutKind::Action { id } => use_action(world, names, id, out),
             ShortcutKind::Macro { id } => self.start(now, world, names, id, out),
             ShortcutKind::Recipe { id } => out.push(MacroEffect::Net(NetCommand::RecipeItemMakeInfo { recipe_id: id })),
-            ShortcutKind::Other { kind } => out.push(MacroEffect::Log(format!("atalho de tipo {kind} desconhecido"))),
+            ShortcutKind::Other { kind } => out.push(MacroEffect::Log(format!("unknown shortcut type {kind}"))),
         }
     }
 
@@ -324,7 +324,7 @@ impl MacroRunner {
             }
             6 => command.skill_id.max(0) as f32,
             kind => {
-                out.push(MacroEffect::Log(format!("comando de macro \"{}\" (tipo {kind}) não suportado", command.command)));
+                out.push(MacroEffect::Log(format!("macro command \"{}\" (type {kind}) not supported", command.command)));
                 0.0
             }
         };
@@ -351,7 +351,7 @@ impl MacroRunner {
         let Some(verb) = words.next() else { return };
         let key = verb.trim_start_matches('/').to_ascii_lowercase();
         let Some(token) = names.command_token(&key) else {
-            out.push(MacroEffect::Log(format!("comando de macro \"{command}\": verbo \"{key}\" desconhecido")));
+            out.push(MacroEffect::Log(format!("macro command \"{command}\": unknown verb \"{key}\"")));
             return;
         };
         let args: Vec<&str> = words.collect();
@@ -384,7 +384,7 @@ impl MacroRunner {
                 if let Some(name) = name() {
                     match world.entities.values().find(|entity| entity.name.eq_ignore_ascii_case(&name)) {
                         Some(entity) => out.push(MacroEffect::Select(entity.object_id)),
-                        None => out.push(MacroEffect::Log(format!("\"{name}\" não está visível"))),
+                        None => out.push(MacroEffect::Log(format!("\"{name}\" is not in sight"))),
                     }
                 }
             }
@@ -392,19 +392,19 @@ impl MacroRunner {
             0xe | 0x42 => out.extend(nearest(world, None, is_item).map(MacroEffect::Select)),
             0x10 => match target_name() {
                 Some(name) => out.push(net(NetCommand::JoinParty { name, item_distribution: 0 })),
-                None => out.push(MacroEffect::Log("selecione um alvo para convidar".into())),
+                None => out.push(MacroEffect::Log("select a target to invite".into())),
             },
             0x11 => out.push(net(NetCommand::WithdrawParty)),
             0x12 => match target_name() {
                 Some(name) => out.push(net(NetCommand::OustPartyMember { name })),
-                None => out.push(MacroEffect::Log("selecione um membro do grupo".into())),
+                None => out.push(MacroEffect::Log("select a party member".into())),
             },
             0x13 => out.push(net(NetCommand::PrivateStoreManageSell)),
             0x27 => out.push(net(NetCommand::PrivateStoreManageBuy)),
             0x3 => out.push(net(NetCommand::RequestGmList)),
             0x1e => match world.target {
                 Some(object_id) => out.push(net(NetCommand::JoinAlly { object_id })),
-                None => out.push(MacroEffect::Log("selecione um alvo para convidar à aliança".into())),
+                None => out.push(MacroEffect::Log("select a target to invite to the alliance".into())),
             },
             0x14 => out.push(net(NetCommand::PartyMatchList { level: 1, location: -1, mode: 1 })),
             0x5b => out.push(net(NetCommand::SetAllyCrest { data: Vec::new() })),
@@ -416,7 +416,7 @@ impl MacroRunner {
             0x65 => out.push(net(NetCommand::UseAction { id: 0x33, ctrl: false, shift: false })),
             0x18..=0x1a => match name().and_then(|name| names.find_skill(&name)) {
                 Some(skill_id) => out.push(net(NetCommand::UseSkill { skill_id, ctrl: token == 0x19, shift: token == 0x1a })),
-                None => out.push(MacroEffect::Log(format!("skill não encontrada em \"{command}\""))),
+                None => out.push(MacroEffect::Log(format!("skill not found in \"{command}\""))),
             },
             0x1b..=0x1d => {
                 if let Some(slot) = shortcut_slot_of(&args) {
@@ -441,10 +441,10 @@ impl MacroRunner {
             0x5e | 0x5f => match target_name() {
                 Some(name) if token == 0x5e => out.push(net(NetCommand::ExAskJoinMpcc { name })),
                 Some(name) => out.push(net(NetCommand::ExOustFromMpcc { name })),
-                None => out.push(MacroEffect::Log("selecione um alvo ou informe o nome".into())),
+                None => out.push(MacroEffect::Log("select a target or enter the name".into())),
             },
             0x28 | 0x29 | 0x2a | 0x44 | 0x61 => {}
-            0x1 | 0x20 | 0x21 | 0x1f | 0x22 | 0x54 | 0x56 | 0x57 | 0x67 | 0x68 => out.push(MacroEffect::Log(format!("comando de macro \"{command}\" não é suportado no bot"))),
+            0x1 | 0x20 | 0x21 | 0x1f | 0x22 | 0x54 | 0x56 | 0x57 | 0x67 | 0x68 => out.push(MacroEffect::Log(format!("the bot does not support the macro command \"{command}\""))),
             _ => out.push(net(NetCommand::UserCommand { command: token as i32 })),
         }
     }
@@ -496,7 +496,7 @@ mod tests {
     }
 
     fn world_with(commands: Vec<MacroCommand>) -> World {
-        let mut world = crate::testkit::world_of(&[user_info(1, "Wender", &Vitals::full(), [0, 0, 0]), npc_info(9, 20001, "Wolf", true, [50, 0, 0])]);
+        let mut world = crate::testkit::world_of(&[user_info(1, "Carol", &Vitals::full(), [0, 0, 0]), npc_info(9, 20001, "Wolf", true, [50, 0, 0])]);
         let entry = l2_net::game::Macro { id: 7, name: "m".into(), description: String::new(), acronym: "M".into(), icon: 1, commands };
         world.apply_world(&WorldEvent::SendMacroList(SendMacroList { flag: 0, revision: 1, total_count: 1, macros: vec![entry] }));
         world
@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(command_of_line("/delay 0", 2, &names), None);
         assert_eq!(command_of_line("/useshortcut 11 1", 1, &names), None);
         assert_eq!(command_of_line("/target Wolf", 3, &names), Some(cmd(3, 3, 0, 0, "/target Wolf")));
-        assert_eq!(command_of_line("texto solto", 4, &names), Some(cmd(4, 3, 0, 0, "texto solto")));
+        assert_eq!(command_of_line("plain text", 4, &names), Some(cmd(4, 3, 0, 0, "plain text")));
         assert_eq!(line_of(&cmd(0, 1, 56, 1, ""), &names), "/useskill Power Strike");
         assert_eq!(line_of(&cmd(1, 4, 1, 2, ""), &names), "/useshortcut 2 3");
         assert_eq!(line_of(&cmd(2, 6, 4, 0, ""), &names), "/delay 4");
@@ -558,7 +558,7 @@ mod tests {
         assert!(out.is_empty());
         runner.note_cast(secs(1.0), 99, 500);
         runner.tick(secs(2.0), &world, &names, &mut out);
-        assert!(out.is_empty(), "outra skill não destrava");
+        assert!(out.is_empty(), "another skill does not release it");
         runner.note_cast(secs(1.2), 56, 2000);
         runner.tick(secs(2.5), &world, &names, &mut out);
         assert!(out.is_empty());

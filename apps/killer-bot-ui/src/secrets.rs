@@ -41,7 +41,7 @@ impl<F: Fn(&str) -> Option<String>> SecretStore for EnvStore<F> {
     }
 
     fn set(&self, _account: &str, _password: &str) -> Result<(), String> {
-        Err("sem chaveiro: a senha só pode vir da variável de ambiente".to_owned())
+        Err("no keychain: the password can only come from the environment variable".to_owned())
     }
 
     fn forget(&self, _account: &str) {}
@@ -55,7 +55,7 @@ impl SecretStore for ChainStore {
     }
 
     fn set(&self, account: &str, password: &str) -> Result<(), String> {
-        let mut last = "nenhum armazenamento de senha disponível".to_owned();
+        let mut last = "no password storage available".to_owned();
         for store in &self.0 {
             match store.set(account, password) {
                 Ok(()) => return Ok(()),
@@ -125,8 +125,8 @@ mod tests {
     fn memory_store_round_trips_and_forgets() {
         let store = MemoryStore::default();
         assert_eq!(store.get("a"), None);
-        store.set("a", "segredo").unwrap();
-        assert_eq!(store.get("a"), Some("segredo".to_owned()));
+        store.set("a", "secret").unwrap();
+        assert_eq!(store.get("a"), Some("secret".to_owned()));
         store.forget("a");
         assert_eq!(store.get("a"), None);
     }
@@ -134,9 +134,9 @@ mod tests {
     #[test]
     fn profile_files_never_contain_the_password() {
         let store = MemoryStore::default();
-        let password = "senha-que-nao-pode-vazar";
-        store.set(&secret_key("h", 1, "conta"), password).unwrap();
-        let profile = Profile::parse("account = \"conta\"\ncharacter = \"Wender\"\n[server]\nhost = \"h\"\nport = 1\n").unwrap();
+        let password = "must-not-leak";
+        store.set(&secret_key("h", 1, "alice"), password).unwrap();
+        let profile = Profile::parse("account = \"alice\"\ncharacter = \"Carol\"\n[server]\nhost = \"h\"\nport = 1\n").unwrap();
         let text = profile.to_toml();
         assert!(!text.contains(password));
         assert!(!text.to_lowercase().contains("password"));
@@ -144,12 +144,12 @@ mod tests {
 
     #[test]
     fn chain_store_falls_back_to_the_environment_when_the_keychain_is_empty() {
-        let chain = ChainStore(vec![Box::new(MemoryStore::default()), Box::new(EnvStore(|name: &str| (name == PASSWORD_VARIABLE).then(|| "da-env".to_owned())))]);
-        assert_eq!(chain.get("a"), Some("da-env".to_owned()));
-        chain.set("a", "do-chaveiro").unwrap();
-        assert_eq!(chain.get("a"), Some("do-chaveiro".to_owned()));
+        let chain = ChainStore(vec![Box::new(MemoryStore::default()), Box::new(EnvStore(|name: &str| (name == PASSWORD_VARIABLE).then(|| "from-env".to_owned())))]);
+        assert_eq!(chain.get("a"), Some("from-env".to_owned()));
+        chain.set("a", "from-keychain").unwrap();
+        assert_eq!(chain.get("a"), Some("from-keychain".to_owned()));
         chain.forget("a");
-        assert_eq!(chain.get("a"), Some("da-env".to_owned()));
+        assert_eq!(chain.get("a"), Some("from-env".to_owned()));
         let only_env = ChainStore(vec![Box::new(EnvStore(|_: &str| None))]);
         assert!(only_env.set("a", "b").is_err());
     }
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn env_store_reads_the_variable_only() {
         let store = EnvStore(|name: &str| (name == PASSWORD_VARIABLE).then(|| "x".to_owned()));
-        assert_eq!(store.get("qualquer"), Some("x".to_owned()));
+        assert_eq!(store.get("any"), Some("x".to_owned()));
         assert!(store.set("a", "b").is_err());
         let empty = EnvStore(|_: &str| Some(String::new()));
         assert_eq!(empty.get("a"), None);

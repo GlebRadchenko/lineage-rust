@@ -135,7 +135,7 @@ mod tests {
     }
 
     fn world(hp: i32) -> World {
-        world_of(&[user_info(1, "Wender", &Vitals { hp, max_hp: 1000, ..Vitals::full() }, [0, 0, 0])])
+        world_of(&[user_info(1, "Carol", &Vitals { hp, max_hp: 1000, ..Vitals::full() }, [0, 0, 0])])
     }
 
     #[test]
@@ -171,10 +171,10 @@ mod tests {
         let world = world(900);
         let options = AlertOptions { private_message: true, white_chat: true, friend_chat: true, ..Default::default() };
         let lines = [
-            ChatLine::new(CHAT_TELL, "Rival", "oi"),
-            ChatLine::new(CHAT_ALL, "Rival", "alô"),
-            ChatLine::new(CHAT_ALL, "Wender", "eu mesmo"),
-            ChatLine::new(CHAT_FRIEND, "Amigo", "ei"),
+            ChatLine::new(CHAT_TELL, "Stranger", "hi"),
+            ChatLine::new(CHAT_ALL, "Stranger", "hello"),
+            ChatLine::new(CHAT_ALL, "Carol", "myself"),
+            ChatLine::new(CHAT_FRIEND, "Friend", "hey"),
             ChatLine::new(CHAT_SYSTEM, "", "#12"),
         ];
         let found = Alerts::default().step(&env(&world, &none), &options, &lines);
@@ -193,7 +193,7 @@ mod tests {
         crowded.apply(&character(2, "Rival", [10, 0, 0]));
         let by_player = LogoutOptions { player: true, player_names: "rival".into(), ..Default::default() };
         assert_eq!(logout(&env(&crowded, &none), &by_player), Some((NetCommand::Logout, "player".to_owned())));
-        let other = LogoutOptions { player: true, player_names: "alguem".into(), ..Default::default() };
+        let other = LogoutOptions { player: true, player_names: "somebody".into(), ..Default::default() };
         assert_eq!(logout(&env(&crowded, &none), &other), None);
     }
 

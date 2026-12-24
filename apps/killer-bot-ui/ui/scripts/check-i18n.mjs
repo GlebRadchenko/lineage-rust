@@ -11,7 +11,7 @@ const dictionary = readFileSync(new URL("en.ts", dir), "utf8");
 const known = new Set([...dictionary.matchAll(/^ {2}"((?:[^"\\]|\\.)*)":/gm)].map((match) => match[1]));
 const missing = [...used].filter((key) => !known.has(key));
 if (missing.length > 0) {
-  console.error(`Faltam ${missing.length} traduções:\n${missing.join("\n")}`);
+  console.error(`${missing.length} translations missing:\n${missing.join("\n")}`);
   process.exit(1);
 }
-console.log(`${used.size} textos com tradução em inglês`);
+console.log(`${used.size} texts with an English translation`);

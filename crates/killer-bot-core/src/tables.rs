@@ -162,7 +162,7 @@ mod tests {
     use std::collections::HashSet;
 
     fn make(hp: i32, mp: i32) -> World {
-        let mut world = world_of(&[user_info(1, "Wender", &Vitals { hp, max_hp: 1000, mp, max_mp: 1000, ..Vitals::full() }, [0, 0, 0])]);
+        let mut world = world_of(&[user_info(1, "Carol", &Vitals { hp, max_hp: 1000, mp, max_mp: 1000, ..Vitals::full() }, [0, 0, 0])]);
         world.skills = vec![SkillEntry { passive: false, level: 1, id: 1204 }, SkillEntry { passive: false, level: 1, id: 1011 }, SkillEntry { passive: false, level: 1, id: 1035 }];
         world
     }

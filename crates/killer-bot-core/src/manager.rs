@@ -84,12 +84,12 @@ mod tests {
     #[test]
     fn ticking_returns_events_tagged_with_the_account() {
         let mut manager = BotManager::new();
-        let (first, wire) = session("Um");
+        let (first, wire) = session("One");
         manager.add(7, first);
-        enter(&wire, "Um");
+        enter(&wire, "One");
         let events = manager.tick();
         assert!(events.contains(&(7, BotEvent::State(BotState::InWorld))));
-        assert_eq!(manager.snapshot(7).unwrap().name, "Um");
+        assert_eq!(manager.snapshot(7).unwrap().name, "One");
         assert!(manager.snapshot(8).is_none());
     }
 

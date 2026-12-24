@@ -64,14 +64,14 @@ pub const QUERIES: &[&str] = &[
 pub fn describe(command: &NetCommand) -> String {
     match command {
         NetCommand::UseSkill { skill_id, .. } => format!("use_skill {skill_id}"),
-        NetCommand::UseItem { object_id, .. } => format!("use_item (objeto {object_id})"),
+        NetCommand::UseItem { object_id, .. } => format!("use_item (object {object_id})"),
         NetCommand::UseAction { id, .. } => format!("use_action {id}"),
         NetCommand::Say { text, kind, target } if target.is_empty() => format!("say (canal {kind}) {text}"),
         NetCommand::Say { text, target, .. } => format!("whisper {target} {text}"),
         NetCommand::Bypass { command } => format!("bypass {command}"),
         NetCommand::MoveTo { target, .. } => format!("move_to {} {} {}", target[0], target[1], target[2]),
-        NetCommand::AttackRequest { object_id, .. } => format!("attack (objeto {object_id})"),
-        NetCommand::Action { object_id, .. } => format!("select (objeto {object_id})"),
+        NetCommand::AttackRequest { object_id, .. } => format!("attack (object {object_id})"),
+        NetCommand::Action { object_id, .. } => format!("select (object {object_id})"),
         NetCommand::ChangeWaitType { standing } => if *standing { "stand" } else { "sit" }.to_owned(),
         NetCommand::ChangeMoveType { running } => if *running { "run" } else { "walk" }.to_owned(),
         NetCommand::TargetCancel => "cancel_target".to_owned(),
@@ -116,16 +116,16 @@ fn channel_named(name: &str) -> Option<Channel> {
 
 fn number(args: &[Value], index: usize, what: &str) -> Result<i64, String> {
     match args.get(index) {
-        Some(value) => value.num().ok_or_else(|| format!("{what} precisa ser número")),
-        None => Err(format!("falta {what}")),
+        Some(value) => value.num().ok_or_else(|| format!("{what} has to be a number")),
+        None => Err(format!("missing {what}")),
     }
 }
 
 fn text(args: &[Value], index: usize, what: &str) -> Result<String, String> {
     match args.get(index) {
         Some(Value::Text(value)) => Ok(value.clone()),
-        Some(_) => Err(format!("{what} precisa ser texto")),
-        None => Err(format!("falta {what}")),
+        Some(_) => Err(format!("{what} has to be text")),
+        None => Err(format!("missing {what}")),
     }
 }
 
@@ -135,7 +135,7 @@ fn bit(value: bool) -> Value {
 
 impl SessionHost<'_, '_> {
     fn me(&self) -> Result<&Entity, String> {
-        self.env.me().ok_or_else(|| "personagem ainda não está no mundo".to_owned())
+        self.env.me().ok_or_else(|| "the character is not in the world yet".to_owned())
     }
 
     fn target(&self) -> Option<&Entity> {
@@ -144,7 +144,7 @@ impl SessionHost<'_, '_> {
 
     fn push(&mut self, command: NetCommand) -> Result<(), String> {
         if self.out.len() >= QUEUE_LIMIT {
-            return Err("fila de comandos cheia".to_owned());
+            return Err("command queue full".to_owned());
         }
         self.out.push_back(command);
         Ok(())
@@ -155,7 +155,7 @@ impl SessionHost<'_, '_> {
             Some(rest) => (true, rest),
             None => (false, name),
         };
-        let trait_ = trait_of(base).ok_or_else(|| format!("consulta desconhecida: {name}"))?;
+        let trait_ = trait_of(base).ok_or_else(|| format!("unknown query: {name}"))?;
         let entity = if target { self.target() } else { self.env.me() };
         let held = entity.is_some_and(|entity| status_bit(trait_).is_some_and(|mask| Subject::of_entity(entity).abnormal & mask != 0));
         Ok(bit(held))
@@ -199,29 +199,29 @@ impl Host for SessionHost<'_, '_> {
             "item_count" => Value::Num(count(number(args, 0, "o id do item")?)),
             "has_item" => bit(count(number(args, 0, "o id do item")?) > 0),
             "skill_level" => {
-                let id = number(args, 0, "o id da skill")?;
+                let id = number(args, 0, "the skill id")?;
                 Value::Num(world.skills.iter().find(|skill| i64::from(skill.id) == id).map_or(0, |skill| i64::from(skill.level)))
             }
             "has_skill" => {
-                let id = number(args, 0, "o id da skill")?;
+                let id = number(args, 0, "the skill id")?;
                 bit(world.skills.iter().any(|skill| i64::from(skill.id) == id))
             }
-            "skill_ready" => bit(self.env.ready(number(args, 0, "o id da skill")? as i32)),
+            "skill_ready" => bit(self.env.ready(number(args, 0, "the skill id")? as i32)),
             "has_buff" => {
-                let id = number(args, 0, "o id da skill")?;
+                let id = number(args, 0, "the skill id")?;
                 bit(world.buffs.iter().any(|buff| i64::from(buff.skill_id) == id))
             }
             "buff_time" => {
-                let id = number(args, 0, "o id da skill")?;
+                let id = number(args, 0, "the skill id")?;
                 Value::Num(world.buffs.iter().find(|buff| i64::from(buff.skill_id) == id).map_or(0, |buff| i64::from(buff.duration)))
             }
             "nearby_count" => {
-                let range = number(args, 0, "o raio")? as f32;
+                let range = number(args, 0, "the radius")? as f32;
                 let origin = me.map(|me| me.position);
                 Value::Num(world.entities.values().filter(|entity| matches!(entity.kind, EntityKind::Npc { attackable: true, .. }) && !entity.dead && origin.is_some_and(|origin| entity.position.distance(origin) <= range)).count() as i64)
             }
             "npc_count" => {
-                let id = number(args, 0, "o id do npc")?;
+                let id = number(args, 0, "the npc id")?;
                 Value::Num(world.entities.values().filter(|entity| matches!(entity.kind, EntityKind::Npc { npc_id, .. } if i64::from(npc_id) == id) && !entity.dead).count() as i64)
             }
             "distance_to" => {
@@ -240,7 +240,7 @@ impl Host for SessionHost<'_, '_> {
                 _ => 0,
             }),
             "in_range" => {
-                let range = number(args, 0, "o alcance")? as f32;
+                let range = number(args, 0, "the range")? as f32;
                 bit(matches!((me, self.target()), (Some(me), Some(target)) if me.position.distance(target.position) <= range))
             }
             "can_attack" => bit(self.target().is_some_and(|target| !target.dead && matches!(target.kind, EntityKind::Npc { attackable: true, .. } | EntityKind::Player { .. }))),
@@ -249,11 +249,11 @@ impl Host for SessionHost<'_, '_> {
             "running" => bit(me.is_some_and(|me| me.running)),
             "is_dead" | "dead" => bit(me.is_some_and(|me| me.dead) || world.death.is_some()),
             "is_player" => {
-                let id = number(args, 0, "o id do objeto")? as i32;
+                let id = number(args, 0, "the object id")? as i32;
                 bit(world.entity(id).is_some_and(|entity| matches!(entity.kind, EntityKind::Player { .. })))
             }
             "is_monster" => {
-                let id = number(args, 0, "o id do objeto")? as i32;
+                let id = number(args, 0, "the object id")? as i32;
                 bit(world.entity(id).is_some_and(|entity| matches!(entity.kind, EntityKind::Npc { attackable: true, .. })))
             }
             other => return self.trait_value(other),
@@ -265,23 +265,23 @@ impl Host for SessionHost<'_, '_> {
         if dead && !matches!(name, "say" | "whisper" | "cancel_target" | "bypass") {
             return Ok(());
         }
-        let origin = || self.env.origin().ok_or_else(|| "personagem ainda não está no mundo".to_owned());
+        let origin = || self.env.origin().ok_or_else(|| "the character is not in the world yet".to_owned());
         match name {
             "attack" => {
-                let target = self.target().ok_or("sem alvo para atacar")?.object_id;
+                let target = self.target().ok_or("no target to attack")?.object_id;
                 let command = NetCommand::AttackRequest { object_id: target, origin: origin()?, shift: false };
                 self.push(command)
             }
             "assist" => {
                 let me = self.me()?.object_id;
-                let leader = self.env.world.party.members.iter().find(|member| member.object_id != me).map(|member| member.object_id).ok_or("sem grupo para assistir")?;
-                let command = self.env.select(leader).ok_or("personagem ainda não está no mundo")?;
+                let leader = self.env.world.party.members.iter().find(|member| member.object_id != me).map(|member| member.object_id).ok_or("no party to assist")?;
+                let command = self.env.select(leader).ok_or("the character is not in the world yet")?;
                 self.push(command)
             }
             "target_nearest" => {
                 let filter = match args.first() {
                     Some(Value::Text(name)) => Some(name.clone()),
-                    Some(_) => return Err("o nome do alvo precisa ser texto".to_owned()),
+                    Some(_) => return Err("the target name has to be text".to_owned()),
                     None => None,
                 };
                 if let Some(id) = self.nearest(filter.as_deref())
@@ -292,34 +292,34 @@ impl Host for SessionHost<'_, '_> {
                 Ok(())
             }
             "select" => {
-                let id = number(args, 0, "o id do objeto")? as i32;
+                let id = number(args, 0, "the object id")? as i32;
                 if self.env.world.entity(id).is_none() {
-                    return Err(format!("objeto {id} não está por perto"));
+                    return Err(format!("object {id} is not nearby"));
                 }
-                let command = self.env.select(id).ok_or("personagem ainda não está no mundo")?;
+                let command = self.env.select(id).ok_or("the character is not in the world yet")?;
                 self.push(command)
             }
             "use_skill" => {
                 let skill_id = match args.first() {
-                    Some(Value::Text(name)) => self.env.skill_by_name(name).ok_or_else(|| format!("skill desconhecida: {name}"))?,
-                    _ => number(args, 0, "o id da skill")? as i32,
+                    Some(Value::Text(name)) => self.env.skill_by_name(name).ok_or_else(|| format!("unknown skill: {name}"))?,
+                    _ => number(args, 0, "the skill id")? as i32,
                 };
                 if !self.env.knows(skill_id) {
-                    return Err(format!("skill {skill_id} desconhecida ou passiva"));
+                    return Err(format!("skill {skill_id} is unknown or passive"));
                 }
                 self.push(NetCommand::UseSkill { skill_id, ctrl: false, shift: false })
             }
             "use_item" => {
                 let item_id = number(args, 0, "o id do item")? as i32;
-                let object_id = self.env.item_object(item_id).ok_or_else(|| format!("item {item_id} não está no inventário"))?;
+                let object_id = self.env.item_object(item_id).ok_or_else(|| format!("item {item_id} is not in the inventory"))?;
                 self.push(NetCommand::UseItem { object_id, ctrl: false })
             }
             "use_action" => {
-                let id = number(args, 0, "o id da ação")? as i32;
+                let id = number(args, 0, "the action id")? as i32;
                 self.push(NetCommand::UseAction { id, ctrl: false, shift: false })
             }
             "social" => {
-                let action = number(args, 0, "o id da ação social")? as i32;
+                let action = number(args, 0, "the social action id")? as i32;
                 self.push(NetCommand::SocialAction { action })
             }
             "move_to" => {
@@ -332,31 +332,31 @@ impl Host for SessionHost<'_, '_> {
             "run" => self.push(NetCommand::ChangeMoveType { running: true }),
             "walk" => self.push(NetCommand::ChangeMoveType { running: false }),
             "say" => {
-                let channel = channel_named(&text(args, 0, "o canal")?).ok_or("canal desconhecido (all, shout, party, clan, ally, trade, hero)")?;
-                let body = text(args, 1, "o texto")?;
+                let channel = channel_named(&text(args, 0, "o canal")?).ok_or("unknown channel (all, shout, party, clan, ally, trade, hero)")?;
+                let body = text(args, 1, "the text")?;
                 if body.trim().is_empty() {
-                    return Err("texto vazio".to_owned());
+                    return Err("empty text".to_owned());
                 }
-                let kind = channel.kind().ok_or("canal sem envio")?;
+                let kind = channel.kind().ok_or("this channel cannot be written to")?;
                 self.push(NetCommand::Say { text: body, kind, target: String::new() })
             }
             "whisper" => {
-                let target = text(args, 0, "o nome")?;
-                let body = text(args, 1, "o texto")?;
+                let target = text(args, 0, "the name")?;
+                let body = text(args, 1, "the text")?;
                 if target.trim().is_empty() || body.trim().is_empty() {
-                    return Err("nome ou texto vazio".to_owned());
+                    return Err("empty name or text".to_owned());
                 }
-                let kind = Channel::Whisper.kind().ok_or("canal sem envio")?;
+                let kind = Channel::Whisper.kind().ok_or("this channel cannot be written to")?;
                 self.push(NetCommand::Say { text: body, kind, target })
             }
             "bypass" => {
-                let command = text(args, 0, "o comando")?;
+                let command = text(args, 0, "the command")?;
                 self.push(NetCommand::Bypass { command })
             }
             "cancel_target" => self.push(NetCommand::TargetCancel),
             "pickup" => {
                 let range = match args.first() {
-                    Some(value) => value.num().ok_or("o alcance precisa ser número")? as f32,
+                    Some(value) => value.num().ok_or("the range has to be a number")? as f32,
                     None => PICKUP_RANGE,
                 };
                 let me = self.me()?.position;
@@ -376,7 +376,7 @@ impl Host for SessionHost<'_, '_> {
                 }
                 Ok(())
             }
-            other => Err(format!("comando desconhecido: {other}")),
+            other => Err(format!("unknown command: {other}")),
         }
     }
 

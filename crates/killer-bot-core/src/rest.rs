@@ -53,7 +53,7 @@ mod tests {
     }
 
     fn world(hp: i32, mp: i32) -> World {
-        world_of(&[user_info(1, "Wender", &Vitals { hp, max_hp: 1000, mp, max_mp: 1000, ..Vitals::full() }, [0, 0, 0])])
+        world_of(&[user_info(1, "Carol", &Vitals { hp, max_hp: 1000, mp, max_mp: 1000, ..Vitals::full() }, [0, 0, 0])])
     }
 
     #[test]

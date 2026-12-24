@@ -219,7 +219,7 @@ impl Controller {
                     if let Some(id) = self.selected
                         && let Some(Err(refusal)) = self.manager.session_mut(id).map(|session| session.command(UserCommand::CreateCharacter(Box::new(new))))
                     {
-                        self.status = format!("comando recusado: {refusal:?}");
+                        self.status = format!("command refused: {refusal:?}");
                     }
                 }
                 Err(message) => self.status = message,
@@ -228,37 +228,37 @@ impl Controller {
             Command::RunScript { text } => {
                 let message = match self.selected.and_then(|id| self.manager.session_mut(id)) {
                     Some(session) => match session.load_script(&text) {
-                        Ok(()) => "rodando".to_owned(),
+                        Ok(()) => "running".to_owned(),
                         Err(error) => error.to_string(),
                     },
                     None => String::new(),
                 };
-                if message == "rodando"
+                if message == "running"
                     && let Some(account) = self.accounts.iter_mut().find(|account| self.selected == Some(account.id))
                 {
-                    account.script_lines.push(format!("[{}] script iniciado", dto::uptime_text(account.started.elapsed().as_secs())));
+                    account.script_lines.push(format!("[{}] script started", dto::uptime_text(account.started.elapsed().as_secs())));
                 }
                 self.script_message = message;
             }
             Command::StopScript => {
                 self.with_session(BotSession::stop_script);
-                self.script_message = "script parado".to_owned();
+                self.script_message = "script stopped".to_owned();
             }
             Command::PauseScript { paused } => self.with_session(|session| session.pause_script(paused)),
             Command::SaveScript { name, text } => {
                 self.script_message = match &self.script_dir {
-                    Some(dir) => scripts::save_script(dir, &name, &text).map_or_else(|error| error, |path| format!("salvo em {}", path.display())),
-                    None => "sem pasta de configuração".to_owned(),
+                    Some(dir) => scripts::save_script(dir, &name, &text).map_or_else(|error| error, |path| format!("saved to {}", path.display())),
+                    None => "no configuration folder".to_owned(),
                 };
             }
             Command::LoadScript { name } => match self.script_dir.as_ref().map(|dir| scripts::load_script(dir, &name)) {
                 Some(Ok(text)) => {
                     let seq = self.script_loaded.as_ref().map_or(1, |loaded| loaded.seq + 1);
                     self.script_loaded = Some(scripts::LoadedDto { seq, name: scripts::clean_name(&name), text });
-                    self.script_message = "script carregado".to_owned();
+                    self.script_message = "script loaded".to_owned();
                 }
                 Some(Err(error)) => self.script_message = error,
-                None => self.script_message = "sem pasta de configuração".to_owned(),
+                None => self.script_message = "no configuration folder".to_owned(),
             },
             Command::PkRecord { .. } | Command::PkClear | Command::PkSave { .. } | Command::PkLoad | Command::PkSelect { .. } | Command::PkSearch { .. } | Command::PkInject { .. } | Command::PkParse { .. } | Command::PkHelp | Command::PkView { .. } | Command::PkFilters { .. } | Command::PkFiltersSave | Command::PkFiltersLoad | Command::PkConvert { .. } => self.packets_command(command),
             Command::AddPolygonPoint { x, y } => self.with_session(|session| session.update_options(|options| options.polygon.points.push(killer_bot_core::options::Point { x, y }))),
@@ -303,7 +303,7 @@ impl Controller {
                 let Some(session) = self.manager.session_mut(id) else { return };
                 let targeted = session.world().targeted().is_some_and(|entity| entity.object_id == object_id);
                 if let Err(refusal) = session.command(UserCommand::SelectTarget(object_id)) {
-                    self.status = format!("comando recusado: {refusal:?}");
+                    self.status = format!("command refused: {refusal:?}");
                 } else if !targeted {
                     self.talk = Some((id, object_id, Instant::now()));
                 }
@@ -313,7 +313,7 @@ impl Controller {
                 if let Some(user) = self.user_command(id, other)
                     && let Some(Err(refusal)) = self.manager.session_mut(id).map(|session| session.command(user))
                 {
-                    self.status = format!("comando recusado: {refusal:?}");
+                    self.status = format!("command refused: {refusal:?}");
                 }
             }
         }
@@ -322,7 +322,7 @@ impl Controller {
     fn send_net(&mut self, command: killer_world::NetCommand) {
         let Some(id) = self.selected else { return };
         if let Some(Err(refusal)) = self.manager.session_mut(id).map(|session| session.command(UserCommand::Net(command))) {
-            self.status = format!("comando recusado: {refusal:?}");
+            self.status = format!("command refused: {refusal:?}");
         }
     }
 
@@ -363,11 +363,11 @@ impl Controller {
         let Some(session) = self.manager.session(id) else { return };
         let (name, acronym) = (name.trim().to_owned(), acronym.trim().to_owned());
         if name.is_empty() {
-            self.status = "informe o nome do macro".to_owned();
+            self.status = "enter the macro name".to_owned();
             return;
         }
         if acronym.is_empty() {
-            self.status = "informe a sigla do macro".to_owned();
+            self.status = "enter the macro acronym".to_owned();
             return;
         }
         let existing = session.world().macros.macros.iter().find(|entry| entry.id == macro_id).cloned();
@@ -421,16 +421,16 @@ impl Controller {
                     session.packet_log().save()
                 };
                 ui.status = match dir.map(|dir| std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(packet_tools::LOG_FILE), text))) {
-                    Some(Ok(())) => "log salvo".to_owned(),
+                    Some(Ok(())) => "log saved".to_owned(),
                     Some(Err(error)) => error.to_string(),
-                    None => "sem pasta de configuração".to_owned(),
+                    None => "no configuration folder".to_owned(),
                 };
             }
             Command::PkLoad => {
                 ui.status = match dir.map(|dir| std::fs::read_to_string(dir.join(packet_tools::LOG_FILE))) {
-                    Some(Ok(text)) => format!("{} pacotes carregados", session.packet_log_mut().load(&text)),
+                    Some(Ok(text)) => format!("{} packets loaded", session.packet_log_mut().load(&text)),
                     Some(Err(error)) => error.to_string(),
-                    None => "sem pasta de configuração".to_owned(),
+                    None => "no configuration folder".to_owned(),
                 };
             }
             Command::PkSelect { number } => ui.select(number),
@@ -438,10 +438,10 @@ impl Controller {
             Command::PkInject { hex, to_client } => {
                 ui.status = match killer_bot_core::packets::parse_hex(&hex) {
                     Some(body) => {
-                        let outcome = if to_client { session.inject_to_client(&body) } else if session.send_raw(body) { Ok(()) } else { Err("sem conexão".to_owned()) };
-                        outcome.map_or_else(|error| error, |()| "enviado".to_owned())
+                        let outcome = if to_client { session.inject_to_client(&body) } else if session.send_raw(body) { Ok(()) } else { Err("no connection".to_owned()) };
+                        outcome.map_or_else(|error| error, |()| "sent".to_owned())
                     }
-                    None => "hexadecimal inválido".to_owned(),
+                    None => "invalid hexadecimal".to_owned(),
                 };
             }
             Command::PkParse { format } => ui.parse(session.packet_log(), &format),
@@ -495,7 +495,7 @@ impl Controller {
         let options: killer_bot_core::options::BotOptions = match serde_json::from_value(options) {
             Ok(options) => options,
             Err(error) => {
-                self.status = format!("opções inválidas: {error}");
+                self.status = format!("invalid options: {error}");
                 return;
             }
         };
@@ -512,7 +512,7 @@ impl Controller {
             return;
         }
         let Some(label) = self.accounts.iter().find(|account| account.id == id).and_then(|account| account.saved.clone()) else {
-            self.status = "salve a conta (marque guardar a senha) para guardar as opções".to_owned();
+            self.status = "save the account (tick the box that keeps the password) to keep the options".to_owned();
             return;
         };
         if let Some(dir) = &self.profile_dir
@@ -614,7 +614,7 @@ impl Controller {
 
     fn add(&mut self, host: String, port: u16, account: String, password: String, character: String, remember: bool) {
         if host.trim().is_empty() || account.trim().is_empty() || password.is_empty() {
-            self.status = "preencha servidor, conta e senha".to_owned();
+            self.status = "fill in server, account and password".to_owned();
             return;
         }
         let text = format!("account = {:?}\ncharacter = {:?}\n[server]\nhost = {:?}\nport = {port}\n", account.trim(), character.trim(), host.trim());
@@ -663,7 +663,7 @@ impl Controller {
         let Some(entry) = self.saved.iter().find(|entry| entry.label == label) else { return };
         let profile = entry.profile.clone();
         let Some(password) = self.store.get(&secret_key(&profile.server.host, profile.server.port, &profile.account)) else {
-            self.status = "senha não guardada: entre de novo pelo formulário".to_owned();
+            self.status = "no stored password: sign in again with the form".to_owned();
             return;
         };
         self.connect(label.to_owned(), Some(label.to_owned()), profile, password);
@@ -724,19 +724,19 @@ impl Controller {
                         if account.script_lines.len() > 300 {
                             account.script_lines.remove(0);
                         }
-                        if text.starts_with("script parou") {
+                        if text.starts_with("script stopped") {
                             account.bot_lines.push((dto::now_secs(), text));
                         }
                     } else if in_world {
                         account.bot_lines.push((dto::now_secs(), text));
-                    } else if self.selected == Some(id) && text.starts_with("criação recusada") {
+                    } else if self.selected == Some(id) && text.starts_with("creation refused") {
                         self.status = text;
                     }
                 }
-                BotEvent::Alert(text) => account.bot_lines.push((dto::now_secs(), format!("alerta: {text}"))),
-                BotEvent::BottingStopped => account.bot_lines.push((dto::now_secs(), "bot parado".to_owned())),
-                BotEvent::Refused(text) => account.bot_lines.push((dto::now_secs(), format!("recusado: {text}"))),
-                BotEvent::State(BotState::Disconnected) => account.bot_lines.push((dto::now_secs(), "desconectado".to_owned())),
+                BotEvent::Alert(text) => account.bot_lines.push((dto::now_secs(), format!("alert: {text}"))),
+                BotEvent::BottingStopped => account.bot_lines.push((dto::now_secs(), "bot stopped".to_owned())),
+                BotEvent::Refused(text) => account.bot_lines.push((dto::now_secs(), format!("refused: {text}"))),
+                BotEvent::State(BotState::Disconnected) => account.bot_lines.push((dto::now_secs(), "disconnected".to_owned())),
                 BotEvent::State(_) | BotEvent::Revived => {}
             }
         }
@@ -873,7 +873,7 @@ mod tests {
     }
 
     fn add(controller: &mut Controller, account: &str) {
-        controller.apply(Command::AddAccount { host: "127.0.0.1".into(), port: 2106, account: account.into(), password: "x".into(), character: "Wender".into(), remember: false });
+        controller.apply(Command::AddAccount { host: "127.0.0.1".into(), port: 2106, account: account.into(), password: "x".into(), character: "Carol".into(), remember: false });
     }
 
     #[test]
@@ -886,12 +886,12 @@ mod tests {
     #[test]
     fn adding_an_account_selects_it_and_shows_the_connecting_screen() {
         let mut controller = controller();
-        add(&mut controller, "conta1");
+        add(&mut controller, "alice1");
         let frame = controller.frame();
         assert_eq!(frame.screen, "connecting");
         assert_eq!(frame.sessions.len(), 1);
         assert_eq!(frame.selected, Some(1));
-        assert_eq!(frame.sessions[0].label, "Wender");
+        assert_eq!(frame.sessions[0].label, "Carol");
     }
 
     #[test]
@@ -935,17 +935,17 @@ mod tests {
     fn a_remembered_account_is_saved_without_the_password_and_connects_again() {
         let dir = scratch("saved");
         let mut controller = Controller::new(Box::new(|_, _| Box::new(FakeTransport::default())), Box::new(MemoryStore::default()), Some(dir.clone()), None);
-        controller.apply(Command::AddAccount { host: "h".into(), port: 2106, account: "conta".into(), password: "senha-secreta".into(), character: String::new(), remember: true });
+        controller.apply(Command::AddAccount { host: "h".into(), port: 2106, account: "alice".into(), password: "secret-pass".into(), character: String::new(), remember: true });
         let frame = controller.frame();
         assert_eq!(frame.saved.len(), 1);
         assert!(frame.saved[0].has_password && frame.saved[0].online);
         let raw: String = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|entry| std::fs::read_to_string(entry.path()).unwrap()).collect();
-        assert!(raw.contains("conta") && !raw.contains("senha-secreta"));
+        assert!(raw.contains("alice") && !raw.contains("secret-pass"));
         controller.apply(Command::CloseSession { id: 1 });
         assert!(!controller.frame().saved[0].online);
-        controller.apply(Command::ConnectSaved { label: "conta".into() });
+        controller.apply(Command::ConnectSaved { label: "alice".into() });
         assert_eq!(controller.frame().sessions.len(), 1);
-        controller.apply(Command::ForgetSaved { label: "conta".into() });
+        controller.apply(Command::ForgetSaved { label: "alice".into() });
         assert!(controller.frame().saved.is_empty());
         assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
         let _ = std::fs::remove_dir_all(&dir);
@@ -971,9 +971,9 @@ mod tests {
     fn an_account_not_remembered_never_touches_the_keychain_even_with_saved_profiles() {
         let dir = scratch("untouched");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("conta.toml"), "account = \"conta\"\ncharacter = \"\"\n[server]\nhost = \"h\"\nport = 1\n").unwrap();
+        std::fs::write(dir.join("alice.toml"), "account = \"alice\"\ncharacter = \"\"\n[server]\nhost = \"h\"\nport = 1\n").unwrap();
         let mut controller = Controller::new(Box::new(|_, _| Box::new(FakeTransport::default())), Box::new(UntouchableStore), Some(dir.clone()), None);
-        controller.apply(Command::AddAccount { host: "h".into(), port: 2106, account: "outra".into(), password: "senha".into(), character: String::new(), remember: false });
+        controller.apply(Command::AddAccount { host: "h".into(), port: 2106, account: "other".into(), password: "password".into(), character: String::new(), remember: false });
         assert_eq!(controller.frame().sessions.len(), 1);
         assert_eq!(controller.frame().saved.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
@@ -983,11 +983,11 @@ mod tests {
     fn connecting_a_saved_account_without_a_stored_password_explains_why() {
         let dir = scratch("nopass");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("conta.toml"), "account = \"conta\"\ncharacter = \"\"\n[server]\nhost = \"h\"\nport = 1\n").unwrap();
+        std::fs::write(dir.join("alice.toml"), "account = \"alice\"\ncharacter = \"\"\n[server]\nhost = \"h\"\nport = 1\n").unwrap();
         let mut controller = Controller::new(Box::new(|_, _| Box::new(FakeTransport::default())), Box::new(MemoryStore::default()), Some(dir.clone()), None);
-        controller.apply(Command::ConnectSaved { label: "conta".into() });
+        controller.apply(Command::ConnectSaved { label: "alice".into() });
         let frame = controller.frame();
-        assert!(frame.sessions.is_empty() && frame.status.contains("senha"));
+        assert!(frame.sessions.is_empty() && frame.status.contains("password"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -995,32 +995,32 @@ mod tests {
     fn options_from_the_page_are_validated_applied_and_saved_with_the_account() {
         let dir = scratch("options");
         let mut controller = Controller::new(Box::new(|_, _| Box::new(FakeTransport::default())), Box::new(MemoryStore::default()), Some(dir.clone()), None);
-        controller.apply(Command::AddAccount { host: "h".into(), port: 2106, account: "conta".into(), password: "x".into(), character: String::new(), remember: true });
+        controller.apply(Command::AddAccount { host: "h".into(), port: 2106, account: "alice".into(), password: "x".into(), character: String::new(), remember: true });
         let mut options = serde_json::to_value(killer_bot_core::options::BotOptions::default()).unwrap();
         options["follow"]["distance"] = serde_json::json!(222.0);
         controller.apply(Command::SetOptions { options: options.clone(), save: true });
         let distance = controller.manager.session(1).unwrap().profile().options.follow.distance;
         assert_eq!(distance, 222.0);
         assert_eq!(controller.saved_options(1).unwrap()["follow"]["distance"], serde_json::json!(222.0));
-        options["campo_inexistente"] = serde_json::json!(1);
+        options["no_such_field"] = serde_json::json!(1);
         controller.apply(Command::SetOptions { options, save: false });
-        assert!(controller.frame().status.contains("opções inválidas"));
+        assert!(controller.frame().status.contains("invalid options"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn saving_options_without_a_saved_account_explains_what_to_do() {
         let mut controller = controller();
-        add(&mut controller, "conta");
+        add(&mut controller, "alice");
         let options = serde_json::to_value(killer_bot_core::options::BotOptions::default()).unwrap();
         controller.apply(Command::SetOptions { options, save: true });
-        assert!(controller.frame().status.contains("salve a conta"));
+        assert!(controller.frame().status.contains("save the account"));
     }
 
     #[test]
     fn polygon_points_clicked_on_the_map_are_appended_to_the_options() {
         let mut controller = controller();
-        add(&mut controller, "conta");
+        add(&mut controller, "alice");
         controller.apply(Command::AddPolygonPoint { x: 10, y: -20 });
         controller.apply(Command::AddPolygonPoint { x: 30, y: 40 });
         let points = &controller.manager.session(1).unwrap().profile().options.polygon.points;
@@ -1030,11 +1030,11 @@ mod tests {
     #[test]
     fn a_new_character_is_checked_before_it_is_sent() {
         let mut controller = controller();
-        add(&mut controller, "conta");
+        add(&mut controller, "alice");
         controller.apply(Command::CreateCharacter { name: String::new(), race: 0, female: false, mage: false, hair_style: 0, hair_color: 0, face: 0 });
-        assert_eq!(controller.frame().status, "digite o nome");
-        controller.apply(Command::CreateCharacter { name: "Anao".into(), race: 4, female: false, mage: true, hair_style: 0, hair_color: 0, face: 0 });
-        assert!(controller.frame().status.contains("anão"));
+        assert_eq!(controller.frame().status, "enter the name");
+        controller.apply(Command::CreateCharacter { name: "Dwarf".into(), race: 4, female: false, mage: true, hair_style: 0, hair_color: 0, face: 0 });
+        assert!(controller.frame().status.contains("dwarf"));
     }
 
     #[test]
@@ -1051,7 +1051,7 @@ mod tests {
             None,
             None,
         );
-        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "conta".into(), password: "x".into(), character: String::new(), remember: false });
+        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "alice".into(), password: "x".into(), character: String::new(), remember: false });
         controller.tick();
         let frame = controller.frame();
         assert_eq!(frame.screen, "characters");
@@ -1065,15 +1065,15 @@ mod tests {
         let mut controller = Controller::new(
             Box::new(|_, _| {
                 let mut transport = FakeTransport::default();
-                transport.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Wender")])));
-                transport.push(NetEvent::Session(user_info(1, "Wender", &Vitals::full(), [0, 0, 0])));
+                transport.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Carol")])));
+                transport.push(NetEvent::Session(user_info(1, "Carol", &Vitals::full(), [0, 0, 0])));
                 Box::new(transport)
             }),
             Box::new(MemoryStore::default()),
             None,
             None,
         );
-        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "conta".into(), password: "x".into(), character: "Wender".into(), remember: false });
+        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "alice".into(), password: "x".into(), character: "Carol".into(), remember: false });
         controller.tick();
         controller
     }
@@ -1082,7 +1082,7 @@ mod tests {
     fn talking_to_an_object_that_is_not_around_is_refused_and_does_not_wait() {
         let mut controller = in_world_controller();
         controller.apply(Command::Talk { id: 4242 });
-        assert!(controller.frame().status.contains("recusado"));
+        assert!(controller.frame().status.contains("refused"));
         assert!(controller.talk.is_none());
     }
 
@@ -1090,9 +1090,9 @@ mod tests {
     fn a_macro_without_name_or_acronym_is_refused_before_anything_is_sent() {
         let mut controller = in_world_controller();
         controller.apply(Command::SaveMacro { id: 0, name: " ".into(), acronym: "M".into(), description: String::new(), icon: 1, lines: vec!["/sit".into()] });
-        assert!(controller.frame().status.contains("nome"));
-        controller.apply(Command::SaveMacro { id: 0, name: "Sentar".into(), acronym: String::new(), description: String::new(), icon: 1, lines: Vec::new() });
-        assert!(controller.frame().status.contains("sigla"));
+        assert!(controller.frame().status.contains("name"));
+        controller.apply(Command::SaveMacro { id: 0, name: "Sit".into(), acronym: String::new(), description: String::new(), icon: 1, lines: Vec::new() });
+        assert!(controller.frame().status.contains("acronym"));
     }
 
     #[test]
@@ -1111,20 +1111,20 @@ mod tests {
             Box::new(|_, _| {
                 use killer_bot_core::testkit::{Vitals, char_entry, user_info};
                 let mut transport = FakeTransport::default();
-                transport.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Wender")])));
-                transport.push(NetEvent::Session(user_info(1, "Wender", &Vitals::full(), [0, 0, 0])));
-                transport.push(NetEvent::Session(SessionEvent::World(WorldEvent::Say2(l2_net::game::Say2::text(1, 0, "Luzal", "oi")))));
+                transport.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Carol")])));
+                transport.push(NetEvent::Session(user_info(1, "Carol", &Vitals::full(), [0, 0, 0])));
+                transport.push(NetEvent::Session(SessionEvent::World(WorldEvent::Say2(l2_net::game::Say2::text(1, 0, "Alice", "hi")))));
                 Box::new(transport)
             }),
             Box::new(MemoryStore::default()),
             None,
             None,
         );
-        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "conta".into(), password: "x".into(), character: "Wender".into(), remember: false });
+        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "alice".into(), password: "x".into(), character: "Carol".into(), remember: false });
         controller.tick();
         let frame = controller.frame();
         let chat = &frame.world.as_ref().unwrap().chat;
-        let line = chat.iter().find(|line| line.text == "oi").unwrap();
+        let line = chat.iter().find(|line| line.text == "hi").unwrap();
         assert!(line.at.abs_diff(dto::now_secs()) <= 2);
     }
 
@@ -1132,7 +1132,7 @@ mod tests {
     fn a_script_started_from_the_page_runs_and_reports_its_state() {
         let mut controller = in_world_controller();
         assert_eq!(controller.frame().screen, "world");
-        controller.apply(Command::RunScript { text: "while true\n  print \"oi\"\n  wait 1000\nend\n".into() });
+        controller.apply(Command::RunScript { text: "while true\n  print \"hi\"\n  wait 1000\nend\n".into() });
         controller.tick();
         let script = controller.frame().world.unwrap().script;
         assert!(matches!(script.kind, "running" | "waiting"), "{} / {}", script.kind, script.message);
@@ -1158,22 +1158,22 @@ mod tests {
                 continue;
             }
             let error = serde_json::from_str::<Command>(&format!("{{\"type\":\"{name}\"}}")).err().map(|error| error.to_string()).unwrap_or_default();
-            assert!(!error.contains("unknown variant"), "comando sem equivalente no Rust: {name}");
+            assert!(!error.contains("unknown variant"), "command without a counterpart in Rust: {name}");
         }
     }
 
     #[test]
     fn script_commands_are_traced_in_the_script_output_with_a_time() {
         let mut controller = in_world_controller();
-        controller.apply(Command::RunScript { text: "sit\nprint \"oi\"\nstand\n".into() });
+        controller.apply(Command::RunScript { text: "sit\nprint \"hi\"\nstand\n".into() });
         for _ in 0..40 {
             controller.tick();
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let log = controller.frame().world.unwrap().script.log;
         let joined = log.join("\n");
-        assert!(joined.contains("script iniciado"), "{joined}");
-        assert!(joined.contains("oi"), "{joined}");
+        assert!(joined.contains("script started"), "{joined}");
+        assert!(joined.contains("hi"), "{joined}");
         assert!(joined.contains("› sit") && joined.contains("› stand"), "{joined}");
         assert!(log.iter().all(|line| line.starts_with('[')));
     }
@@ -1185,8 +1185,8 @@ mod tests {
         let mut controller = Controller::new(
             Box::new(|_, _| {
                 let mut transport = FakeTransport::default();
-                transport.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Wender")])));
-                transport.push(NetEvent::Session(user_info(1, "Wender", &Vitals::full(), [0, 0, 0])));
+                transport.push(NetEvent::Session(SessionEvent::Characters(vec![char_entry("Carol")])));
+                transport.push(NetEvent::Session(user_info(1, "Carol", &Vitals::full(), [0, 0, 0])));
                 transport.push(NetEvent::Session(SessionEvent::World(WorldEvent::SkillList(l2_net::game::SkillList { skills: vec![l2_net::game::SkillEntry { passive: false, level: 2, id: 1204 }] }))));
                 Box::new(transport)
             }),
@@ -1194,16 +1194,16 @@ mod tests {
             None,
             None,
         );
-        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "conta".into(), password: "x".into(), character: "Wender".into(), remember: false });
+        controller.apply(Command::AddAccount { host: "h".into(), port: 1, account: "alice".into(), password: "x".into(), character: "Carol".into(), remember: false });
         controller.tick();
-        controller.apply(Command::RunScript { text: "while true\n  use_skill 1204\n  print \"buff enviado\"\n  wait 200\nend\n".into() });
+        controller.apply(Command::RunScript { text: "while true\n  use_skill 1204\n  print \"buff sent\"\n  wait 200\nend\n".into() });
         for _ in 0..60 {
             controller.tick();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let log = controller.frame().world.unwrap().script.log.join("\n");
         assert!(log.matches("› use_skill 1204").count() >= 3, "{log}");
-        assert!(log.matches("buff enviado").count() >= 3, "{log}");
+        assert!(log.matches("buff sent").count() >= 3, "{log}");
     }
 
     #[test]

@@ -5,27 +5,27 @@ use std::path::{Path, PathBuf};
 pub const EXTENSION: &str = "killer";
 
 pub const EXAMPLES: [(&str, &str); 7] = [
-    ("Buff em mim a cada 10 s (sem alvo)", "while true\n  use_skill \"Wind Walk\"\n  print \"buff enviado\"\n  wait 10000\nend\n"),
-    ("Falar no chat geral", "say \"all\" \"teste\"\nprint \"mensagem enviada\"\n"),
+    ("Buff myself every 10 s (no target)", "while true\n  use_skill \"Wind Walk\"\n  print \"buff sent\"\n  wait 10000\nend\n"),
+    ("Talk in the general chat", "say \"all\" \"test\"\nprint \"message sent\"\n"),
     (
-        "Farm simples",
+        "Simple farm",
         "while true\n  if is_dead\n    wait 2000\n  elif has_target and not target_dead\n    attack\n    wait 1200\n  else\n    target_nearest\n    wait 800\n  end\nend\n",
     ),
     (
-        "Descansar com HP baixo",
+        "Rest at low HP",
         "while true\n  if hp < 40 and not sitting\n    sit\n  elif hp > 90 and sitting\n    stand\n  end\n  wait 1000\nend\n",
     ),
     (
-        "Responder quando chamarem GM",
-        "on chat \"gm\"\n  print event_text\n  say \"all\" \"estou aqui\"\nend\n",
+        "Answer when somebody calls a GM",
+        "on chat \"gm\"\n  print event_text\n  say \"all\" \"I am here\"\nend\n",
     ),
     (
-        "Avisar a morte",
-        "on death\n  print \"morri no nivel\" level\n  say \"party\" \"morri, me ajudem\"\nend\non revive\n  say \"party\" \"voltei\"\nend\n",
+        "Report my death",
+        "on death\n  print \"died at level\" level\n  say \"party\" \"I died, please help\"\nend\non revive\n  say \"party\" \"I am back\"\nend\n",
     ),
     (
-        "Skill de ataque a cada 10 s (precisa de alvo)",
-        "set vezes = 0\nwhile vezes < 100\n  if has_target and not target_dead and skill_ready 56\n    use_skill 56\n    set vezes = vezes + 1\n  end\n  wait 10000\nend\n",
+        "Attack skill every 10 s (needs a target)",
+        "set times = 0\nwhile times < 100\n  if has_target and not target_dead and skill_ready 56\n    use_skill 56\n    set times = times + 1\n  end\n  wait 10000\nend\n",
     ),
 ];
 
@@ -42,14 +42,14 @@ pub fn path_of(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 pub fn save_script(dir: &Path, name: &str, text: &str) -> Result<PathBuf, String> {
-    let path = path_of(dir, name).ok_or("dê um nome ao script")?;
+    let path = path_of(dir, name).ok_or("give the script a name")?;
     std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     std::fs::write(&path, text).map_err(|error| error.to_string())?;
     Ok(path)
 }
 
 pub fn load_script(dir: &Path, name: &str) -> Result<String, String> {
-    let path = path_of(dir, name).ok_or("dê um nome ao script")?;
+    let path = path_of(dir, name).ok_or("give the script a name")?;
     std::fs::read_to_string(path).map_err(|error| error.to_string())
 }
 
@@ -161,7 +161,7 @@ mod tests {
     fn script_status_text_includes_the_error_line() {
         let error = killer_bot_script::build("if hp < 3\nsit\n").unwrap_err();
         let text = ScriptStatus::Failed(error).text(false);
-        assert!(text.starts_with("Erro: linha 1"));
+        assert!(text.starts_with("Erro: line 1"));
         assert_eq!(ScriptStatus::Waiting.text(true), "Waiting");
     }
 
@@ -170,13 +170,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("killer-scripts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(list_scripts(&dir).is_empty());
-        let path = save_script(&dir, "Meu farm/1", "attack\n").unwrap();
-        assert!(path.ends_with("Meu farm_1.killer"));
-        assert_eq!(load_script(&dir, "Meu farm_1.killer").unwrap(), "attack\n");
+        let path = save_script(&dir, "My farm/1", "attack\n").unwrap();
+        assert!(path.ends_with("My farm_1.killer"));
+        assert_eq!(load_script(&dir, "My farm_1.killer").unwrap(), "attack\n");
         save_script(&dir, "a", "stop\n").unwrap();
-        assert_eq!(list_scripts(&dir), vec!["Meu farm_1", "a"]);
+        assert_eq!(list_scripts(&dir), vec!["My farm_1", "a"]);
         assert!(save_script(&dir, "  ", "x").is_err());
-        assert!(load_script(&dir, "nao-existe").is_err());
+        assert!(load_script(&dir, "missing").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

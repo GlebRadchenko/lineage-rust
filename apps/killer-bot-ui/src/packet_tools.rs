@@ -79,21 +79,21 @@ pub fn search(entries: &[&Logged], from: Option<usize>, forward: bool, query: &s
 pub fn parse_with(format: &str, entry: &Logged) -> Result<String, String> {
     let clean = format.trim();
     if clean.is_empty() || !clean.chars().all(|c| "cbhdfQSs*;0123456789".contains(c)) {
-        return Err("formato inválido (use c h d f Q S)".to_owned());
+        return Err("invalid format (use c h d f Q S)".to_owned());
     }
     let (fields, used) = decode(clean, &entry.body);
     let expected = field_count(clean);
     if fields.len() < expected {
-        return Err(format!("o pacote acabou no campo {} de {expected}", fields.len() + 1));
+        return Err(format!("the packet ended at field {} of {expected}", fields.len() + 1));
     }
     let mut text = fields.iter().map(|field| format!("{:04X}  {}  {}", field.offset, field.kind, field.text)).collect::<Vec<_>>().join("\r\n");
     if used < entry.body.len() {
-        text.push_str(&format!("\r\n(+{} bytes sem formato)", entry.body.len() - used));
+        text.push_str(&format!("\r\n(+{} bytes without a format)", entry.body.len() - used));
     }
     Ok(text)
 }
 
-pub const PARSER_HELP: &str = "c = byte\r\nh = short (2 bytes)\r\nd = int (4 bytes)\r\nf = double (8 bytes)\r\nQ = int64 (8 bytes)\r\nS = texto unicode terminado em zero\r\nd*3 = repete 3 vezes\r\nExemplo: cdhS";
+pub const PARSER_HELP: &str = "c = byte\r\nh = short (2 bytes)\r\nd = int (4 bytes)\r\nf = double (8 bytes)\r\nQ = int64 (8 bytes)\r\nS = unicode text ending in zero\r\nd*3 = repeats 3 times\r\nExample: cdhS";
 
 pub fn convert(text: &str) -> Vec<(String, String)> {
     let mut rows = Vec::new();
@@ -109,13 +109,13 @@ pub fn convert(text: &str) -> Vec<(String, String)> {
             rows.push(("double".to_owned(), f64::from_le_bytes(bytes[..8].try_into().unwrap_or([0; 8])).to_string()));
         }
         let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
-        rows.push(("texto".to_owned(), String::from_utf16_lossy(&units)));
+        rows.push(("text".to_owned(), String::from_utf16_lossy(&units)));
     }
     if let Ok(number) = trimmed.parse::<i32>() {
         rows.push(("hex (le)".to_owned(), number.to_le_bytes().iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")));
     }
     if !trimmed.is_empty() {
-        rows.push(("texto em hex (unicode)".to_owned(), trimmed.encode_utf16().flat_map(u16::to_le_bytes).map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")));
+        rows.push(("text in hex (unicode)".to_owned(), trimmed.encode_utf16().flat_map(u16::to_le_bytes).map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")));
     }
     rows
 }
@@ -254,16 +254,16 @@ impl PacketUi {
             Some(index) => {
                 self.selected = Some(visible[index].number);
                 self.detail = None;
-                self.status = format!("achado no pacote {}", visible[index].number);
+                self.status = format!("found in packet {}", visible[index].number);
             }
-            None => self.status = "nada encontrado".to_owned(),
+            None => self.status = "nothing found".to_owned(),
         }
     }
 
     pub fn parse(&mut self, log: &PacketLog, format: &str) {
         let visible = self.visible(log);
         let Some(entry) = self.selected.and_then(|number| visible.iter().find(|entry| entry.number == number)) else {
-            self.status = "escolha um pacote".to_owned();
+            self.status = "choose a packet".to_owned();
             return;
         };
         match parse_with(format, entry) {
@@ -339,8 +339,8 @@ mod tests {
         let text = parse_with("cd", &packet).unwrap();
         assert!(text.contains("0001  d  9"));
         assert!(parse_with("c", &packet).unwrap().contains("+4 bytes"));
-        assert!(parse_with("cddd", &packet).unwrap_err().contains("acabou"));
-        assert!(parse_with("xyz", &packet).unwrap_err().contains("inválido"));
+        assert!(parse_with("cddd", &packet).unwrap_err().contains("ended"));
+        assert!(parse_with("xyz", &packet).unwrap_err().contains("invalid"));
         assert!(parse_with("", &packet).is_err());
     }
 
@@ -348,7 +348,7 @@ mod tests {
     fn the_converter_reads_hex_numbers_and_text() {
         let from_hex = convert("2A 00 00 00 41 00");
         assert!(from_hex.iter().any(|(label, value)| label == "int32" && value == "42"));
-        assert!(from_hex.iter().any(|(label, value)| label == "texto" && value.starts_with('*')));
+        assert!(from_hex.iter().any(|(label, value)| label == "text" && value.starts_with('*')));
         let from_number = convert("42");
         assert!(from_number.iter().any(|(label, value)| label == "hex (le)" && value == "2A 00 00 00"));
         assert!(convert("").is_empty());
@@ -378,6 +378,6 @@ mod tests {
     fn filter_files_round_trip() {
         let filters = Filters { server: vec![5, 0x0e], client: vec![0x09], whitelist: true };
         assert_eq!(load_filters(&save_filters(&filters)), filters);
-        assert_eq!(load_filters("lixo\nS\tzz\n"), Filters::default());
+        assert_eq!(load_filters("junk\nS\tzz\n"), Filters::default());
     }
 }

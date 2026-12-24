@@ -100,7 +100,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![snapshot, command, quit, static_data])
         .run(tauri::generate_context!());
     if let Err(error) = result {
-        eprintln!("falha ao iniciar a janela do bot: {error}");
+        eprintln!("starting the bot window failed: {error}");
         std::process::exit(1);
     }
 }

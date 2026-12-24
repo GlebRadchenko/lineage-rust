@@ -232,7 +232,7 @@ impl Vm {
                     let value = self.pop(index, line)?;
                     let result = match op {
                         UnaryOp::Not => Value::Bool(!truth(&value, at)?),
-                        UnaryOp::Neg => Value::Num(num(&value, at)?.checked_neg().ok_or_else(|| fail(at, "estouro de número".into()))?),
+                        UnaryOp::Neg => Value::Num(num(&value, at)?.checked_neg().ok_or_else(|| fail(at, "number overflow".into()))?),
                     };
                     self.tasks[index].stack.push(result);
                 }
@@ -285,13 +285,13 @@ impl Vm {
     }
 
     fn pop(&mut self, index: usize, line: usize) -> Result<Value, ScriptError> {
-        self.tasks[index].stack.pop().ok_or_else(|| ScriptError::new(line, 0, "pilha vazia (script inválido)"))
+        self.tasks[index].stack.pop().ok_or_else(|| ScriptError::new(line, 0, "empty stack (invalid script)"))
     }
 
     fn pop_args(&mut self, index: usize, argc: usize, line: usize) -> Result<Vec<Value>, ScriptError> {
         let stack = &mut self.tasks[index].stack;
         if stack.len() < argc {
-            return Err(ScriptError::new(line, 0, "pilha vazia (script inválido)"));
+            return Err(ScriptError::new(line, 0, "empty stack (invalid script)"));
         }
         let at = stack.len() - argc;
         Ok(stack.split_off(at))
@@ -299,11 +299,11 @@ impl Vm {
 }
 
 fn truth(value: &Value, line: usize) -> Result<bool, ScriptError> {
-    value.truthy().ok_or_else(|| ScriptError::new(line, 0, format!("a condição precisa ser booleano ou número, veio {}", value.type_name())))
+    value.truthy().ok_or_else(|| ScriptError::new(line, 0, format!("the condition has to be a boolean or a number, got {}", value.type_name())))
 }
 
 fn num(value: &Value, line: usize) -> Result<i64, ScriptError> {
-    value.num().ok_or_else(|| ScriptError::new(line, 0, format!("esperava número, veio {}", value.type_name())))
+    value.num().ok_or_else(|| ScriptError::new(line, 0, format!("expected a number, got {}", value.type_name())))
 }
 
 fn binary(op: BinaryOp, left: Value, right: Value, line: usize) -> Result<Value, ScriptError> {
@@ -313,22 +313,22 @@ fn binary(op: BinaryOp, left: Value, right: Value, line: usize) -> Result<Value,
             if matches!(left, Value::Text(_)) || matches!(right, Value::Text(_)) {
                 return Ok(Value::Text(format!("{left}{right}")));
             }
-            Ok(Value::Num(num(&left, line)?.checked_add(num(&right, line)?).ok_or_else(|| fail("estouro de número".into()))?))
+            Ok(Value::Num(num(&left, line)?.checked_add(num(&right, line)?).ok_or_else(|| fail("number overflow".into()))?))
         }
-        BinaryOp::Sub => Ok(Value::Num(num(&left, line)?.checked_sub(num(&right, line)?).ok_or_else(|| fail("estouro de número".into()))?)),
-        BinaryOp::Mul => Ok(Value::Num(num(&left, line)?.checked_mul(num(&right, line)?).ok_or_else(|| fail("estouro de número".into()))?)),
+        BinaryOp::Sub => Ok(Value::Num(num(&left, line)?.checked_sub(num(&right, line)?).ok_or_else(|| fail("number overflow".into()))?)),
+        BinaryOp::Mul => Ok(Value::Num(num(&left, line)?.checked_mul(num(&right, line)?).ok_or_else(|| fail("number overflow".into()))?)),
         BinaryOp::Div | BinaryOp::Mod => {
             let (a, b) = (num(&left, line)?, num(&right, line)?);
             if b == 0 {
-                return Err(fail("divisão por zero".into()));
+                return Err(fail("division by zero".into()));
             }
             let result = if op == BinaryOp::Div { a.checked_div(b) } else { a.checked_rem(b) };
-            Ok(Value::Num(result.ok_or_else(|| fail("estouro de número".into()))?))
+            Ok(Value::Num(result.ok_or_else(|| fail("number overflow".into()))?))
         }
         BinaryOp::Eq | BinaryOp::Ne => {
             let equal = match (&left, &right) {
                 (Value::Text(a), Value::Text(b)) => a.to_lowercase() == b.to_lowercase(),
-                (Value::Text(_), other) | (other, Value::Text(_)) => return Err(fail(format!("não dá para comparar texto com {}", other.type_name()))),
+                (Value::Text(_), other) | (other, Value::Text(_)) => return Err(fail(format!("cannot compare text with {}", other.type_name()))),
                 _ => num(&left, line)? == num(&right, line)?,
             };
             Ok(Value::Bool(equal == (op == BinaryOp::Eq)))
@@ -367,13 +367,13 @@ mod tests {
             match name {
                 "hp" => Ok(Value::Num(self.hp)),
                 "item_count" => Ok(Value::Num(args.first().and_then(Value::num).unwrap_or(0) * 2)),
-                _ => Err(format!("desconhecido: {name}")),
+                _ => Err(format!("unknown: {name}")),
             }
         }
 
         fn act(&mut self, name: &str, args: &[Value]) -> Result<(), String> {
             if name == "boom" {
-                return Err("recusado".to_owned());
+                return Err("refused".to_owned());
             }
             self.acts.push((name.to_owned(), args.to_vec()));
             Ok(())
@@ -435,19 +435,19 @@ mod tests {
 
     #[test]
     fn unknown_variable_fails_with_the_line() {
-        let mut vm = Vm::new(build("wait 0\nset a = nada + 1\n").unwrap());
+        let mut vm = Vm::new(build("wait 0\nset a = nothing + 1\n").unwrap());
         let mut host = Test::default();
         assert_eq!(vm.step(&mut host, Duration::ZERO), Status::Waiting);
         let status = vm.step(&mut host, Duration::ZERO);
         let Status::Failed(error) = status else { panic!("{status:?}") };
         assert_eq!(error.line, 2);
-        assert!(error.message.contains("nada"));
+        assert!(error.message.contains("nothing"));
     }
 
     #[test]
     fn non_boolean_condition_is_a_type_error() {
-        let (_, _, status) = run("if \"texto\"\nsit\nend\n");
-        assert!(matches!(status, Status::Failed(error) if error.message.contains("texto")));
+        let (_, _, status) = run("if \"text\"\nsit\nend\n");
+        assert!(matches!(status, Status::Failed(error) if error.message.contains("text")));
         let (_, _, status) = run("set a = \"a\" < 3\n");
         assert!(matches!(status, Status::Failed(_)));
     }
@@ -456,7 +456,7 @@ mod tests {
     fn act_errors_stop_the_script_with_the_line() {
         let (_, host, status) = run("sit\nboom 1\nstand\n");
         let Status::Failed(error) = status else { panic!() };
-        assert_eq!((error.line, error.message.as_str()), (2, "recusado"));
+        assert_eq!((error.line, error.message.as_str()), (2, "refused"));
         assert_eq!(host.acts.len(), 1);
     }
 
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn death_handler_runs_without_stopping_the_main_task() {
-        let mut vm = Vm::new(build("on death\nsay \"all\" \"morri\"\nend\nwhile true\nwait 1000\nend\n").unwrap());
+        let mut vm = Vm::new(build("on death\nsay \"all\" \"dead\"\nend\nwhile true\nwait 1000\nend\n").unwrap());
         let mut host = Test::default();
         assert_eq!(vm.step(&mut host, Duration::ZERO), Status::Waiting);
         vm.fire(EventKind::Death, Value::Bool(true));
@@ -507,10 +507,10 @@ mod tests {
         let mut vm = Vm::new(build("on chat \"gm\"\nprint event_text\nend\nwait 100000\n").unwrap());
         let mut host = Test::default();
         vm.step(&mut host, Duration::ZERO);
-        vm.fire(EventKind::Chat, Value::Text("oi pessoal".into()));
-        vm.fire(EventKind::Chat, Value::Text("Chegou o GM aqui".into()));
+        vm.fire(EventKind::Chat, Value::Text("hi all".into()));
+        vm.fire(EventKind::Chat, Value::Text("The GM is here".into()));
         vm.step(&mut host, Duration::ZERO);
-        assert_eq!(host.printed, vec!["Chegou o GM aqui"]);
+        assert_eq!(host.printed, vec!["The GM is here"]);
     }
 
     #[test]
@@ -528,7 +528,7 @@ mod tests {
 
     #[test]
     fn handler_can_wait() {
-        let mut vm = Vm::new(build("on revive\nwait 300\nsay \"all\" \"voltei\"\nend\nwait 100000\n").unwrap());
+        let mut vm = Vm::new(build("on revive\nwait 300\nsay \"all\" \"back\"\nend\nwait 100000\n").unwrap());
         let mut host = Test::default();
         vm.step(&mut host, Duration::ZERO);
         vm.fire(EventKind::Revive, Value::Bool(true));
