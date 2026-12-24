@@ -76,3 +76,14 @@ Alterações locais (mantidas mínimas; descrever cada uma aqui):
 - `l2-catalog`: `is_modifier` aceita `glowmodifier` (classe `Engine.GlowModifier` do Interlude, que o `npcgrp.dat` nomeia como
   pele dos monstros fantasma e zumbi, p.ex. `orc_fighter_tr_t00` do Ghost of a General): o material desenha o seu `Material`;
   o `GlowColor` ainda não tem consumidor. Antes o nó caía como folha desconhecida e o corpo saía branco.
+
+- `ue2-level`: an actor stores only what differs from its class, and three more class defaults are known. `light_defaults`
+  gives the light subclasses their steady `LightType`, their `LightEffect` and `bHidden`; a fogged zone without a stored
+  `DistanceFogColor` gets (128, 128, 128, 0); mesh, vertex mesh and ribbon emitters have a `StartSizeRange` of 1, and
+  `MeshEmitter.UseMeshBlendMode` is true. The values are those of the Interlude `Engine.u` and `GamePlay.u`.
+- `ue2-level`: an actor with `bDeleteMe` is skipped (UnrealEd keeps it in the file while something refers to it), and
+  `Emitter.unlit` holds `bUnlit`, true by default.
+- `ue2-assets`: the collision model and the two distance meshes of a static mesh go through `Package::object_at`, so a
+  reference outside the tables is an error; a motion without bone indices lays its tracks from its start bone;
+  `Notify.import` is the path of a notify that another package holds, with its class taken from the import.
+- `l2-catalog`: `mesh_animation` reads the properties of such a notify from the object in its own package.
