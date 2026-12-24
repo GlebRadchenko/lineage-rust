@@ -24,7 +24,7 @@ fn both_original_landmark_classes_render_and_release() {
             let pixels=headless.render(&camera,&Environment::default()).unwrap();
             if pixels!=empty {capture=pixels;}
         }
-        assert!(!capture.is_empty(),"efeito invisível: {class}");
+        assert!(!capture.is_empty(),"invisible effect: {class}");
         let mut ppm=b"P6\n256 256\n255\n".to_vec();
         for pixel in capture.as_chunks::<4>().0 {ppm.extend_from_slice(&pixel[..3]);}
         std::fs::write(format!("/tmp/killer-web-landmark-{index}.ppm"),ppm).unwrap();

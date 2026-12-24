@@ -48,7 +48,7 @@ impl Video {
         self.runtime.show(page,self.antialiasing,lookup);
         page.combos[0].enabled=false;
         page.combos[1].enabled=false;
-        page.combos[1].entries=vec!["Pelo navegador".into()];
+        page.combos[1].entries=vec!["Set by the browser".into()];
         page.combos[1].selected=0;
     }
     pub fn reset(&mut self) {self.shown=false;}
@@ -86,7 +86,7 @@ impl VideoApplyBackend for VideoBackend<'_> {
     fn set_resolution(&mut self,request: ResolutionRequest,settings: &mut VideoSettings) -> bool {
         let actual=self.display.params;
         if request.refresh_rate.is_some() || request.width!=actual.width || request.height!=actual.height || request.bytes_per_pixel!=4 {
-            self.error=Some("A resolução física é controlada pelo navegador.".into());
+            self.error=Some("The browser controls the physical resolution.".into());
             return false;
         }
         let post=killer_render::postprocess::PostProcessSettings::read(settings.post_process_type,settings.keep_min_frame_rate!=0,self.env);
@@ -120,11 +120,11 @@ impl AudioApplyBackend for AudioBackend<'_> {
     fn has_music_controller(&mut self) -> bool {self.controller_present}
     fn reset_music_controller(&mut self) {self.audio.controller.reset_music_controll();}
     fn restore_lobby_music(&mut self) {
-        if let Err(error)=crate::audio::music_state::restore_lobby_music(6,-1,&Default::default(),&mut -1,|_|Err(std::io::Error::other("lobby 3D indisponível no host web").into())) {log::warn!("RestoreLobbyMusic: {error}");}
+        if let Err(error)=crate::audio::music_state::restore_lobby_music(6,-1,&Default::default(),&mut -1,|_|Err(std::io::Error::other("the web host has no 3D lobby").into())) {log::warn!("RestoreLobbyMusic: {error}");}
     }
     fn write_volume(&mut self,file: &str,section: &str,key: &str,value: f32) {
         if file.eq_ignore_ascii_case("Option.ini") {self.edits.push(ConfigEdit::new(section,key,format!("{value:.6}")));}
-        else {log::error!("áudio: arquivo inesperado {file}");}
+        else {log::error!("audio: unexpected file {file}");}
     }
 }
 
@@ -159,7 +159,7 @@ impl Runtime {
     }
 
     fn apply_video(&mut self,renderer: &mut Renderer,adapter: &wgpu::Adapter) -> Result<Vec<ConfigEdit>,String> {
-        let video=self.video.as_mut().ok_or("estado de vídeo indisponível")?;
+        let video=self.video.as_mut().ok_or("video state not available")?;
         let previous=video.runtime.state.clone();
         let mut next=previous.clone();
         next.settings.reduce_pawn_lod=i32::from(self.ui.keys.option.video_page.combos[4].selected!=0);
@@ -251,7 +251,7 @@ impl Runtime {
     }
 
     pub fn toggle_min_frame(&mut self,renderer: &mut Renderer,adapter: &wgpu::Adapter) -> Result<(),String> {
-        let video=self.video.as_mut().ok_or("estado de vídeo indisponível")?;
+        let video=self.video.as_mut().ok_or("video state not available")?;
         let enabled=video.runtime.state.settings.keep_min_frame_rate!=0;
         video.show(&mut self.ui.keys.option.video_page,|id|self.ui.keys.sysstrings.get(&id).cloned());
         self.ui.keys.option.video_page.checks[0].checked = !enabled;
@@ -368,7 +368,7 @@ impl LobbyOptions {
     }
 
     fn apply_video(&mut self,client: &mut killer_assets::client::Client,renderer: &mut Renderer,adapter: &wgpu::Adapter) -> Result<Vec<ConfigEdit>,String> {
-        let video=self.video.as_mut().ok_or("estado de vídeo indisponível")?;
+        let video=self.video.as_mut().ok_or("video state not available")?;
         let previous=video.runtime.state.clone();
         let mut next=previous.clone();
         next.settings.reduce_pawn_lod=i32::from(self.ui.keys.option.video_page.combos[4].selected!=0);
@@ -437,7 +437,7 @@ pub async fn check() -> Result<String,String> {
     let mut video=Video {runtime,env,shown:false,antialiasing:killer_render::video::multisample_capability(&adapter,renderer.device())};
     let mut page=VideoPage::new(|id|Some(id.to_string()));
     video.show(&mut page,|id|Some(id.to_string()));
-    require(!page.combos[0].enabled && !page.combos[1].enabled,"seletores físicos devem estar indisponíveis")?;
+    require(!page.combos[0].enabled && !page.combos[1].enabled,"the physical selectors must be disabled")?;
     page.checks[3].checked=false;
     page.combos[2].selected=2;
     page.combos[7].selected=3;
@@ -448,36 +448,36 @@ pub async fn check() -> Result<String,String> {
     page.apply(&mut next,&mut backend);
     if let Some(error)=backend.error {return Err(error);}
     let mut edits=backend.edits;
-    require(!edits.iter().any(|edit|edit.key=="RefreshRate" || edit.key=="GamePlayViewportX"),"não gravar frequência ou modo físico inventados")?;
+    require(!edits.iter().any(|edit|edit.key=="RefreshRate" || edit.key=="GamePlayViewportX"),"no invented refresh rate or physical mode is written")?;
     video.runtime.state=next;
     video.runtime.apply_render_state(&mut renderer,&mut options);
-    require(!renderer.texture_filtering().trilinear && video.runtime.gamma.gamma==0.8 && options.clipping.pawn==1.5,"aplicação do vídeo no renderer")?;
+    require(!renderer.texture_filtering().trilinear && video.runtime.gamma.gamma==0.8 && options.clipping.pawn==1.5,"video applied to the renderer")?;
     let mut audio=crate::audio::Audio::new(crate::audio::InitConfig::read(&crate::audio::config::AudioIni {option:&option,alaudio:&parse_ini("")}),2);
     audio.set_available(true);
     let frame=crate::audio::AudioFrame {time:0.0,view_actor_location:[0.0;3],max_radius_multiplier:50.0,realtime:false,replay_recording:false};
-    require(audio.interface(vec![1],Some(frame))==1,"voz inicial")?;
+    require(audio.interface(vec![1],Some(frame))==1,"first voice")?;
     audio.drain();
     let mut audio_page=killer_ui::option_audio::AudioPage::new(|id|Some(id.to_string()));
     for (combo,value) in audio_page.combos.iter_mut().zip([3,0,2,2]) {combo.selected=value;}
     audio_page.apply(&mut AudioBackend {audio:&mut audio,controller_present:true,edits:&mut edits});
-    require(audio.config.volumes.ui_values()==[0.4,1.0,0.6,0.6],"aplicação dos quatro canais")?;
-    require(audio.controller==crate::audio::music_state::MusicController::Lineage {field_a34:0,flags_a38:1},"reset do controller de música")?;
-    require(matches!(&audio.drain()[..],[crate::audio::Command::Gain {value,..}] if (*value-0.2).abs()<1e-6),"ganho da voz existente")?;
+    require(audio.config.volumes.ui_values()==[0.4,1.0,0.6,0.6],"four channels applied")?;
+    require(audio.controller==crate::audio::music_state::MusicController::Lineage {field_a34:0,flags_a38:1},"music controller reset")?;
+    require(matches!(&audio.drain()[..],[crate::audio::Command::Gain {value,..}] if (*value-0.2).abs()<1e-6),"gain of the running voice")?;
     let mut game=crate::ui_options::GameOptionRuntime::new(option,parse_ini(""),&l2,false,None);
     let mut game_page=killer_ui::option_game::GamePage::new(false,|id|Some(id.to_string()));
     let mut shortcut=killer_ui::shortcut::ShortcutView::new(false);
     game.show(&mut game_page,&mut shortcut,|id|Some(id.to_string()));
-    game_page.checks.iter_mut().find(|check|check.id==0xf0f01459).ok_or("controle MyName ausente")?.check.checked=false;
+    game_page.checks.iter_mut().find(|check|check.id==0xf0f01459).ok_or("MyName control missing")?.check.checked=false;
     let mut effects=crate::ui_option_apply::GameApplyEffects::default();
     let mut state=game.state.clone();
     game_page.apply(&mut state,&mut crate::ui_option_apply::GameApplyHost {runtime:&mut game,shortcut:&mut shortcut,edits:&mut edits,effects:&mut effects});
-    require(state.my_name==0,"estado do nome do jogador")?;
+    require(state.my_name==0,"state of the player name")?;
     let saved=edit_ini(text,&edits);
     client.write_system_text("option.ini",&saved).map_err(|e|e.to_string())?;
     let restored=client.read_system_text("option.ini").map_err(|e|e.to_string())?;
-    require(restored.starts_with("; preserve\n"),"preservação do restante do ini")?;
+    require(restored.starts_with("; preserve\n"),"rest of the ini kept")?;
     let ini=parse_ini(&restored);
-    require(ini.bool("Game","MyName")==Some(false) && ini.get("Audio","SoundVolume")==Some("0.400000"),"persistência de jogo e áudio")?;
+    require(ini.bool("Game","MyName")==Some(false) && ini.get("Audio","SoundVolume")==Some("0.400000"),"game and audio saved")?;
     let texture=|format|renderer.device().create_texture(&wgpu::TextureDescriptor {label:None,size:wgpu::Extent3d {width:16,height:16,depth_or_array_layers:1},mip_level_count:1,sample_count:1,dimension:wgpu::TextureDimension::D2,format,usage:wgpu::TextureUsages::RENDER_ATTACHMENT,view_formats:&[]});
     let output=texture(wgpu::TextureFormat::Rgba8Unorm).create_view(&Default::default());
     let depth=texture(killer_render::pipeline::DEPTH_FORMAT).create_view(&Default::default());
@@ -486,5 +486,5 @@ pub async fn check() -> Result<String,String> {
     renderer.render(&mut encoder,&output,&depth,(16,16),&camera,&Default::default());
     renderer.queue().submit([encoder.finish()]);
     if let Some(error)=scope.pop().await {return Err(error.to_string());}
-    Ok("Opções passaram: vídeo aplicado e quadro WebGPU sem erros, canais/ganho de áudio, estado de jogo e persistência; sem frequência física inventada.".into())
+    Ok("Options passed: video applied and a WebGPU frame without errors, audio channels/gain, game state and saving; no invented physical refresh rate.".into())
 }

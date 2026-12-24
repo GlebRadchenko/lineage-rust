@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <meta charset="utf-8">
-<title>Verificar cache e memória do Killer</title>
+<title>Killer cache and memory check</title>
 <style>body{font:16px system-ui;background:#14191f;color:#eef0f2;max-width:900px;margin:48px auto;padding:24px}button,a{font:inherit;color:inherit}button{padding:12px;background:#293541;border:1px solid #6e7b89;border-radius:6px}pre{white-space:pre-wrap;line-height:1.6}canvas{display:none}</style>
-<h1>Cache e memória no carregamento</h1>
-<p>Compara duas cargas com cache local ou inspeciona apenas a montagem da cena, medindo as etapas e a memória. Mantém os arquivos originais e não conecta ao servidor.</p>
-<p><label>Cena <input id="scene" list="scenes" value="lobby" required pattern="lobby|[0-9]{2}_[0-9]{2}" aria-describedby="scene-help"><datalist id="scenes"><option value="lobby">Lobby</option><option value="22_22">Giran</option><option value="23_24">Heine</option></datalist></label></p>
-<p id="scene-help">Digite lobby ou o identificador de qualquer tile do cliente (por exemplo, 22_22). Cada teste carrega somente a cena escolhida.</p>
-<p><label>Opções do teste <select id="settings-source"><option value="saved">Preferências salvas no navegador</option><option value="original">Option.ini original (sem alterar preferências)</option></select></label></p>
+<h1>Cache and memory while loading</h1>
+<p>Compares two loads with the local cache, or inspects only the building of the scene, and measures the stages and the memory. Leaves the original files alone and does not connect to the server.</p>
+<p><label>Scene <input id="scene" list="scenes" value="lobby" required pattern="lobby|[0-9]{2}_[0-9]{2}" aria-describedby="scene-help"><datalist id="scenes"><option value="lobby">Lobby</option><option value="22_22">Giran</option><option value="23_24">Heine</option></datalist></label></p>
+<p id="scene-help">Type lobby or the name of any tile of the client (22_22 for example). Each test loads only the chosen scene.</p>
+<p><label>Test options <select id="settings-source"><option value="saved">Preferences saved in the browser</option><option value="original">Original Option.ini (preferences are not changed)</option></select></label></p>
 <pre id="settings-summary"></pre>
-<p><label><input type="checkbox" id="scene-only"> Inspecionar somente a preparação da cena, sem cache, colisão ou GPU</label></p>
-<button id="run" disabled>Procurando a pasta salva…</button>
-<button id="stop" disabled>Parar teste</button>
+<p><label><input type="checkbox" id="scene-only"> Inspect only the preparation of the scene, without cache, collision or GPU</label></p>
+<button id="run" disabled>Looking for the saved folder…</button>
+<button id="stop" disabled>Stop test</button>
 <pre id="status" role="status"></pre>
-<p><a href="/">Voltar ao jogo</a></p>
+<p><a href="/">Back to the game</a></p>
 <canvas id="canvas" width="320" height="200"></canvas>
 <script type="module" src="./memory-check.mjs"></script>
 </html>

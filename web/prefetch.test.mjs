@@ -26,7 +26,7 @@ function fetcher(log) {
     return async url=>{log.push(url);return bodies[url]?new Response(new Uint8Array(bodies[url])):new Response('',{status:404});};
 }
 
-test('só os arquivos pedidos viram arquivos locais; os outros continuam remotos',async()=>{
+test('only the wanted files become local files; the others stay remote',async()=>{
     const log=[];
     const {files,failures}=await prefetch(entries,new Set(['system/a.ini','maps/lobby.unr']),{cache:memoryCache(),fetcher:fetcher(log)});
     assert.deepEqual(failures,[]);
@@ -39,7 +39,7 @@ test('só os arquivos pedidos viram arquivos locais; os outros continuam remotos
     assert.equal(log.length,2);
 });
 
-test('a segunda visita lê do cache e não baixa nada',async()=>{
+test('the second visit reads from the cache and downloads nothing',async()=>{
     const cache=memoryCache();
     const wanted=new Set(['system/a.ini','maps/lobby.unr','sounds/big.ogg']);
     await prefetch(entries,wanted,{cache,fetcher:fetcher([])});
@@ -49,7 +49,7 @@ test('a segunda visita lê do cache e não baixa nada',async()=>{
     assert.ok(files.every(([,value])=>value instanceof File));
 });
 
-test('falha de rede ou tamanho errado mantém a entrada remota e é relatada',async()=>{
+test('a network failure or a wrong size keeps the remote entry and is reported',async()=>{
     const cache=memoryCache();
     const broken={...bodies,'https://cdn.test/system/A.ini':[1,2]};
     const failing=async url=>url.endsWith('lobby.unr')?new Response('',{status:500}):new Response(new Uint8Array(broken[url]));
@@ -59,7 +59,7 @@ test('falha de rede ou tamanho errado mantém a entrada remota e é relatada',as
     assert.equal(cache.map.size,0);
 });
 
-test('o progresso chega ao total e a concorrência é respeitada',async()=>{
+test('the progress reaches the total and the concurrency limit holds',async()=>{
     let active=0,peak=0;
     const slow=async url=>{active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,5));active--;return new Response(new Uint8Array(bodies[url]));};
     const seen=[];
@@ -68,7 +68,7 @@ test('o progresso chega ao total e a concorrência é respeitada',async()=>{
     assert.deepEqual(seen.at(-1),{files:3,total:3,bytes:12,totalBytes:12});
 });
 
-test('versões antigas saem do cache',async()=>{
+test('old versions leave the cache',async()=>{
     const cache=memoryCache();
     cache.map.set('https://cdn.test/system/A.ini?v=old',new Uint8Array([1]));
     cache.map.set('https://cdn.test/system/A.ini?v=aa11bb22',new Uint8Array([1,2,3]));
@@ -77,17 +77,17 @@ test('versões antigas saem do cache',async()=>{
     assert.deepEqual([...cache.map.keys()],['https://cdn.test/system/A.ini?v=aa11bb22']);
 });
 
-test('os caminhos aprendidos persistem sem duplicar e entram nos pedidos',()=>{
+test('learned paths are stored once and join the wanted files',()=>{
     const store=new Map();
     const storage={getItem:key=>store.get(key) ?? null,setItem:(key,value)=>store.set(key,value)};
     assert.equal(learnPaths(storage,['/client/system/a.ini','/client/maps/x.unr','/etc/passwd',7]),2);
     assert.equal(learnPaths(storage,['/client/system/a.ini','/client/sounds/y.ogg']),3);
     assert.deepEqual(learnedPaths(storage).sort(),['maps/x.unr','sounds/y.ogg','system/a.ini']);
     assert.deepEqual([...wantedFiles(['System/Z.ini'],storage)].sort(),['maps/x.unr','sounds/y.ogg','system/a.ini','system/z.ini']);
-    assert.deepEqual(learnedPaths({getItem:()=>'não é json'}),[]);
+    assert.deepEqual(learnedPaths({getItem:()=>'not json'}),[]);
 });
 
-test('a chave do cache de preparação é a mesma com arquivos baixados ou remotos',async()=>{
+test('the key of the preparation cache is the same for downloaded and remote files',async()=>{
     const {cacheKey}=await import('./preparation-cache.mjs');
     const {files}=await prefetch(entries,new Set(['system/a.ini','maps/lobby.unr']),{cache:memoryCache(),fetcher:fetcher([])});
     assert.equal(await cacheKey(files,'{}','lobby','b'),await cacheKey(entries,'{}','lobby','b'));
@@ -103,7 +103,7 @@ test('stale cache entries are all removed and counted',async()=>{
     assert.deepEqual(deleted.sort(),[gone,stale].sort());
 });
 
-test('arquivo acima do limite fica remoto até já estar no cache',async()=>{
+test('a file above the limit stays remote until it is in the cache',async()=>{
     const wanted=new Set(['system/a.ini','sounds/big.ogg']);
     const cache=memoryCache();
     const log=[];

@@ -49,7 +49,7 @@ mod tests {
         assert!(!original.weapongrp.is_empty());
         assert!(!original.armorgrp.is_empty());
         assert!(!original.skillgrp.is_empty());
-        eprintln!("tabelas originais: {:?} leitura / {:?} reuso; {} itens, {} armas, {} armaduras; mesma alocação integral", cold, warm, original.itemname.len(), original.weapongrp.len(), original.armorgrp.len());
+        eprintln!("original tables: {:?} reading / {:?} reuse; {} items, {} weapons, {} armors; same full allocation", cold, warm, original.itemname.len(), original.weapongrp.len(), original.armorgrp.len());
     }
 
     #[test]

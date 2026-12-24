@@ -41,7 +41,7 @@ impl WebLobby {
         let level_ms=started.elapsed().as_secs_f64()*1000.0;
         report("level",level_ms);
         let book=SceneBook::from_level(&loaded.level);
-        if book.warp_placement(crate::lobby::scene::TAG_LOGON).is_none() {return Err("lobby sem cena LogOn_Warp".into());}
+        if book.warp_placement(crate::lobby::scene::TAG_LOGON).is_none() {return Err("lobby without a LogOn_Warp scene".into());}
         let logongrp=client.logongrp().map_err(|e|e.to_string())?;
         let idc_names=client.idc_names().map(|rows|rows.into_iter().map(|row|(row.id,row.name)).collect()).unwrap_or_default();
         let server_names=client.server_names().map_err(|e|e.to_string())?.into_iter().map(|row|(row.id,row.name)).collect();
@@ -77,7 +77,7 @@ impl WebLobby {
         lobby.install(&mut data);
         lobby.install_ground(ground);
         let font=crate::ui2d::load_lobby_font(&mut client).map_err(|e|e.to_string())?;
-        let credit_font=crate::ui2d::load_named_font(&mut client,killer_ui::lobby_credit::FONT_TEXTURE,killer_ui::lobby_credit::FONT_FILE).map_err(|e|log::warn!("fonte dos créditos: {e}")).ok();
+        let credit_font=crate::ui2d::load_named_font(&mut client,killer_ui::lobby_credit::FONT_TEXTURE,killer_ui::lobby_credit::FONT_FILE).map_err(|e|log::warn!("credits font: {e}")).ok();
         client.catalog().release_files();
         let total_ms=started.elapsed().as_secs_f64()*1000.0;
         let loading_stats=serde_json::json!({"tile":"lobby","read_tables_ms":read_ms,"open_ms":open_ms,"level_ms":level_ms-open_ms,"config_ms":config_ms-level_ms,"tables_ms":read_ms-config_ms,"ground_ms":ground_ms-scene_ms,"upload_ms":upload_ms-ground_ms,"scene_ms":scene_ms-read_ms,"ground_upload_ms":upload_ms-scene_ms,"install_ms":total_ms-upload_ms,"total_ms":total_ms}).to_string();
@@ -88,7 +88,7 @@ impl WebLobby {
         if self.audio.available() && self.audio_frame.is_some() && !name.is_empty() && name!="NAME_None"
             && let Some((format,encoded))=self.client.sound(name) {
             if format.eq_ignore_ascii_case("WAV") {self.audio.interface(encoded,self.audio_frame);}
-            else {log::warn!("USound {name}: formato {format} indisponível");}
+            else {log::warn!("USound {name}: format {format} not available");}
         }
     }
 
@@ -107,9 +107,9 @@ impl WebLobby {
         };
         let frame=crate::audio::AudioFrame {time:self.audio_time,view_actor_location:self.lobby.camera().eye.to_array(),max_radius_multiplier:50.0,realtime:false,replay_recording:false};
         self.audio_frame=Some(frame);
-        if let Err(error)=self.audio.update_lobby(std::path::Path::new("/client"),frame,state,self.lobby.create.race.map(|race|race as i32)) {log::warn!("áudio do lobby: {error}");}
+        if let Err(error)=self.audio.update_lobby(std::path::Path::new("/client"),frame,state,self.lobby.create.race.map(|race|race as i32)) {log::warn!("lobby audio: {error}");}
         let credits=self.c4.as_ref().is_some_and(|c4|c4.credits_visible());
-        if let Err(error)=self.audio.set_credits(std::path::Path::new("/client"),frame,credits,(self.audio_time*1000.0) as u32) {log::warn!("música dos créditos: {error}");}
+        if let Err(error)=self.audio.set_credits(std::path::Path::new("/client"),frame,credits,(self.audio_time*1000.0) as u32) {log::warn!("credits music: {error}");}
         let dt=self.lobby.tick(std::time::Duration::from_secs_f32(dt));
         let instances=self.lobby.instances(&mut self.cache,&self.tables,dt,size);
         renderer.set_instances(&instances);
@@ -148,20 +148,20 @@ impl WebLobby {
         if let Some(link)=c4.take_credit_request() {
             match self.client.read_help_text(&link) {
                 Ok(text)=>c4.set_credit_html(&text,&self.font,&|marker,id|crate::ui2d::html_marker(Some(&self.tables),marker,id)),
-                Err(error)=>log::warn!("créditos {link}: {error}"),
+                Err(error)=>log::warn!("credits {link}: {error}"),
             }
         }
         let _=c4.take_ping_requests();
         if let Some(link)=c4.take_help_request() {
             match self.client.read_help_text(&link) {
                 Ok(text)=>c4.set_help(&text,&self.font,&|marker,id|crate::ui2d::html_marker(Some(&self.tables),marker,id)),
-                Err(error)=>log::warn!("ajuda do servidor {link}: {error}"),
+                Err(error)=>log::warn!("server help {link}: {error}"),
             }
         }
         let slots=self.lobby.slots((ui_size.0 as f32,ui_size.1 as f32),1.0);
         let tags=c4.name_tags(&self.lobby,&slots);
         if c4.take_options_close() && let Some(options)=&mut self.options && options.open()
-            && let Err(error)=options.toggle(&mut self.client,renderer,adapter,frame_size) {log::warn!("opções do lobby: {error}");}
+            && let Err(error)=options.toggle(&mut self.client,renderer,adapter,frame_size) {log::warn!("lobby options: {error}");}
         let Some(c4)=self.c4.as_mut() else {return};
         if c4.take_options_request() {
             let show=!self.options.as_ref().is_some_and(|options|options.open());
@@ -169,10 +169,10 @@ impl WebLobby {
             if self.options.is_none() {
                 match crate::runtime::options::LobbyOptions::load(&mut self.client,&self.tables,ui_size) {
                     Ok(options)=>self.options=Some(options),
-                    Err(error)=>log::warn!("opções do lobby: {error}"),
+                    Err(error)=>log::warn!("lobby options: {error}"),
                 }
             }
-            if let Some(options)=&mut self.options && let Err(error)=options.toggle(&mut self.client,renderer,adapter,frame_size) {log::warn!("opções do lobby: {error}");}
+            if let Some(options)=&mut self.options && let Err(error)=options.toggle(&mut self.client,renderer,adapter,frame_size) {log::warn!("lobby options: {error}");}
         }
         if let Some(options)=&mut self.options {
             options.resize(ui_size);

@@ -18,7 +18,7 @@ impl<R: Read> Write for Compare<R> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.scratch.resize(bytes.len(), 0);
         self.input.read_exact(&mut self.scratch)?;
-        if self.scratch != bytes { return Err(io::Error::other("bytes da cena alterados")); }
+        if self.scratch != bytes { return Err(io::Error::other("scene bytes changed")); }
         self.bytes += bytes.len() as u64;
         Ok(bytes.len())
     }
@@ -68,5 +68,5 @@ fn original_scene_compression_preserves_every_encoded_byte() {
     killer_assets::cache::encode_consuming(&mut compared, &stamp, scene, |_| {}).unwrap();
     assert_eq!(compared.input.read(&mut [0]).unwrap(), 0);
     std::fs::remove_file(path).unwrap();
-    eprintln!("{tile}: zlib {zlib_ms:.1} ms / {zlib_bytes} bytes; LZ4 {lz4_ms:.1} ms / {lz4_bytes} bytes; {} bytes conferidos", compared.bytes);
+    eprintln!("{tile}: zlib {zlib_ms:.1} ms / {zlib_bytes} bytes; LZ4 {lz4_ms:.1} ms / {lz4_bytes} bytes; {} bytes checked", compared.bytes);
 }
