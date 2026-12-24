@@ -2442,6 +2442,7 @@ pub fn instances_drawn(
     cache.transient_frames.clear();
     let mut shots = Vec::new();
     let mut hits = Vec::new();
+    let mut instants = Vec::new();
     let mut casts = Vec::new();
     let mut magic_shots = Vec::new();
     let mut pre_shots = Vec::new();
@@ -2519,7 +2520,13 @@ pub fn instances_drawn(
                 for event in entity.tick_anim(dt, weapon, set.unwrap_or(&no_section), &anim_tables) {
                     log_anim_event(entity, &event);
                     match event {
-                        AnimEvent::TransientEffect { skill_id, .. } => shots.push((entity.object_id, key, skill_id)),
+                        AnimEvent::TransientEffect { skill_id, level, target } => {
+                            if visual_effect_of(tables, skill_id, level).is_some() {
+                                instants.push((entity.object_id, key, skill_id, level, target));
+                            } else {
+                                shots.push((entity.object_id, key, skill_id));
+                            }
+                        }
                         AnimEvent::AttackShot(hit) => {
                             log::debug!("{} ({}): golpe corpo a corpo em {}, arma {:?}", entity.name, entity.object_id, hit.target, killer_world::anim::equipped(&entity.kind));
                             hits.push((entity.object_id, hit, HitKind::Melee))
@@ -2873,6 +2880,10 @@ pub fn instances_drawn(
         world.effects.camera_commands.push_back(killer_world::CameraCommand::Normal);
     }
     let find = |id: i32| world.me.iter().find(|me| me.object_id == id).or_else(|| world.entities.get(&id));
+    for (object_id, key, skill_id, level, target) in instants {
+        let phase = killer_assets::skill_effects::Phase::Cast;
+        run_skill_effects(cache, &find, phase, object_id, key, skill_id, level, target, 0.0, &[], &zone_of, tables, flies);
+    }
     for (object_id, key, skill_id, level, target, shot_time) in casts {
         let before = cache.world_spawns.len();
         run_skill_effects(cache, &find, killer_assets::skill_effects::Phase::Cast, object_id, key, skill_id, level, target, shot_time, &[], &zone_of, tables, flies);
@@ -3729,6 +3740,24 @@ mod tests {
             assert_eq!(spawn_classes(&spawns), ["LineageEffect.visual_shot", "LineageEffect.visual_boom"]);
             assert_eq!(spawns[0].location, target.position);
             assert!(spawns.iter().all(|spawn| spawn.projectile.is_none()));
+        }
+
+        #[test]
+        fn an_instant_skill_plays_its_visual_effect_beside_the_running_action() {
+            let visual = named_visual("LineageEffect.potion", "LineageEffect.shot", "LineageEffect.boom", false, None);
+            let mut tables = visual_tables(visual);
+            tables.skillgrp.get_mut(&(2, 1)).unwrap().cast_style = 0;
+            let mut cache = cache_with(&[npc_key(1)]);
+            let mut world = World::default();
+            let mut pet = demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0);
+            pet.anim.push(Trigger::MagicSkillUse { skill_id: 2, level: 1, hit_time: 0, target: 7 });
+            world.entities.insert(7, pet);
+            let frame = Frame { display: DisplaySettings::default(), viewer: Vec3::ZERO, dt: 0.0 };
+            instances(&mut world, &mut cache, &tables, &frame, |_| 0, |_| Sample::default(), |_, _| true);
+            let spawns = cache.take_world_spawns();
+            assert_eq!(spawn_classes(&spawns), ["LineageEffect.potion"]);
+            assert_eq!(spawns[0].cast, None, "no cast ends it");
+            assert_eq!(sound_names(&mut cache), ["SkillSound.cast"]);
         }
 
         #[test]
