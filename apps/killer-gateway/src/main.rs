@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
-use tokio::time::timeout;
+use tokio::time::{MissedTickBehavior,interval,sleep,timeout};
 use tokio_tungstenite::tungstenite::{Message, handshake::server::{Request, Response, ErrorResponse}, protocol::WebSocketConfig};
 
 #[derive(Parser)]
@@ -24,6 +24,9 @@ struct Args {
     origin: String,
     #[arg(long, default_value_t=32)]
     max_connections: usize,
+    /// Seconds without a sign of life after which a browser is taken for gone. It is pinged three times in that time.
+    #[arg(long, default_value_t=60, value_parser=clap::value_parser!(u32).range(1..))]
+    idle_timeout: u32,
 }
 
 struct Trace {
@@ -40,7 +43,8 @@ impl Trace {
         self.buffer.extend_from_slice(bytes);
         while self.buffer.len()>=3 {
             let length=usize::from(u16::from_le_bytes([self.buffer[0],self.buffer[1]]));
-            if length<3 || self.buffer.len()<length {break;}
+            if length<3 {self.buffer.clear();break;}
+            if self.buffer.len()<length {break;}
             let opcode=self.buffer[2];
             self.buffer.drain(..length);
             if self.seen.len()==24 {self.seen.pop_front();}
@@ -56,6 +60,7 @@ fn reject() -> ErrorResponse {
 }
 
 async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::Error + Send + Sync>> {
+    socket.set_nodelay(true)?;
     let mut target=None;
     let mut route_name=None;
     #[allow(clippy::result_large_err)]
@@ -70,6 +75,7 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
     };
     let config=WebSocketConfig::default().max_message_size(Some(65536)).max_frame_size(Some(65536));
     let websocket=timeout(Duration::from_secs(10),tokio_tungstenite::accept_hdr_async_with_config(socket,callback,Some(config))).await??;
+    let idle=Duration::from_secs(args.idle_timeout.into());
     let target=target.ok_or_else(||io::Error::from(io::ErrorKind::InvalidInput))?;
     let target_route=route_name.unwrap_or_default();
     let tcp=timeout(Duration::from_secs(10),TcpStream::connect(target)).await??;
@@ -86,13 +92,18 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
     let trace_view=up_trace.clone();
     let upstream=async move {
         let reason=loop {
-            match ws_in.next().await {
+            let Ok(message)=timeout(idle,ws_in.next()).await else {break format!("the browser gave no sign of life for {idle:?}");};
+            match message {
                 None=>break "the browser closed the transport without Close".to_string(),
                 Some(Err(error))=>break format!("WebSocket error of the browser: {error}"),
                 Some(Ok(Message::Binary(bytes)))=>{
                     sent_up.fetch_add(bytes.len() as u64,Ordering::Relaxed);
                     if let Ok(mut trace)=up_trace.lock() {trace.0.feed("C->S",started.elapsed().as_secs_f32(),&bytes);}
-                    if let Err(error)=tcp_out.write_all(&bytes).await {break format!("error writing to the server: {error}");}
+                    match timeout(idle,tcp_out.write_all(&bytes)).await {
+                        Ok(Ok(()))=>{}
+                        Ok(Err(error))=>break format!("error writing to the server: {error}"),
+                        Err(_)=>break format!("the server took no bytes for {idle:?}"),
+                    }
                 }
                 Some(Ok(Message::Close(frame)))=>break format!("the browser sent Close {frame:?}"),
                 Some(Ok(Message::Ping(_) | Message::Pong(_)))=>{}
@@ -104,8 +115,17 @@ async fn relay(socket: TcpStream,args: &Args) -> Result<(),Box<dyn std::error::E
     };
     let downstream=async move {
         let mut bytes=vec![0;32768];
+        let mut ping=interval(idle/3);
+        ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            match tcp_in.read(&mut bytes).await {
+            let read=tokio::select! {
+                read=tcp_in.read(&mut bytes)=>read,
+                _=ping.tick()=>{
+                    if let Err(error)=ws_out.send(Message::Ping(Vec::new().into())).await {break format!("error sending to the browser: {error}");}
+                    continue;
+                }
+            };
+            match read {
                 Ok(0)=>{let _=ws_out.close().await;break "the L2 server closed the connection (EOF)".to_string();}
                 Ok(count)=>{
                     received_down.fetch_add(count as u64,Ordering::Relaxed);
@@ -136,12 +156,19 @@ async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let limit=Arc::new(Semaphore::new(args.max_connections));
     println!("Gateway at {}",listener.local_addr()?);
     loop {
-        let (socket,_)=listener.accept().await?;
-        let Ok(permit)=limit.clone().try_acquire_owned() else {drop(socket);continue;};
+        let (socket,peer)=match listener.accept().await {
+            Ok(accepted)=>accepted,
+            Err(error)=>{
+                eprintln!("a connection was not accepted: {error}");
+                sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let Ok(permit)=limit.clone().try_acquire_owned() else {eprintln!("{} refused: {} connections are open",peer.ip(),args.max_connections);continue;};
         let args=args.clone();
         tokio::spawn(async move {
             let _permit=permit;
-            if relay(socket,&args).await.is_err() {eprintln!("connection closed or refused");}
+            if let Err(error)=relay(socket,&args).await {eprintln!("{} refused or closed: {error}",peer.ip());}
         });
     }
 }
@@ -167,7 +194,7 @@ mod tests {
         let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address=listener.local_addr().unwrap();
         let server=tokio::spawn(async move {
-            let args=Args {bind:String::new(),login:destination.clone(),game:destination,origin:"http://localhost:8080".into(),max_connections:1};
+            let args=Args {bind:String::new(),login:destination.clone(),game:destination,origin:"http://localhost:8080".into(),max_connections:1,idle_timeout:60};
             let (stream,_)=listener.accept().await.unwrap();
             relay(stream,&args).await.unwrap();
         });
@@ -188,6 +215,40 @@ mod tests {
         server.await.unwrap();
     }
 
+    #[test]
+    fn a_length_that_no_packet_has_does_not_keep_the_trace_growing() {
+        let mut trace=Trace::new();
+        for _ in 0..100 {trace.feed("C->S",0.0,&[0;1000]);}
+        assert!(trace.buffer.is_empty());
+        trace.feed("C->S",0.0,&[4,0,7,1,3,0,8]);
+        assert_eq!(trace.seen,["0.00s C->S 0x07 (4b)","0.00s C->S 0x08 (3b)"]);
+    }
+
+    /// Runs a relay with an idle timeout of a second for a browser that `reads`, and so answers pings, or does not.
+    /// Tells whether the connection to the server is still open after three seconds.
+    async fn alive_after_three_seconds(reads: bool) -> bool {
+        let tcp=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let destination=tcp.local_addr().unwrap().to_string();
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address=listener.local_addr().unwrap();
+        let args=Args {bind:String::new(),login:destination.clone(),game:destination,origin:"http://localhost:8080".into(),max_connections:1,idle_timeout:1};
+        let server=tokio::spawn(async move {let (stream,_)=listener.accept().await.unwrap();relay(stream,&args).await.unwrap();});
+        let mut request=format!("ws://{address}/game").into_client_request().unwrap();
+        request.headers_mut().insert("origin","http://localhost:8080".parse().unwrap());
+        let (mut socket,_)=tokio_tungstenite::connect_async(request).await.unwrap();
+        let (mut backend,_)=tcp.accept().await.unwrap();
+        let browser=async {if reads {while socket.next().await.is_some() {}} else {std::future::pending::<()>().await}};
+        let mut byte=[0;1];
+        let closed=tokio::select! {read=timeout(Duration::from_secs(3),backend.read(&mut byte))=>read.is_ok(),()=browser=>true};
+        server.abort();
+        !closed
+    }
+
+    #[tokio::test]
+    async fn a_silent_browser_is_dropped_and_one_that_answers_the_pings_is_not() {
+        assert_eq!(tokio::join!(alive_after_three_seconds(true),alive_after_three_seconds(false)),(true,false));
+    }
+
     #[tokio::test]
     async fn relay_accepts_any_origin_of_the_comma_separated_list_and_nothing_else() {
         let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -196,7 +257,7 @@ mod tests {
         for (origin,accepted) in [("https://play.example.com",true),("http://localhost:8080",true),("https://play.example.com.evil.invalid",false),("http://evil.invalid",false)] {
             let gateway=TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address=gateway.local_addr().unwrap();
-            let args=Args {bind:String::new(),login:destination.clone(),game:destination.clone(),origin:allowed.into(),max_connections:1};
+            let args=Args {bind:String::new(),login:destination.clone(),game:destination.clone(),origin:allowed.into(),max_connections:1,idle_timeout:60};
             let server=tokio::spawn(async move {let (stream,_)=gateway.accept().await.unwrap();relay(stream,&args).await.is_ok()});
             let mut request=format!("ws://{address}/login").into_client_request().unwrap();
             request.headers_mut().insert("origin",origin.parse().unwrap());
@@ -214,7 +275,7 @@ mod tests {
             let address=listener.local_addr().unwrap();
             let server=tokio::spawn(async move {
                 let (stream,_)=listener.accept().await.unwrap();
-                relay(stream,&Args {bind:String::new(),login:"127.0.0.1:1".into(),game:"127.0.0.1:1".into(),origin:"http://localhost:8080".into(),max_connections:1}).await.is_err()
+                relay(stream,&Args {bind:String::new(),login:"127.0.0.1:1".into(),game:"127.0.0.1:1".into(),origin:"http://localhost:8080".into(),max_connections:1,idle_timeout:60}).await.is_err()
             });
             let mut request=format!("ws://{address}{path}").into_client_request().unwrap();
             request.headers_mut().insert("origin",origin.parse().unwrap());
