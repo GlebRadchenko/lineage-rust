@@ -17,8 +17,6 @@ use crate::engine_math::{Coords, coords_mul_rotator, transform_vector_by};
 use crate::scene::transform::vector_rotation;
 use crate::skill_effects::Actor;
 
-const PACKAGE_NAME: &str = "skill";
-
 /// `EAttachMethod` of `Engine.u`.
 #[allow(non_camel_case_types, reason = "the variants spell the EAttachMethod members of Engine.u")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,7 +104,8 @@ pub struct SkillVisualEffect {
     pub flying_time: Option<f32>,
 }
 
-/// Keyed by the lowercased `visual_effect` path of `skillgrp.dat`; lookups ignore case.
+/// Keyed by the lowercased object name, which is unique in the file. The group of a `visual_effect` path of
+/// `skillgrp.dat` does not count: `skill.ph.271` is `skill.phenomenon.271` here.
 #[derive(Debug, Default)]
 pub struct SkillVisualTable {
     effects: HashMap<String, SkillVisualEffect>,
@@ -122,6 +121,10 @@ pub enum Error {
     Package(#[from] ue2_package::Error),
     #[error("skill.usk object {path}: {error:?}")]
     Object { path: String, error: ue2_assets::Error },
+}
+
+fn key_of(path: &str) -> String {
+    path.rsplit('.').next().unwrap_or(path).to_lowercase()
 }
 
 impl SkillVisualTable {
@@ -143,17 +146,17 @@ impl SkillVisualTable {
             let properties = object_properties(&package, data, export)
                 .map_err(|error| Error::Object { path: path.clone(), error })?;
             let effect = effect_of(&package, data, &properties, &path);
-            effects.insert(format!("{PACKAGE_NAME}.{path}").to_lowercase(), effect);
+            effects.insert(key_of(&path), effect);
         }
         Ok(Self { effects })
     }
 
     pub fn get(&self, visual_effect: &str) -> Option<&SkillVisualEffect> {
-        self.effects.get(&visual_effect.to_lowercase())
+        self.effects.get(&key_of(visual_effect))
     }
 
     pub fn from_effects(effects: impl IntoIterator<Item = (String, SkillVisualEffect)>) -> Self {
-        Self { effects: effects.into_iter().map(|(key, effect)| (key.to_lowercase(), effect)).collect() }
+        Self { effects: effects.into_iter().map(|(path, effect)| (key_of(&path), effect)).collect() }
     }
 
     pub fn effects(&self) -> impl Iterator<Item = (&str, &SkillVisualEffect)> {
@@ -717,13 +720,12 @@ mod tests {
     }
 
     #[test]
-    fn effects_are_keyed_by_the_lowercase_package_group_and_object() {
+    fn effects_are_found_by_the_object_name_whatever_group_the_path_has() {
         let table = SkillVisualTable::parse(&fixture()).unwrap();
         assert_eq!(table.len(), 2);
         assert!(table.get("skill.half.1012").is_some());
-        assert!(table.get("skill.half.401").is_some());
+        assert!(table.get("skill.other.401").is_some());
         assert!(table.get("skill.half.trouble").is_none());
-        assert!(table.get("half.1012").is_none());
     }
 
     #[test]
@@ -1004,7 +1006,7 @@ mod tests {
         use std::path::PathBuf;
         let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
         let table = SkillVisualTable::load(&root).expect("skill.usk");
-        let named = |suffix: &str| table.effects().find(|(key, _)| key.ends_with(suffix)).expect(suffix).1.clone();
+        let named = |path: &str| table.get(path).expect(path).clone();
         let caster = pawn(0.0, 0.0, 20.0);
         let targets = [pawn(500.0, 0.0, 30.0), pawn(600.0, 0.0, 30.0), pawn(700.0, 0.0, 30.0)];
         let area: Vec<Cast> = targets
@@ -1013,7 +1015,7 @@ mod tests {
             .collect();
         let cast = acting(caster, Some(pawn(500.0, 0.0, 30.0)), false);
         // 1235: `offset` [0, 0, -1] of the file times the 40 of height puts each emitter below its target
-        let spread = named(".1235");
+        let spread = named("skill.el.1235");
         let outcomes = shot(&spread, &cast, &area, &|_| false);
         let [Shot::Spread(at)] = outcomes.as_slice() else { panic!("{outcomes:?}") };
         assert_eq!(at.len(), targets.len());
@@ -1027,7 +1029,7 @@ mod tests {
             );
             assert!((placement.location.z - (target.position.z - target.height)).abs() < 1e-3, "{placement:?}");
         }
-        let flight = named(".1237");
+        let flight = named("skill.el.1237");
         assert_eq!(flight.flying_time, Some(0.4));
         let outcomes = shot(&flight, &cast, &[], &|_| false);
         let [Shot::Flies { flying_time, placement }] = outcomes.as_slice() else { panic!("{outcomes:?}") };
