@@ -28,7 +28,8 @@ pub const LOGIN_OFFSET_Y: f32 = 0.0;
 pub const RACES: [&str; 5] = ["Human", "Elf", "Dark Elf", "Orc", "Dwarf"];
 pub const CLASSES: [&str; 2] = ["Fighter", "Mystic"];
 pub const SEXES: [&str; 2] = ["Male", "Female"];
-pub const HAIR_STYLES: i32 = 7;
+pub const MALE_HAIR_STYLES: i32 = 5;
+pub const FEMALE_HAIR_STYLES: i32 = 7;
 pub const HAIR_COLORS: i32 = 4;
 pub const FACES: i32 = 3;
 
@@ -527,6 +528,10 @@ impl CreateForm {
         })
     }
 
+    pub fn hair_styles(&self) -> i32 {
+        if self.female == Some(false) { MALE_HAIR_STYLES } else { FEMALE_HAIR_STYLES }
+    }
+
     pub fn complete(&self) -> bool {
         !self.name.trim().is_empty() && self.female.is_some() && self.class_id().is_some()
     }
@@ -608,18 +613,18 @@ fn combo(ui: &mut Ui, id: &str, label: &str, choice: &mut Option<usize>, options
 
 pub fn create(ctx: &Context, form: &mut CreateForm, description: &str) -> Option<CreateAction> {
     let mut action = None;
-    panel("criação", Align2::LEFT_TOP, vec2(16.0, 16.0)).show(ctx, |ui| {
+    panel("creation", Align2::LEFT_TOP, vec2(16.0, 16.0)).show(ctx, |ui| {
         ui.set_width(200.0);
         ui.vertical_centered(|ui| small_caps(ui, "Create Character", CAPS_SIZE, GOLD));
         ui.add_space(8.0);
         let mut changed = false;
         let mut look = false;
         ui.add_enabled_ui(!form.sending, |ui| {
-            egui::Grid::new("criação-campos").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            egui::Grid::new("creation-fields").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| small_caps(ui, "Name", 12.5, GOLD));
                 field(ui, &mut form.name, "Character name", false, 108.0);
                 ui.end_row();
-                changed |= combo(ui, "raça", "Race", &mut form.race, &RACES, "Choose a race");
+                changed |= combo(ui, "race", "Race", &mut form.race, &RACES, "Choose a race");
                 let dwarf = form.race == Some(4);
                 if dwarf && form.class == Some(1) {
                     form.class = Some(0);
@@ -627,16 +632,18 @@ pub fn create(ctx: &Context, form: &mut CreateForm, description: &str) -> Option
                 }
                 changed |= combo(
                     ui,
-                    "classe",
+                    "class",
                     "Class",
                     &mut form.class,
                     if dwarf { &CLASSES[..1] } else { &CLASSES },
                     "Choose a class",
                 );
                 let mut sex = form.female.map(usize::from);
-                changed |= combo(ui, "sexo", "Gender", &mut sex, &SEXES, "Choose a gender");
+                changed |= combo(ui, "gender", "Gender", &mut sex, &SEXES, "Choose a gender");
                 form.female = sex.map(|s| s == 1);
-                look |= arrows(ui, "Hairstyle", &mut form.hair_style, HAIR_STYLES);
+                let hair_styles = form.hair_styles();
+                form.hair_style = form.hair_style.min(hair_styles - 1);
+                look |= arrows(ui, "Hairstyle", &mut form.hair_style, hair_styles);
                 look |= arrows(ui, "Hair Color", &mut form.hair_color, HAIR_COLORS);
                 look |= arrows(ui, "Face", &mut form.face, FACES);
             });
@@ -921,12 +928,18 @@ pub mod tests {
         let mut form = CreateForm::default();
         let action = settle(&ctx, |ctx| create(ctx, &mut form, "Select a race and occupation."));
         assert_eq!(action, None);
-        let rect = rect_of(&ctx, "criação");
+        let rect = rect_of(&ctx, "creation");
         assert!(rect.left() >= 16.0 && rect.top() >= 16.0 && rect.width() < 260.0, "{rect:?}");
+        form.hair_style = FEMALE_HAIR_STYLES - 1;
+        form.female = Some(true);
+        settle(&ctx, |ctx| create(ctx, &mut form, ""));
+        assert_eq!(form.hair_style, 6);
         form.name = "Nova".into();
         form.race = Some(0);
         form.class = Some(0);
         form.female = Some(false);
+        settle(&ctx, |ctx| create(ctx, &mut form, ""));
+        assert_eq!(form.hair_style, 4, "the server refuses the last two styles for a man");
         let create_at = pos2(rect.left() + 18.0 + 44.0, rect.bottom() - 18.0 - 12.0);
         let zoom_at = pos2(rect.center().x, create_at.y - 12.0 - 6.0 - 10.0);
         assert_eq!(click_on(&ctx, zoom_at, |ctx| create(ctx, &mut form, "")), Some(CreateAction::Zoom));
