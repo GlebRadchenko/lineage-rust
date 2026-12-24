@@ -974,6 +974,7 @@ pub enum WorldEvent {
     ShowMinimap(ShowMinimap),
     CursedWeaponList(Vec<i32>),
     CursedWeaponLocation(Vec<l2_net::game::interlude::CursedWeaponLocation>),
+    UseSharedGroupItem(l2_net::game::interlude::SharedGroupItem),
     TutorialShowHtml(TutorialShowHtml),
     TutorialShowQuestionMark(TutorialShowQuestionMark),
     TutorialEnableClientEvent(TutorialEnableClientEvent),
@@ -1173,6 +1174,7 @@ pub struct World {
     pub shortcuts: Vec<Shortcut>,
     pub skills: Vec<SkillEntry>,
     pub cooldowns: Vec<SkillReuse>,
+    pub item_reuse: crate::state::ItemReuse,
     pub npc_html: Option<NpcHtmlMessage>,
     pub stats: Stats,
     pub paperdoll: [PaperdollSlot; PAPERDOLL_SLOTS],
@@ -2140,6 +2142,7 @@ impl World {
             }
             WorldEvent::ShowMinimap(map) => self.windows.minimap = Some(*map),
             WorldEvent::CursedWeaponList(_) | WorldEvent::CursedWeaponLocation(_) => {}
+            WorldEvent::UseSharedGroupItem(reuse) => self.item_reuse.start(*reuse, Instant::now()),
             WorldEvent::TutorialShowHtml(html) => self.tutorial.html = Some(html.html.clone()),
             WorldEvent::TutorialShowQuestionMark(mark) => self.tutorial.question_mark = Some(mark.mark_id),
             WorldEvent::TutorialEnableClientEvent(event) => self.tutorial.client_event = Some(event.event_id),

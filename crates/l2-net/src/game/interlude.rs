@@ -381,6 +381,7 @@ pub fn read_ex_enchant_skill_info(body: &[u8]) -> Result<c4::EnchantSkillInfo> {
 
 pub const EX_CURSED_WEAPON_LIST: u16 = 0x45;
 pub const EX_CURSED_WEAPON_LOCATION: u16 = 0x46;
+pub const EX_USE_SHARED_GROUP_ITEM: u16 = 0x49;
 
 pub fn request_cursed_weapon_list() -> Vec<u8> {
     vec![0xd0, 0x22, 0x00]
@@ -426,6 +427,22 @@ pub fn read_ex_cursed_weapon_location(body: &[u8]) -> Result<Vec<CursedWeaponLoc
             })
         })
         .collect()
+}
+
+/// The items of a group cannot be used again before the time of the one that was used is over. Times are in seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharedGroupItem {
+    pub item_id: i32,
+    pub group_id: i32,
+    pub remaining: i32,
+    pub total: i32,
+}
+
+pub fn read_ex_use_shared_group_item(body: &[u8]) -> Result<SharedGroupItem> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    Ok(SharedGroupItem { item_id: r.read_d()?, group_id: r.read_d()?, remaining: r.read_d()?, total: r.read_d()? })
 }
 
 /// A system message followed by the timeout in milliseconds (0 when the server sets none) and the id of whoever asked,
@@ -1200,6 +1217,18 @@ mod tests {
         assert_eq!((info.kills, info.short_values), ([2, 5], [3, 4]));
         assert_eq!(info.final_values, [1, 363, 350]);
         assert!(info.noble && !info.hero);
+    }
+
+    #[test]
+    fn the_reuse_of_a_shared_group_names_the_used_item() {
+        let mut w = Writer::new();
+        w.write_c(0xfe);
+        w.write_h(EX_USE_SHARED_GROUP_ITEM);
+        for value in [8627, 6, 280, 300] {
+            w.write_d(value);
+        }
+        let reuse = SharedGroupItem { item_id: 8627, group_id: 6, remaining: 280, total: 300 };
+        assert_eq!(read_ex_use_shared_group_item(&w.into_bytes()).unwrap(), reuse);
     }
 
     #[test]
