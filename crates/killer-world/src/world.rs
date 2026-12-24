@@ -246,9 +246,13 @@ impl Entity {
         (if self.running { self.run_speed } else { self.walk_speed }) as f32
     }
 
+    /// The server divides by the base speed of the creature. For one that cannot move it sends 0/0, which is NaN.
+    fn movement_rate(&self) -> f64 {
+        if self.speed_multiplier > 0.0 { self.speed_multiplier } else { 1.0 }
+    }
+
     pub fn speed(&self) -> f32 {
-        let multiplier = if self.speed_multiplier > 0.0 { self.speed_multiplier } else { 1.0 };
-        ((self.base_speed() as f64 * multiplier) as f32 + self.speed_bonus).max(0.0)
+        ((self.base_speed() as f64 * self.movement_rate()) as f32 + self.speed_bonus).max(0.0)
     }
 
     pub fn wait_type(&self) -> WaitType {
@@ -301,7 +305,7 @@ impl Entity {
             move_type: if self.running { MoveType::Fast } else { MoveType::Slow },
             dead: self.dead,
             auto_attacking: self.in_combat,
-            non_attack_speed_rate: self.speed_multiplier as f32,
+            non_attack_speed_rate: self.movement_rate() as f32,
             attack_speed_rate: self.attack_speed_multiplier as f32,
             skill_speed_rate: self.m_atk_speed as f32 * SKILL_SPEED_PER_ATK_SPD,
             walk_anim_frame_in_move: self.walk_anim_frame_in_move,
@@ -4387,6 +4391,18 @@ mod tests {
         world.apply_world(&WorldEvent::MagicSkillUse(cast(ME, 1)));
         world.apply_world(&WorldEvent::MoveToLocation(to(spot)));
         assert_eq!(world.me.as_ref().unwrap().dest, Some(spot));
+    }
+
+    #[test]
+    fn a_creature_without_a_speed_plays_its_animations_at_the_plain_rate() {
+        let mut world = World::default();
+        let tree = NpcInfo { run_speed: 0, walk_speed: 0, speed_multiplier: f64::NAN, ..npc(1234) };
+        world.apply_world(&WorldEvent::NpcInfo(tree));
+        let tree = &world.entities[&1234];
+        assert_eq!(tree.pawn_view(0).non_attack_speed_rate, 1.0);
+        assert_eq!(tree.speed(), 0.0);
+        world.apply_world(&WorldEvent::NpcInfo(npc(1235)));
+        assert_eq!(world.entities[&1235].pawn_view(0).non_attack_speed_rate, 1.25);
     }
 
     #[test]
