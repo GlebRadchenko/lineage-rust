@@ -455,6 +455,7 @@ pub struct Renderer {
     flares: Vec<GpuFlare>,
     coronas: Vec<GpuCorona>,
     particle_actors: Vec<particles::GpuEmitter>,
+    particle_geometry: particles::ParticleGeometry,
     l2_event_actors: Vec<(usize, usize)>,
     ui_size: Option<(u32, u32)>,
     screen_size: Option<(u32, u32)>,
@@ -536,6 +537,7 @@ impl Renderer {
         let stride = size_of::<ObjectUniform>() as u64;
         let object_buffers = object_buffers(&device, &pipelines.object_layout, stride, OBJECT_SLOTS, PALETTE_MATRICES);
         let materials = MaterialSlots::new(&device, MATERIAL_SLOTS);
+        let particle_geometry = particles::ParticleGeometry::new(&device);
         let shadow_blur = crate::shadow_blur::ShadowBlur::new(&device, &queue, COLOR_FORMAT, crate::shadow::SHADOW_SIZE);
         let shadow_targets = ShadowTargets::new(&device, &shadow_blur);
         let ui = UiRenderer::new(&device, COLOR_FORMAT);
@@ -561,6 +563,7 @@ impl Renderer {
             flares: Vec::new(),
             coronas: Vec::new(),
             particle_actors: Vec::new(),
+            particle_geometry,
             l2_event_actors: Vec::new(),
             ui_size: None,
             screen_size: None,
@@ -1397,9 +1400,8 @@ impl Renderer {
     }
 
     fn gpu_draw(&mut self, draw: &MeshDraw, textures: &mut dyn TextureSource, tile: usize) -> Option<GpuDraw> {
-        let lightmap = draw.lightmap.map(|group| self.tiles[tile].lightmap_base + group);
-        let zone = self.tiles[tile].zone_base + u32::from(draw.zone);
-        self.gpu_draw_at(draw, textures, tile, zone, lightmap)
+        let geometry = self.own_geometry(draw);
+        self.gpu_draw_geometry(draw, textures, tile, geometry)
     }
 
     fn own_geometry(&self, draw: &MeshDraw) -> Geometry {
@@ -1461,11 +1463,6 @@ impl Renderer {
             start = end;
         }
         output.into_iter().flatten().collect()
-    }
-
-    fn gpu_draw_at(&mut self, draw: &MeshDraw, textures: &mut dyn TextureSource, tile: usize, zone: u32, lightmap: Option<usize>) -> Option<GpuDraw> {
-        let geometry = self.own_geometry(draw);
-        self.gpu_draw_with(draw, textures, tile, zone, lightmap, geometry)
     }
 
     fn gpu_draw_with(&mut self, draw: &MeshDraw, textures: &mut dyn TextureSource, tile: usize, zone: u32, lightmap: Option<usize>, geometry: Geometry) -> Option<GpuDraw> {
