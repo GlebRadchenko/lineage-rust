@@ -146,18 +146,18 @@ fn dynamic_bsp_projector_stream_106279c0_matches_native() {
         cases.iter().zip(&expected).enumerate()
     {
         let vertices = bsp_vertex_stream(p, projection, points, *normal, *base_material, *time, *expires);
-        assert_eq!(json!(bsp_fan_indices(points.len(), 65533)), native["indices"], "caso {i}");
+        assert_eq!(json!(bsp_fan_indices(points.len(), 65533)), native["indices"], "case {i}");
         for (v, native) in vertices.iter().zip(native["vertices"].as_array().unwrap()) {
-            assert_eq!(json!(v.position), native["position"], "caso {i}");
-            assert_eq!(json!(v.color), native["color"], "caso {i}");
-            assert_eq!(json!(v.base_uv), native["base_uv"], "caso {i}");
+            assert_eq!(json!(v.position), native["position"], "case {i}");
+            assert_eq!(json!(v.color), native["color"], "case {i}");
+            assert_eq!(json!(v.base_uv), native["base_uv"], "case {i}");
             for (a, b) in v.uvz.iter().zip(native["uvz"].as_array().unwrap()) {
                 let b = b.as_f64().unwrap() as f32;
-                assert!((a - b).abs() <= 0.00001 + b.abs() * f32::EPSILON * 2.0, "caso {i}: {a} != {b}");
+                assert!((a - b).abs() <= 0.00001 + b.abs() * f32::EPSILON * 2.0, "case {i}: {a} != {b}");
             }
         }
     }
-    eprintln!("Stream BSP: {} casos, {} vértices", cases.len(), cases.iter().map(|c| c.2.len()).sum::<usize>());
+    eprintln!("BSP stream: {} cases, {} vertices", cases.len(), cases.iter().map(|c| c.2.len()).sum::<usize>());
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn fpoly_split_1054c690_matches_native_bsp_polygons() {
                 ));
             }
         }
-        eprintln!("{tile}: {receivers} interseções BSP antes dos filtros de material");
+        eprintln!("{tile}: {receivers} BSP intersections before the material filters");
     }
     let input: Vec<Value> = cases
         .iter()
@@ -229,15 +229,15 @@ fn fpoly_split_1054c690_matches_native_bsp_polygons() {
     let mut receivers = 0;
     for (index, ((points, planes, no_overflow), native)) in cases.iter().zip(&expected).enumerate() {
         let actual = clip_bsp_polygon(points, planes, *no_overflow);
-        assert_eq!(actual.len(), native.len(), "caso {index}");
+        assert_eq!(actual.len(), native.len(), "case {index}");
         receivers += usize::from(!native.is_empty());
         for (actual, native) in actual.iter().zip(native) {
             for (a, b) in actual.to_array().into_iter().zip(native) {
-                assert!((a - b).abs() <= 0.000002 + b.abs() * f32::EPSILON * 2.0, "caso {index}: {a} != {b}");
+                assert!((a - b).abs() <= 0.000002 + b.abs() * f32::EPSILON * 2.0, "case {index}: {a} != {b}");
             }
         }
     }
-    eprintln!("FPoly::Split: {} polígonos comparados, {receivers} receptores", cases.len());
+    eprintln!("FPoly::Split: {} polygons compared, {receivers} receivers", cases.len());
 }
 
 #[test]
@@ -334,7 +334,7 @@ fn projector_properties_across_all_143_tiles() {
                 let normals = killer_assets::scene::terrain_normals::face_buffer(terrain, &grid).unwrap();
                 assert!(normals.len() >= 256 * 256);
                 if !terrain.native.face_normals.is_empty() {
-                    assert_eq!(normals, terrain.native.face_normals, "{tile}: normais serializadas");
+                    assert_eq!(normals, terrain.native.face_normals, "{tile}: serialized normals");
                 }
             }
             assert_eq!(
@@ -370,7 +370,7 @@ fn projector_properties_across_all_143_tiles() {
                     assert!(draw.indices.iter().all(|i| (*i as usize) < draw.vertices.len()));
                 }
                 eprintln!(
-                    "{tile}: {} passes de projetor, {} triângulos",
+                    "{tile}: {} projector passes, {} triangles",
                     draws.len(),
                     draws.iter().map(|d| d.indices.len() / 3).sum::<usize>()
                 );

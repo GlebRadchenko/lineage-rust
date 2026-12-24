@@ -58,16 +58,16 @@ fn survey_static_meshes(tiles: &[&str], plaza: [f32; 3]) {
                 let first = section.first_index as usize;
                 let count = section.index_count() as usize;
                 if mesh.mesh.indices.get(first..first + count).is_none() {
-                    section_bad.push(format!("{label} seção {index}: índices {first}..{} de {}", first + count, mesh.mesh.indices.len()));
+                    section_bad.push(format!("{label} section {index}: indices {first}..{} of {}", first + count, mesh.mesh.indices.len()));
                 }
                 let material = section_material(&actor.skins, &mesh.materials, index).unwrap_or_default();
                 if client.catalog().material(&material).is_none() {
-                    material_unresolved.push(format!("{label} seção {index}: material {material:?} sem resolução"));
+                    material_unresolved.push(format!("{label} section {index}: material {material:?} not resolved"));
                 }
             }
         }
-        eprintln!("{tile}: {} actors, {near} static meshes a menos de {PLAZA_RADIUS} u da praça, {} draws de static mesh", loaded.level.actors.len(), drawn.values().sum::<usize>());
-        for (title, list) in [("malha ausente/ilegível", &mesh_missing), ("seção com índices inválidos", &section_bad), ("material sem resolução", &material_unresolved), ("escala zero", &zero_scale)] {
+        eprintln!("{tile}: {} actors, {near} static meshes within {PLAZA_RADIUS} u of the square, {} static mesh draws", loaded.level.actors.len(), drawn.values().sum::<usize>());
+        for (title, list) in [("mesh missing/unreadable", &mesh_missing), ("section with invalid indices", &section_bad), ("material not resolved", &material_unresolved), ("zero scale", &zero_scale)] {
             eprintln!("  {title}: {}", list.len());
             for line in list.iter().take(60) {
                 eprintln!("    {line}");
@@ -76,7 +76,7 @@ fn survey_static_meshes(tiles: &[&str], plaza: [f32; 3]) {
         missing.extend(mesh_missing);
         missing.extend(section_bad);
     }
-    assert!(missing.is_empty(), "{} static meshes sem draw", missing.len());
+    assert!(missing.is_empty(), "{} static meshes without a draw", missing.len());
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn every_static_mesh_of_the_143_tiles_loads() {
             }
         }
     }
-    eprintln!("{} malhas distintas, {sections} seções ({strips} strips), {} sem leitura", checked.len(), failed.len());
+    eprintln!("{} distinct meshes, {sections} sections ({strips} strips), {} unreadable", checked.len(), failed.len());
     for path in failed.keys() {
         eprintln!("  {path}");
     }
@@ -189,8 +189,8 @@ fn static_mesh_lod_sway_and_billboard_census() {
             }
         }
     }
-    eprintln!("{} malhas distintas em {actors} actors: {lod} com LOD ({blend} com blend, {lod_missing} sem uma das malhas; {actors_lod} actors), {sway} com sway, {billboard} billboard", checked.len());
-    eprintln!("faixas de LOD: {ranges:?}");
+    eprintln!("{} distinct meshes in {actors} actors: {lod} with LOD ({blend} with blend, {lod_missing} without one of the meshes; {actors_lod} actors), {sway} with sway, {billboard} billboard", checked.len());
+    eprintln!("LOD ranges: {ranges:?}");
     for line in &examples {
         eprintln!("  {line}");
     }
@@ -210,7 +210,7 @@ fn tile_22_24_static_mesh_lighting_survey() {
         }
         let zone = loaded.level.bsp_tree.zone_at(actor.placement.location);
         let z = zones.get(usize::from(zone));
-        let key = format!("zona {zone} (sun_affect da zona {:?}, ambiente {:?}) actor bSunAffect {} ColorStream {} unlit {}", z.map(|z| z.sun_affect), z.map(|z| z.ambient_brightness), actor.sun_affect, !actor.lighting.is_empty(), actor.unlit);
+        let key = format!("zone {zone} (sun_affect of the zone {:?}, ambient {:?}) actor bSunAffect {} ColorStream {} unlit {}", z.map(|z| z.sun_affect), z.map(|z| z.ambient_brightness), actor.sun_affect, !actor.lighting.is_empty(), actor.unlit);
         *by_key.entry(key).or_default() += 1;
     }
     for (key, n) in &by_key {
@@ -258,7 +258,7 @@ fn giran_lod_levels_from_the_player_start() {
             None => kept += 1,
         }
     }
-    eprintln!("Giran do PlayerStart: {kept} draws de static mesh visíveis pela regra, {culled} cortados por distância, {lod_draws} draws de LOD dos quais por nível {per_level:?}");
+    eprintln!("Giran at the PlayerStart: {kept} static mesh draws visible by the rule, {culled} cut by distance, {lod_draws} LOD draws, by level {per_level:?}");
     assert!(culled > 0 && per_level.iter().sum::<usize>() > 0);
 }
 
@@ -313,10 +313,10 @@ fn kruma_far_vertices_survey() {
             }
         }
         if far > 0 || max[2] - min[2] > 8000.0 {
-            rows.push(format!("actor {:?} lod {:?} {} vértices, {far} longe, caixa {:?}..{:?} material {}", actor.xy, actor.lod.map(|l| l.level), draw.vertices.len(), min, max, draw.material.first_texture().map(|t| t.path.clone()).unwrap_or_default()));
+            rows.push(format!("actor {:?} lod {:?} {} vertices, {far} far away, box {:?}..{:?} material {}", actor.xy, actor.lod.map(|l| l.level), draw.vertices.len(), min, max, draw.material.first_texture().map(|t| t.path.clone()).unwrap_or_default()));
         }
     }
-    eprintln!("{} draws suspeitos", rows.len());
+    eprintln!("{} suspicious draws", rows.len());
     for row in rows.iter().take(20) {
         eprintln!("  {row}");
     }
@@ -350,7 +350,7 @@ fn kruma_white_pixels_survey() {
             let py = (1.0 - clip.y / clip.w) * 0.5 * 720.0;
             if (690.0..750.0).contains(&px) && (150.0..250.0).contains(&py) {
                 let depth = (view * Vec4::new(v.position[0], v.position[1], v.position[2], 1.0)).z;
-                let key = format!("{:?} zona {} sky {} {}", draw.kind, draw.zone, scene.zone(draw.zone).is_sky, draw.material.first_texture().map(|t| t.path.clone()).unwrap_or_default());
+                let key = format!("{:?} zone {} sky {} {}", draw.kind, draw.zone, scene.zone(draw.zone).is_sky, draw.material.first_texture().map(|t| t.path.clone()).unwrap_or_default());
                 let e = hits.entry(key).or_insert((0, f32::MAX, f32::MIN));
                 e.0 += 1;
                 e.1 = e.1.min(depth);
@@ -359,7 +359,7 @@ fn kruma_white_pixels_survey() {
         }
     }
     for (key, (n, near, far)) in &hits {
-        eprintln!("{n:6} profundidade {near:.0}..{far:.0} {key}");
+        eprintln!("{n:6} depth {near:.0}..{far:.0} {key}");
     }
 }
 
@@ -427,14 +427,14 @@ fn giran_plaza_stair_faces() {
                 if agrees { up_along += 1 } else { up_against += 1 }
             }
         }
-        eprintln!("{path}: {} triângulos, cross a favor da normal {along} / contra {against}; faces com cross para baixo: a favor {down_along} contra {down_against}; para cima: a favor {up_along} contra {up_against}; caixa {min:?}..{max:?}", m.indices.len() / 3);
+        eprintln!("{path}: {} triangles, cross along the normal {along} / against it {against}; faces with a cross down: along {down_along} against {down_against}; up: along {up_along} against {up_against}; box {min:?}..{max:?}", m.indices.len() / 3);
         let mut down_normals = 0;
         for n in &m.normals {
             if n[2] < -0.5 {
                 down_normals += 1;
             }
         }
-        eprintln!("  vértices com normal para baixo: {down_normals} de {}", m.normals.len());
+        eprintln!("  vertices with a normal that points down: {down_normals} of {}", m.normals.len());
     }
 }
 
@@ -472,10 +472,10 @@ fn giran_plaza_stair_world_winding() {
             let stored = Vec3::from(a.normal) + Vec3::from(b.normal) + Vec3::from(c.normal);
             if cross.dot(stored) > 0.0 { along += 1 } else { against += 1 }
         }
-        eprintln!("draw {} vértices {} índices material {}", draw.vertices.len(), draw.indices.len(), draw.material.first_texture().map(|t| t.path.clone()).unwrap_or_default());
+        eprintln!("draw {} vertices {} indices material {}", draw.vertices.len(), draw.indices.len(), draw.material.first_texture().map(|t| t.path.clone()).unwrap_or_default());
     }
-    eprintln!("escada no mundo: a favor {along}, contra {against}");
-    assert_eq!((along, against), (0, 842), "a escada espelhada (DrawScale3D.X = -1) tem de enrolar contra as normais como as outras malhas");
+    eprintln!("stairs in the world: along {along}, against {against}");
+    assert_eq!((along, against), (0, 842), "mirrored stairs (DrawScale3D.X = -1) have to wind against the normals like the other meshes");
     let actor = loaded.level.actors.iter().find(|a| a.placement.location[0] == 83172.0 && a.placement.location[1] == 148618.0).unwrap();
     eprintln!("actor {:?} scale {:?} rot {:?} hidden {} static {}", actor.name, actor.scale, actor.placement.rotation, actor.hidden, actor.is_static);
     let m = killer_assets::scene::transform::placement_matrix(actor.placement.location, actor.placement.rotation, actor.scale);

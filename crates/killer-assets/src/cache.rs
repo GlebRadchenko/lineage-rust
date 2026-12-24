@@ -273,7 +273,7 @@ impl<I: Read> Reader<I> {
     fn len(&mut self) -> R<usize> {
         let n = self.u32()? as usize;
         if n > MAX_ITEMS {
-            return Err(CacheError::Invalid("tamanho"));
+            return Err(CacheError::Invalid("size"));
         }
         Ok(n)
     }
@@ -1252,7 +1252,7 @@ pub fn decode<I: Read>(input: I, stamp: &SourceStamp) -> R<CachedScene> {
     let textures = r.vec(|r| Ok((r.str()?, Arc::new(read_texture(r)?))))?;
     let alpha_maps = r.vec(|r| Ok((r.str()?, Arc::new(read_texture(r)?))))?;
     if !r.at_end()? {
-        return Err(CacheError::Invalid("sobra"));
+        return Err(CacheError::Invalid("trailing data"));
     }
     let scene = Scene { projectors, moving, emitters: Vec::new(), draws, lightmaps, zones, lights, coronas, bounds_min, bounds_max, terrain_range, sky_bodies, flares, global_fog, wind, fog_infos };
     Ok(CachedScene { scene, textures, alpha_maps })
@@ -1449,7 +1449,7 @@ mod tests {
 
         struct Failing;
         impl Write for Failing {
-            fn write(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::Error::other("falha esperada")) }
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::Error::other("expected failure")) }
             fn flush(&mut self) -> io::Result<()> { Ok(()) }
         }
         let mut consumed = 0;
@@ -1480,7 +1480,7 @@ mod tests {
         let options = crate::options::ClientOptions::load(&mut client).unwrap();
         let mut scene = crate::scene::build_scene_with(&mut client,&level.level,&options,Default::default());
         let emitters = crate::scene::emitters::build(&mut client,&level.level,&options);
-        assert!(scene.emitters == emitters, "emitters reconstruídos devem ser idênticos");
+        assert!(scene.emitters == emitters, "rebuilt emitters must be identical");
         scene.emitters.clear();
         drop(emitters);
         drop(level);
@@ -1492,24 +1492,24 @@ mod tests {
             write_draw(&mut writer,&draw);
             assert!(writer.error.is_none());
             let loaded = read_draw(&mut Reader {input:bytes.as_slice()}).unwrap();
-            assert!(bytemuck::cast_slice::<Vertex,u8>(&draw.vertices) == bytemuck::cast_slice::<Vertex,u8>(&loaded.vertices), "vértices do draw {index}/{count} mudaram");
-            assert!(draw.indices == loaded.indices, "índices do draw {index}/{count} mudaram");
-            assert!(bytemuck::cast_slice::<crate::scene::DecorationInstance,u8>(&draw.instances) == bytemuck::cast_slice::<crate::scene::DecorationInstance,u8>(&loaded.instances), "instâncias do draw {index}/{count} mudaram");
+            assert!(bytemuck::cast_slice::<Vertex,u8>(&draw.vertices) == bytemuck::cast_slice::<Vertex,u8>(&loaded.vertices), "vertices of draw {index}/{count} changed");
+            assert!(draw.indices == loaded.indices, "indices of draw {index}/{count} changed");
+            assert!(bytemuck::cast_slice::<crate::scene::DecorationInstance,u8>(&draw.instances) == bytemuck::cast_slice::<crate::scene::DecorationInstance,u8>(&loaded.instances), "instances of draw {index}/{count} changed");
             let mut draw = draw;
             let mut loaded = loaded;
             draw.instances.clear(); loaded.instances.clear();
             draw.vertices.clear(); draw.indices.clear();
             loaded.vertices.clear(); loaded.indices.clear();
-            assert!(draw == loaded, "metadados do draw {index}/{count} mudaram");
+            assert!(draw == loaded, "metadata of draw {index}/{count} changed");
         }
         let stamp = SourceStamp {size:0,hash:0};
         let mut bytes = Vec::new();
         encode(&mut bytes,&stamp,&scene,&[],&[]).unwrap();
         let cached = decode(bytes.as_slice(),&stamp).unwrap();
-        assert!(scene == cached.scene, "metadados da cena mudaram no cache");
+        assert!(scene == cached.scene, "scene metadata changed in the cache");
         assert!(cached.textures.is_empty());
         assert!(cached.alpha_maps.is_empty());
-        eprintln!("lobby: {count} draws e todos os metadados conferidos; comparação um draw por vez");
+        eprintln!("lobby: {count} draws and all metadata checked; one draw compared at a time");
     }
 
     #[test]
@@ -1543,7 +1543,7 @@ mod tests {
         assert_eq!(decode(&bytes[..bytes.len() - 1], &stamp), Err(CacheError::Truncated));
         let mut longer = bytes.clone();
         longer.push(0);
-        assert_eq!(decode(&longer[..], &stamp), Err(CacheError::Invalid("sobra")));
+        assert_eq!(decode(&longer[..], &stamp), Err(CacheError::Invalid("trailing data")));
         assert_eq!(decode(&[][..], &stamp), Err(CacheError::Truncated));
     }
 

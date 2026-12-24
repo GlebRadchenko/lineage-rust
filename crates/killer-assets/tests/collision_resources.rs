@@ -41,7 +41,7 @@ fn every_collision_primitive_of_every_tile_resolves_its_resources() {
         }
     }
     for (error, (tile, count)) in &failures {
-        eprintln!("{count}x (primeiro em {tile}): {error}");
+        eprintln!("{count}x (first in {tile}): {error}");
     }
-    assert!(failures.is_empty(), "{} recursos de colisão falham de {checked}", failures.len());
+    assert!(failures.is_empty(), "{} collision resources fail out of {checked}", failures.len());
 }

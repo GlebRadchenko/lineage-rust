@@ -39,5 +39,5 @@ fn cylinder_caps_sides_and_interior_match_original_primitive() {
             assert_eq!(hit.normal.map(f32::to_bits),normal.map(f32::to_bits),"normal case {index}: {case}, {hit:?}, {native}");
         }
     }
-    eprintln!("{} colisões de cilindro comparadas com engine.dll",cases.len());
+    eprintln!("{} cylinder collisions compared with engine.dll",cases.len());
 }

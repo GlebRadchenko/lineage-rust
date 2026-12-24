@@ -62,12 +62,12 @@ fn the_english_gfx_library_holds_tahoma_normal_and_bold_and_renders() {
         total += 1;
         same += u32::from(small_gly.glyphs[&c].width == width);
     }
-    assert!(same * 2 < total, "o .gly bateu em {same}/{total}");
+    assert!(same * 2 < total, "the .gly matched {same}/{total}");
 
     let started = std::time::Instant::now();
     let (small, small_atlas) = gfx_font::build(normal, SMALL_PPEM, normal.codes.iter().filter_map(|c| char::from_u32(u32::from(*c)))).unwrap();
     let (large, large_atlas) = gfx_font::build(bold, LARGE_PPEM, bold.codes.iter().filter_map(|c| char::from_u32(u32::from(*c)))).unwrap();
-    eprintln!("atlas pequeno {}x{} ({} glifos), grande {}x{}, {:?}", small_atlas.width, small_atlas.height, small.glyphs.glyphs.len(), large_atlas.width, large_atlas.height, started.elapsed());
+    eprintln!("small atlas {}x{} ({} glyphs), large {}x{}, {:?}", small_atlas.width, small_atlas.height, small.glyphs.glyphs.len(), large_atlas.width, large_atlas.height, started.elapsed());
     assert!(small.has_glyph('A') && small.has_glyph(' ') && large.has_glyph('g'));
     assert!(small.measure("Lineage") > 30);
 
@@ -91,5 +91,5 @@ fn the_english_gfx_library_holds_tahoma_normal_and_bold_and_renders() {
     let out = std::env::var_os("KILLER_GFX_PNG").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/h5-gfx-fonts.png"));
     killer_assets::textures::write_png(&out, w as u32, h as u32, &canvas).unwrap();
     let lit = canvas.chunks_exact(4).filter(|p| p[0] > 120).count();
-    assert!(lit > 2000, "pixels acesos: {lit}");
+    assert!(lit > 2000, "lit pixels: {lit}");
 }

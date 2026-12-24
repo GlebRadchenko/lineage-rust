@@ -29,7 +29,7 @@ pub fn load(client: &mut Client, data: &ItemDrop) -> Asset {
     for mut part in appearance(data).parts {
         part.textures.retain(|texture| texture.as_ref().is_some_and(|name| {
             let exists = client.catalog().object_class(name).is_some();
-            if !exists { log::warn!("drop {}: material original ausente: {name}",part.mesh); }
+            if !exists { log::warn!("drop {}: original material missing: {name}",part.mesh); }
             exists
         }));
         let slot = part.slot;

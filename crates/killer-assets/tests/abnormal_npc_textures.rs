@@ -29,10 +29,10 @@ fn material_sequence_init_10494875_reads_textures_and_textures2_of_every_npcgrp_
         slots += used.len();
         for (_, name) in used {
             let class = names.entry(name.clone()).or_insert_with(|| client.catalog().object_class(name)).clone();
-            *classes.entry(class.unwrap_or_else(|| "ausente".into())).or_default() += 1;
+            *classes.entry(class.unwrap_or_else(|| "missing".into())).or_default() += 1;
         }
     }
     assert_eq!(rows, tables.npcgrp.len());
-    eprintln!("{rows} linhas do npcgrp, {swapping} trocam texturas no 0x8000 ({slots} índices, {} nomes distintos)", names.len());
-    eprintln!("classes dos nomes de textures2 usados: {classes:?}");
+    eprintln!("{rows} npcgrp rows, {swapping} swap textures on 0x8000 ({slots} indices, {} distinct names)", names.len());
+    eprintln!("classes of the textures2 names in use: {classes:?}");
 }

@@ -23,29 +23,29 @@ fn player_start_zones_and_fog_infos_over_the_143_tiles() {
             fog_infos += loaded.level.fog_infos.len();
             tiles_with_fog += usize::from(!loaded.level.fog_infos.is_empty());
             for fog in &loaded.level.fog_infos {
-                assert!(fog.colors.len() >= 2, "{tile}: L2FogInfo sem Colors");
+                assert!(fog.colors.len() >= 2, "{tile}: L2FogInfo without Colors");
                 assert!(fog.affect_range[1] > 0.0 && fog.fog_range[4][1] > 0.0, "{tile}: {fog:?}");
             }
             clear_to_fog += loaded.level.zone_infos.values().filter(|z| z.clear_to_fog_color).count();
             let zones = zone_lighting(&loaded.level);
             let Some(start) = loaded.level.actors.iter().find(|a| a.class.eq_ignore_ascii_case("PlayerStart")) else {
-                *kinds.entry("sem PlayerStart").or_default() += 1;
+                *kinds.entry("no PlayerStart").or_default() += 1;
                 continue;
             };
             let zone = loaded.level.bsp_tree.zone_at(start.placement.location);
             let lighting = zones.get(usize::from(zone)).copied().unwrap_or_default();
             let kind = if lighting.terrain_zone {
-                "terreno"
+                "terrain"
             } else if let Some(fog) = lighting.fog {
-                interiors.push(format!("{tile}: zona {zone} {:.0}..{:.0} {:?} blend {}", fog.start, fog.end, fog.color.map(|c| (c * 255.0) as u8), fog.blend_time));
-                "interior com bDistanceFog"
+                interiors.push(format!("{tile}: zone {zone} {:.0}..{:.0} {:?} blend {}", fog.start, fog.end, fog.color.map(|c| (c * 255.0) as u8), fog.blend_time));
+                "interior with bDistanceFog"
             } else {
-                "sem névoa"
+                "no fog"
             };
             *kinds.entry(kind).or_default() += 1;
         }
     }
-    eprintln!("{tiles} tiles: zona do PlayerStart {kinds:?}; {fog_infos} L2FogInfo em {tiles_with_fog} tiles; {clear_to_fog} zonas com bClearToFogColor");
+    eprintln!("{tiles} tiles: zone of the PlayerStart {kinds:?}; {fog_infos} L2FogInfo in {tiles_with_fog} tiles; {clear_to_fog} zones with bClearToFogColor");
     for line in interiors.iter().take(12) {
         eprintln!("  {line}");
     }
@@ -72,7 +72,7 @@ fn fog_info_color_tables_against_the_original_interval_search() {
             }
         }
     }
-    eprintln!("{total} L2FogInfo, {uncovered} com horas sem intervalo no original, {unsorted} com tempos fora de ordem; primeiro Time: {first_times:?}");
+    eprintln!("{total} L2FogInfo, {uncovered} with hours that no interval of the original covers, {unsorted} with times out of order; first Time: {first_times:?}");
 }
 
 fn original_interval_exists(times: &[f32], hour: f32) -> bool {

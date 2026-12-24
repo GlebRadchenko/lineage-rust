@@ -89,5 +89,5 @@ fn project_10613b10_and_get_max_10117fd0_match_original_functions() {
             }
         }
     }
-    eprintln!("{} casos comparados com funções originais", cases.len());
+    eprintln!("{} cases compared with the original functions", cases.len());
 }

@@ -5,7 +5,7 @@ use ue2_level::{Emitter, SpriteEmitter};
 const FIXTURE: &str = include_str!("data/emitter_life_oracle.json");
 
 fn number(value: &Value) -> f32 {
-    value.as_f64().expect("número") as f32
+    value.as_f64().expect("number") as f32
 }
 
 #[test]
@@ -31,15 +31,15 @@ fn adjust_particle_life_matches_the_engine_executed_in_the_oracle() {
             emitter.sprites.push(sprite);
         }
         adjust_particle_life(&mut emitter, number(&input["life"]));
-        for (sprite, expected) in emitter.sprites.iter().zip(case["output"]["subs"].as_array().expect("saída")) {
+        for (sprite, expected) in emitter.sprites.iter().zip(case["output"]["subs"].as_array().expect("output")) {
             if expected.is_null() {
                 continue;
             }
-            assert_eq!(sprite.max_particles, expected["max_particles"].as_u64().expect("max") as u32, "caso {index}: partículas");
+            assert_eq!(sprite.max_particles, expected["max_particles"].as_u64().expect("max") as u32, "case {index}: particles");
             for axis in 0..2 {
-                assert!((sprite.lifetime[axis] - number(&expected["lifetime"][axis])).abs() < 1e-4, "caso {index}: vida {:?} != {}", sprite.lifetime, expected["lifetime"]);
+                assert!((sprite.lifetime[axis] - number(&expected["lifetime"][axis])).abs() < 1e-4, "case {index}: life {:?} != {}", sprite.lifetime, expected["lifetime"]);
             }
-            assert!((sprite.fade_out_start - number(&expected["fade_out_start"])).abs() < 1e-4, "caso {index}: fade");
+            assert!((sprite.fade_out_start - number(&expected["fade_out_start"])).abs() < 1e-4, "case {index}: fade");
         }
     }
 }

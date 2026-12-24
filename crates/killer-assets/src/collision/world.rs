@@ -104,27 +104,27 @@ pub struct Selection {
 }
 
 pub fn trace(client: &mut Client, resources: &mut Resources, views: &[View], query: TraceQuery) -> Result<Option<TraceHit>,String> {
-    if query.flags != 0x86 { return Err(format!("trace com flags não suportadas: {:x}",query.flags)); }
+    if query.flags != 0x86 { return Err(format!("trace with unsupported flags: {:x}",query.flags)); }
     line_check(client,resources,views,query,&[],&[],query.extent).map(|hit| hit.map(|hit| hit.hit))
 }
 
 pub fn trace_selection(client: &mut Client, resources: &mut Resources, views: &[View], query: TraceQuery) -> Result<Option<Selection>,String> {
-    if query.flags != 0x86 { return Err(format!("trace com flags não suportadas: {:x}",query.flags)); }
+    if query.flags != 0x86 { return Err(format!("trace with unsupported flags: {:x}",query.flags)); }
     line_check(client,resources,views,query,&[],&[],query.extent)
 }
 
 pub fn trace_blocking(client: &mut Client, resources: &mut Resources, views: &[View], query: TraceQuery, targets: &[Target]) -> Result<Option<Selection>,String> {
-    if query.flags != 0x86 { return Err(format!("trace com flags não suportadas: {:x}",query.flags)); }
+    if query.flags != 0x86 { return Err(format!("trace with unsupported flags: {:x}",query.flags)); }
     line_check(client,resources,views,query,targets,&[],query.extent)
 }
 
 pub fn trace_spawned(client: &mut Client, resources: &mut Resources, views: &[View], query: TraceQuery, targets: &[Target], spawned: &[Spawned]) -> Result<Option<Selection>,String> {
-    if query.flags != 0x86 { return Err(format!("trace com flags não suportadas: {:x}",query.flags)); }
+    if query.flags != 0x86 { return Err(format!("trace with unsupported flags: {:x}",query.flags)); }
     line_check(client,resources,views,query,targets,spawned,query.extent)
 }
 
 pub fn trace_targets(client: &mut Client, resources: &mut Resources, views: &[View], query: TraceQuery, targets: &[Target], spawned: &[Spawned]) -> Result<Option<Selection>,String> {
-    if !matches!(query.flags,0x200bf | 0x300bf) { return Err(format!("trace com flags não suportadas: {:x}",query.flags)); }
+    if !matches!(query.flags,0x200bf | 0x300bf) { return Err(format!("trace with unsupported flags: {:x}",query.flags)); }
     line_check(client,resources,views,query,targets,spawned,Vec3::ZERO)
 }
 
@@ -157,10 +157,10 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
         let Some(info) = level.zone_infos.get(name).filter(|info| info.terrain_zone) else { continue; };
         for name in &info.terrains {
             let index = level.terrains.iter().position(|terrain| terrain.name.eq_ignore_ascii_case(name))
-                .ok_or_else(|| format!("terrain de zona ausente: {}.{name}",view.name))?;
+                .ok_or_else(|| format!("zone terrain missing: {}.{name}",view.name))?;
             let terrain = &level.terrains[index];
             let grid = SeamedGrid::new(&tile.terrains[index],&seam);
-            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("coordenadas de colisão ausentes: {}.{name}",view.name))?;
+            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("collision coordinates missing: {}.{name}",view.name))?;
             let mut hit = None;
             QuadTrace { start:query.start.to_array(),end:end.to_array(),extent:query.extent.to_array(),to_heightmap:coords,alternate:None,size:grid.size() }
                 .visit(|x,y| grid.quad(terrain,x,y).is_some_and(|quad| quad.trace(query.start.to_array(),end.to_array(),query.extent.to_array(),false,&mut hit)));
@@ -266,10 +266,10 @@ pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View
         let Some(info) = level.zone_infos.get(name).filter(|info| info.terrain_zone) else { continue; };
         for name in &info.terrains {
             let index = level.terrains.iter().position(|terrain| terrain.name.eq_ignore_ascii_case(name))
-                .ok_or_else(|| format!("terrain de zona ausente: {}.{name}",view.name))?;
+                .ok_or_else(|| format!("zone terrain missing: {}.{name}",view.name))?;
             let terrain = &level.terrains[index];
             let grid = SeamedGrid::new(&tile.terrains[index],&seam);
-            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("coordenadas de colisão ausentes: {}.{name}",view.name))?;
+            let coords = terrain.native.to_heightmap.ok_or_else(|| format!("collision coordinates missing: {}.{name}",view.name))?;
             let mut found = None;
             QuadTrace { start:low,end:high,extent:flat,to_heightmap:coords,alternate:None,size:grid.size() }
                 .visit(|x,y| grid.quad(terrain,x,y).is_some_and(|quad| quad.trace(low,high,flat,false,&mut found)));

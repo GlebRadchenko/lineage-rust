@@ -44,7 +44,7 @@ fn init_properties_10161ac0_preserves_overrides_in_all_c4_pawn_packages() {
             count += 1;
         }
         assert!(count > 0);
-        eprintln!("{name}: herança resolvida para {count} classes");
+        eprintln!("{name}: inheritance resolved for {count} classes");
     }
 }
 

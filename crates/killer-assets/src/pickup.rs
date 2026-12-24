@@ -140,7 +140,7 @@ mod tests {
     fn spawn_item_1047c050_retries_the_original_five_heights_and_stops_after_500() {
         let shape = Shape { radius: 5.0, height: 10.0 };
         let mut queries = Vec::new();
-        let placed = spawn_placement(Vec3::new(1.0, 2.0, 100.0), [0; 3], shape, 0, 0, |query| { queries.push(query); None }, |_| panic!("sem hit"));
+        let placed = spawn_placement(Vec3::new(1.0, 2.0, 100.0), [0; 3], shape, 0, 0, |query| { queries.push(query); None }, |_| panic!("no hit"));
         assert!(placed.is_none());
         assert_eq!(queries.len(), 500);
         for block in queries.as_chunks::<5>().0 {

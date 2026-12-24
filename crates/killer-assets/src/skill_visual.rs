@@ -44,7 +44,7 @@ impl AttachOn {
             6 => Self::EAM_RF,
             7 => Self::EAM_LF,
             other => {
-                log::warn!("skill.usk: EAttachMethod desconhecido {other}");
+                log::warn!("skill.usk: unknown EAttachMethod {other}");
                 Self::EAM_None
             }
         }
@@ -221,11 +221,11 @@ fn action_of(package: &Package, element: &[Property<'_>], data: &[u8], path: &st
         }
         ObjectRef::Export(index) => {
             let class = package.class_name(&package.exports()[index]);
-            log::warn!("skill.usk: {path}: ação {} ({class}) sem leitor, ignorada", package.object_name(reference));
+            log::warn!("skill.usk: {path}: action {} ({class}) has no reader, ignored", package.object_name(reference));
             None
         }
         reference => {
-            log::warn!("skill.usk: {path}: ação {reference:?} sem leitor, ignorada");
+            log::warn!("skill.usk: {path}: action {reference:?} has no reader, ignored");
             None
         }
     }?;
@@ -235,7 +235,7 @@ fn action_of(package: &Package, element: &[Property<'_>], data: &[u8], path: &st
 
 fn parse_locate_effect(package: &Package, data: &[u8], export: &Export) -> Option<LocateEffect> {
     let Ok(properties) = object_properties(package, data, export) else {
-        log::warn!("skill.usk: objeto {} sem propriedades legíveis", package.name(export.name));
+        log::warn!("skill.usk: object {} without readable properties", package.name(export.name));
         return None;
     };
     let mut action = LocateEffect::default();
@@ -519,7 +519,7 @@ mod tests {
     ];
 
     fn index(name: &str) -> usize {
-        NAMES.iter().position(|known| *known == name).unwrap_or_else(|| panic!("nome do fixture {name}"))
+        NAMES.iter().position(|known| *known == name).unwrap_or_else(|| panic!("fixture name {name}"))
     }
 
     /// Compact index of `ue2-core`: 6 bits on the first byte (0x80 signs, 0x40 continues), then 7 per byte.
@@ -945,7 +945,7 @@ mod tests {
         let [Shot::Spread(at)] = outcomes.as_slice() else { panic!("{outcomes:?}") };
         assert_eq!(at.len(), 3);
         for ((position, (index, placement)), target) in at.iter().enumerate().zip(&targets) {
-            assert_eq!(*index, position, "o índice marca o alvo da área que hospedou o emissor");
+            assert_eq!(*index, position, "the index names the area target that hosted the emitter");
             assert_eq!(placement.location, target.position, "{placement:?}");
             assert_eq!(placement.attach, Attach::World);
         }

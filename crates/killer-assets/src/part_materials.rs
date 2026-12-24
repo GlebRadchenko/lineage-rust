@@ -297,7 +297,7 @@ mod tests {
                             "pawn": true, "index": index, "sub_index": part.slot,
                             "modifier": 0, "modified": false, "shader_flags": 0, "color_flags": 0,
                         }));
-                        labels.push(format!("row {row} {} LOD {level} seção {section}", part.mesh));
+                        labels.push(format!("row {row} {} LOD {level} section {section}", part.mesh));
                     }
                 }
                 client.catalog().release_files();
@@ -320,7 +320,7 @@ mod tests {
             assert_eq!(result[0], json!(expected), "{label}");
         }
         eprintln!(
-            "{} linhas chargrp, {pieces} peças, {lods} LODs, {} seções comparadas com engine.dll",
+            "{} chargrp rows, {pieces} parts, {lods} LODs, {} sections compared with engine.dll",
             tables.chargrp.len(),
             cases.len()
         );

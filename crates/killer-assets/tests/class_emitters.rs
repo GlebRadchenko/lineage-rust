@@ -10,23 +10,23 @@ fn test_client() -> Option<Client> {
 #[test]
 #[ignore]
 fn teleport_gatekeeper_31100_carries_lineageeffect_teleport_small() {
-    let mut client = test_client().expect("KILLER_CLIENT_DIR obrigatório");
+    let mut client = test_client().expect("KILLER_CLIENT_DIR is required");
     let tables = client.tables().unwrap();
     let npc = tables.npcgrp.get(31100).unwrap();
-    assert!(npc.mesh.is_empty(), "malha inesperada de 31100: {:?}", npc.mesh);
+    assert!(npc.mesh.is_empty(), "unexpected mesh of 31100: {:?}", npc.mesh);
     assert!(
         npc.textures.iter().all(|texture| texture.is_empty()),
-        "texturas inesperadas de 31100: {:?}",
+        "unexpected textures of 31100: {:?}",
         npc.textures
     );
     let defaults = client.class_reference_defaults(&npc.class, &["EmitterClass"]).unwrap();
     let class = defaults.get("EmitterClass").map(String::as_str).unwrap_or_default();
     assert!(
         class.eq_ignore_ascii_case("LineageEffect.teleport_small"),
-        "padrões de classe de {:?}: {:?}",
+        "class defaults of {:?}: {:?}",
         npc.class,
         defaults
     );
     let emitter = client.emitter_class(class).unwrap();
-    assert!(emitter.sprites.len() >= 10, "emissor do teleporte: {} emissores", emitter.sprites.len());
+    assert!(emitter.sprites.len() >= 10, "teleport emitter: {} emitters", emitter.sprites.len());
 }

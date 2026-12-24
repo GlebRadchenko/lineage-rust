@@ -27,7 +27,7 @@ fn decoded_packages_have_consistent_tables_and_contiguous_exports() {
         let mut spans: Vec<_> = package.exports().iter().filter(|e| e.serial_size > 0).map(|e| (e.serial_offset, e.serial_size)).collect();
         spans.sort();
         for pair in spans.windows(2) {
-            assert_eq!(pair[0].0 + pair[0].1, pair[1].0, "{name}: exportação não contígua");
+            assert_eq!(pair[0].0 + pair[0].1, pair[1].0, "{name}: exports are not contiguous");
         }
         for export in package.exports() {
             assert!(matches!(export.outer, ObjectRef::Null | ObjectRef::Export(_) | ObjectRef::Import(_)));
@@ -57,7 +57,7 @@ fn decoded_meshes_and_textures_load_through_the_client() {
                 "Texture" => {
                     let raw = client.catalog().try_texture_raw(&full).unwrap_or_else(|e| panic!("{full}: {e:?}"));
                     assert!(raw.mips.first().is_some_and(|m| m.width > 0 && m.height > 0), "{full}");
-                    let image = client.catalog().texture(&full).unwrap_or_else(|| panic!("{full}: sem decodificação"));
+                    let image = client.catalog().texture(&full).unwrap_or_else(|| panic!("{full}: not decoded"));
                     assert_eq!(image.rgba.len(), (image.width * image.height * 4) as usize, "{full}");
                     textures += 1;
                 }
@@ -66,6 +66,6 @@ fn decoded_meshes_and_textures_load_through_the_client() {
         }
         client.catalog().release_files();
     }
-    eprintln!("{meshes} malhas, {textures} texturas");
+    eprintln!("{meshes} meshes, {textures} textures");
     assert!(meshes > 0 && textures > 0);
 }

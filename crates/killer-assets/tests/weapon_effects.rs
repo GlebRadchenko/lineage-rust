@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 fn test_client() -> Client {
-    let root = std::env::var_os("KILLER_CLIENT_DIR").map(PathBuf::from).expect("KILLER_CLIENT_DIR obrigatório");
+    let root = std::env::var_os("KILLER_CLIENT_DIR").map(PathBuf::from).expect("KILLER_CLIENT_DIR is required");
     Client::open(&root).unwrap()
 }
 
@@ -19,7 +19,7 @@ fn every_weapongrp_effect_class_reads_its_defaultproperties() {
         assert!(!emitter.sprites.is_empty(), "{name}");
         assert!(emitter.sprites.iter().all(|s| !s.class.is_empty()), "{name}");
     }
-    eprintln!("{} classes de efeito de arma lidas", names.len());
+    eprintln!("{} weapon effect classes read", names.len());
 }
 
 #[test]

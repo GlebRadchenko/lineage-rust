@@ -50,13 +50,13 @@ fn interlude_skeletal_meshes_read_to_the_last_byte_with_sane_geometry() {
             match ue2_assets::read_skeletal_mesh(&package, file.as_slice(), export) {
                 Ok(mesh) => {
                     ok += 1;
-                    if sane(&mesh) { good += 1; } else { eprintln!("  insana {name}.{}", package.name(export.name)); }
+                    if sane(&mesh) { good += 1; } else { eprintln!("  not sane {name}.{}", package.name(export.name)); }
                     meshes.insert(package.name(export.name).to_owned(), mesh);
                 }
                 Err(error) => eprintln!("  {name}.{}: {error:?}", package.name(export.name)),
             }
         }
-        let mut report = format!("{name} v{} licensee {}: {total} malhas, {ok} lidas ao último byte, {good} sãs", package.version, package.licensee);
+        let mut report = format!("{name} v{} licensee {}: {total} meshes, {ok} read to the last byte, {good} sane", package.version, package.licensee);
         if let Some(c4_file) = c4.as_deref().and_then(|dir| load(dir, name)) {
             let c4_package = Package::parse(&c4_file).unwrap();
             let (mut common, mut same_bones, mut near) = (0, 0, 0);
@@ -69,7 +69,7 @@ fn interlude_skeletal_meshes_read_to_the_last_byte_with_sane_geometry() {
                 let size = (0..3).map(|axis| a[1][axis] - a[0][axis]).fold(1.0_f32, f32::max);
                 if (0..3).all(|axis| (a[0][axis] - b[0][axis]).abs() < 0.25 * size && (a[1][axis] - b[1][axis]).abs() < 0.25 * size) { near += 1; }
             }
-            report.push_str(&format!("; vs C4: {common} em comum, {same_bones} com os mesmos ossos, {near} com caixa próxima"));
+            report.push_str(&format!("; vs C4: {common} in common, {same_bones} with the same bones, {near} with a close box"));
         }
         eprintln!("{report}");
         failures += total - good;
@@ -100,13 +100,13 @@ fn interlude_animations_read_to_the_last_byte_with_tracks_matching_the_bones() {
                                 && t.rotations.len() <= s.frames as usize + 1
                         })
                     });
-                    if finite { good += 1; } else { eprintln!("  insana {name}.{}", package.name(export.name)); }
+                    if finite { good += 1; } else { eprintln!("  not sane {name}.{}", package.name(export.name)); }
                 }
                 Err(error) => eprintln!("  {name}.{}: {error:?}", package.name(export.name)),
             }
         }
         if total > 0 {
-            eprintln!("{name} v{} licensee {}: {total} animações, {ok} lidas ao último byte, {good} sãs, {sequences} sequências", package.version, package.licensee);
+            eprintln!("{name} v{} licensee {}: {total} animations, {ok} read to the last byte, {good} sane, {sequences} sequences", package.version, package.licensee);
         }
         failures += total - good;
     }
@@ -136,7 +136,7 @@ fn interlude_class_census_of_the_character_packages() {
     let mut classes: Vec<_> = classes.into_iter().collect();
     classes.sort();
     for (class, (total, ok)) in classes {
-        eprintln!("{class}: {total} ({ok} lidas)");
+        eprintln!("{class}: {total} ({ok} read)");
     }
 }
 
@@ -156,7 +156,7 @@ fn interlude_mesh_materials_resolve_to_decodable_textures() {
         }
         let decoded = paths.iter().filter(|p| client.catalog().texture(p).is_some()).count();
         let missing: Vec<_> = paths.iter().filter(|p| client.catalog().texture(p).is_none()).take(3).collect();
-        eprintln!("{name}: {} materiais distintos, {decoded} texturas decodificadas; exemplos sem textura: {missing:?}", paths.len());
+        eprintln!("{name}: {} distinct materials, {decoded} textures decoded; examples without a texture: {missing:?}", paths.len());
     }
 }
 

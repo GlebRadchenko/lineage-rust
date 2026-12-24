@@ -44,7 +44,7 @@ pub fn place(client: &mut Client, resources: &mut Resources, request: &Request) 
                     effect_position:placement.position,placement,trajectory:None,kind:0 })
         };
         if let Some(error) = error { return Err(error); }
-        let Some(plan) = plan else { return Err(format!("nenhuma colocação original válida após 500 tentativas, peça {index}, posição {:?}",request.position)); };
+        let Some(plan) = plan else { return Err(format!("no valid original placement after 500 attempts, piece {index}, position {:?}",request.position)); };
         pieces.push((index,plan));
     }
     Ok(pieces)

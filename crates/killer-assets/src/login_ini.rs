@@ -8,7 +8,7 @@ pub struct AutoLogOn {
 
 impl std::fmt::Debug for AutoLogOn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AutoLogOn").field("id", &"<oculto>").field("password", &"<oculto>").finish()
+        f.debug_struct("AutoLogOn").field("id", &"<hidden>").field("password", &"<hidden>").finish()
     }
 }
 
@@ -57,8 +57,8 @@ mod tests {
 
     #[test]
     fn auto_logon_comes_only_from_the_auto_log_file_when_the_flag_is_on() {
-        let on = "[AutoLogOn]\nIsL2AutoLogOn=True\nL2ID=conta\nL2Passwd=senha\n";
-        assert_eq!(LoginIni::parse("", on).auto_logon, Some(AutoLogOn { id: "conta".into(), password: "senha".into() }));
+        let on = "[AutoLogOn]\nIsL2AutoLogOn=True\nL2ID=alice\nL2Passwd=pass1\n";
+        assert_eq!(LoginIni::parse("", on).auto_logon, Some(AutoLogOn { id: "alice".into(), password: "pass1".into() }));
         assert_eq!(LoginIni::parse(on, "").auto_logon, None);
         assert_eq!(LoginIni::parse("", "[AutoLogOn]\nIsL2AutoLogOn=Ture\nL2ID=a\nL2Passwd=b\n").auto_logon, None);
         assert_eq!(LoginIni::parse("", "[AutoLogOn]\nIsL2AutoLogOn=True\nL2ID=a\n").auto_logon, None);
@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn the_debug_output_never_carries_the_credentials() {
-        let text = format!("{:?}", AutoLogOn { id: "conta".into(), password: "senha".into() });
-        assert!(!text.contains("conta") && !text.contains("senha"));
+        let text = format!("{:?}", AutoLogOn { id: "alice".into(), password: "pass1".into() });
+        assert!(!text.contains("alice") && !text.contains("pass1"));
     }
 }

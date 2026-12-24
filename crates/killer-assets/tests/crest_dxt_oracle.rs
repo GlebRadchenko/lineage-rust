@@ -18,7 +18,7 @@ fn the_lifted_compressor_matches_the_engine_on_every_oracle_vector() {
         let expected = &GOLDEN[at + w * h * 4..at + w * h * 4 + size];
         at += w * h * 4 + size;
         let actual = compress(pixels, w as u32, h as u32, transparent == 1).unwrap();
-        assert_eq!(actual, expected, "vetor {index}: {w}x{h} transparente={transparent}");
+        assert_eq!(actual, expected, "vector {index}: {w}x{h} transparent={transparent}");
         transparent_cases += transparent;
     }
     assert_eq!(count, 126);

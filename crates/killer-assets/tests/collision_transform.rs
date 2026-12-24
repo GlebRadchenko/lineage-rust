@@ -33,5 +33,5 @@ fn collision_actor_matrix_preserves_native_trigonometry_and_pivot_rounding() {
             assert_eq!(actual.to_bits(),native.to_bits(),"case {index}, entry {entry}, {actual} != {native}, {case}");
         }
     }
-    eprintln!("{} matrizes comparadas com engine.dll",cases.len());
+    eprintln!("{} matrices compared with engine.dll",cases.len());
 }

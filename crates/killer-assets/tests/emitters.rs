@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[test]
 #[ignore]
 fn particle_emitter_105ce750_all_143_tiles() {
-    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR obrigatório"));
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR is required"));
     let mut client = Client::open(&root).unwrap();
     let mut classes = BTreeMap::<String, usize>::new();
     let mut features = BTreeMap::<String, usize>::new();
@@ -39,7 +39,7 @@ fn particle_emitter_105ce750_all_143_tiles() {
                     *classes.entry(e.class.clone()).or_default() += 1;
                     missing_mesh += usize::from(e.mesh.as_ref().is_some_and(|m| m.mesh.is_none()));
                     if let Some(shape) = &e.vertex_mesh {
-                        let path = shape.mesh.as_deref().expect("VertMeshEmitter sem VertexMesh");
+                        let path = shape.mesh.as_deref().expect("VertMeshEmitter without a VertexMesh");
                         if let Some(mesh) = client.catalog().vertex_mesh(path) {
                             assert!(!mesh.mesh.positions.is_empty());
                         } else {
@@ -76,7 +76,7 @@ fn particle_emitter_105ce750_all_143_tiles() {
     assert_eq!(missing_mesh, 4);
     assert_eq!(classes.get("VertMeshEmitter"), Some(&39));
     assert_eq!(vertex_meshes.values().sum::<usize>(), 39);
-    eprintln!("VertMeshEmitter: {vertex_meshes:?}; indisponíveis={missing_vertex_meshes:?}");
+    eprintln!("VertMeshEmitter: {vertex_meshes:?}; not available={missing_vertex_meshes:?}");
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn vertex_mesh_references_in_all_lineage_effect_classes() {
         }
     }
     eprintln!("{total} VertMeshEmitter em LineageEffect.u: {references:?}");
-    eprintln!("classes={class_count}; ilegíveis={unreadable:?}");
+    eprintln!("classes={class_count}; unreadable={unreadable:?}");
     assert!(unreadable.is_empty());
     assert_eq!(total, 7);
 }

@@ -43,7 +43,7 @@ fn camera_projection_106162ff_matches_all_mode_branches() {
             }
         }
     }
-    eprintln!("{} projeções comparadas em todos os ramos de modo", cases.len());
+    eprintln!("{} projections compared in all branches of the mode", cases.len());
 }
 
 #[test]
@@ -82,5 +82,5 @@ fn perspective_10614ff0_matches_native_constructor() {
             }
         }
     }
-    eprintln!("{} matrizes comparadas com o construtor original", inputs.len());
+    eprintln!("{} matrices compared with the original constructor", inputs.len());
 }

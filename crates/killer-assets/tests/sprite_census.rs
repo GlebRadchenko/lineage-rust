@@ -66,8 +66,8 @@ fn actor_classes_of_the_tiles_by_effective_draw_type_hidden_and_texture() {
     let packages = load_packages(&mut client);
     for class in CLASSES {
         match effective(&packages, class) {
-            Some(e) => eprintln!("CENSO {class}: DrawType {:?} bHidden {:?} Texture {:?}", e.draw_type, e.hidden, e.texture),
-            None => eprintln!("CENSO {class}: fora do Engine.u"),
+            Some(e) => eprintln!("CENSUS {class}: DrawType {:?} bHidden {:?} Texture {:?}", e.draw_type, e.hidden, e.texture),
+            None => eprintln!("CENSUS {class}: not in Engine.u"),
         }
     }
 }
@@ -117,10 +117,10 @@ fn no_actor_of_the_143_tiles_is_a_visible_dt_sprite() {
         }
     }
     for (class, (total, sprites, hidden, visible)) in &seen {
-        eprintln!("CENSO {class}: {total} atores, {sprites} DT_Sprite, {hidden} ocultos, {visible} sprites visíveis");
+        eprintln!("CENSUS {class}: {total} actors, {sprites} DT_Sprite, {hidden} hidden, {visible} visible sprites");
     }
     for (class, count) in &outside {
-        eprintln!("CENSO sem classe de ator nos .u {class}: {count}");
+        eprintln!("CENSUS no actor class in the .u files {class}: {count}");
     }
     assert!(visible_sprites.is_empty(), "{visible_sprites:?}");
     assert!(seen.keys().all(|class| !matches!(class.as_str(), "Light" | "Camera" | "PlayerStart" | "PathNode" | "AmbientSound" | "ZoneInfo")) || seen["Light"].0 == seen["Light"].2);

@@ -221,7 +221,7 @@ mod tests {
         let mut projectile = Projectile::new(Vec3::ZERO, [0; 3], 3000.0, false);
         let target = Vec3::new(1000.0, 0.0, 0.0);
         projectile.launch(target);
-        let (frame, hit) = fly(&mut projectile, target, 600).expect("chegou");
+        let (frame, hit) = fly(&mut projectile, target, 600).expect("arrived");
         assert!((49..=52).contains(&frame), "{frame}");
         assert_eq!(projectile.location, target);
         assert_eq!(projectile.physics, PHYS_NONE);
@@ -341,7 +341,7 @@ mod tests {
                 break;
             }
         }
-        let hit = hit.expect("chegou");
+        let hit = hit.expect("arrived");
         assert_eq!(projectile.location, target);
         assert_eq!(projectile.physics, PHYS_NONE);
         assert!(projectile.flying_time.is_none());
@@ -370,7 +370,7 @@ mod tests {
                     break;
                 }
             }
-            (before, hit.expect("chegou"))
+            (before, hit.expect("arrived"))
         };
         assert_eq!(projectile.location, target);
         assert!(projectile.flying_time.is_none());

@@ -56,7 +56,7 @@ fn the_moon_skins_that_are_shaders_draw_the_diffuse_texture_with_the_brighten_bl
         let material = killer_assets::scene::resolve_material(&mut client, skin);
         let paths = material.texture_paths();
         assert!(!paths.is_empty(), "{skin}");
-        assert!(paths.iter().all(|path| !path.eq_ignore_ascii_case(skin) || class.eq_ignore_ascii_case("Texture")), "{skin} ({class}) ficou como textura");
+        assert!(paths.iter().all(|path| !path.eq_ignore_ascii_case(skin) || class.eq_ignore_ascii_case("Texture")), "{skin} ({class}) was left as a texture");
         let body = killer_assets::scene::sky::body_material_over(material);
         let pass = &body.passes[0];
         assert_eq!((pass.src, pass.dst, pass.z_write, pass.two_sided), (l2_catalog::BlendFactor::SrcAlpha, l2_catalog::BlendFactor::One, false, true), "{skin}");
@@ -92,7 +92,7 @@ fn every_tile_sky_zone_carries_the_same_flare_table_as_the_shared_sky() {
             }
         }
     }
-    eprintln!("{tiles} tiles, {same} com a tabela de flares do skylevel, {without_sky} sem SkyZoneInfo, desvios: {deviations:?}");
+    eprintln!("{tiles} tiles, {same} with the flare table of the skylevel, {without_sky} without SkyZoneInfo, deviations: {deviations:?}");
     assert_eq!(tiles, 143);
     assert!(deviations.len() <= 5, "{deviations:?}");
 }

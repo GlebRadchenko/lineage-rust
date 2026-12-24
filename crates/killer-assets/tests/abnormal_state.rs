@@ -236,7 +236,7 @@ fn creation_follows_the_sign_of_the_mask_and_the_bit_range() {
     run(&mut host, &mut stats, 0, 0.1);
     assert!(stats.is_empty());
     run(&mut host, &mut stats, 0x8000_0000 | STATE_BLEED, 0.1);
-    assert!(stats.is_empty(), "o bit 31 desliga toda a criação (comparação com sinal)");
+    assert!(stats.is_empty(), "bit 31 turns all creation off (signed comparison)");
     run(&mut host, &mut stats, 0x20000, 0.1);
     assert!(stats.is_empty());
     run(&mut host, &mut stats, 0x1000, 0.1);
@@ -312,7 +312,7 @@ fn the_size_scale_is_only_applied_when_it_is_above_one() {
     let mut host = Host::ready();
     let mut stats = Vec::new();
     run(&mut host, &mut stats, STATE_BLEED, 1.0);
-    assert!(!host.events.iter().any(|e| e.starts_with("scale")), "sqrt(23 * 9) / sqrt(207) é exatamente 1");
+    assert!(!host.events.iter().any(|e| e.starts_with("scale")), "sqrt(23 * 9) / sqrt(207) is exactly 1");
     let mut host = Host { size: (12.0, 30.0), ..Host::ready() };
     let mut stats = Vec::new();
     run(&mut host, &mut stats, STATE_BLEED, 1.0);
@@ -565,8 +565,8 @@ fn each_renewal_adds_the_pulsing_pawn_light_before_the_damage_sound() {
     let mut stats = Vec::new();
     run(&mut host, &mut stats, STATE_POISON, 0.1);
     let events = host.take();
-    let light = events.iter().position(|event| event == "light 0").expect("luz");
-    let sound = events.iter().position(|event| event == "damage_sound 0").expect("som");
+    let light = events.iter().position(|event| event == "light 0").expect("light");
+    let sound = events.iter().position(|event| event == "damage_sound 0").expect("sound");
     assert!(light < sound);
     assert_eq!(host.lights.len(), 1);
     let poison = host.lights[0];

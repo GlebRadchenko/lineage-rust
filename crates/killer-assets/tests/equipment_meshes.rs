@@ -54,10 +54,10 @@ fn every_equipment_and_enchant_mesh_reports_its_actual_load_result() {
     std::fs::create_dir_all(report.parent().unwrap()).unwrap();
     std::fs::write(&report, failed.join("\n")).unwrap();
     eprintln!(
-        "{} referências distintas: {loaded} lidas, {} sem malha; relatório {}",
+        "{} distinct references: {loaded} read, {} without a mesh; report {}",
         paths.len(),
         failed.len(),
         report.display()
     );
-    assert!(undecodable.is_empty(), "falha de leitor em recurso existente: {undecodable:?}");
+    assert!(undecodable.is_empty(), "reader failure on an existing resource: {undecodable:?}");
 }

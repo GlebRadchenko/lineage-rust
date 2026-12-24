@@ -57,5 +57,5 @@ fn every_drop_plan_branch_matches_original_spawn_and_mover_configuration() {
             }
         } else { assert!(movers.is_empty()); }
     }
-    eprintln!("{} planos OnDropItem comparados com engine.dll",cases.len());
+    eprintln!("{} OnDropItem plans compared with engine.dll",cases.len());
 }

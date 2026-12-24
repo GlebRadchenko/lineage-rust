@@ -30,7 +30,7 @@ fn fun_10634d70_expansion_equals_the_engine_function_run_in_the_emulator() {
         };
         let bitmap = (!case["none"].as_bool().unwrap()).then_some(&bitmap);
         let got = expand_shadow_bits(bitmap, bounds[0], bounds[1], bounds[2], bounds[3]);
-        assert_eq!(got, bytes(&case["out"]), "caso {index}");
+        assert_eq!(got, bytes(&case["out"]), "case {index}");
     }
 }
 
@@ -42,7 +42,7 @@ fn fun_10634a80_accumulation_equals_the_engine_function_run_in_the_emulator() {
         let mut dest: Vec<u32> = case["dest"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
         accumulate_rgba(&bytes(&case["intensity"]), [bounds[0], bounds[1], bounds[2], bounds[3]], floats::<3>(&case["color"]), &mut dest, case["size_x"].as_i64().unwrap() as i32);
         let want: Vec<u32> = case["out"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
-        assert_eq!(dest, want, "caso {index}");
+        assert_eq!(dest, want, "case {index}");
     }
 }
 
@@ -78,15 +78,15 @@ fn fun_10635020_every_light_effect_equals_the_engine_function_run_in_the_emulato
         let want = bytes(&case["out"]);
         if got != want {
             let shown = got.len().min(60);
-            failures.push(format!("caso {index} efeito {effect:#x}: {:?} != {:?}", &got[..shown], &want[..shown]));
+            failures.push(format!("case {index} effect {effect:#x}: {:?} != {:?}", &got[..shown], &want[..shown]));
         }
     }
     let mut per_effect = std::collections::BTreeMap::new();
     for failure in &failures {
-        let effect = failure.split("efeito ").nth(1).and_then(|rest| rest.split(':').next()).unwrap_or("?").to_string();
+        let effect = failure.split("effect ").nth(1).and_then(|rest| rest.split(':').next()).unwrap_or("?").to_string();
         *per_effect.entry(effect).or_insert(0) += 1;
     }
     let mut seen = std::collections::BTreeSet::new();
-    let firsts: Vec<&String> = failures.iter().filter(|f| seen.insert(f.split(':').next().unwrap_or("").split("efeito").nth(1).unwrap_or("").to_string())).collect();
-    assert!(failures.is_empty(), "{} divergencias {per_effect:?}\n{}", failures.len(), firsts.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
+    let firsts: Vec<&String> = failures.iter().filter(|f| seen.insert(f.split(':').next().unwrap_or("").split("effect").nth(1).unwrap_or("").to_string())).collect();
+    assert!(failures.is_empty(), "{} differences {per_effect:?}\n{}", failures.len(), firsts.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
 }

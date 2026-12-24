@@ -10,7 +10,7 @@ fn histogram(name: &str, values: &[u32]) {
     }
     let distinct = counts.len();
     let in_icon_range = values.iter().filter(|v| (0..=7).contains(*v) || (11..=16).contains(*v)).count();
-    println!("{name}: {distinct} valores distintos, {}/{} dentro de 0-7 ou 11-16", in_icon_range, values.len());
+    println!("{name}: {distinct} distinct values, {}/{} within 0-7 or 11-16", in_icon_range, values.len());
     let shown: Vec<String> = counts.iter().take(24).map(|(v, c)| format!("{v}x{c}")).collect();
     println!("  {}", shown.join(" "));
 }
@@ -53,16 +53,16 @@ fn main() {
         tail.push(unnamed_tail);
         if index < 6 {
             samples.push(format!(
-                "id={id} lvl={level} terceiro={unnamed_third} icon={icon:?} icon_panel={icon_panel:?} apos_panel={extra_eff} ench_icon={ench_icon:?} cauda={unnamed_tail}"
+                "id={id} lvl={level} third={unnamed_third} icon={icon:?} icon_panel={icon_panel:?} after_panel={extra_eff} ench_icon={ench_icon:?} tail={unnamed_tail}"
             ));
         }
     }
-    println!("registros: {count}\n");
+    println!("records: {count}\n");
     for line in samples {
         println!("{line}");
     }
     println!();
-    histogram("coluna 3 (sem nome, logo apos level)", &third);
-    histogram("coluna apos icon_panel (hoje chamada extra_eff)", &after_icon_panel);
-    histogram("coluna sem nome perto do fim", &tail);
+    histogram("column 3 (unnamed, right after level)", &third);
+    histogram("column after icon_panel (now called extra_eff)", &after_icon_panel);
+    histogram("unnamed column near the end", &tail);
 }

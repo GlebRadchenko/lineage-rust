@@ -106,11 +106,11 @@ impl TextureBank {
         if let Err(why) = &raw
             && self.warned.insert(key.clone())
         {
-            log::warn!("textura {path}: {why}; xadrez no lugar");
+            log::warn!("texture {path}: {why}; checkerboard used instead");
         }
         let data = resolve_texture_data(raw.ok(), &self.checker_data);
         if Arc::ptr_eq(&data, &self.checker_data) && self.warned.insert(key.clone()) {
-            log::warn!("textura {path}: sem mips utilizáveis; xadrez no lugar");
+            log::warn!("texture {path}: no usable mips; checkerboard used instead");
         }
         self.textures.insert(key, data.clone());
         data
@@ -303,7 +303,7 @@ const DDPF_ALPHAPIXELS: u32 = 0x1;
 
 pub fn dds_texture_data(bytes: &[u8]) -> Result<TextureData, String> {
     if bytes.len() < DDS_HEADER_SIZE || &bytes[..4] != DDS_MAGIC {
-        return Err(format!("DDS: cabeçalho inválido ({} bytes)", bytes.len()));
+        return Err(format!("DDS: invalid header ({} bytes)", bytes.len()));
     }
     let u32_at = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
     let height = u32_at(12);
@@ -318,15 +318,15 @@ pub fn dds_texture_data(bytes: &[u8]) -> Result<TextureData, String> {
             b"DXT1" => (TextureFormatKind::Bc1, blocks * 8),
             b"DXT3" => (TextureFormatKind::Bc2, blocks * 16),
             b"DXT5" => (TextureFormatKind::Bc3, blocks * 16),
-            other => return Err(format!("DDS: fourcc {:?} não suportado", String::from_utf8_lossy(other))),
+            other => return Err(format!("DDS: fourcc {:?} not supported", String::from_utf8_lossy(other))),
         }
     } else if pf_flags & DDPF_RGB != 0 && bit_count == 32 && pf_flags & DDPF_ALPHAPIXELS != 0 {
         (TextureFormatKind::Rgba8, (width * height * 4) as usize)
     } else {
-        return Err(format!("DDS: formato de pixel {pf_flags:#x}/{bit_count} bits não suportado"));
+        return Err(format!("DDS: pixel format {pf_flags:#x}/{bit_count} bits not supported"));
     };
     if body.len() < size {
-        return Err(format!("DDS: {} bytes de imagem, esperados {size}", body.len()));
+        return Err(format!("DDS: {} image bytes, expected {size}", body.len()));
     }
     let mut mip = body[..size].to_vec();
     if format == TextureFormatKind::Rgba8 {
@@ -535,10 +535,9 @@ mod radar_names {
     use l2_catalog::Catalog;
     use std::path::PathBuf;
 
-    /// O desenho da barra de ação no engine (`0x10529d80`–`0x1052a0e0`) tira a medida de cada peça
-    /// da própria textura, chamando os slots `0x74` (`USize`) e `0x78` (`VSize`). Este teste fixa o
-    /// que essas texturas medem no cliente, que é de onde saem o `GAUGE_BACK_TEXELS` e o
-    /// `GAUGE_FILL_TEXELS` do `crates/killer-ui/src/gauge.rs`.
+    /// The engine draws the action bar (`0x10529d80`–`0x1052a0e0`) with the size of each piece's own texture, from the
+    /// slots `0x74` (`USize`) and `0x78` (`VSize`). This test pins the sizes that these textures have in the client:
+    /// `GAUGE_BACK_TEXELS` and `GAUGE_FILL_TEXELS` in `crates/killer-ui/src/gauge.rs` come from them.
     #[test]
     #[ignore]
     fn the_minibar_pieces_measure_what_the_gauge_constants_say() {
@@ -546,12 +545,12 @@ mod radar_names {
         let mut catalog = Catalog::open(&root);
         let (bu, bv) = killer_ui::gauge::GAUGE_BACK_TEXELS;
         for name in killer_ui::gauge::GAUGE_BACK {
-            let img = catalog.texture(name).unwrap_or_else(|| panic!("{name} não existe"));
+            let img = catalog.texture(name).unwrap_or_else(|| panic!("{name} does not exist"));
             assert_eq!((img.width as i32, img.height as i32), (bu, bv), "{name}");
         }
         let (fu, fv) = killer_ui::gauge::GAUGE_FILL_TEXELS;
         for name in killer_ui::gauge::GAUGE_FILL {
-            let img = catalog.texture(name).unwrap_or_else(|| panic!("{name} não existe"));
+            let img = catalog.texture(name).unwrap_or_else(|| panic!("{name} does not exist"));
             assert_eq!((img.width as i32, img.height as i32), (fu, fv), "{name}");
         }
     }
@@ -572,11 +571,11 @@ mod radar_names {
             "LineageDecos.radar_n",
             "LineageDecos.radar_time",
         ] {
-            assert!(catalog.texture_raw(name).is_none(), "{name} não é textura");
+            assert!(catalog.texture_raw(name).is_none(), "{name} is not a texture");
             assert_eq!(catalog.object_class(name).as_deref(), Some("SkeletalMesh"), "{name}");
         }
         for name in ["radar_back", "radar_arrow", "radar_myself", "radar_target", "radar_party", "radar_n", "radar_tutorial1", "radar_tutorial2"] {
-            assert!(catalog.texture_raw(&format!("L2UI_CH3.Radar.{name}")).is_some(), "{name} deveria existir no cliente");
+            assert!(catalog.texture_raw(&format!("L2UI_CH3.Radar.{name}")).is_some(), "{name} should exist in the client");
         }
     }
 }

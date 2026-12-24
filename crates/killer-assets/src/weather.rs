@@ -13,7 +13,7 @@ pub enum ChangeEnvError {
 
 impl std::fmt::Display for ChangeEnvError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ChangeEnv recusado: {self:?}")
+        write!(f, "ChangeEnv refused: {self:?}")
     }
 }
 

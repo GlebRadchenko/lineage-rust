@@ -43,5 +43,5 @@ fn terrain_grid_visit_matches_native_order_and_contact_stop() {
         let expected: Vec<[usize;2]> = serde_json::from_value(native["visited"].clone()).unwrap();
         assert_eq!(visited,expected,"case {index}: {case}");
     }
-    eprintln!("{} travessias de terreno comparadas com engine.dll",cases.len());
+    eprintln!("{} terrain walks compared with engine.dll",cases.len());
 }

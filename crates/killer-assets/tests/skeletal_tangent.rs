@@ -27,5 +27,5 @@ fn render_1069a860_host_tangent_agrees_on_camera_samples() {
         let candidate = killer_assets::skeletal_lod::half_fov_tangent(*fov);
         assert_eq!(candidate.to_bits(), native, "FOV {fov:?}");
     }
-    eprintln!("{} amostras de FOV comparadas, não todos os f32", inputs.len());
+    eprintln!("{} FOV samples compared, not every f32", inputs.len());
 }

@@ -35,8 +35,8 @@ fn pickup_world_matrix_matches_native_mesh_to_world() {
                 point.x*native[2]+point.y*native[6]+point.z*native[10]+native[14]);
             let error = (ours-theirs).abs().max_element();
             worst = worst.max(error);
-            assert!(error < 1e-2,"caso {index} ponto {point:?}: nosso {ours:?} nativo {theirs:?}; {case}");
+            assert!(error < 1e-2,"case {index} point {point:?}: ours {ours:?} native {theirs:?}; {case}");
         }
     }
-    eprintln!("{} matrizes MeshToWorld comparadas, maior diferença {worst}",cases.len());
+    eprintln!("{} MeshToWorld matrices compared, largest difference {worst}",cases.len());
 }

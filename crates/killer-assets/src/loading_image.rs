@@ -1,7 +1,7 @@
 use ue2_assets::{Mip, decode_rgba};
 
-/// `NCLoadingWnd::OnPaint` (0x1009a910) desenha a textura com UV `(0, 0, 1024, 768)` esticada sobre a janela
-/// (`killer_ui::loading::LOADING_TEXTURE_UV`): a textura do cliente tem 1024×1024 e só essa faixa é usada.
+/// `NCLoadingWnd::OnPaint` (0x1009a910) draws the texture with UV `(0, 0, 1024, 768)` stretched over the window
+/// (`killer_ui::loading::LOADING_TEXTURE_UV`): the client's texture is 1024×1024 and only this part of it is used.
 pub const REGION: (u32, u32) = (1024, 768);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +51,7 @@ mod tests {
             }
         }
         let raw = RawTexture { format: TextureFormat::Rgba8, palette: None, mips: vec![RawMip { width, height, data }] };
-        let image = from_texture(&raw).expect("imagem");
+        let image = from_texture(&raw).expect("image");
         assert_eq!((image.width, image.height), REGION);
         assert_eq!(image.rgba.len(), 1024 * 768 * 4);
         let pixel = |x: usize, y: usize| image.rgba[(y * 1024 + x) * 4..(y * 1024 + x) * 4 + 4].to_vec();

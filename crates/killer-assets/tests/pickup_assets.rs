@@ -42,9 +42,9 @@ fn every_item_drop_loads_original_mesh_slots_or_reports_unavailable_client_data(
         client.catalog().release_files();
         assert_eq!(client.catalog().cached_bytes(),0);
     }
-    eprintln!("{} itens, {} configurações de drop, {pieces} peças",items.len(),checked.len());
-    eprintln!("dados indisponíveis no cliente ({}):\n{}",unavailable.len(),unavailable.join("\n"));
-    assert!(missing.is_empty(),"recursos de drop ausentes:\n{}",missing.join("\n"));
+    eprintln!("{} items, {} drop configurations, {pieces} pieces",items.len(),checked.len());
+    eprintln!("data not available in the client ({}):\n{}",unavailable.len(),unavailable.join("\n"));
+    assert!(missing.is_empty(),"drop resources missing:\n{}",missing.join("\n"));
 }
 
 #[test]
@@ -73,6 +73,6 @@ fn every_drop_sound_loads_or_reports_absent_original_data() {
         }
         client.catalog().release_files();
     }
-    eprintln!("{} sons de queda/lançamento; dados ausentes: {unavailable:?}",names.len());
-    assert!(missing.is_empty(),"sons ausentes: {missing:?}");
+    eprintln!("{} drop/throw sounds; data missing: {unavailable:?}",names.len());
+    assert!(missing.is_empty(),"sounds missing: {missing:?}");
 }

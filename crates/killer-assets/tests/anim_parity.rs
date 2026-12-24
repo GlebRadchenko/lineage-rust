@@ -61,7 +61,7 @@ impl Report {
                 if notify.class.eq_ignore_ascii_case("AnimNotify_Effect") {
                     let class = notify.properties.iter().find(|p| p.name == "EffectClass").map(|p| format!("{:?}", p.value)).unwrap_or_default();
                     let bone = notify.properties.iter().find(|p| p.name == "Bone").map(|p| format!("{:?}", p.value)).unwrap_or_default();
-                    eprintln!("EFEITO {class} {bone}");
+                    eprintln!("EFFECT {class} {bone}");
                 }
                 self.chains.insert(notify.classes.iter().map(|class| class.name.as_str()).collect::<Vec<_>>().join(">"));
                 for property in &notify.properties {
@@ -78,25 +78,25 @@ impl Report {
     }
 
     fn print(&self, title: &str) {
-        eprintln!("== {title}: {} secoes, {} nomes conferidos", self.sections, self.names);
+        eprintln!("== {title}: {} sections, {} names checked", self.sections, self.names);
         let missing: usize = self.missing.values().map(BTreeSet::len).sum();
-        eprintln!("   faltando na MeshAnimation: {missing} nomes em {} secoes", self.missing.len());
+        eprintln!("   missing in the MeshAnimation: {missing} names in {} sections", self.missing.len());
         for (section, names) in &self.missing {
             eprintln!("   {section}: {}", names.iter().cloned().collect::<Vec<_>>().join(", "));
         }
         if !self.without_animation.is_empty() {
             eprintln!(
-                "   sem MeshAnimation carregavel: {}",
+                "   without a loadable MeshAnimation: {}",
                 self.without_animation.iter().cloned().collect::<Vec<_>>().join(", ")
             );
         }
         eprintln!("   classes de notify: {:?}", self.classes);
-        eprintln!("   cadeias: {:?}", self.chains.iter().collect::<Vec<_>>());
+        eprintln!("   chains: {:?}", self.chains.iter().collect::<Vec<_>>());
         for (class, kinds) in self.properties.iter().filter(|(class, _)| !class.starts_with("animnotify_attackshot")) {
             eprintln!("   {class}: {kinds:?}");
         }
         eprintln!(
-            "   AttackShot: {} notifies em {} sequencias; maior tempo de notify {}; fora de [0, 1]: {}",
+            "   AttackShot: {} notifies in {} sequences; latest notify time {}; outside [0, 1]: {}",
             self.shots,
             self.shot_sequences,
             self.max_notify_time,
@@ -137,14 +137,14 @@ fn every_player_sequence_the_port_can_request_exists_in_the_class_animation() {
             for kind in [AnimKind::Atk01, AnimKind::Atk02, AnimKind::Atk03] {
                 let name = set.name(kind, weapon).unwrap();
                 let sequence = find_sequence(&anim, name).unwrap_or_else(|| panic!("{section}: {name}"));
-                assert!(!sequence_timing(sequence).attack_shots.is_empty(), "{section}: {name} sem AttackShot");
+                assert!(!sequence_timing(sequence).attack_shots.is_empty(), "{section}: {name} without AttackShot");
             }
         }
         for id in 2..=13 {
             assert!(set.pc_social[id].is_some(), "{section}: PcSocialAnimName[{id}]");
         }
     }
-    report.print("jogadores");
+    report.print("players");
     let known: BTreeMap<String, BTreeSet<String>> = [
         ("fshaman".to_string(), BTreeSet::from(["DamageFly_FShaman".to_string()])),
         ("melf".to_string(), BTreeSet::from(["shieldatk1HS_MElf".to_string()])),
@@ -182,7 +182,7 @@ fn npc_sequences_named_by_the_int_exist_in_the_npc_animations() {
     }
     report.print("npcs");
     eprintln!(
-        "   classes sem secao no .int: {}: {}",
+        "   classes without a section in the .int: {}: {}",
         without_section.len(),
         without_section.iter().cloned().collect::<Vec<_>>().join(", ")
     );
@@ -196,7 +196,7 @@ fn npc_sequences_named_by_the_int_exist_in_the_npc_animations() {
         })
         .map(|(section, _)| section)
         .collect();
-    eprintln!("   secoes sem algum estado basico: {}", basic_missing.len());
+    eprintln!("   sections without one of the basic states: {}", basic_missing.len());
     assert!(report.sections > 500, "{}", report.sections);
     assert!(report.without_animation.is_empty(), "{:?}", report.without_animation);
     let known: BTreeMap<String, BTreeSet<String>> =
@@ -249,7 +249,7 @@ fn lineage_effect_class_defaults_for_tag() {
             eprintln!("TAGV {name}: {:?}", tag.value);
         }
     }
-    eprintln!("TAG classes {total} com Tag {tags}");
+    eprintln!("TAG classes {total} with a Tag {tags}");
 }
 
 #[test]
@@ -276,14 +276,14 @@ fn pawn_sound_columns_of_the_dats_are_read() {
     let tables = client.tables().unwrap();
     for (row, template) in tables.chargrp.iter().enumerate() {
         let voices: Vec<usize> = template.voice_sounds.iter().map(Vec::len).collect();
-        eprintln!("CHAR {row}: ataque {} defesa {} dano {} vozes {:?} primeira voz {:?}", template.attack_sounds.len(), template.defense_sounds.len(), template.damage_sounds.len(), voices, template.voice_sounds.iter().find_map(|group| group.first()));
+        eprintln!("CHAR {row}: attack {} defense {} damage {} voices {:?} first voice {:?}", template.attack_sounds.len(), template.defense_sounds.len(), template.damage_sounds.len(), voices, template.voice_sounds.iter().find_map(|group| group.first()));
         assert!(template.attack_sounds.len() <= 3 && template.defense_sounds.len() <= 5 && template.damage_sounds.len() <= 3);
         assert!(voices.iter().all(|&count| count <= 5));
     }
     let with_attack = tables.npcgrp.iter().filter(|npc| !npc.attack_sounds.is_empty()).count();
-    eprintln!("NPC {} com som de ataque de {}", with_attack, tables.npcgrp.len());
+    eprintln!("NPC {} with an attack sound of {}", with_attack, tables.npcgrp.len());
     let weapons = tables.weapongrp.values().filter(|weapon| !weapon.attack_sounds.is_empty()).count();
-    eprintln!("ARMAS {} com som de ataque de {}", weapons, tables.weapongrp.len());
+    eprintln!("WEAPONS {} with an attack sound of {}", weapons, tables.weapongrp.len());
     assert!(with_attack > 100 && weapons > 100);
 }
 
@@ -336,15 +336,15 @@ fn riders_and_mounts_have_every_sequence_and_the_attach_bone() {
             continue;
         }
         mounts += 1;
-        let set = tables.anim_names.get(&class).unwrap_or_else(|| panic!("{class}: sem secao"));
-        let skinned = client.catalog().skeletal_mesh(&npc.mesh).unwrap_or_else(|| panic!("{}: malha", npc.mesh));
-        assert!(skinned.mesh.match_ref_bone("Bone15").is_some(), "{}: sem Bone15", npc.mesh);
+        let set = tables.anim_names.get(&class).unwrap_or_else(|| panic!("{class}: no section"));
+        let skinned = client.catalog().skeletal_mesh(&npc.mesh).unwrap_or_else(|| panic!("{}: mesh", npc.mesh));
+        assert!(skinned.mesh.match_ref_bone("Bone15").is_some(), "{}: no Bone15", npc.mesh);
         let anim = animation_of(&mut client, &[npc.mesh.as_str()]).unwrap();
         for kind in MOUNT_KINDS {
             let name = set.name(kind, 0).unwrap_or_else(|| panic!("{class} {kind:?}"));
             assert!(find_sequence(&anim, name).is_some(), "{class}: {name}");
         }
     }
-    eprintln!("   montarias strider/wyvern no npcgrp: {mounts}");
+    eprintln!("   strider/wyvern mounts in the npcgrp: {mounts}");
     assert!(mounts > 0);
 }

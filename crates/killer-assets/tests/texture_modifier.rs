@@ -72,7 +72,7 @@ fn actor_texture_setters_104f4560_match_native_sequences() {
     for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(*actual, expected, "{}", cases[index]);
     }
-    eprintln!("{} sequências / {} alterações comparadas com os oito setters originais", cases.len(), cases.len() * 10);
+    eprintln!("{} sequences / {} changes compared with the eight original setters", cases.len(), cases.len() * 10);
 }
 
 #[test]
@@ -169,5 +169,5 @@ fn get_modified_texture_104ff6f0_and_clear_1063a2f0_match_native_sequences() {
     for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(*actual, expected, "{}", cases[index]);
     }
-    eprintln!("{} sequências de três atores comparadas com o modificador original", cases.len());
+    eprintln!("{} sequences of three actors compared with the original modifier", cases.len());
 }

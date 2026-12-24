@@ -33,5 +33,5 @@ fn static_line_box_matches_native_for_inside_outside_parallel_and_edges() {
             serde_json::from_value(case["start"].clone()).unwrap(), delta, inverse);
         assert_eq!(actual, native.as_bool().unwrap(), "case {index}: {case}");
     }
-    eprintln!("{} limites comparados com engine.dll", cases.len());
+    eprintln!("{} bounds compared with engine.dll", cases.len());
 }

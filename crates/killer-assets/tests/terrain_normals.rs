@@ -77,7 +77,7 @@ fn get_heightmap_106d2130_matches_native_formats_and_entire_rgba_heightmap() {
         assert_eq!(actual, expected, "{format:?}, base {base}");
         count += actual.len();
     }
-    eprintln!("{count} amostras contra GetHeightmap; inclui todos os pixels RGBA8 de 16_13");
+    eprintln!("{count} samples against GetHeightmap; includes every RGBA8 pixel of 16_13");
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn update_vertices_106d6df0_and_sector_normals_match_entire_projector_heightmaps
                 );
             }
             assert_eq!(face_buffer(terrain, &grid).unwrap(), faces);
-            eprintln!("{tile}: {} pares de faces e {} normais contra engine/core", faces.len(), points.len());
+            eprintln!("{tile}: {} face pairs and {} normals against engine/core", faces.len(), points.len());
         }
     }
 }

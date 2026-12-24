@@ -23,7 +23,7 @@ fn item_index_resolves_every_id_like_the_original_set_chain() {
         }
     }
     let collisions: Vec<_> = seen.iter().filter(|(_, kinds)| kinds.len() > 1).collect();
-    eprintln!("{} ids com mais de um registro", collisions.len());
+    eprintln!("{} ids with more than one record", collisions.len());
     for (id, kinds) in &collisions {
         eprintln!("{id}: {kinds:?} -> {:?}", winner[id]);
     }
@@ -47,7 +47,7 @@ fn item_index_resolves_every_id_like_the_original_set_chain() {
         {
             expected.icons[0] = killer_assets::client::ITEM_ICON_LOAD_FAILED.to_owned();
         }
-        assert_eq!(tables.item_icons.get(id), Some(&expected), "ícone do id {id}");
+        assert_eq!(tables.item_icons.get(id), Some(&expected), "icon of id {id}");
         assert_eq!(tables.weapongrp.contains_key(&id), kind == ItemKind::Weapon, "weapongrp {id}");
         assert_eq!(tables.armorgrp.contains_key(&id), kind == ItemKind::Armor, "armorgrp {id}");
         assert_eq!(tables.etcitemgrp.contains_key(&id), kind == ItemKind::Etc, "etcitemgrp {id}");

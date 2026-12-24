@@ -205,5 +205,5 @@ fn render_1069a520_lod_selection_matches_original_instructions() {
     for (index, (actual, expected)) in actual.iter().zip(&expected).enumerate() {
         assert_eq!(actual, expected, "case {}: {}", index, cases[index]);
     }
-    eprintln!("{} casos comparados com engine.dll", expected.len());
+    eprintln!("{} cases compared with engine.dll", expected.len());
 }

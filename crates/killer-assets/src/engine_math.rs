@@ -118,55 +118,55 @@ mod tests {
     fn coords_and_transforms_equal_core_dll_on_random_rotators_and_vectors() {
         use crate::scene::transform::vector_rotation;
         let cases: serde_json::Value = serde_json::from_str(include_str!("../tests/data/engine_math_oracle.json")).expect("fixture");
-        let floats = |value: &serde_json::Value| -> Vec<f32> { value.as_array().expect("lista").iter().map(|v| v.as_f64().expect("número") as f32).collect() };
-        for (index, case) in cases.as_array().expect("casos").iter().enumerate() {
-            let rotator: Vec<i32> = case["rotator"].as_array().expect("rotator").iter().map(|v| v.as_i64().expect("inteiro") as i32).collect();
+        let floats = |value: &serde_json::Value| -> Vec<f32> { value.as_array().expect("list").iter().map(|v| v.as_f64().expect("number") as f32).collect() };
+        for (index, case) in cases.as_array().expect("cases").iter().enumerate() {
+            let rotator: Vec<i32> = case["rotator"].as_array().expect("rotator").iter().map(|v| v.as_i64().expect("integer") as i32).collect();
             let vector = floats(&case["vector"]);
             let coords = coords_mul_rotator(&Coords::UNIT, [rotator[0], rotator[1], rotator[2]]);
             let expected = floats(&case["coords"]);
             for (slot, (got, want)) in coords.to_array().iter().zip(&expected).enumerate() {
-                assert_eq!(got.to_bits(), want.to_bits(), "caso {index}: coords[{slot}] {got} != {want}");
+                assert_eq!(got.to_bits(), want.to_bits(), "case {index}: coords[{slot}] {got} != {want}");
             }
             let transformed = transform_vector_by([vector[0], vector[1], vector[2]], &coords);
             let want = floats(&case["transformed"]);
             for axis in 0..3 {
-                assert_eq!(transformed[axis].to_bits(), want[axis].to_bits(), "caso {index}: vetor[{axis}] {} != {}", transformed[axis], want[axis]);
+                assert_eq!(transformed[axis].to_bits(), want[axis].to_bits(), "case {index}: vector[{axis}] {} != {}", transformed[axis], want[axis]);
             }
-            let rotation: Vec<i32> = case["rotation"].as_array().expect("rotação").iter().map(|v| v.as_i64().expect("inteiro") as i32).collect();
-            assert_eq!(vector_rotation(glam::Vec3::new(vector[0], vector[1], vector[2])).to_vec(), rotation, "caso {index}: Rotation");
+            let rotation: Vec<i32> = case["rotation"].as_array().expect("rotation").iter().map(|v| v.as_i64().expect("integer") as i32).collect();
+            assert_eq!(vector_rotation(glam::Vec3::new(vector[0], vector[1], vector[2])).to_vec(), rotation, "case {index}: Rotation");
         }
     }
 
     #[test]
     fn coords_division_product_and_ortho_rotation_equal_core_dll() {
         let cases: serde_json::Value = serde_json::from_str(include_str!("../tests/data/coords_ops_oracle.json")).expect("fixture");
-        let floats = |value: &serde_json::Value| -> Vec<f32> { value.as_array().expect("lista").iter().map(|v| v.as_f64().expect("número") as f32).collect() };
+        let floats = |value: &serde_json::Value| -> Vec<f32> { value.as_array().expect("list").iter().map(|v| v.as_f64().expect("number") as f32).collect() };
         let ints = |value: &serde_json::Value| -> [i32; 3] {
-            let list: Vec<i32> = value.as_array().expect("lista").iter().map(|v| v.as_i64().expect("inteiro") as i32).collect();
+            let list: Vec<i32> = value.as_array().expect("list").iter().map(|v| v.as_i64().expect("integer") as i32).collect();
             [list[0], list[1], list[2]]
         };
         let coords = |values: &[f32]| Coords { origin: [values[0], values[1], values[2]], x: [values[3], values[4], values[5]], y: [values[6], values[7], values[8]], z: [values[9], values[10], values[11]] };
         let mut worst = 0u32;
-        for (index, case) in cases.as_array().expect("casos").iter().enumerate() {
+        for (index, case) in cases.as_array().expect("cases").iter().enumerate() {
             let a = coords(&floats(&case["a"]));
             let b = coords(&floats(&case["b"]));
-            assert_eq!(coords_mul_rotator(&Coords::UNIT, ints(&case["first"])), a, "caso {index}: a");
+            assert_eq!(coords_mul_rotator(&Coords::UNIT, ints(&case["first"])), a, "case {index}: a");
             let third = ints(&case["third"]);
             let compare = |got: Coords, want: &serde_json::Value, label: &str| {
                 for (slot, (got, want)) in got.to_array().iter().zip(floats(want)).enumerate() {
-                    assert_eq!(got.to_bits(), want.to_bits(), "caso {index}: {label}[{slot}] {got} != {want}");
+                    assert_eq!(got.to_bits(), want.to_bits(), "case {index}: {label}[{slot}] {got} != {want}");
                 }
             };
-            compare(coords_div_rotator(&a, third), &case["divided"], "divisão");
-            compare(coords_div_rotator(&Coords::UNIT, third), &case["unit_divided"], "divisão da unidade");
+            compare(coords_div_rotator(&a, third), &case["divided"], "division");
+            compare(coords_div_rotator(&Coords::UNIT, third), &case["unit_divided"], "division of the unit");
             let product = coords_mul(&a, &b);
-            compare(product, &case["multiplied"], "produto");
+            compare(product, &case["multiplied"], "product");
             let want = ints(&case["ortho"]);
             let got = ortho_rotation(&coords(&floats(&case["multiplied"])));
             for axis in 0..3 {
                 worst = worst.max((got[axis] - want[axis]).unsigned_abs());
             }
-            assert_eq!(got, want, "caso {index}: OrthoRotation");
+            assert_eq!(got, want, "case {index}: OrthoRotation");
         }
         assert_eq!(worst, 0);
     }
@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(bytes.len(), ANGLES * 4);
         for (index, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
             let expected = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            assert_eq!(table()[index].to_bits(), expected.to_bits(), "entrada {index}");
+            assert_eq!(table()[index].to_bits(), expected.to_bits(), "entry {index}");
         }
     }
 }
