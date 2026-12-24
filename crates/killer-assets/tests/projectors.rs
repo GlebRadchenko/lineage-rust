@@ -46,6 +46,24 @@ fn bsp_projector_materials_cover_every_clipped_receiver() {
 
 #[test]
 #[ignore]
+fn a_projector_has_one_bsp_draw_for_each_material_and_zone() {
+    use killer_assets::scene::projectors::build_with_states;
+    let mut client = killer_assets::client::Client::open(std::path::Path::new(
+        &std::env::var("KILLER_CLIENT_DIR").unwrap(),
+    )).unwrap();
+    let level = client.load_level("16_10").unwrap().level;
+    let (draws, states) = build_with_states(&mut client, &level, Default::default());
+    for state in &states {
+        let bsp: Vec<_> = state.draws.iter().map(|&draw| &draws[draw]).filter(|draw| draw.sector.is_none()).collect();
+        assert!(bsp.len() > 1);
+        for (index, draw) in bsp.iter().enumerate() {
+            assert!(bsp[..index].iter().all(|other| other.zone != draw.zone || other.material != draw.material));
+        }
+    }
+}
+
+#[test]
+#[ignore]
 fn dynamic_bsp_projector_stream_106279c0_matches_native() {
     use glam::Vec3;
     use killer_assets::scene::projectors::{bsp_fan_indices, bsp_vertex_stream, clip_bsp_polygon};
