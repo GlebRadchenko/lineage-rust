@@ -105,7 +105,7 @@ fn emitter_asset(
                 }
                 part.vertex_mesh = Some(std::sync::Arc::new(mesh));
             }
-        } else if (e.class == "SpriteEmitter" || e.beam.is_some()) && let Some(path) = &e.texture {
+        } else if (e.class == "SpriteEmitter" || e.beam.is_some() || e.ribbon.is_some()) && let Some(path) = &e.texture {
             part.draws.push(MeshDraw { instances: Vec::new(), vertices: Vec::new(), indices: Vec::new(), material: resolved_particle_material(client, bitmap_materials, e, path, true, true), mask: None,
                 kind: DrawKind::Particle, sun_affect: false, pass: Pass::Translucent, zone, lightmap: None, modulate_2x: false,
                 sector: None, fade: None, tint: None, actor: None });
