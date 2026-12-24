@@ -1,4 +1,4 @@
-use super::{InventoryItem, counted, read_d_or_zero, read_h_or_zero, read_inventory_item};
+use super::{InventoryItem, counted, read_d_or_zero, read_h_or_zero, read_inventory_item, read_up_to};
 use crate::wire::{Reader, Result, WireError, Writer};
 
 pub const OP_SELL_LIST: u8 = 0x10;
@@ -832,13 +832,11 @@ fn read_shop_list(body: &[u8]) -> Result<ShopList> {
     let money = r.read_d()?;
     let list_id = r.read_d()?;
     let declared = r.read_h()?;
-    let count = counted(&r, declared as i32, TRADE_ITEM_SIZE + 4)?;
-    let mut items = Vec::with_capacity(count);
-    for _ in 0..count {
-        let item = read_trade_item(&mut r)?;
+    let items = read_up_to(&mut r, declared as i32, |r| {
+        let item = read_trade_item(r)?;
         let price = r.read_d()?;
-        items.push(PricedItem { item, price });
-    }
+        Ok(PricedItem { item, price })
+    })?;
     Ok(ShopList { money, list_id, items })
 }
 
@@ -1928,16 +1926,14 @@ pub fn read_henna_equip_list(body: &[u8]) -> Result<HennaEquipList> {
     let adena = r.read_d()?;
     let slots = r.read_d()?;
     let declared = r.read_d()?;
-    let count = counted(&r, declared, 20)?;
-    let mut offers = Vec::with_capacity(count);
-    for _ in 0..count {
+    let offers = read_up_to(&mut r, declared, |r| {
         let symbol_id = r.read_d()?;
         let dye_item_id = r.read_d()?;
         let dye_amount = r.read_d()?;
         let price = r.read_d()?;
         let available = r.read_d()? != 0;
-        offers.push(HennaOffer { symbol_id, dye_item_id, dye_amount, price, available });
-    }
+        Ok(HennaOffer { symbol_id, dye_item_id, dye_amount, price, available })
+    })?;
     Ok(HennaEquipList { adena, slots, offers })
 }
 
@@ -3207,7 +3203,27 @@ mod tests {
         let mut buy = body.clone();
         buy[0] = OP_BUY_LIST;
         assert_eq!(read_buy_list(&buy).unwrap().items.len(), 2);
-        assert!(read_buy_list(&[OP_BUY_LIST, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]).is_err());
+    }
+
+    #[test]
+    fn a_shop_list_without_its_sold_out_products_ends_with_the_body() {
+        let mut w = Writer::new();
+        w.write_c(OP_BUY_LIST);
+        w.write_d(5000);
+        w.write_d(3);
+        w.write_h(3);
+        let sold_out = w.into_bytes();
+        assert_eq!(read_buy_list(&sold_out).unwrap().items, vec![]);
+
+        let mut w = Writer::new();
+        w.write_b(&sold_out);
+        trade_item(&mut w, 0, 1835, 0);
+        w.write_d(7);
+        let one_left = w.into_bytes();
+        assert_eq!(read_buy_list(&one_left).unwrap().items, vec![PricedItem { item: expected_item(0, 1835, 0), price: 7 }]);
+        for cut in sold_out.len() + 1..one_left.len() {
+            assert_eq!(read_buy_list(&one_left[..cut]), Err(WireError::Short), "cut inside the entry at {cut}");
+        }
     }
 
     #[test]
@@ -3882,6 +3898,19 @@ mod tests {
         assert_eq!(info.dex, -2, "os seis modificadores têm sinal (`movsbl` em 0x10408d43)");
         assert_eq!(info.symbols, vec![(7, 7)]);
         assert!(read_henna_info(&body[..body.len() - 4]).is_err());
+    }
+
+    #[test]
+    fn henna_lists_without_the_skipped_dyes_end_with_the_body() {
+        let list = read_henna_equip_list(&ds(OP_HENNA_EQUIP_LIST, &[5000, 3, 30, 145, 4589, 10, 33000, 1])).unwrap();
+        assert_eq!(
+            list.offers,
+            vec![HennaOffer { symbol_id: 145, dye_item_id: 4589, dye_amount: 10, price: 33000, available: true }]
+        );
+        assert_eq!(read_henna_equip_list(&ds(OP_HENNA_EQUIP_LIST, &[5000, 3, 30])).unwrap().offers, vec![]);
+        // After the first class change there are two slots, and the count comes from three.
+        assert_eq!(read_henna_unequip_list(&ds(OP_HENNA_UNEQUIP_LIST, &[5000, 2, 1])).unwrap().offers, vec![]);
+        assert!(read_henna_equip_list(&ds(OP_HENNA_EQUIP_LIST, &[5000, 3, 30, 145, 4589, 10, 33000])).is_err());
     }
 
     /// `0xe5` e `0xe6` têm a mesma forma do `0xe2` e do `0xe3`: o `ReceiveHennaUnequipList @

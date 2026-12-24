@@ -4,7 +4,7 @@ use super::packets::{
     ShortcutKind, ShortCutInit, SpawnItem, SystemMessage, SystemMessageArg, UserInfoHead, UserSocial, UserStats,
     VISIBLE_EQUIP_SLOTS, WAIT_TYPE_SIT, DropItem, EtcStatusUpdate, ETC_STATUS_VALUES, StorageMaxCount,
     MOVEMENT_MODE_MOUSE, SHORTCUT_ACTION, SHORTCUT_ITEM, SHORTCUT_MACRO, SHORTCUT_RECIPE, SHORTCUT_SKILL,
-    counted, read_d_or_zero,
+    counted, read_d_or_zero, read_up_to,
     BLOCK_ADD, BLOCK_REMOVE, Macro,
     ItemOrder, PartyMember, PartySmallWindowAdd, PartySmallWindowAll, PledgeMember, PledgeShowInfoUpdate,
     PledgeShowMemberListAll, RelationChanged, TradeAdd, TradeItem, TradeStart,
@@ -1269,11 +1269,9 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
     r.read_c()?;
     let id = r.read_d()?;
     let declared = r.read_d()?;
-    let count = counted(&r, declared, 8)?;
-    let mut args = Vec::with_capacity(count);
-    for _ in 0..count {
+    let args = read_up_to(&mut r, declared, |r| {
         let kind = r.read_d()?;
-        let arg = match kind {
+        Ok(match kind {
             ARGUMENT_TEXT | ARGUMENT_PLAYER_NAME => {
                 let text = r.read_s()?;
                 if text.encode_utf16().count() > SYSTEM_MESSAGE_TEXT_MAX_CHARS {
@@ -1298,16 +1296,15 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
                 }
             }
             ARGUMENT_PLACE_NAME => {
-                skip_d(&mut r, 3)?;
+                skip_d(r, 3)?;
                 SystemMessageArg::Unknown { kind }
             }
             _ => {
                 r.read_d()?;
                 SystemMessageArg::Unknown { kind }
             }
-        };
-        args.push(arg);
-    }
+        })
+    })?;
     Ok(SystemMessage { id, args })
 }
 
@@ -3100,7 +3097,6 @@ mod tests {
                 SystemMessageArg::Unknown { kind: 13 },
             ]
         );
-        assert!(read_system_message(&ds(OP_SYSTEM_MESSAGE, &[1, i32::MAX])).is_err());
     }
 
     #[test]
