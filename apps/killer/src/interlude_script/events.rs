@@ -1156,7 +1156,7 @@ mod tests {
             WorldEvent::PetDelete(game::PetDelete { summon_type: 1, object_id: 9 }),
             WorldEvent::SetSummonRemainTime(game::SetSummonRemainTime { max_time: 2, remaining_time: 1 }),
             WorldEvent::HennaEquipList(game::HennaEquipList { adena: 1, slots: 3, offers: Vec::new() }),
-            WorldEvent::HennaItemInfo(henna.clone()),
+            WorldEvent::HennaItemInfo(henna),
             WorldEvent::HennaUnequipInfo(henna),
             WorldEvent::PledgeShowInfoUpdate(game::PledgeShowInfoUpdate {
                 pledge_id: 1,
@@ -1281,7 +1281,7 @@ mod tests {
         let mut wrong = Vec::new();
         for (id, param) in events.iter().flat_map(|event| bridge(event, &world, Some(&tables))) {
             let sent = sent_names(&param);
-            if !SPECS.iter().any(|spec| spec.id == id && fits(spec, &sent)) && !(spec(id).is_none() && sent.is_empty())
+            if !SPECS.iter().any(|spec| spec.id == id && fits(spec, &sent)) && (spec(id).is_some() || !sent.is_empty())
             {
                 wrong.push(format!("{id}: {sent:?}"));
             }
