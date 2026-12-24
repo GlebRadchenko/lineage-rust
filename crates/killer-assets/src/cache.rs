@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const MAGIC: &[u8; 8] = b"KLRSCN\0\0";
-pub const FORMAT_VERSION: u32 = 22;
+pub const FORMAT_VERSION: u32 = 23;
 mod movers;
 const APP_DIR: &str = "killer";
 const CACHE_DIR: &str = "cache";

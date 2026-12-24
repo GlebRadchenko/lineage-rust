@@ -196,6 +196,30 @@ const LIGHT_TYPE_NONE: u8 = 0;
 const LIGHT_DEFAULT_PERIOD: u8 = 32;
 const LIGHT_DEFAULT_CONE: u8 = 128;
 const CORONA_DEFAULT_MAX: f32 = 1000.0;
+const LIGHT_EFFECT_NONE: u8 = 0;
+const LIGHT_EFFECT_SPOTLIGHT: u8 = 12;
+const LIGHT_EFFECT_SUNLIGHT: u8 = 19;
+/// `ZoneInfo.DistanceFogColor`.
+const ZONE_DEFAULT_FOG_COLOR: [u8; 4] = [128, 128, 128, 0];
+
+/// The class defaults that differ between `Light` and its subclasses. An actor stores only the properties that differ
+/// from its class.
+struct LightDefaults {
+    effect: u8,
+    hidden: bool,
+}
+
+/// `None` when the class is not a light.
+fn light_defaults(class: &str) -> Option<LightDefaults> {
+    let (effect, hidden) = match class.to_ascii_lowercase().as_str() {
+        "light" | "emitterlight" => (LIGHT_EFFECT_NONE, true),
+        "triggerlight" => (LIGHT_EFFECT_NONE, false),
+        "spotlight" => (LIGHT_EFFECT_SPOTLIGHT, true),
+        "sunlight" | "nmovablesunlight" => (LIGHT_EFFECT_SUNLIGHT, true),
+        _ => return None,
+    };
+    Some(LightDefaults { effect, hidden })
+}
 
 /// Reads every placed actor, recognized by the `Level` reference the editor stores in each of them.
 pub fn read_level(package: &Package, file: &[u8]) -> Result<Level, Error> {
@@ -287,6 +311,7 @@ fn actor(package: &Package, file: &[u8], export: usize, properties: &[Property<'
         _ => Vec::new(),
     };
     let class = exports.get(export).map(|export| package.class_name(export).to_owned()).unwrap_or_default();
+    let hidden_default = light_defaults(&class).is_some_and(|defaults| defaults.hidden);
     Ok(Actor {
         movement: movement::read(&class, properties, placement(properties)),
         l2_movement: movers::read_movement(package, &class, properties, placement(properties)),
@@ -318,7 +343,7 @@ fn actor(package: &Package, file: &[u8], export: usize, properties: &[Property<'
         owner: get("Owner").and_then(|p| p.object(package)).filter(|r| !matches!(r, ObjectRef::Null)).map(|r| package.object_name(r).to_owned()),
         use_owner_ambient: get("bUseOwnerAmbient").and_then(Property::bool).unwrap_or(false),
         lighting,
-        hidden: get("bHidden").and_then(Property::bool).unwrap_or(false),
+        hidden: get("bHidden").and_then(Property::bool).unwrap_or(hidden_default),
         is_static: get("bStatic").and_then(Property::bool).unwrap_or(false),
         ignored_range: get("bIgnoredRange").and_then(Property::bool).unwrap_or(false),
         time_reactor: get("bTimeReactor").and_then(Property::bool).unwrap_or(false).then(|| {
@@ -352,7 +377,8 @@ pub fn light(package: &Package, class: &str, properties: &[Property<'_>]) -> Opt
     let get = |name: &str| find(properties, name);
     let byte = |name: &str, default: u8| get(name).and_then(Property::byte).unwrap_or(default);
     let float = |name: &str, default: f32| get(name).and_then(Property::float).unwrap_or(default);
-    let default_type = if class.eq_ignore_ascii_case("Light") { LIGHT_TYPE_STEADY } else { LIGHT_TYPE_NONE };
+    let defaults = light_defaults(class);
+    let default_type = if defaults.is_some() { LIGHT_TYPE_STEADY } else { LIGHT_TYPE_NONE };
     let light_type = byte("LightType", default_type);
     if light_type == LIGHT_TYPE_NONE && !get("bCorona").and_then(Property::bool).unwrap_or(false) {
         return None;
@@ -365,7 +391,7 @@ pub fn light(package: &Package, class: &str, properties: &[Property<'_>]) -> Opt
         hue: byte("LightHue", 0),
         saturation: byte("LightSaturation", LIGHT_DEFAULT_SATURATION),
         light_type,
-        effect: byte("LightEffect", 0),
+        effect: byte("LightEffect", defaults.map_or(LIGHT_EFFECT_NONE, |defaults| defaults.effect)),
         emitter_light_type: byte("EmitterLightType", 0),
         time_light: get("bTimeLight").and_then(Property::bool).unwrap_or(false),
         period: byte("LightPeriod", LIGHT_DEFAULT_PERIOD),
@@ -448,8 +474,8 @@ fn zone(package: &Package, actor: &[Property<'_>]) -> Option<usize> {
 fn fog(zone: &[Property<'_>]) -> Option<Fog> {
     find(zone, "bDistanceFog").and_then(Property::bool).filter(|&fogged| fogged)?;
     let float = |name| find(zone, name).and_then(Property::float);
-    // Unset values fall back to UT2004's ZoneInfo defaults.
-    let color = find(zone, "DistanceFogColor").and_then(Property::color).unwrap_or([0, 0, 0, 255]);
+    // Unset values fall back to the ZoneInfo defaults in Engine.u.
+    let color = find(zone, "DistanceFogColor").and_then(Property::color).unwrap_or(ZONE_DEFAULT_FOG_COLOR);
     Some(Fog {
         color,
         start: float("DistanceFogStart").unwrap_or(3000.0),
