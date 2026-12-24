@@ -162,3 +162,42 @@ fn relative_ribbon_points_return_to_the_bone_through_the_render_transform() {
         assert!((world(sample.b) - (base - axis * 15.0)).length() < 1e-2, "{rotation:?} {:?}", world(sample.b));
     }
 }
+
+#[test]
+#[ignore]
+fn the_trail_of_a_swung_weapon_reaches_the_frame() {
+    use killer_assets::ribbon_point::{Actor, Bone, TRAILER_CLASS, trailer};
+    use killer_assets::textures::{BankSource, TextureBank};
+    use killer_render::renderer::{EffectPlacement, RibbonInput};
+    use killer_render::{camera::Camera, environment::Environment, headless::Headless};
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+    let mut client = Client::open(&root).unwrap();
+    let options = killer_assets::options::ClientOptions::load(&mut client).unwrap();
+    let actor = client.emitter_class(TRAILER_CLASS).unwrap();
+    let asset = killer_assets::scene::emitters::effect_asset(&mut client, &actor, &options);
+    let mut gpu = Headless::new(256, 256).unwrap();
+    let mut bank = TextureBank::new();
+    let id = gpu.renderer_mut().add_effect(&asset, &mut BankSource { bank: &mut bank, catalog: client.catalog() });
+    gpu.renderer_mut().attach_trailer(id, &trailer(45.0, 1.0, 0.8, 0, 0.8).unwrap(), "Weapon");
+    gpu.renderer_mut().set_particle_delta(Some(1.0 / 60.0));
+    let camera =
+        Camera { eye: Vec3::new(-10.0, 0.0, 200.0), target: Vec3::ZERO, fov_x_deg: 60.0, near: 4.0, far: 10000.0 };
+    let mut frames = Vec::new();
+    for step in 0..12 {
+        let bone = Bone { origin: [0.0, 0.0, 20.0], rotation: [0, step * 1500, 0] };
+        let owner = Actor { location: [0.0; 3], rotation: [0; 3] };
+        let renderer = gpu.renderer_mut();
+        renderer.place_effect(
+            id,
+            EffectPlacement { location: Vec3::from(bone.origin), rotation: bone.rotation, zone: 0, visible: true },
+        );
+        renderer.set_effect_ribbon(
+            id,
+            RibbonInput { start: Some(bone), end: Some(bone), owner: Some(owner), owner_mesh: true, instance: true },
+        );
+        frames.push(gpu.render(&camera, &Environment::default()).unwrap());
+    }
+    let changed = |frame: &[u8]| frame.chunks(4).zip(frames[0].chunks(4)).filter(|(a, b)| a != b).count();
+    let (early, late) = (changed(&frames[5]), changed(&frames[11]));
+    assert!(early > 500 && late > early, "{early} and {late} pixels of the trail");
+}
