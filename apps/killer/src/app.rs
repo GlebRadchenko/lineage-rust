@@ -367,8 +367,8 @@ pub struct App {
     quit: bool,
     started: Instant,
     first_frame: bool,
-    /// `frame()` rodou desde o último `about_to_wait`. No Windows a janela oculta atrás da splash não recebe
-    /// `RedrawRequested`, então sem isso o carregamento só avançaria no `SPLASH_TIMEOUT`.
+    /// `frame()` ran since the last `about_to_wait`. On Windows the hidden window behind the splash gets no
+    /// `RedrawRequested`, so without this the loading would advance only at `SPLASH_TIMEOUT`.
     framed_since_wait: bool,
     audio: Option<crate::ui_audio_host::AudioHost>,
 }
@@ -397,7 +397,7 @@ fn min_frame_rate_sysstring(was_enabled: bool) -> u32 {
 }
 
 pub fn version() -> &'static str {
-    option_env!("KILLER_GIT_HASH").filter(|hash| !hash.is_empty()).unwrap_or("sem git")
+    option_env!("KILLER_GIT_HASH").filter(|hash| !hash.is_empty()).unwrap_or("no-git")
 }
 
 pub fn capture_path(home: Option<PathBuf>, now: SystemTime) -> PathBuf {
@@ -602,7 +602,7 @@ impl App {
         self.server_transfer = Some(ServerTransfer { server, slot: self.last_slot, position });
         self.net = None;
         self.drop_world();
-        self.lobby.back_to_login("troca de servidor".to_string());
+        self.lobby.back_to_login("Switching server".to_string());
         self.screen = Screen::Login;
         self.connect(config, account, password);
     }
@@ -648,7 +648,7 @@ impl App {
             }
             Some(LobbyPart::Extras(mut extras)) => {
                 self.install_tables(extras.tables.take(), extras.ui.take());
-                log::info!("lobby: extras instalados em {:.1?}", extras.elapsed);
+                log::info!("lobby: extras installed in {:.1?}", extras.elapsed);
                 return;
             }
             None => return,
@@ -657,7 +657,7 @@ impl App {
         let client = match open_uploader(&mut self.uploader, &self.client_root) {
             Ok(c) => c,
             Err(e) => {
-                log::error!("cliente: {e}");
+                log::error!("client: {e}");
                 self.lobby.load_error = Some(e.to_string());
                 return;
             }
@@ -674,7 +674,7 @@ impl App {
         stage.renderer.upload(&loaded.scene, &mut source);
         client.catalog().release_files();
         log::info!(
-            "lobby: {} draws, carga {:.1?}, upload {:.1?}",
+            "lobby: {} draws, load {:.1?}, upload {:.1?}",
             loaded.scene.draws.len(),
             loaded.elapsed,
             started.elapsed()
@@ -769,8 +769,8 @@ impl App {
         }
     }
 
-    /// O espaço em que a interface e os rótulos são montados: o quadro dividido pelo fator de
-    /// escala da tela, ou seja, a resolução que o cliente teria. A GPU amplia na hora de desenhar.
+    /// The space in which the interface and the labels are laid out: the frame divided by the scale factor
+    /// of the screen, that is, the resolution the client would have. The GPU enlarges it when it draws.
     fn ui_size(&self) -> Option<(i32, i32)> {
         let (w, h) = self.stage.as_ref().map(|s| s.gpu.size())?;
         let scale = self.ui_scale.max(0.01);
@@ -782,7 +782,7 @@ impl App {
             return;
         }
         if let Some(report) = self.ignored.take_report() {
-            log::info!("ao sair do mundo, {report}");
+            log::info!("on leaving the world, {report}");
         }
         self.world = World { rotation_rates: std::mem::take(&mut self.world.rotation_rates), enter_events: std::mem::take(&mut self.world.enter_events), walk_anim_frames: std::mem::take(&mut self.world.walk_anim_frames), ..World::default() };
         self.items.clear();
@@ -859,7 +859,7 @@ impl App {
             self.world.dialogs.push(killer_world::Dialog::Disconnected { reason: 2 });
             return;
         }
-        let status = self.system_message_status(ui2d::DISCONNECTED_RETRY_SYSMSG, "servidor encerrando");
+        let status = self.system_message_status(ui2d::DISCONNECTED_RETRY_SYSMSG, "Server shutting down");
         self.back_to_login(status);
     }
 
@@ -924,11 +924,11 @@ impl App {
         let Some(path) = path else {
             match self.read_private_rep(name) {
                 Some(rep) => log::warn!(
-                    "replay {name}: .rep versão {} com {} pacotes lido; o reprodutor de .rpd/.rcd não existe neste porte",
+                    "replay {name}: .rep version {} with {} packets read; this port has no player for .rpd/.rcd",
                     rep.header.version,
                     rep.packet_ids.len()
                 ),
-                None => log::warn!("replay {name}: arquivo ausente"),
+                None => log::warn!("replay {name}: file missing"),
             }
             return;
         };
@@ -1046,7 +1046,7 @@ impl App {
             }
             let screen = next_screen(self.screen, &event);
             match event {
-                NetEvent::Connecting => self.lobby.login.status = "conectando…".to_string(),
+                NetEvent::Connecting => self.lobby.login.status = "Connecting…".to_string(),
                 NetEvent::Notice(notice) => {
                     if self.lobby_c4_active() {
                         self.lobby.show_notice(notice);
@@ -1064,7 +1064,7 @@ impl App {
                     self.lobby.login.connecting = false;
                     self.lobby.set_servers(&servers);
                 }
-                NetEvent::LoginOk(server) => self.lobby.status = format!("servidor {} em {}: entrando…", server.id, server.address()),
+                NetEvent::LoginOk(server) => self.lobby.status = format!("Server {} at {}: entering…", server.id, server.address()),
                 NetEvent::Session(SessionEvent::Characters(list)) => {
                     self.drop_world();
                     self.lobby.set_characters(list);
@@ -1073,14 +1073,14 @@ impl App {
                     }
                 }
                 NetEvent::Session(SessionEvent::RestartResponse(response)) if response.result == 0 => {
-                    log::info!("reinício recusado pelo servidor");
+                    log::info!("restart refused by the server");
                 }
                 NetEvent::Session(SessionEvent::RestartResponse(_)) => {
                     self.drop_world();
-                    self.lobby.status = "reinício confirmado; aguardando personagens…".to_string();
+                    self.lobby.status = "Restart confirmed; waiting for characters…".to_string();
                 }
                 NetEvent::Session(event @ SessionEvent::Selected { .. }) => {
-                    self.lobby.status = "entrando…".to_string();
+                    self.lobby.status = "Entering…".to_string();
                     self.world.apply(&event);
                 }
                 NetEvent::Session(event @ SessionEvent::Time(_)) => self.world.apply(&event),
@@ -1098,7 +1098,7 @@ impl App {
                 NetEvent::Session(SessionEvent::CharDeleteFailed(reason)) => self.lobby.delete_failed(reason),
                 NetEvent::Session(SessionEvent::ServerClosed) => self.server_closed(),
                 NetEvent::Session(SessionEvent::CharCreated) => self.lobby.character_created(),
-                NetEvent::Session(SessionEvent::CharDeleted) => self.lobby.status = "personagem excluído".to_string(),
+                NetEvent::Session(SessionEvent::CharDeleted) => self.lobby.status = "Character deleted".to_string(),
                 NetEvent::Session(SessionEvent::CharTemplates(templates)) => {
                     self.lobby.set_templates(&templates);
                     self.lobby.new_character_result(true);
@@ -1161,7 +1161,7 @@ impl App {
                         _ => {}
                     }
                     if let WorldEvent::NpcHtmlMessage(html) = &event {
-                        log::info!("html do NPC {}: {} bytes", html.npc_object_id, html.html.len());
+                        log::info!("html of NPC {}: {} bytes", html.npc_object_id, html.html.len());
                     }
                     if let Some(ui) = self.game_ui.as_mut() {
                         let resolved = ui2d::channel_say_text(self.tables.as_deref(), &event);
@@ -1203,7 +1203,7 @@ impl App {
                     }
                 }
                 NetEvent::Session(SessionEvent::Unknown { opcode, size }) => {
-                    log::debug!("opcode desconhecido {opcode:#04x} ({size} bytes)");
+                    log::debug!("unknown opcode {opcode:#04x} ({size} bytes)");
                     self.ignored.note(opcode);
                     if let Some(notice) = input::npc_window_notice(opcode, size) {
                         log::info!("{}", notice.text);
@@ -1211,11 +1211,11 @@ impl App {
                     }
                 }
                 NetEvent::Session(SessionEvent::Malformed { opcode, size }) => {
-                    log::debug!("pacote malformado {opcode:#04x} ({size} bytes)");
+                    log::debug!("malformed packet {opcode:#04x} ({size} bytes)");
                     self.ignored.note(opcode);
                 }
                 NetEvent::Session(SessionEvent::Refused(reason)) => {
-                    log::error!("sessão recusada: {reason}");
+                    log::error!("session refused: {reason}");
                     let status = if reason == killer_world::session::PROTOCOL_MISMATCH {
                         self.system_message_status(PROTOCOL_QUIT_SYSMSG, &reason)
                     } else {
@@ -1238,7 +1238,7 @@ impl App {
                     self.back_to_login(status);
                 }
                 NetEvent::Closed => {
-                    let status = self.system_message_status(CONNECTION_LOST_SYSMSG, "conexão encerrada pelo servidor");
+                    let status = self.system_message_status(CONNECTION_LOST_SYSMSG, "Connection closed by server");
                     self.back_to_login(status);
                 }
             }
@@ -1249,7 +1249,7 @@ impl App {
                 }
             }
             for request in self.world.take_requests() {
-                log::debug!("pedido do mundo: {request:?}");
+                log::debug!("request of the world: {request:?}");
                 self.send(request);
             }
             self.screen = screen;
@@ -1261,7 +1261,7 @@ impl App {
             && let Ok(client) = open_uploader(&mut self.uploader, &self.client_root)
             && let Err(error) = host.play_interface_sound(client, name)
         {
-            log::warn!("áudio: {name}: {error}");
+            log::warn!("audio: {name}: {error}");
         }
     }
 
@@ -1338,7 +1338,7 @@ impl App {
             && let Ok(client) = open_uploader(&mut self.uploader, &self.client_root)
             && let Err(error) = host.play_wav_voice(client, name)
         {
-            log::warn!("áudio: voz {name}: {error}");
+            log::warn!("audio: voice {name}: {error}");
         }
     }
 
@@ -1350,7 +1350,7 @@ impl App {
             && let Ok(client) = open_uploader(&mut self.uploader, &self.client_root)
             && let Err(error) = host.request_wav_voice(client, name)
         {
-            log::warn!("áudio: voz {name}: {error}");
+            log::warn!("audio: voice {name}: {error}");
         }
     }
 
@@ -1400,8 +1400,8 @@ impl App {
 
     fn register_crest(&mut self, name: &str, data: &[u8]) {
         match self.ui_bank.insert_dds(name, data) {
-            Ok((w, h)) => log::debug!("brasão {name}: {w}×{h} ({} bytes)", data.len()),
-            Err(why) => log::warn!("brasão {name}: {why}"),
+            Ok((w, h)) => log::debug!("crest {name}: {w}×{h} ({} bytes)", data.len()),
+            Err(why) => log::warn!("crest {name}: {why}"),
         }
     }
 
@@ -1436,8 +1436,8 @@ impl App {
         let inside_loaded = self.world_view.as_ref().is_some_and(|view| TileId::parse(&tile).is_some_and(|id| view.neighbours.is_loaded(id)));
         let tile_changed = self.tile.as_deref() != Some(tile.as_str()) && !inside_loaded && self.pending.is_none();
         if no_tile_loaded || tile_changed {
-            log::info!("no mundo como {} em {:.0} {:.0} {:.0} (tile {tile})", me.name, me.position.x, me.position.y, me.position.z);
-            log::debug!("colisão de {}: raio {} altura {}", me.name, me.collision_radius, me.collision_height);
+            log::info!("in world as {} at {:.0} {:.0} {:.0} (tile {tile})", me.name, me.position.x, me.position.y, me.position.z);
+            log::debug!("collision for {}: radius {} height {}", me.name, me.collision_radius, me.collision_height);
             let anchor = (me.position, me.heading);
             self.start_loading(tile, Some(anchor));
         }
@@ -1456,7 +1456,7 @@ impl App {
     fn teleported(&mut self) {
         let Some(me) = &self.world.me else { return };
         let server = me.position - Vec3::Z * (me.collision_height + input::TELEPORT_RAISE);
-        log::info!("teleporte para {:.0} {:.0} {:.0}", server.x, server.y, server.z);
+        log::info!("teleport to {:.0} {:.0} {:.0}", server.x, server.y, server.z);
         self.send(NetCommand::Validate { position: coords(server), heading: me.heading });
         self.send(NetCommand::Appearing);
         if let Some(host) = &mut self.audio {
@@ -1537,7 +1537,7 @@ impl App {
                 spawned:target.spawned,
                 slot:pieces.iter().find(|(piece,_)| same_target(piece,&target)).and_then(|(_,slot)| *slot),
             }),
-            Err(error) => { log::warn!("ator sob o mouse: {error}"); None }
+            Err(error) => { log::warn!("actor under the mouse: {error}"); None }
         };
     }
 
@@ -1551,7 +1551,7 @@ impl App {
         let hit = match selection {
             Ok(Some(hit)) => input::bind_server_object(&self.world, hit),
             Ok(None) => return,
-            Err(error) => { log::warn!("seleção no mundo: {error}"); return; }
+            Err(error) => { log::warn!("world pick: {error}"); return; }
         };
         let (ctrl,shift) = match pending {
             PendingPick::Move { ctrl,shift } => (ctrl,shift),
@@ -1692,7 +1692,7 @@ impl App {
             let l2 = parse_ini(&client.read_system_text(L2_INI).map_err(|e| e.to_string())?);
             self.video_env = parse_ini(&client.read_system_text("env.int").map_err(|e| e.to_string())?);
             let display = crate::ui_video::VideoDisplay::capture(&stage.window, &stage.gpu.config)
-                .ok_or("monitor não forneceu resolução/frequência para Settings")?;
+                .ok_or("monitor did not report resolution/refresh rate for Settings")?;
             let caps = crate::ui_video::RendererVideoCapabilities::query(&stage.renderer);
             let mut runtime = crate::ui_video::VideoOptionRuntime::from_ini(&option, &l2, options, display, caps)?;
             runtime.state.screenshot_quality = option.int("Game", "ScreenShotQuality").unwrap_or(0);
@@ -1727,12 +1727,12 @@ impl App {
             return;
         }
         let Some(stage) = self.stage.as_ref() else {
-            self.settings_error("janela de vídeo indisponível");
+            self.settings_error("video window unavailable");
             return;
         };
         let multisample = killer_render::video::multisample_capability(&stage.gpu.adapter, stage.renderer.device());
         let (Some(runtime), Some(ui)) = (&mut self.video_options, &mut self.game_ui) else {
-            self.settings_error("estado de vídeo indisponível");
+            self.settings_error("video state unavailable");
             return;
         };
         let was_enabled = runtime.state.settings.keep_min_frame_rate != 0;
@@ -1753,7 +1753,7 @@ impl App {
             return;
         }
         let (Some(runtime), Some(stage), Some(ui)) = (&self.video_options, &self.stage, &self.game_ui) else {
-            self.settings_error("estado de vídeo indisponível");
+            self.settings_error("video state unavailable");
             return;
         };
         let page = &ui.keys.option.video_page;
@@ -1776,7 +1776,7 @@ impl App {
         let Some(mut pending) = self.video_apply.take() else { return };
         if let Some(ui) = &mut self.game_ui { ui.keys.set_option_applying(false); }
         let (Some(runtime), Some(stage)) = (&mut self.video_options, &mut self.stage) else {
-            self.settings_error("estado de vídeo removido durante a aplicação");
+            self.settings_error("video state removed during the apply");
             return;
         };
         let client = match open_uploader(&mut self.uploader, &self.client_root) {
@@ -1798,13 +1798,13 @@ impl App {
         client.catalog().release_files();
         match progress {
             ApplyProgress::Waiting => {
-                log::info!("Settings: Apply de vídeo aguardando a janela confirmar a resolução");
+                log::info!("Settings: video Apply waits for the window to confirm the resolution");
                 if let Some(ui) = &mut self.game_ui { ui.keys.set_option_applying(true); }
                 self.video_apply = Some(pending);
             }
             ApplyProgress::Failed(error) => self.settings_error(error),
             ApplyProgress::Complete => {
-                log::info!("Settings: Apply de vídeo concluído ({}x{})", runtime.display.params.width, runtime.display.params.height);
+                log::info!("Settings: video Apply completed ({}x{})", runtime.display.params.width, runtime.display.params.height);
                 let options = match self.world_view.as_mut() {
                     Some(view) => &mut view.options,
                     None => &mut self.lobby_options,
@@ -1823,7 +1823,7 @@ impl App {
     }
 
     fn apply_container_pages(&mut self, close: bool, mut edits: Vec<crate::ui_option_config::ConfigEdit>) {
-        log::info!("Settings: Apply do container (fechar: {close}), áudio presente: {}", self.audio.as_ref().is_some_and(|a| a.device.is_some()));
+        log::info!("Settings: container Apply (close: {close}), audio present: {}", self.audio.as_ref().is_some_and(|a| a.device.is_some()));
         use crate::ui_option_apply::{AbsentAudio, FIRST_RUN, GameApplyEffects, GameApplyHost};
         let mut effects = GameApplyEffects::default();
         let mut native = None;
@@ -1853,7 +1853,7 @@ impl App {
                     native = Some(state.is_native != 0);
                     runtime.state = state;
                 }
-                None => log::warn!("Settings: estado de Game indisponível"),
+                None => log::warn!("Settings: Game state unavailable"),
             }
         }
         let (section, key, value) = FIRST_RUN;
@@ -1952,10 +1952,10 @@ impl App {
         let name = self.world.entity(object_id).map(|e| e.name.clone()).unwrap_or_default();
         match target_action(&mut self.world, object_id, ctrl, shift) {
             Some(command) => {
-                log::info!("alvo {object_id} \"{name}\": {command:?}");
+                log::info!("target {object_id} \"{name}\": {command:?}");
                 self.send(command);
             }
-            None => log::info!("alvo {object_id} \"{name}\": nenhum pedido enviado"),
+            None => log::info!("target {object_id} \"{name}\": no request sent"),
         }
     }
 
@@ -1993,11 +1993,11 @@ impl App {
         self.run_ui_commands();
     }
 
-    /// O `OK` do painel de filtro grava o `chatfilter.ini` do cliente, como `0x100555a0`.
+    /// The `OK` of the filter panel writes the `chatfilter.ini` of the client, as `0x100555a0` does.
     fn save_chat_filter(&mut self, text: &str) {
         let Ok(client) = open_uploader(&mut self.uploader, &self.client_root) else { return };
         if let Err(error) = client.write_system_text("chatfilter.ini", text) {
-            log::warn!("não deu pra salvar o chatfilter.ini: {error}");
+            log::warn!("could not save chatfilter.ini: {error}");
         }
     }
 
@@ -2016,7 +2016,7 @@ impl App {
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
                 self.pending = None;
-                let e = "carga do tile terminou sem resposta".to_string();
+                let e = "tile load ended without response".to_string();
                 log::error!("{e}");
                 self.load_error = Some(e);
             }
@@ -2034,7 +2034,7 @@ impl App {
         let client = match open_uploader(&mut self.uploader, &self.client_root) {
             Ok(c) => c,
             Err(e) => {
-                log::error!("cliente: {e}");
+                log::error!("client: {e}");
                 self.load_error = Some(e.to_string());
                 return;
             }
@@ -2064,7 +2064,7 @@ impl App {
         let trace = loaded.trace;
         let lighting = LightMap::new(&loaded.level, &loaded.scene.lights);
         drop(loaded.scene);
-        log::info!("tile {tile}: {draws} draws, {triangles} triângulos ({} no traço), carga {:.1?}, upload {:.1?}", trace.triangles(), loaded.elapsed, started.elapsed());
+        log::info!("tile {tile}: {draws} draws, {triangles} triangles ({} in trace), load {:.1?}, upload {:.1?}", trace.triangles(), loaded.elapsed, started.elapsed());
         let mut camera = loaded.camera;
         if let Some(previous) = self.world_view.as_ref().map(|view| &view.camera) {
             camera.yaw = previous.yaw;
@@ -2123,7 +2123,7 @@ impl App {
                     }
                 }
             }
-            log::info!("modo demo: personagem e {} entidades em volta do PlayerStart", self.world.entities.len());
+            log::info!("demo mode: player and {} entities around PlayerStart", self.world.entities.len());
         }
         for entity in self.world.me.iter_mut().chain(self.world.entities.values_mut()) {
             ground.place(entity);
@@ -2176,7 +2176,7 @@ impl App {
             if let Some(stage) = self.stage.as_mut() {
                 stage.renderer.remove_tile(&name);
             }
-            log::info!("tile {name} descartado a mais de 35000 u");
+            log::info!("tile {name} dropped, more than 35000 u away");
         }
         if view.neighbours.running.is_some() || self.neighbour_pending.is_some() {
             return;
@@ -2212,7 +2212,7 @@ impl App {
         let result = match rx.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("carga do vizinho terminou sem resposta".to_string()),
+            Err(TryRecvError::Disconnected) => Err("neighbor tile load ended without response".to_string()),
         };
         self.neighbour_pending = None;
         let Some(view) = self.world_view.as_mut() else { return };
@@ -2240,7 +2240,7 @@ impl App {
                     let tile = if seamed.name == view.neighbours.window.main.name() { String::new() } else { seamed.name.clone() };
                     stage.renderer.replace_terrain(&tile, &seamed.draws, &mut source);
                     client.catalog().release_files();
-                    log::info!("tile {} costurado de novo ({} draws de terreno)", seamed.name, seamed.draws.len());
+                    log::info!("tile {} re-stitched ({} terrain draws)", seamed.name, seamed.draws.len());
                 }
             }
             Err(e) => {
@@ -2324,7 +2324,7 @@ impl App {
                     }
                 }
                 None => {
-                    log::warn!("aparência {key:?} sem linha no chargrp");
+                    log::warn!("appearance {key:?} without a chargrp row");
                     self.cache.fail(key);
                 }
             }
@@ -2344,7 +2344,7 @@ impl App {
                         self.vehicles.retry_pending();
                         self.pending_pick = None;
                         let retried = self.cache.retry_pending();
-                        log::error!("carga de personagens terminou sem resposta; repetindo {retried:?}");
+                        log::error!("character load ended without response; repeating {retried:?}");
                         return;
                     }
                 },
@@ -2369,14 +2369,14 @@ impl App {
             LoadResult::Item { item_id,asset } => {
                 match open_uploader(&mut self.uploader,&self.client_root) {
                     Ok(client) => self.items.install_asset(item_id,asset,&mut stage.renderer,client),
-                    Err(error) => { log::error!("cliente para item {item_id}: {error}"); self.items.retry_pending(); }
+                    Err(error) => { log::error!("client for item {item_id}: {error}"); self.items.retry_pending(); }
                 }
             }
             LoadResult::PlaceItem { ticket,pieces } => self.items.install_placement(ticket,pieces),
             LoadResult::Fence { batch } => {
                 match open_uploader(&mut self.uploader,&self.client_root) {
                     Ok(client) => self.fences.install(batch,&mut stage.renderer,client),
-                    Err(error) => { log::error!("cliente para a cerca do coliseu: {error}"); self.fences.retry_pending(); }
+                    Err(error) => { log::error!("client for coliseum fence: {error}"); self.fences.retry_pending(); }
                 }
             }
             LoadResult::Vehicle { built } => {
@@ -2387,7 +2387,7 @@ impl App {
                 }
             }
             LoadResult::Failed { key, reason } => {
-                log::warn!("personagem {key:?}: {reason}");
+                log::warn!("character {key:?}: {reason}");
                 self.cache.fail(key);
             }
             LoadResult::Character { key, render_defaults, pawn, parts, animation, draw_scale, weapon_type, mut bank, effects } => {
@@ -2397,7 +2397,7 @@ impl App {
                 let client = match open_uploader(&mut self.uploader, &self.client_root) {
                     Ok(client) => client,
                     Err(e) => {
-                        log::error!("cliente: {e}");
+                        log::error!("client: {e}");
                         self.cache.fail(key);
                         return;
                     }
@@ -2414,11 +2414,11 @@ impl App {
                 match LoadedCharacter::new(uploaded, animation, draw_scale, weapon_type) {
                     Some(mut character) => {
                         character.render_defaults = render_defaults;
-                        log::info!("personagem {key:?} carregado");
+                        log::info!("character {key:?} loaded");
                         self.cache.insert(key, character.with_effects(effects.effects, effects.bank).with_pawn(&pawn));
                     }
                     None => {
-                        log::warn!("personagem {key:?} sem malha mestra (slot 7); não desenhado");
+                        log::warn!("character {key:?} without a master mesh (slot 7); not drawn");
                         self.cache.fail(key);
                     }
                 }
@@ -2549,7 +2549,7 @@ impl App {
         instances.extend(self.effects.arrow_instances(&self.cache,&*view));
         for request in self.items.take_sounds() {
             if let Some(host) = &mut self.audio && let Some(device) = &mut host.device
-                && let Err(error) = device.play_pickup(&request,host.frame) { log::warn!("som do item {}: {error}",request.sound.name); }
+                && let Err(error) = device.play_pickup(&request,host.frame) { log::warn!("item sound {}: {error}",request.sound.name); }
         }
         for sound in self.world.effects.take_enter_sounds() {
             self.cache.push_sound_plan(crate::world_sound::SoundPlan {
@@ -2566,7 +2566,7 @@ impl App {
                 let Some(sound) = self.sound_bank.resolve(client,&plan) else { continue };
                 if let Some(host) = &mut self.audio && let Some(device) = &mut host.device
                     && !(sound.skip_if_playing && device.is_playing(sound.actor,sound.key))
-                    && let Err(error) = device.play_world(&sound,host.frame) { log::warn!("som {}: {error}",sound.name); }
+                    && let Err(error) = device.play_world(&sound,host.frame) { log::warn!("sound {}: {error}",sound.name); }
             }
         }
         let eye = view.camera.camera().eye.to_array();
@@ -2591,7 +2591,7 @@ impl App {
                 && let Ok(client) = open_uploader(&mut self.uploader, &self.client_root)
                 && let Err(error) = host.play_interface_sound(client, name)
             {
-                log::warn!("áudio: {name}: {error}");
+                log::warn!("audio: {name}: {error}");
             }
         }
         for sound in self.world.effects.take_sounds() {
@@ -2679,12 +2679,12 @@ impl App {
         }
         view.characters = self.cache.loaded_count();
         view.instances = instances.len();
-        // Atraso entre comandos de macro: as durações saem do AnimSet do próprio jogador,
-        // recalculadas no tick de personagens (ver `MACRO_ACTION_SOCIAL_ANIM` em ui_keys).
+        // Delay between macro commands: the durations come from the player's own AnimSet, computed again on
+        // the tick of the characters (see `MACRO_ACTION_SOCIAL_ANIM` in ui_keys).
         if let Some(ui) = self.game_ui.as_mut() {
             ui.keys.social_durations.clone_from(&self.cache.social_durations);
         }
-        self.profile.lap("instâncias", Instant::now());
+        self.profile.lap("instances", Instant::now());
         stage.renderer.set_time(time);
         stage.renderer.update_sun_visibility(frame.viewer, killer_render::environment::Environment::from_time(&view.timeenv, hour).sun_dir, &instances, |a, b| view.nearest(a, b).is_none());
         if let Some(me) = self.world.me.as_ref().map(|me| me.object_id)
@@ -2944,7 +2944,7 @@ impl App {
     fn answer_dialog(&mut self, answer: DialogAnswer, accept: bool) {
         if answer == DialogAnswer::Disconnected {
             if accept {
-                let status = self.system_message_status(CONNECTION_LOST_SYSMSG, "conexão encerrada pelo servidor");
+                let status = self.system_message_status(CONNECTION_LOST_SYSMSG, "Connection closed by server");
                 self.back_to_login(status);
             }
             return;
@@ -3011,10 +3011,10 @@ impl App {
     fn use_h5_shortcut(&mut self, slot: i32) {
         use l2_net::game::ShortcutKind;
         let Some(shortcut) = self.world.shortcut(slot).copied() else {
-            log::info!("atalho {slot}: nenhum registro em world.shortcuts");
+            log::info!("shortcut {slot}: no record in world.shortcuts");
             return;
         };
-        log::info!("atalho {slot}: {:?}", shortcut.kind);
+        log::info!("shortcut {slot}: {:?}", shortcut.kind);
         let (ctrl, shift) = self.hud_h5.as_ref().map_or((false, false), crate::hud_h5::H5Hud::modifiers);
         match shortcut.kind {
             ShortcutKind::Item { object_id } if shortcut.character_type == crate::hud_h5::SHORTCUT_OWNER_PET => self.send(NetCommand::PetUseItem { object_id }),
@@ -3035,7 +3035,7 @@ impl App {
                 }
             }
             ShortcutKind::Recipe { id } => self.send(NetCommand::RecipeItemMakeInfo { recipe_id: id }),
-            ShortcutKind::Other { kind } => log::warn!("HUD H5: atalho {slot} do tipo {kind} desconhecido"),
+            ShortcutKind::Other { kind } => log::warn!("HUD H5: shortcut {slot} of unknown type {kind}"),
         }
     }
 
@@ -3430,7 +3430,7 @@ impl App {
             return;
         }
         if let WindowEvent::MouseInput { state, button, .. } = &event {
-            log::debug!("mouse {button:?} {state:?} em {:?}", self.cursor);
+            log::debug!("mouse {button:?} {state:?} at {:?}", self.cursor);
         }
         let released = matches!(event, WindowEvent::MouseInput { state: ElementState::Released, .. });
         if released {
@@ -3493,7 +3493,7 @@ impl App {
         for command in commands {
             match command {
                 UiCommand::Net(command) => {
-                    log::debug!("janela: {command:?}");
+                    log::debug!("window: {command:?}");
                     self.send(command);
                 }
                 UiCommand::CrestFile { kind, path } => {
@@ -3721,29 +3721,29 @@ impl App {
     fn open_audio(&mut self) -> crate::ui_audio_host::AudioHost {
         use crate::ui_audio_host::{AudioHost, AudioIni, LobbyConsole, channels, lobby_sound_names};
         let read = |client: &mut Client, name: &str| client.read_system_text(name).map(|text| parse_ini(&text)).unwrap_or_else(|error| {
-            log::warn!("áudio: {name}: {error}");
+            log::warn!("audio: {name}: {error}");
             parse_ini("")
         });
         let (option, alaudio, system, voice_suffix) = match open_uploader(&mut self.uploader, &self.client_root) {
             Ok(client) => (read(client, OPTION_INI), read(client, "alaudio.int"), read(client, L2_INI), client.client_language().voice_suffix()),
             Err(error) => {
-                log::warn!("áudio: cliente indisponível: {error}");
+                log::warn!("audio: client unavailable: {error}");
                 (parse_ini(""), parse_ini(""), parse_ini(""), String::new())
             }
         };
         let music_times = crate::zone_music::MusicTimes::read(|section, key| alaudio.get(section, key).map(str::to_owned));
         self.cache.set_sound_config(crate::world_sound::SoundConfig::read(&alaudio));
         let mut device = None;
-        log::info!("áudio: Channels={} volumes do option.ini {:?}", channels(&system), crate::ui_audio::InitConfig::read(&AudioIni { option: &option, alaudio: &alaudio }).volumes);
+        log::info!("audio: Channels={} volumes from option.ini {:?}", channels(&system), crate::ui_audio::InitConfig::read(&AudioIni { option: &option, alaudio: &alaudio }).volumes);
         if let Err(error) = crate::ui_audio::AudioDevice::init(&mut device, &AudioIni { option: &option, alaudio: &alaudio }, channels(&system)) {
-            log::warn!("áudio: subsistema não iniciado: {error}");
+            log::warn!("audio: subsystem not started: {error}");
         }
         if let Some(device) = &mut device {
             device.set_muted(option.bool("Audio", "AudioMuteOn").unwrap_or(false));
         }
         if let Some(device) = &mut device
             && let Err(error) = crate::ui_audio::spatial::Config::read(&system).and_then(|config| device.configure_spatial(config)) {
-                log::warn!("áudio espacial não iniciado: {error}");
+                log::warn!("spatial audio not started: {error}");
             }
         AudioHost {
             device,
@@ -3811,7 +3811,7 @@ impl App {
             self.cache.set_foot_volumes(self.walk.foot_volumes());
             self.cache.set_swim_ticks(self.walk.swim_ticks());
         }
-        self.profile.lap("física", Instant::now());
+        self.profile.lap("physics", Instant::now());
         if let Some(stage) = self.stage.as_mut() {
             stage.renderer.set_movers_auto_tick(false);
             stage.renderer.tick_movers(dt);
@@ -3829,7 +3829,7 @@ impl App {
             self.banks_trimmed = now;
             let dropped = self.ui_bank.trim_over(crate::pawn_effects::BANK_TRIM_BYTES) + self.effects.trim_banks();
             if dropped > 0 {
-                log::info!("bancos de textura: {dropped} cópias de CPU soltas");
+                log::info!("texture banks: {dropped} CPU copies released");
             }
         }
         let walking = pace::moved(me_before, self.world.me.as_ref().map(|me| me.position));
@@ -3868,7 +3868,7 @@ impl App {
     pub fn configure_hud(&mut self, style: Option<&str>) {
         self.interlude_hud = style == Some("interlude") && l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude);
         if style == Some("interlude") && !self.interlude_hud {
-            log::warn!("--hud interlude só vale com --chronicle interlude; seguindo com o HUD salvo");
+            log::warn!("--hud interlude needs --chronicle interlude; going on with the saved HUD");
         }
         self.modern_hud.configure(if self.interlude_hud { None } else { style });
         if self.interlude_hud { self.modern_hud.preferences.enabled = false; }
@@ -3915,7 +3915,7 @@ impl App {
         self.framed_since_wait = true;
         self.apply_ui_scale();
         if std::mem::take(&mut self.first_frame) {
-            log::info!("primeiro quadro {:.1?} depois do início", self.started.elapsed());
+            log::info!("first frame {:.1?} after startup", self.started.elapsed());
         }
         self.profile.begin(Instant::now());
         self.poll_net();
@@ -3946,9 +3946,9 @@ impl App {
             view.weather.state.update(hour);
         }
         self.update_lens_flare(hour, dt);
-        // O `sync_windows` faz o macro em andamento avançar, e o que ele emite precisa ser
-        // drenado aqui: fora daqui, `run_ui_commands` só roda em evento de janela, então os
-        // comandos ficavam parados até o usuário mexer o mouse ou apertar uma tecla.
+        // `sync_windows` advances the running macro, and what it emits has to be drained here:
+        // `run_ui_commands` otherwise runs only on a window event, so the commands would wait until the user
+        // moves the mouse or presses a key.
         if self.screen == Screen::World
             && self.world_view.is_some()
             && let Some(ui) = self.game_ui.as_mut()
@@ -3990,11 +3990,11 @@ impl App {
                 return;
             }
             wgpu::CurrentSurfaceTexture::Validation => {
-                log::error!("superfície inválida");
+                log::error!("invalid surface");
                 return;
             }
         };
-        self.profile.lap("superfície", Instant::now());
+        self.profile.lap("surface", Instant::now());
         let color = surface.texture.create_view(&Default::default());
         let depth = stage.gpu.depth_view();
         let size = stage.gpu.size();
@@ -4010,7 +4010,7 @@ impl App {
             ),
             (None, _, _) => (OrbitCamera::default().camera(), Environment::default()),
         };
-        // Os rótulos entram na mesma `DrawList` da interface, então vivem no espaço dela.
+        // The labels go into the same `DrawList` as the interface, so they live in its space.
         if cfg!(any(target_os = "ios", target_os = "android")) {
             stage.egui.ctx.set_zoom_factor(self.ui_scale / stage.window.scale_factor() as f32);
         }
@@ -4029,7 +4029,7 @@ impl App {
             let per_point = 1.0 / f64::from(stage.egui.ctx.pixels_per_point());
             let screen = (f64::from(size.0), f64::from(size.1));
             let scale = stage.window.scale_factor();
-            let painter = stage.egui.ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("botões de toque")));
+            let painter = stage.egui.ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("touch buttons")));
             for button in crate::touch_hud::Button::ALL {
                 let circle = crate::touch_hud::circle(button, screen, scale);
                 let held = self.touch_hud.pressed() == Some(button);
@@ -4115,13 +4115,13 @@ impl App {
                             None => stage.renderer.clear_ui(),
                         }
                     }
-                    Err(e) => log::error!("cliente: {e}"),
+                    Err(e) => log::error!("client: {e}"),
                 }
             }
             (true, Some(ui)) if self.pending.is_some() => {
                 match open_uploader(&mut self.uploader, &self.client_root) {
                     Ok(client) => stage.renderer.set_ui(&ui.loading_frame(), &mut BankSource { bank: &mut self.ui_bank, catalog: client.catalog() }),
-                    Err(e) => log::error!("cliente: {e}"),
+                    Err(e) => log::error!("client: {e}"),
                 }
             }
             (true, Some(ui)) => {
@@ -4137,7 +4137,7 @@ impl App {
                     let name = self.tables.as_ref().map_or_else(|| entity.name.clone(), |tables| characters::display_name(entity, tables));
                     ui2d::target_view(&self.world, entity, name, self.tables.as_deref())
                 }).or_else(|| ui2d::static_target_view(&self.world, self.tables.as_deref()));
-                self.profile.lap("rótulos", Instant::now());
+                self.profile.lap("labels", Instant::now());
                 let mut views = ui2d::world_views(&self.world, self.tables.as_deref(), Instant::now());
                 if let Some(view) = self.world_view.as_ref() {
                     views.radar.camera_yaw = view.camera.facing();
@@ -4169,13 +4169,13 @@ impl App {
                         if !stage.renderer.radar_meshes_loaded() {
                             let meshes = killer_render::radar::load_meshes(client);
                             if meshes.len() < killer_render::radar::RadarMesh::ALL.len() {
-                                log::warn!("radar: {} de {} malhas LineageDecos carregadas", meshes.len(), killer_render::radar::RadarMesh::ALL.len());
+                                log::warn!("radar: {} of {} LineageDecos meshes loaded", meshes.len(), killer_render::radar::RadarMesh::ALL.len());
                             }
                             let mut bank = TextureBank::new();
                             stage.renderer.set_radar_meshes(&meshes, &mut BankSource { bank: &mut bank, catalog: client.catalog() });
                         }
                     }
-                    Err(e) => log::error!("cliente: {e}"),
+                    Err(e) => log::error!("client: {e}"),
                 }
                 if ui.radar_visible(&self.world) {
                     let renderer = &stage.renderer;
@@ -4223,7 +4223,7 @@ impl App {
                             .map_err(|e| e.to_string())
                             .and_then(|client| ui2d::load_named_font(client, killer_ui::lobby_credit::FONT_TEXTURE, killer_ui::lobby_credit::FONT_FILE).map_err(|e| e.to_string()));
                         if let Err(e) = &font {
-                            log::warn!("fonte dos créditos: {e}");
+                            log::warn!("credits font: {e}");
                         }
                         c4.set_credit_font(font.ok());
                     }
@@ -4231,9 +4231,9 @@ impl App {
                         match open_uploader(&mut self.uploader, &self.client_root) {
                             Ok(client) => match client.read_help_text(&link) {
                                 Ok(text) => c4.set_credit_html(&text, &ui.small, &|marker, id| ui2d::html_marker(self.tables.as_deref(), marker, id)),
-                                Err(e) => log::warn!("créditos {link}: {e}"),
+                                Err(e) => log::warn!("credits {link}: {e}"),
                             },
-                            Err(e) => log::warn!("créditos {link}: {e}"),
+                            Err(e) => log::warn!("credits {link}: {e}"),
                         }
                     }
                     let ping_edits = c4.take_ping_edits();
@@ -4258,9 +4258,9 @@ impl App {
                         match open_uploader(&mut self.uploader, &self.client_root) {
                             Ok(client) => match client.read_help_text(&link) {
                                 Ok(text) => c4.set_help(&text, &ui.small, &|marker, id| ui2d::html_marker(self.tables.as_deref(), marker, id)),
-                                Err(e) => log::warn!("ajuda do servidor {link}: {e}"),
+                                Err(e) => log::warn!("server help {link}: {e}"),
                             },
-                            Err(e) => log::warn!("ajuda do servidor {link}: {e}"),
+                            Err(e) => log::warn!("server help {link}: {e}"),
                         }
                     }
                     let slots = self.lobby.slots(ui_space, 1.0);
@@ -4273,14 +4273,14 @@ impl App {
                     }
                     match open_uploader(&mut self.uploader, &self.client_root) {
                         Ok(client) => stage.renderer.set_ui(&list, &mut BankSource { bank: &mut self.ui_bank, catalog: client.catalog() }),
-                        Err(e) => log::error!("cliente: {e}"),
+                        Err(e) => log::error!("client: {e}"),
                     }
                 }
             }
             (false, Some(ui)) if self.screen == Screen::World && self.tile.is_some() && self.load_error.is_none() => {
                 match open_uploader(&mut self.uploader, &self.client_root) {
                     Ok(client) => stage.renderer.set_ui(&ui.loading_frame(), &mut BankSource { bank: &mut self.ui_bank, catalog: client.catalog() }),
-                    Err(e) => log::error!("cliente: {e}"),
+                    Err(e) => log::error!("client: {e}"),
                 }
             }
             _ => stage.renderer.clear_ui(),
@@ -4408,7 +4408,7 @@ impl App {
         }
         if let Some(path) = self.capture.take() {
             match stage.gpu.read_back(&surface.texture).and_then(|rgba| save_capture(&path, size, &rgba)) {
-                Ok(()) => log::info!("captura em {} ({:.0} fps)", path.display(), self.fps),
+                Ok(()) => log::info!("screenshot saved to {} ({:.0} fps)", path.display(), self.fps),
                 Err(e) => log::error!("captura: {e}"),
             }
         }
@@ -4416,7 +4416,7 @@ impl App {
         queue.present(surface);
         if let Some(report) = self.profile.end(Instant::now()) {
             let draws = stage.renderer.visible_draw_count(&camera, size.0 as f32 / size.1.max(1) as f32);
-            log::debug!("{report} | {draws} draws, {} instâncias, {:.0} fps", stage.renderer.instance_count(), self.fps);
+            log::debug!("{report} | {draws} draws, {} instances, {:.0} fps", stage.renderer.instance_count(), self.fps);
         }
         match action {
             Some(Action::Leave) => self.leave(),
@@ -4441,7 +4441,7 @@ impl ApplicationHandler for App {
             self.start_maximized = true;
         }
         self.splash = crate::splash::Splash::open(event_loop, &self.client_root);
-        log::info!("splash: {} em {:?} depois do início", if self.splash.is_some() { "aberta" } else { "não aberta" }, self.started.elapsed());
+        log::info!("splash: {} in {:?} after startup", if self.splash.is_some() { "opened" } else { "not opened" }, self.started.elapsed());
         let attributes = if cfg!(any(target_os = "ios", target_os = "android")) {
             Window::default_attributes().with_title("Killer").with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)))
         } else {
@@ -4459,7 +4459,7 @@ impl ApplicationHandler for App {
         let window = match event_loop.create_window(attributes) {
             Ok(w) => Arc::new(w),
             Err(e) => {
-                log::error!("janela: {e}");
+                log::error!("window: {e}");
                 event_loop.exit();
                 return;
             }
@@ -4473,7 +4473,7 @@ impl ApplicationHandler for App {
         let real = crate::gpu::surface_size(&window);
         self.ui_scale = ui_scale_for(&window);
         log::info!(
-            "janela: pedido {} x {} lógicos (viewport do cliente); quadro {} x {} físicos, fator de escala {} (interface montada no espaço do cliente e ampliada pela GPU)",
+            "window: requested {} x {} logical (client viewport); frame {} x {} physical, scale factor {} (interface laid out in client space and enlarged by the GPU)",
             size.width,
             size.height,
             real.width,
@@ -4490,7 +4490,7 @@ impl ApplicationHandler for App {
         };
         let renderer = Renderer::new(gpu.device.clone(), gpu.queue.clone(), gpu.config.format);
         let egui = EguiLayer::new(&window, &gpu.device, gpu.config.format);
-        log::info!("janela, GPU e pipelines em {:.1?}", self.started.elapsed());
+        log::info!("window, GPU and pipelines in {:.1?}", self.started.elapsed());
         self.stage = Some(Stage { window, gpu, renderer, egui });
         self.last_frame = Instant::now();
         if let Some(tile) = self.tile.clone()
@@ -4617,7 +4617,7 @@ impl ApplicationHandler for App {
                 stage.window.focus_window();
             }
             self.splash = None;
-            log::info!("splash: fechada em {:?} depois do início", self.started.elapsed());
+            log::info!("splash: closed {:?} after startup", self.started.elapsed());
         }
         if let Some(splash) = &self.splash {
             splash.window.request_redraw();
@@ -4646,7 +4646,7 @@ fn download_panel(ctx: &egui::Context, snapshot: &crate::download::Snapshot) -> 
     use crate::download::Phase;
     let gigabytes = |bytes: u64| bytes as f64 / (1024.0 * 1024.0 * 1024.0);
     let mut retry = false;
-    egui::Window::new("Arquivos do cliente")
+    egui::Window::new("Client Files")
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .collapsible(false)
         .resizable(false)
@@ -4654,13 +4654,13 @@ fn download_panel(ctx: &egui::Context, snapshot: &crate::download::Snapshot) -> 
             ui.set_min_width(320.0);
             match &snapshot.phase {
                 Phase::Starting => {
-                    ui.label("Conectando ao servidor de arquivos...");
+                    ui.label("Connecting to file server...");
                 }
                 Phase::Running | Phase::Done => {
                     let fraction = if snapshot.total_bytes == 0 { 0.0 } else { snapshot.done_bytes as f32 / snapshot.total_bytes as f32 };
                     ui.add(egui::ProgressBar::new(fraction.clamp(0.0, 1.0)).show_percentage());
                     ui.label(format!(
-                        "{:.2} GB de {:.2} GB ({} de {} arquivos)",
+                        "{:.2} GB of {:.2} GB ({} of {} files)",
                         gigabytes(snapshot.done_bytes),
                         gigabytes(snapshot.total_bytes),
                         snapshot.done_files,
@@ -4669,7 +4669,7 @@ fn download_panel(ctx: &egui::Context, snapshot: &crate::download::Snapshot) -> 
                 }
                 Phase::Failed(message) => {
                     ui.colored_label(egui::Color32::LIGHT_RED, message);
-                    retry = ui.button("Tentar novamente").clicked();
+                    retry = ui.button("Retry").clicked();
                 }
             }
         });
@@ -4685,13 +4685,13 @@ fn log_session_lists(event: &WorldEvent) {
                     pages[page] += 1;
                 }
             }
-            log::info!("atalhos do servidor: {} em páginas {pages:?}", init.shortcuts.len());
+            log::info!("server shortcuts: {} across pages {pages:?}", init.shortcuts.len());
         }
-        WorldEvent::ItemList(list) => log::info!("inventário do servidor: {} itens", list.items.len()),
-        WorldEvent::InventoryUpdate(update) => log::info!("atualização do inventário: {:?}", update.changes.iter().map(|change| (change.change, change.item.item_id, change.item.count)).collect::<Vec<_>>()),
-        WorldEvent::SkillList(list) => log::info!("skills do servidor: {}", list.skills.len()),
+        WorldEvent::ItemList(list) => log::info!("server inventory: {} items", list.items.len()),
+        WorldEvent::InventoryUpdate(update) => log::info!("inventory update: {:?}", update.changes.iter().map(|change| (change.change, change.item.item_id, change.item.count)).collect::<Vec<_>>()),
+        WorldEvent::SkillList(list) => log::info!("server skills: {}", list.skills.len()),
         WorldEvent::SendMacroList(list) => log::debug!(
-            "macros do servidor: flag {} revisão {} total {} neste pacote {}",
+            "server macros: flag {} revision {} total {} in this packet {}",
             list.flag,
             list.revision,
             list.total_count,
@@ -4902,7 +4902,7 @@ mod clipboard {
             if self.handle.is_none() {
                 match arboard::Clipboard::new() {
                     Ok(handle) => self.handle = Some(handle),
-                    Err(error) => log::warn!("área de transferência: {error}"),
+                    Err(error) => log::warn!("clipboard: {error}"),
                 }
             }
             self.handle.as_mut()
@@ -4922,7 +4922,7 @@ mod clipboard {
                 Ok(text) => Some(text).filter(|text| !text.is_empty()),
                 Err(arboard::Error::ContentNotAvailable) => None,
                 Err(error) => {
-                    log::warn!("área de transferência: {error}");
+                    log::warn!("clipboard: {error}");
                     None
                 }
             }
@@ -4932,7 +4932,7 @@ mod clipboard {
             if let Some(handle) = self.handle()
                 && let Err(error) = handle.set_text(text)
             {
-                log::warn!("área de transferência: {error}");
+                log::warn!("clipboard: {error}");
             }
         }
     }
@@ -4951,12 +4951,12 @@ fn viewer_position(world: &World, camera: &OrbitCamera) -> Vec3 {
     world.me.as_ref().map_or(camera.target, |me| me.position)
 }
 
-/// O tamanho da janela é o que o cliente tem configurado, não um valor nosso: o
-/// `GamePlayViewportX/Y` do `option.ini`, e na falta dele o `WindowedViewportX/Y` da seção
-/// `[WinDrv.WindowsClient]` do `lineage2.ini`. É medida **lógica**: numa tela com fator de escala 2
-/// a janela ocupa o mesmo espaço que ocuparia no original, e o quadro sai com o dobro dos pixels —
-/// o mundo em 3D ganha resolução e a interface é montada no espaço do cliente e ampliada pela GPU
-/// (`Renderer::set_ui_size`), ficando no mesmo tamanho de tela do original.
+/// The size of the window is the one the client has configured: `GamePlayViewportX/Y` of `option.ini`,
+/// and without it `WindowedViewportX/Y` of the section `[WinDrv.WindowsClient]` of `lineage2.ini`. It
+/// is a **logical** measure: on a screen with a scale factor of 2 the window takes the same space as in
+/// the original and the frame has twice the pixels. The 3D world gains resolution, and the interface is
+/// laid out in the space of the client and enlarged by the GPU (`Renderer::set_ui_size`), so it keeps
+/// the size on screen of the original.
 const SSQ_ENV_END: f32 = 0.02;
 const SSQ_ENV_RAMP: f32 = 0.02;
 const SSQ_ENV_TARGET: f32 = 1.0;
@@ -5007,7 +5007,7 @@ fn display_settings(client: &mut Client) -> DisplaySettings {
     let read = |client: &mut Client, name: &str| match client.read_system_text(name) {
         Ok(text) => parse_ini(&text),
         Err(e) => {
-            log::warn!("{name}: {e}; exibição de personagens com os padrões do Core.dll");
+            log::warn!("{name}: {e}; characters shown with the defaults of Core.dll");
             parse_ini("")
         }
     };
@@ -5024,7 +5024,7 @@ fn key_binds(client: &mut Client) -> killer_world::engine_input::KeyBinds {
             killer_world::engine_input::KeyBinds::from_ini(|name| ini.get(killer_world::engine_input::INPUT_SECTION, name))
         }
         Err(e) => {
-            log::warn!("{USER_INI}: {e}; sem ligações de tecla");
+            log::warn!("{USER_INI}: {e}; no key bindings");
             killer_world::engine_input::KeyBinds::default()
         }
     }
@@ -5034,7 +5034,7 @@ fn camera_settings(client: &mut Client) -> CameraSettings {
     match client.read_system_text(USER_INI) {
         Ok(text) => CameraSettings::from_ini(&parse_ini(&text)),
         Err(e) => {
-            log::warn!("{USER_INI}: {e}; câmera com os padrões de LineagePlayerController");
+            log::warn!("{USER_INI}: {e}; camera with the defaults of LineagePlayerController");
             CameraSettings::default()
         }
     }
@@ -5047,7 +5047,7 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
     let ui = ui_size.map(|size| GameUi::load_saved_layout(&mut client, size).map_err(|e| e.to_string()));
     if let Some(Ok(ui)) = &ui {
         log::info!(
-            "interface: fontes {} e {}, viewport {:?}, {} posições salvas, transparência {} em {:.1?}",
+            "interface: fonts {} and {}, viewport {:?}, {} saved positions, transparency {} in {:.1?}",
             ui.small.atlas,
             ui.large.atlas,
             ui.options.viewport,
@@ -5057,20 +5057,20 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
         );
     }
     if let Some(Ok(tables)) = &tables {
-        log::info!("tabelas: {} npcs, {} linhas do chargrp, {} nomes, {} seções de animação em {:.1?}", tables.npcgrp.len(), tables.chargrp.len(), tables.npcname.len(), tables.anim_names.len(), started.elapsed());
+        log::info!("tables: {} npcs, {} chargrp rows, {} names, {} animation sections in {:.1?}", tables.npcgrp.len(), tables.chargrp.len(), tables.npcname.len(), tables.anim_names.len(), started.elapsed());
     }
     let level_path = client.level_path(tile).map_err(|e| e.to_string())?;
     let level_raw = std::fs::read(&level_path).map_err(|e| e.to_string())?;
     let level_stamp = crate::scene_cache::stamp(&mut client, &level_raw);
     let cache = SceneCache::default_dir();
     let cached_scene = cache.as_ref().and_then(|cache| cache.read(&level_path, &level_stamp));
-    log::info!("cache da cena {tile}: {}", if cached_scene.is_some() { "acertou" } else { "ausente" });
+    log::info!("scene cache {tile}: {}", if cached_scene.is_some() { "hit" } else { "miss" });
     let loaded = client.parse_level(tile, &level_path, &level_raw).map_err(|e| e.to_string())?;
     drop(level_raw);
     let weather = Weather::load(&mut client).map_err(|e| e.to_string())?;
-    log::info!("mapa {tile} lido em {:.1?}", started.elapsed());
+    log::info!("map {tile} read in {:.1?}", started.elapsed());
     let options = ClientOptions::load(&mut client).unwrap_or_else(|e| {
-        log::warn!("opções do cliente: {e}; padrões do engine");
+        log::warn!("client options: {e}; engine defaults");
         ClientOptions::default()
     });
     let (scene, mut bank, cache_fresh) = match cached_scene {
@@ -5081,13 +5081,13 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
         }
         None => {
             let scene = build_scene_with(&mut client, &loaded.level, &options, Neighbours::default());
-            log::info!("cena {tile}: {} draws em {:.1?}", scene.draws.len(), started.elapsed());
+            log::info!("scene {tile}: {} draws in {:.1?}", scene.draws.len(), started.elapsed());
             (scene, TextureBank::new(), true)
         }
     };
     let sky = options.shared_sky.then(|| sky::load_shared(&mut client, &options)).flatten();
     if let Some(sky) = &sky {
-        log::info!("céu compartilhado: {} draws, {} astros, {} lens flares", sky.draws.len(), sky.sky_bodies.len(), sky.flares.len());
+        log::info!("shared sky: {} draws, {} celestial bodies, {} lens flares", sky.draws.len(), sky.sky_bodies.len(), sky.flares.len());
     }
     for draw in scene.material_draws().chain(sky.iter().flat_map(|sky| sky.draws.iter())) {
         for path in draw.material.texture_paths() {
@@ -5097,12 +5097,12 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
             bank.alpha_map(client.catalog(), mask);
         }
     }
-    log::info!("texturas {tile} decodificadas em {:.1?}", started.elapsed());
+    log::info!("textures {tile} decoded in {:.1?}", started.elapsed());
     let trace = TraceMesh::from_scene(&scene);
-    log::info!("traço {tile}: {} triângulos em {:.1?}", trace.triangles(), started.elapsed());
+    log::info!("trace {tile}: {} triangles in {:.1?}", trace.triangles(), started.elapsed());
     let display = display_settings(&mut client);
     log::info!(
-        "exibição ({L2_INI}/{OPTION_INI}): alcance dos pawns {:.0} u, limite {} pawns, nomes {} até {} u, nomes de NPC {} / outros PCs {}",
+        "display ({L2_INI}/{OPTION_INI}): pawn range {:.0} u, limit {} pawns, names {} up to {} u, names of NPCs {} / other PCs {}",
         display.pawn_range(),
         display.render_limit,
         display.show_names,
@@ -5112,11 +5112,11 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
     );
     let binds = key_binds(&mut client);
     let settings = camera_settings(&mut client);
-    log::info!("câmera ({USER_INI}): zoom [{:.0}, {:.0}], roda {:+.0}/{:+.0}, HitCheck {} (mín {}), altura {:.1}", settings.min_zoom, settings.max_zoom, settings.wheel_down, settings.wheel_up, settings.hit_check, settings.hit_check_min_dist, settings.view_height_adjust);
+    log::info!("camera ({USER_INI}): zoom [{:.0}, {:.0}], wheel {:+.0}/{:+.0}, HitCheck {} (min {}), height {:.1}", settings.min_zoom, settings.max_zoom, settings.wheel_down, settings.wheel_up, settings.hit_check, settings.hit_check_min_dist, settings.view_height_adjust);
     let camera = initial_orbit(&mut client, &loaded.level, tile, &scene, &trace, settings, anchor);
-    log::info!("câmera inicial {tile}: alvo {:?}, distância {:.0} (vista {:.0})", camera.target, camera.distance, camera.view_distance());
+    log::info!("initial camera {tile}: target {:?}, distance {:.0} (view {:.0})", camera.target, camera.distance, camera.view_distance());
     let ground = GroundGrid::build(&scene);
-    log::info!("chão {tile}: {} triângulos andáveis em {:.1?}", ground.triangle_count(), started.elapsed());
+    log::info!("ground {tile}: {} walkable triangles in {:.1?}", ground.triangle_count(), started.elapsed());
     let bsp_tree = loaded.level.bsp_tree.clone();
     for texture in sky.iter().flat_map(|sky| sky.flares.iter().map(|flare| flare.texture.as_str()).chain(sky.sky_bodies.iter().flat_map(|body| body.material.texture_paths()))) {
         bank.texture(client.catalog(), texture);
@@ -5128,13 +5128,13 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
         let alpha_maps = bank.alpha_maps().collect::<Vec<_>>();
         client.catalog().release_files();
         if let Err(error) = cache.write_parts(&level_path, &level_stamp, &scene, &textures, &alpha_maps) {
-            log::warn!("cache da cena {tile}: {error}");
+            log::warn!("scene cache {tile}: {error}");
         }
     }
     let level = Arc::new(loaded.level);
     let mut collision = killer_assets::collision::resources::Resources::default();
     if let Err(error) = collision.tile(&mut client, tile, &level) {
-        log::warn!("colisão do tile {tile}: {error}");
+        log::warn!("collision of tile {tile}: {error}");
     }
     Ok(LoadedTile { tile: tile.to_string(), scene, trace, weather, bsp_tree, ground, bank, camera, display, tables, ui, elapsed: started.elapsed(), level, collision, options, sky, binds })
 }
@@ -5168,9 +5168,9 @@ mod tests {
         assert!(fits_screen(DEFAULT_VIEWPORT, screen, 1.5));
     }
 
-    /// A janela abre com a resolução que o cliente tem no `option.ini` (`GamePlayViewportX/Y`), em
-    /// medida física, e não com um valor nosso — senão a proporção da interface na tela não bate
-    /// com a do original.
+    /// The window opens at the resolution that the client has in `option.ini` (`GamePlayViewportX/Y`), in
+    /// physical pixels, and not at a value of our own; otherwise the proportion of the interface on the
+    /// screen does not match the original.
     #[test]
     #[ignore]
     fn the_window_opens_with_the_viewport_the_client_has_configured() {
@@ -5180,7 +5180,7 @@ mod tests {
         let expected = killer_ui::ini::Options::from_ini(&ini).viewport.expect("GamePlayViewport no option.ini");
         let size = client_viewport(&root);
         assert_eq!((size.width as i32, size.height as i32), expected);
-        assert_ne!(size, winit::dpi::LogicalSize::new(1280, 720), "não é o valor de reserva");
+        assert_ne!(size, winit::dpi::LogicalSize::new(1280, 720), "this is not the fallback value");
     }
     use super::*;
     use l2_net::game::packets::CHAT_ALL;
@@ -5316,7 +5316,7 @@ mod tests {
         app.world.me.as_mut().unwrap().position = Vec3::new(10.0, 10.0, 500.0);
         app.settle(id, None);
         let settled = app.world.me.as_ref().unwrap().position.z;
-        assert!((settled - (height + crate::ground::FLOOR_HOVER)).abs() < 0.01, "andar {settled}");
+        assert!((settled - (height + crate::ground::FLOOR_HOVER)).abs() < 0.01, "floor {settled}");
         app.world.me.as_mut().unwrap().position = Vec3::new(10.0, 10.0, 500.0);
         app.walk.mark_swimming(id);
         app.settle(id, None);
@@ -5351,12 +5351,12 @@ mod tests {
         app.world.dialogs.pending.clear();
         app.pending_pick = Some(dialog());
         app.finish_pick(2,Ok(Some(Selection { target:Some(Target { object_id:9000,spawned:4,position:Vec3::ZERO,radius:5.0,height:10.0 }),..hit })));
-        assert!(matches!(app.world.dialogs.pending.first(),Some(killer_world::Dialog::DropItem { .. })),"um jogador só sob o cursor não impede (GetTargetedActor(1) olha o alvo selecionado)");
+        assert!(matches!(app.world.dialogs.pending.first(),Some(killer_world::Dialog::DropItem { .. })),"a player that is only under the cursor does not prevent it (GetTargetedActor(1) looks at the selected target)");
         app.world.dialogs.pending.clear();
         app.world.target = Some(9000);
         app.pending_pick = Some(dialog());
         app.finish_pick(2,Ok(Some(hit)));
-        assert!(app.world.dialogs.pending.is_empty(),"com um jogador como alvo selecionado soltar no mundo não faz nada (0x1006a900)");
+        assert!(app.world.dialogs.pending.is_empty(),"with a player as the selected target a drop on the world does nothing (0x1006a900)");
         app.world.target = None;
         app.pending_pick = Some(PendingPick::Move { ctrl:false,shift:true });
         app.finish_pick(2,Ok(Some(Selection { target:Some(Target { object_id:9000,spawned:3,position:Vec3::ZERO,radius:5.0,height:10.0 }),..hit })));
@@ -5419,18 +5419,18 @@ mod tests {
         app.dispatch(mouse(ElementState::Released, MouseButton::Left));
         let mut client = Client::open(&root).unwrap();
         let mut shared = crate::loader::Shared::default();
-        let request = inbox.try_recv().expect("arraste envia consulta de colisão");
-        let LoadResult::Pick { ticket,selection } = crate::loader::handle(&mut client,&mut shared,request) else { panic!("consulta de seleção"); };
+        let request = inbox.try_recv().expect("the drag sends a collision query");
+        let LoadResult::Pick { ticket,selection } = crate::loader::handle(&mut client,&mut shared,request) else { panic!("selection query"); };
         app.finish_pick(ticket,selection);
-        assert_eq!(app.world.dialogs.pending.len(), 1, "arrasto precisa chegar à confirmação");
+        assert_eq!(app.world.dialogs.pending.len(), 1, "the drag reaches the confirmation");
         app.tick_dialogs();
         let ui = app.game_ui.as_mut().unwrap();
-        let dialog = ui.dialog.as_mut().expect("confirmação visível");
+        let dialog = ui.dialog.as_mut().expect("visible confirmation");
         assert_eq!(dialog.view.dialog_type, ui2d::DROP_DIALOG_TYPE);
         dialog.view.input.as_mut().unwrap().text = "3".into();
-        let KeyAction::Dialog(answer, accept) = ui.key(killer_ui::chat::InputKey::Enter) else { panic!("Enter deve confirmar"); };
+        let KeyAction::Dialog(answer, accept) = ui.key(killer_ui::chat::InputKey::Enter) else { panic!("Enter confirms"); };
         assert!(dialog_command(answer.clone(), false).is_none());
-        let Some(NetCommand::DropItem { object_id, count, position }) = dialog_command(answer, accept) else { panic!("comando de descarte"); };
+        let Some(NetCommand::DropItem { object_id, count, position }) = dialog_command(answer, accept) else { panic!("drop command"); };
         assert_eq!((object_id, count), (97001, 3));
         assert!((position[0] - 83400).abs() < 1000 && (position[1] - 148000).abs() < 1000);
         assert!(position[2] < -3000 && position[2] > -4000);
@@ -5446,8 +5446,8 @@ mod tests {
         let root = std::env::var_os("KILLER_CLIENT_DIR").map(PathBuf::from).expect("KILLER_CLIENT_DIR");
         let mut client = Client::open(&root).unwrap();
         let settings = camera_settings(&mut client);
-        assert_ne!(settings.wheel_up, 0.0, "MouseWheelUp ausente no cliente instalado");
-        assert_ne!(settings.wheel_down, 0.0, "MouseWheelDown ausente no cliente instalado");
+        assert_ne!(settings.wheel_up, 0.0, "MouseWheelUp missing in the installed client");
+        assert_ne!(settings.wheel_down, 0.0, "MouseWheelDown missing in the installed client");
         for scale in [1.0, 2.0] {
             let mut app = app_in_world();
             app.screen = Screen::World;
@@ -5790,8 +5790,8 @@ mod tests {
     fn an_ignored_npc_answer_becomes_a_system_line_so_the_click_is_not_silent() {
         let notice = input::npc_window_notice(0x11, 779).unwrap();
         assert_eq!(notice.kind, CHAT_SYSTEM);
-        assert_eq!(notice.text, "o NPC respondeu com BuyList (0x11) (779 bytes): janela ainda não implementada");
-        assert!(input::npc_window_notice(0x10, 5).unwrap().text.starts_with("o NPC respondeu com SellList (0x10)"));
+        assert_eq!(notice.text, "the NPC answered with BuyList (0x11) (779 bytes): this window is not implemented yet");
+        assert!(input::npc_window_notice(0x10, 5).unwrap().text.starts_with("the NPC answered with SellList (0x10)"));
         assert!(input::npc_window_notice(0xd0, 5).unwrap().text.contains("MultiSellList"));
         assert_eq!(input::npc_window_notice(0x2c, 5), None);
         assert_eq!(input::npc_window_notice(0xf3, 21), None);
@@ -5846,16 +5846,16 @@ mod tests {
         };
         go(&mut world, &mut state, None, 120);
         let dry = world.me.as_ref().unwrap().position;
-        assert!(!state.is_swimming(id), "em seco: {dry:?}");
+        assert!(!state.is_swimming(id), "on dry land: {dry:?}");
         go(&mut world, &mut state, Some(bed), 1500);
         let down = world.me.as_ref().unwrap().position;
-        assert!(state.is_swimming(id) && world.me.as_ref().unwrap().dest.is_none(), "o mergulho não terminou: {down:?}");
+        assert!(state.is_swimming(id) && world.me.as_ref().unwrap().dest.is_none(), "the dive did not end: {down:?}");
         assert!(down.z < dry.z - 300.0 && (down - bed).truncate().length() < 20.0, "{down:?}");
         go(&mut world, &mut state, Some(dry - Vec3::Z * 23.0), 1500);
         go(&mut world, &mut state, None, 60);
         let out = world.me.as_ref().unwrap().position;
-        assert!(!state.is_swimming(id) && world.me.as_ref().unwrap().dest.is_none(), "não saiu da água: {out:?}");
-        assert!((out - dry).truncate().length() < 20.0 && (out.z - dry.z).abs() < 3.0, "{out:?} em vez de {dry:?}");
+        assert!(!state.is_swimming(id) && world.me.as_ref().unwrap().dest.is_none(), "did not leave the water: {out:?}");
+        assert!((out - dry).truncate().length() < 20.0 && (out.z - dry.z).abs() < 3.0, "{out:?} instead of {dry:?}");
     }
 
     #[test]
@@ -5896,12 +5896,12 @@ mod tests {
         assert!(!world.me.as_ref().unwrap().on_water_floor, "afloat mid-water stood on the bed: {held:?}");
         go(&mut world, &mut state, Some(bed), 1500);
         let down = world.me.as_ref().unwrap().position;
-        assert!(state.is_swimming(id) && world.me.as_ref().unwrap().dest.is_none(), "o mergulho até o fundo não terminou: {down:?}");
+        assert!(state.is_swimming(id) && world.me.as_ref().unwrap().dest.is_none(), "the dive to the bottom did not end: {down:?}");
         assert!((down - bed).truncate().length() < 20.0, "{down:?}");
-        assert!(world.me.as_ref().unwrap().on_water_floor, "no fundo o mergulhador não encostou no chão: {down:?}");
+        assert!(world.me.as_ref().unwrap().on_water_floor, "at the bottom the diver did not touch the ground: {down:?}");
         go(&mut world, &mut state, None, 120);
         let resting = world.me.as_ref().unwrap().position;
-        assert!(state.is_swimming(id) && world.me.as_ref().unwrap().on_water_floor, "parado no fundo perdeu o chão: {resting:?}");
+        assert!(state.is_swimming(id) && world.me.as_ref().unwrap().on_water_floor, "resting at the bottom lost the ground: {resting:?}");
     }
 
     #[test]
@@ -5935,7 +5935,7 @@ mod tests {
                 }
             }
         }
-        let (name, level, center, top) = found.expect("nenhum volume de água");
+        let (name, level, center, top) = found.expect("no water volume");
         let views = vec![View { name: name.clone(), level, poses: Default::default() }];
         let mut world = characters::demo_world(center, 0, 0);
         let me = world.me.as_mut().unwrap();
@@ -5954,11 +5954,11 @@ mod tests {
             let (_, error) = crate::walk_world::walk_entities(&mut client, &mut resources, &mut state, &mut world, crate::walk_world::Frame { before: &before, views: &views, spawned: &[], dt: 1.0 / 60.0, options: &ClientOptions::default() });
             assert!(error.is_none(), "{error:?}");
             if state.is_swimming(world.me.as_ref().unwrap().object_id) { swam += 1; }
-            if frame % 100 == 0 { eprintln!("quadro {frame}: {:?} nadando {}", world.me.as_ref().unwrap().position, state.is_swimming(world.me.as_ref().unwrap().object_id)); }
+            if frame % 100 == 0 { eprintln!("frame {frame}: {:?} swimming {}", world.me.as_ref().unwrap().position, state.is_swimming(world.me.as_ref().unwrap().object_id)); }
         }
         let me = world.me.as_ref().unwrap();
-        eprintln!("água em {name}: topo {top:.0}, pawn terminou em {:?}, {swam} quadros nadando", me.position);
-        assert!(swam > 100, "nunca nadou");
+        eprintln!("water in {name}: top {top:.0}, pawn ended at {:?}, {swam} frames swimming", me.position);
+        assert!(swam > 100, "never swam");
     }
 
     #[test]
@@ -6083,16 +6083,16 @@ mod tests {
             let mut fresh = killer_assets::collision::resources::Resources::default();
             let started = Instant::now();
             fresh.tile(&mut client, "22_22", &loaded.level).unwrap();
-            eprintln!("custo Resources::tile 22_22 (frio): {:.1?}", started.elapsed());
+            eprintln!("cost of Resources::tile 22_22 (cold): {:.1?}", started.elapsed());
             let started = Instant::now();
             let field = killer_assets::scene::decoration_points(&mut client, &loaded.level, &ClientOptions::default());
-            eprintln!("custo decoration_points 22_22: {:.1?} ({} dentro de 100 u do centro)", started.elapsed(), field.count_within(81920.0, 147456.0, 100.0));
+            eprintln!("cost of decoration_points 22_22: {:.1?} ({} within 100 u of the center)", started.elapsed(), field.count_within(81920.0, 147456.0, 100.0));
             let started = Instant::now();
             resources.absorb(fresh);
-            eprintln!("custo absorb: {:.1?}, tile presente {}", started.elapsed(), resources.has_tile(&loaded.level));
+            eprintln!("cost of absorb: {:.1?}, tile present {}", started.elapsed(), resources.has_tile(&loaded.level));
         }
         let legs = [Vec3::new(0.0, 160.0, 0.0), Vec3::new(160.0, 0.0, 0.0), Vec3::new(0.0, -160.0, 0.0), Vec3::new(-160.0, 0.0, 0.0)];
-        for (label, jitter, crowd) in [("dt fixo 16,7 ms", false, 0usize), ("dt 10 a 30 ms", true, 0), ("dt 10 a 30 ms com 40 pawns", true, 40)] {
+        for (label, jitter, crowd) in [("fixed dt 16.7 ms", false, 0usize), ("dt 10 to 30 ms", true, 0), ("dt 10 to 30 ms with 40 pawns", true, 40)] {
             let mut world = characters::demo_world(center, 0, crowd);
             let mut state = crate::walk_world::WalkState::default();
             let mut seed = 12345u32;
@@ -6128,7 +6128,7 @@ mod tests {
                     let planar = (me.position - previous).truncate().length();
                     let ratio = planar / (me.speed() * dt);
                     if !me.blocked && planar > 0.0 && (ratio - 1.0).abs() > 0.25 || (me.position - previous).z.abs() > 3.0 {
-                        eprintln!("  quadro {frame}: dt {dt:.4} razao XY {ratio:.2} dZ {:.2} bloqueado {} no chao {} caindo {} dest {:?}", (me.position - previous).z, me.blocked, state.is_grounded(me.object_id), state.is_falling(me.object_id), me.dest.map(|d| d - me.position));
+                        eprintln!("  frame {frame}: dt {dt:.4} XY ratio {ratio:.2} dZ {:.2} blocked {} grounded {} falling {} dest {:?}", (me.position - previous).z, me.blocked, state.is_grounded(me.object_id), state.is_falling(me.object_id), me.dest.map(|d| d - me.position));
                     }
                 }
                 rows.push((dt, me.position, me.position - previous, me.blocked));
@@ -6143,13 +6143,13 @@ mod tests {
             let jumps = zs.iter().filter(|z| **z > 3.0).count();
             let mut sorted = costs[125..].to_vec();
             sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            eprintln!("{label}: {} quadros andando livres, pior desvio XY {:.4}, dZ p50 {:.3} p99 {:.3} max {:.3}, quadros com |dZ|>3: {jumps}", moving.len(), worst_xy, zs[zs.len() / 2], zs[zs.len() * 99 / 100], zs[zs.len() - 1]);
-            eprintln!("  custo de tick+fisica ms: p50 {:.3} p99 {:.3} max {:.3}", sorted[sorted.len() / 2], sorted[sorted.len() * 99 / 100], sorted[sorted.len() - 1]);
+            eprintln!("{label}: {} frames walking free, worst XY deviation {:.4}, dZ p50 {:.3} p99 {:.3} max {:.3}, frames with |dZ|>3: {jumps}", moving.len(), worst_xy, zs[zs.len() / 2], zs[zs.len() * 99 / 100], zs[zs.len() - 1]);
+            eprintln!("  cost of tick+physics ms: p50 {:.3} p99 {:.3} max {:.3}", sorted[sorted.len() / 2], sorted[sorted.len() * 99 / 100], sorted[sorted.len() - 1]);
             for (index, row) in rows.iter().enumerate().skip(125).filter(|(_, row)| row.2.z.abs() > 3.0).take(6) {
-                eprintln!("  dZ {:.2} no quadro {index} dt {:.4} em {:?}", row.2.z, row.0, row.1);
+                eprintln!("  dZ {:.2} in frame {index} dt {:.4} at {:?}", row.2.z, row.0, row.1);
             }
             if crowd == 0 {
-                assert!(worst_xy < 0.05, "{label}: passo XY fora de velocidade*dt ({worst_xy})");
+                assert!(worst_xy < 0.05, "{label}: XY step is not speed*dt ({worst_xy})");
             }
         }
     }
@@ -6175,7 +6175,7 @@ mod tests {
             phys_walking(&mut sweep, &mut walker, 1.0 / 60.0);
         }
         assert!(sweep.error.is_none(), "{:?}", sweep.error);
-        eprintln!("parou em x={:.1} (alvo em {:.1}, raios 9+20)", walker.location.x, start.x + 100.0);
+        eprintln!("stopped at x={:.1} (target at {:.1}, radii 9+20)", walker.location.x, start.x + 100.0);
         assert!(walker.location.x + 9.0 <= start.x + 100.0 - 20.0 + 0.5, "x={}", walker.location.x);
         assert!(walker.location.x > start.x + 40.0);
     }
@@ -6203,7 +6203,7 @@ mod tests {
             let eye = camera.camera().eye;
             if trace.nearest_hit(target, eye).is_some() { crossings += 1; }
         }
-        eprintln!("câmera do engine: {crossings}/36 olhos atrás de parede de render");
+        eprintln!("camera of the engine: {crossings}/36 eyes behind a render wall");
         let mut demo = characters::demo_world(target,0,0);
         let start = demo.me.as_mut().unwrap();
         start.position = target;
@@ -6228,7 +6228,7 @@ mod tests {
             }
         }
         assert!(sweep.error.is_none(), "{:?}", sweep.error);
-        eprintln!("giran: {steps} passos, {passes} atravessam parede de render, {falls} quedas");
+        eprintln!("giran: {steps} steps, {passes} cross a render wall, {falls} falls");
     }
 
     #[test]
@@ -6251,11 +6251,11 @@ mod tests {
             camera.yaw = yaw + (step as f32) * 10f32.to_radians();
             camera.collide(|from, to| trace.nearest(from, to));
             let eye = camera.camera().eye;
-            assert_eq!(trace.nearest_hit(target, eye), None, "passo {step}: olho {eye:?} a {:.1}", camera.distance);
+            assert_eq!(trace.nearest_hit(target, eye), None, "step {step}: eye {eye:?} at {:.1}", camera.distance);
             placed.push(camera.distance);
         }
         let per_trace = started.elapsed() / 72;
-        println!("giran: {} triângulos, {per_trace:?} por traço, distâncias {placed:.0?}", trace.triangles());
+        println!("giran: {} triangles, {per_trace:?} per trace, distances {placed:.0?}", trace.triangles());
         if !cfg!(debug_assertions) {
             assert!(per_trace < Duration::from_micros(300), "{per_trace:?}");
         }
@@ -6266,10 +6266,10 @@ mod tests {
             camera.yaw = yaw + (step as f32) * 10f32.to_radians();
             camera.collide(|from, to| trace.nearest(from, to));
             let eye = camera.camera().eye;
-            assert_eq!(trace.nearest_hit(target, eye), None, "passo {step} sem HitCheck: olho {eye:?} a {:.1}", camera.distance);
+            assert_eq!(trace.nearest_hit(target, eye), None, "step {step} without HitCheck: eye {eye:?} at {:.1}", camera.distance);
             looped.push(camera.distance);
         }
-        println!("giran sem HitCheck (mínimo {}): distâncias {looped:.0?}", settings.hit_check_min_dist);
+        println!("giran without HitCheck (minimum {}): distances {looped:.0?}", settings.hit_check_min_dist);
         assert!(looped.iter().zip(&placed).all(|(l, p)| l <= p), "{looped:?}");
     }
 
@@ -6293,12 +6293,12 @@ mod tests {
 
     fn logged_kinds(log: &str) -> Vec<EntityKind> {
         let mut kinds = Vec::new();
-        for line in log.lines().filter(|line| line.contains("] personagem ") && line.ends_with("carregado")) {
+        for line in log.lines().filter(|line| line.contains("] character ") && line.ends_with("loaded")) {
             let mut equipped = [0; VISIBLE_EQUIP_SLOTS];
             for (slot, name) in [(1, "head"), (2, "rhand"), (3, "lhand"), (4, "gloves"), (5, "chest"), (6, "legs"), (7, "feet"), (8, "back"), (9, "lrhand"), (10, "hair")] {
                 equipped[slot] = logged_field(line, name);
             }
-            if line.contains("personagem Npc") {
+            if line.contains("character Npc") {
                 kinds.push(EntityKind::Npc { npc_id: logged_field(line, "npc_id"), rhand: equipped[2], chest: equipped[5], lhand: equipped[3], attackable: true });
             } else {
                 let row = logged_field(line, "row") as usize;
@@ -6371,7 +6371,7 @@ mod tests {
                 match crate::loader::handle(&mut client,&mut shared,request) {
                     LoadResult::Item { item_id,asset } => items.install_asset(item_id,asset,headless.renderer_mut(),&mut client),
                     LoadResult::PlaceItem { ticket,pieces } => items.install_placement(ticket,pieces),
-                    _ => panic!("resultado não relacionado ao item"),
+                    _ => panic!("the result is not of an item"),
                 }
             }
             client.catalog().release_files();
@@ -6388,21 +6388,21 @@ mod tests {
                 let rgba = headless.render(&view.current(),&environment).unwrap();
                 let path = PathBuf::from(format!("/tmp/killer-ground-items-{frame}.png"));
                 write_png(&path,size.0,size.1,&rgba).unwrap();
-                eprintln!("captura {}: {} instâncias",path.display(),rendered.len());
+                eprintln!("capture {}: {} instances",path.display(),rendered.len());
             }
         }
         let mut events = std::collections::HashSet::new();
         for sound in &sounds {
-            assert!(events.insert((sound.actor,sound.sound.name.clone())),"som repetido sem novo pacote");
+            assert!(events.insert((sound.actor,sound.sound.name.clone())),"sound repeated without a new packet");
             assert!(items.audio_positions(&world).contains_key(&sound.actor));
             assert_eq!(sound.volume,if sound.sound.name == killer_assets::pickup::drop::THROW_SOUND { 0.5 } else { 1.0 });
         }
         assert_eq!(sounds.iter().filter(|sound| sound.volume == 1.0).count(),ids.len());
         assert!(sounds.iter().any(|sound| sound.volume == 0.5));
-        eprintln!("{} sons de lançamento/queda sem repetição",sounds.len());
+        eprintln!("{} throw/drop sounds without a repeat",sounds.len());
         world.me.as_mut().unwrap().position += Vec3::Y*300.0;
         for (index,item_id) in ids.into_iter().enumerate() {
-            assert!(rendered.iter().any(|instance| instance.actor_id == 9000+index as i32),"item {item_id} não apareceu");
+            assert!(rendered.iter().any(|instance| instance.actor_id == 9000+index as i32),"item {item_id} did not appear");
             let actor = rendered.iter().find(|instance| instance.actor_id == 9000+index as i32).unwrap();
             let point = actor.actor_position+Vec3::Z*actor.collision_height;
             let pixel = characters::project(&view.current(),(size.0 as f32,size.1 as f32),point).unwrap();
@@ -6413,7 +6413,7 @@ mod tests {
                 targets:items.targets(&world),
                 spawned:Vec::new(),
             };
-            let LoadResult::Pick { selection,.. } = crate::loader::handle(&mut client,&mut shared,LoadRequest::Pick { ticket:index as u64,request }) else { panic!("resultado de seleção"); };
+            let LoadResult::Pick { selection,.. } = crate::loader::handle(&mut client,&mut shared,LoadRequest::Pick { ticket:index as u64,request }) else { panic!("selection result"); };
             let selected = selection.unwrap().unwrap();
             assert_eq!(selected.target.map(|target| target.object_id),Some(actor.actor_id),"item {item_id}: {selected:?}");
             assert!(matches!(target_action(&mut world,actor.actor_id,false,false),Some(NetCommand::Action { object_id,.. }) if object_id == actor.actor_id));
@@ -6424,7 +6424,7 @@ mod tests {
                 targets:pieces.iter().map(|(target,_)| *target).collect(),
                 spawned:Vec::new(),
             };
-            let LoadResult::Hover { selection,.. } = crate::loader::handle(&mut client,&mut shared,LoadRequest::Hover { ticket:index as u64,request }) else { panic!("resultado do mouse"); };
+            let LoadResult::Hover { selection,.. } = crate::loader::handle(&mut client,&mut shared,LoadRequest::Hover { ticket:index as u64,request }) else { panic!("result of the mouse"); };
             let hovered = selection.unwrap().unwrap().target.unwrap();
             let slot = pieces.iter().find(|(piece,_)| same_target(piece,&hovered)).and_then(|(_,slot)| *slot).unwrap();
             let (location,text) = items.label(&world,&tables,hovered.object_id,hovered.spawned,slot).unwrap();
@@ -6432,7 +6432,7 @@ mod tests {
             assert_eq!(text,format!("{name}(1)"));
             assert_eq!([location.x,location.y],[hovered.position.x,hovered.position.y]);
             assert!(characters::project(&view.current(),(size.0 as f32,size.1 as f32),location).is_some());
-            eprintln!("rótulo do item {item_id}: {text} em {location}");
+            eprintln!("label of item {item_id}: {text} at {location}");
             world.apply_world(&WorldEvent::GetItem(l2_net::game::GetItem { player_id:source,object_id:9000+index as i32,x:0,y:0,z:0 }));
             items.sync(&world,headless.renderer_mut());
             assert!(!items.targets(&world).iter().any(|target| target.object_id == actor.actor_id));
@@ -6446,9 +6446,9 @@ mod tests {
             targets:vec![buried],
             spawned:Vec::new(),
         };
-        let LoadResult::Pick { selection,.. } = crate::loader::handle(&mut client,&mut shared,LoadRequest::Pick { ticket:99,request }) else { panic!("resultado de seleção"); };
-        let blocked = selection.unwrap().expect("o raio precisa parar no cenário");
-        assert!(blocked.target.is_none(),"alvo atrás do cenário selecionado: {blocked:?}");
+        let LoadResult::Pick { selection,.. } = crate::loader::handle(&mut client,&mut shared,LoadRequest::Pick { ticket:99,request }) else { panic!("selection result"); };
+        let blocked = selection.unwrap().expect("the ray stops at the scenery");
+        assert!(blocked.target.is_none(),"a target behind the scenery was selected: {blocked:?}");
         assert!(blocked.hit.position.z > buried.position.z+buried.height,"{blocked:?}");
         items.sync(&world,headless.renderer_mut());
         assert!(items.instances(0.0,&view,headless.renderer_mut(),Some(&mut client)).is_empty());
@@ -6534,14 +6534,14 @@ mod tests {
                     eprintln!("{key:?}: {reason}");
                     cache.fail(key);
                 }
-                _ => panic!("resultado não relacionado ao personagem"),
+                _ => panic!("the result is not of a character"),
             }
         }
         client.catalog().release_files();
-        eprintln!("{} personagens carregados, {} entidades, texturas na GPU {}", cache.loaded_count(), world.entities.len() + 1, headless.renderer_mut().texture_count());
+        eprintln!("{} characters loaded, {} entities, textures on the GPU {}", cache.loaded_count(), world.entities.len() + 1, headless.renderer_mut().texture_count());
         let mut chat = ChatLog::default();
         for line in 0..20 {
-            chat.push(ChatLine { kind: CHAT_ALL, sender: format!("Killer{line}"), text: "olá mundo, esta é uma linha de conversa".to_string(), group: 0, color: None, system: None, tables: None });
+            chat.push(ChatLine { kind: CHAT_ALL, sender: format!("Killer{line}"), text: "hello world, this is a chat line".to_string(), group: 0, color: None, system: None, tables: None });
         }
         let mut profile = FrameProfile::new(Instant::now());
         let mut report = None;
@@ -6555,14 +6555,14 @@ mod tests {
             let frustum = view.current().frustum(size.0 as f32 / size.1 as f32);
             let current = frame(&world, &view, 0.016);
             let instances = characters::instances(&mut world, &mut cache, &tables, &current, |p| view.zone_at(p), |query| view.actor_lighting(query), |c, r| frustum.contains_sphere(c, r));
-            profile.lap("instâncias", Instant::now());
+            profile.lap("instances", Instant::now());
             headless.renderer_mut().set_instances(&instances);
             profile.lap("set_instances", Instant::now());
             let camera = view.current();
             let labels = characters::labels(&world, &tables, &cache, &current, &camera, (size.0 as f32, size.1 as f32), None);
             let lines: Vec<ChatEntry> = chat.iter().map(ui2d::chat_entry).collect();
             let target = world.targeted().map(|entity| ui2d::target_view(&world, entity, characters::display_name(entity, &tables), Some(&tables))).or_else(|| ui2d::static_target_view(&world, Some(&tables)));
-            profile.lap("rótulos", Instant::now());
+            profile.lap("labels", Instant::now());
             let views = ui2d::world_views(&world, Some(&tables), Instant::now());
             ui.desktop.raise_newly_shown();
             let list = ui.frame(&world, &labels, &lines, target.as_ref(), &views);
@@ -6590,7 +6590,7 @@ mod tests {
         let report = report.unwrap();
         let rss = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().unwrap();
         let visible = headless.renderer_mut().visible_draw_count(&view.current(), size.0 as f32 / size.1 as f32);
-        eprintln!("{visible} draws, {} instâncias: {report} | rss {} MB", headless.renderer_mut().instance_count(), String::from_utf8_lossy(&rss.stdout).trim().parse::<u64>().unwrap_or(0) / 1024);
+        eprintln!("{visible} draws, {} instances: {report} | rss {} MB", headless.renderer_mut().instance_count(), String::from_utf8_lossy(&rss.stdout).trim().parse::<u64>().unwrap_or(0) / 1024);
     }
 
     fn process_rss_mb() -> u64 {
@@ -6616,13 +6616,13 @@ mod tests {
         let frames_per_cycle: u32 = std::env::var("KILLER_MEM_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(40);
         let crowd: usize = std::env::var("KILLER_MEM_CROWD").ok().and_then(|n| n.parse().ok()).unwrap_or(40);
         let size = (1280, 720);
-        eprintln!("rss inicial {} MB", process_rss_mb());
+        eprintln!("initial rss {} MB", process_rss_mb());
         let mut loaded = load_tile(&root, "23_24", None, true, Some((size.0 as i32, size.1 as i32))).unwrap();
-        eprintln!("rss após load_tile {} MB", process_rss_mb());
+        eprintln!("rss after load_tile {} MB", process_rss_mb());
         let mut headless = killer_render::headless::Headless::new(size.0, size.1).unwrap();
         let mut client = Client::open(&root).unwrap();
         headless.upload(&loaded.scene, &mut BankSource { bank: &mut loaded.bank, catalog: client.catalog() });
-        eprintln!("rss após upload da cena {} MB", process_rss_mb());
+        eprintln!("rss after the scene upload {} MB", process_rss_mb());
         let tables = loaded.tables.take().unwrap().unwrap();
         let mut ui = loaded.ui.take().unwrap().unwrap();
         ui.resized((size.0 as i32, size.1 as i32));
@@ -6662,7 +6662,7 @@ mod tests {
         let mut chat = ChatLog::default();
         let mut previous_tile: Option<String> = None;
         let mut serial = 10_000;
-        eprintln!("rss antes dos ciclos {} MB", process_rss_mb());
+        eprintln!("rss before the cycles {} MB", process_rss_mb());
         for cycle in 0..cycles {
             world.entities.clear();
             for (index, template) in templates.iter().enumerate() {
@@ -6707,12 +6707,12 @@ mod tests {
                             cache.insert(key, LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
                         }
                         LoadResult::Failed { .. } => cache.fail(key),
-                        _ => panic!("resultado não relacionado ao personagem"),
+                        _ => panic!("the result is not of a character"),
                     }
                 }
                 client.catalog().release_files();
                 headless.renderer_mut().set_instances(&instances);
-                chat.push(ChatLine { kind: CHAT_ALL, sender: format!("Killer{frame_index}"), text: "linha de conversa".to_string(), group: 0, color: None, system: None, tables: None });
+                chat.push(ChatLine { kind: CHAT_ALL, sender: format!("Killer{frame_index}"), text: "chat line".to_string(), group: 0, color: None, system: None, tables: None });
                 let camera = view.current();
                 let labels = characters::labels(&world, &tables, &cache, &current, &camera, (size.0 as f32, size.1 as f32), None);
                 let lines: Vec<ChatEntry> = chat.iter().map(ui2d::chat_entry).collect();
@@ -6728,7 +6728,7 @@ mod tests {
                 renderer.queue().submit([encoder.finish()]);
                 renderer.device().poll(wgpu::PollType::wait_indefinitely()).unwrap();
             }
-            eprintln!("ciclo {cycle}: rss {} MB, texturas {}, entidades {}, bancos {} MB | {}", process_rss_mb(), headless.renderer_mut().texture_count(), world.entities.len(), loaded.bank.cached_bytes() >> 20, cache.retained_sizes());
+            eprintln!("cycle {cycle}: rss {} MB, textures {}, entities {}, banks {} MB | {}", process_rss_mb(), headless.renderer_mut().texture_count(), world.entities.len(), loaded.bank.cached_bytes() >> 20, cache.retained_sizes());
         }
     }
 
@@ -6742,7 +6742,7 @@ mod tests {
         let options = ClientOptions::load(&mut uploader).unwrap_or_default();
         let ring: Vec<(i32, i32)> = match std::env::var("KILLER_MEM_RING") { Ok(spec) => spec.split(',').filter_map(|part| part.split_once('_')).filter_map(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))).collect(), Err(_) => vec![(22, 22), (23, 22), (23, 23), (22, 23), (21, 23), (21, 22)] };
         let mut held: std::collections::VecDeque<crate::tiles::NeighbourTile> = Default::default();
-        eprintln!("tiles: inicial {} MB", process_rss_mb());
+        eprintln!("tiles: initial {} MB", process_rss_mb());
         for step in 0..steps {
             let (x, y) = ring[step % ring.len()];
             let id = TileId { x, y };
@@ -6768,20 +6768,20 @@ mod tests {
                             let without_scene = process_rss_mb();
                             drop(bank);
                             let without_bank = process_rss_mb();
-                            eprintln!("tile {}: com cena {with_scene} MB, sem cena {without_scene} MB, sem banco {without_bank} MB", tile.name);
+                            eprintln!("tile {}: with scene {with_scene} MB, without scene {without_scene} MB, without bank {without_bank} MB", tile.name);
                             if mode == "probe" {
                                 let crate::tiles::NeighbourTile { name, trace, ground, bsp_tree, zones: _, lighting, level, .. } = tile;
-                                eprintln!("sonda {name}: inteiro {} MB", process_rss_mb());
+                                eprintln!("probe {name}: whole {} MB", process_rss_mb());
                                 drop(trace);
-                                eprintln!("sonda: sem trace {} MB", process_rss_mb());
+                                eprintln!("probe: without trace {} MB", process_rss_mb());
                                 drop(ground);
-                                eprintln!("sonda: sem ground {} MB", process_rss_mb());
+                                eprintln!("probe: without ground {} MB", process_rss_mb());
                                 drop(lighting);
-                                eprintln!("sonda: sem lighting {} MB", process_rss_mb());
+                                eprintln!("probe: without lighting {} MB", process_rss_mb());
                                 drop(bsp_tree);
-                                eprintln!("sonda: sem bsp {} MB", process_rss_mb());
+                                eprintln!("probe: without bsp {} MB", process_rss_mb());
                                 drop(level);
-                                eprintln!("sonda: sem level {} MB", process_rss_mb());
+                                eprintln!("probe: without level {} MB", process_rss_mb());
                                 continue;
                             }
                             held.push_back(tile);
@@ -6792,7 +6792,7 @@ mod tests {
                         renderer.device().poll(wgpu::PollType::wait_indefinitely()).unwrap();
                     }
                 }
-                Err(error) => eprintln!("tile {} falhou: {error}", id.name()),
+                Err(error) => eprintln!("tile {} failed: {error}", id.name()),
             }
             while held.len() > 3 {
                 if let Some(old) = held.pop_front() {
@@ -6801,7 +6801,7 @@ mod tests {
             }
             let gpu = std::process::Command::new("vmmap").args(["-summary", &std::process::id().to_string()]).output().unwrap();
             let gpu = String::from_utf8_lossy(&gpu.stdout).lines().filter(|line| line.starts_with("IOAccelerator (graphics)")).map(|line| line.split_whitespace().skip(2).take(2).collect::<Vec<_>>().join(" ")).collect::<String>();
-            eprintln!("tiles passo {step} ({}): {} MB, retidos {}, texturas gpu {}, IOAccelerator(graphics) {gpu}", id.name(), process_rss_mb(), held.len(), headless.renderer_mut().texture_count());
+            eprintln!("tiles step {step} ({}): {} MB, retained {}, gpu textures {}, IOAccelerator(graphics) {gpu}", id.name(), process_rss_mb(), held.len(), headless.renderer_mut().texture_count());
         }
         if std::env::var_os("KILLER_MEM_VMMAP").is_some() {
             let output = std::process::Command::new("vmmap").args(["-summary", &std::process::id().to_string()]).output().unwrap();
@@ -6837,17 +6837,17 @@ mod tests {
             match phys_walking(&mut sweep,&mut walker,1.0/60.0) {
                 Outcome::Walking => travelled += (walker.location - before).truncate().length(),
                 Outcome::Landed { .. } | Outcome::Swimming { .. } | Outcome::Surfaced { .. } => {}
-                Outcome::Falling { .. } => { falls += 1; if falls < 6 { eprintln!("queda passo {step} em {:?} piso {:?}",before,walker.floor_normal); } walker.location = before; walker.on_world = true; }
+                Outcome::Falling { .. } => { falls += 1; if falls < 6 { eprintln!("fall at step {step} at {:?} floor {:?}",before,walker.floor_normal); } walker.location = before; walker.on_world = true; }
                 Outcome::Blocked | Outcome::Halted => {}
             }
             let ground = loaded.ground.ground_at(walker.location.x,walker.location.y,walker.location.z,walker.location.z-200.0);
             if let Some(ground) = ground {
                 let gap = walker.location.z - walker.extent.z - ground;
-                assert!(gap > -3.0 && gap < 14.0,"passo {step}: vão {gap}");
+                assert!(gap > -3.0 && gap < 14.0,"step {step}: gap {gap}");
             }
         }
         assert!(sweep.error.is_none(),"{:?}",sweep.error);
-        eprintln!("andou {travelled:.0} unidades, {falls} quedas, pos {:?}",walker.location);
+        eprintln!("walked {travelled:.0} units, {falls} falls, pos {:?}",walker.location);
         assert!(travelled > 100.0);
         drop(sweep);
         let target = walker.location + Vec3::Z * 30.0;
@@ -6858,7 +6858,7 @@ mod tests {
             let hit = crate::walk_world::camera_hit(&mut client,&mut resources,&views,&[],target,end,0.1).unwrap();
             if let Some(hit) = hit { assert!(hit.distance >= 0.0 && hit.distance <= 230.5); hits += 1; }
         }
-        eprintln!("câmera: {hits}/36 direções com colisão");
+        eprintln!("camera: {hits}/36 directions with a collision");
     }
 
     #[test]
