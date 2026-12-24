@@ -895,6 +895,11 @@ impl Renderer {
         (state.stamp != 0).then_some(state.slots[level]).filter(|&slot| slot != NO_FADE)
     }
 
+    /// Whether the draw goes through the `faded` pipelines this frame, which blend it with what is behind it.
+    fn fading(&self, draw: &GpuDraw) -> bool {
+        draw.material.passes.iter().any(|pass| pass.fades) && Self::fade_slot(&self.tiles, draw).is_some()
+    }
+
     fn sector_visible(&self, draw: &GpuDraw, frustum: &Frustum, eye: glam::Vec3) -> bool {
         if !self.actor_visible(draw, eye) {
             return false;
@@ -2078,7 +2083,10 @@ impl Renderer {
                 let sky_view = sky_camera(camera, glam::Vec3::from(self.zone(zone).sky_location));
                 let group0 = self.group0(&sky_view, aspect);
                 pass.set_bind_group(0, &group0, &[]);
-                self.draw_all(&mut pass, &ordered(sky.iter().copied().filter(|draw| draw.zone == zone), sky_view.eye));
+                let draws = sky.iter().copied().filter(|draw| draw.zone == zone);
+                let (solid, translucent) = ordered(draws, sky_view.eye, |draw| self.fading(draw));
+                self.draw_all(&mut pass, &solid);
+                self.draw_all(&mut pass, &translucent);
                 self.draw_bodies(&mut pass, zone, &sky_view, aspect);
             }
             color_load = wgpu::LoadOp::Load;
@@ -2089,11 +2097,10 @@ impl Renderer {
         let mut pass = begin_pass(encoder, "mundo", color, depth, color_load).forget_lifetime();
         pass.set_bind_group(0, &group0, &[]);
         let frustum = camera.frustum(aspect);
-        let draws = ordered(world.into_iter().filter(|draw| self.sector_visible(draw, &frustum, camera.eye)), camera.eye);
-        let split = draws.iter().position(|draw| draw.pass == Pass::Translucent).unwrap_or(draws.len());
-        let (solid, translucent) = draws.split_at(split);
+        let visible = world.into_iter().filter(|draw| self.sector_visible(draw, &frustum, camera.eye));
+        let (solid, translucent) = ordered(visible, camera.eye, |draw| self.fading(draw));
         if !skipped("world") {
-            self.draw_all(&mut pass, solid);
+            self.draw_all(&mut pass, &solid);
         }
         if !skipped("projectors") {
             self.draw_shadow_projectors(&mut pass, camera.view_proj(aspect), size);
@@ -2102,7 +2109,7 @@ impl Renderer {
             self.draw_characters(&mut pass, false, camera.eye);
         }
         if !skipped("translucent") {
-            self.draw_all(&mut pass, translucent);
+            self.draw_all(&mut pass, &translucent);
         }
         if !skipped("characters") {
             self.draw_characters(&mut pass, true, camera.eye);
@@ -2438,13 +2445,19 @@ fn box_scissor(min: glam::Vec3, max: glam::Vec3, camera: Mat4, size: (u32, u32))
     (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
 }
 
-fn ordered<'a>(draws: impl Iterator<Item = &'a GpuDraw>, eye: glam::Vec3) -> Vec<&'a GpuDraw> {
+/// The draws in their order: the solid ones, then those that blend with what is behind them, from far to near.
+fn ordered<'a>(
+    draws: impl Iterator<Item = &'a GpuDraw>,
+    eye: glam::Vec3,
+    fading: impl Fn(&GpuDraw) -> bool,
+) -> (Vec<&'a GpuDraw>, Vec<&'a GpuDraw>) {
     let mut opaque = Vec::new();
     let mut layers = Vec::new();
     let mut translucent = Vec::new();
     let mut projectors = Vec::new();
     for draw in draws {
         match draw.pass {
+            Pass::Opaque if fading(draw) => translucent.push(draw),
             Pass::Opaque => opaque.push(draw),
             Pass::Layer(_) => layers.push(draw),
             Pass::Translucent => translucent.push(draw),
@@ -2473,7 +2486,7 @@ fn ordered<'a>(draws: impl Iterator<Item = &'a GpuDraw>, eye: glam::Vec3) -> Vec
         let db = (b.center - eye).length_squared();
         db.total_cmp(&da).then(a.sort_level.cmp(&b.sort_level))
     });
-    opaque.into_iter().chain(layers).chain(projectors).chain(translucent).collect()
+    (opaque.into_iter().chain(layers).chain(projectors).collect(), translucent)
 }
 
 #[cfg(test)]

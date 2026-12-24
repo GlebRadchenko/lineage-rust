@@ -833,6 +833,25 @@ mod tests {
     }
 
     #[test]
+    fn a_prop_that_fades_in_shows_the_prop_behind_it() {
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let prop = fading_actor(1, None, [0.4, 0.2, 0.1, 1.0]);
+        let mut behind = flat(quad_vertices([0.1, 0.4, 0.1, 1.0], [0.0, 0.0]), 0);
+        behind.vertices.iter_mut().for_each(|vertex| vertex.position[1] = 40.0);
+        let mut pixels = |draws: Vec<MeshDraw>| {
+            headless.upload(&Scene { zones: vec![unlit_zone()], draws, ..Default::default() }, &mut White);
+            headless.renderer.set_view_target(Some(vec3(8192.0 - 100.0, 0.0, 0.0)));
+            [0.5; 2].map(|dt| render_with_dt(&mut headless, dt))
+        };
+        let [_, background] = pixels(vec![behind.clone()]);
+        let [whole, half] = pixels(vec![prop, behind]);
+        for channel in 0..3 {
+            let expected = (f32::from(whole[channel]) + f32::from(background[channel])) / 2.0;
+            assert!((f32::from(half[channel]) - expected).abs() <= 3.0, "{half:?}: {whole:?} over {background:?}");
+        }
+    }
+
+    #[test]
     fn a_blended_lod_change_shows_both_meshes_until_the_cross_fade_ends() {
         let Ok(mut headless) = Headless::new(64, 64) else { return };
         let (red, green) = ([0.5, 0.0, 0.0, 1.0], [0.0, 0.5, 0.0, 1.0]);
