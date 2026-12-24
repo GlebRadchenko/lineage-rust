@@ -103,6 +103,7 @@ fn target(device: &wgpu::Device, width: u32, height: u32, format: wgpu::TextureF
 mod tests {
     use super::*;
     use crate::environment::TIMEENV_FIXTURE;
+    use crate::postprocess::PostProcessSettings;
     use glam::{Vec3, vec3};
     use killer_assets::characters::CharacterMesh;
     use crate::renderer::Viewer;
@@ -1898,5 +1899,26 @@ mod tests {
         let rgba = headless.render(&camera(), &noon()).unwrap();
         let c = center_pixel(&rgba);
         assert!(c[0] <= 2 && c[1] <= 2 && c[2] >= 253, "{c:?}");
+    }
+
+    #[test]
+    fn a_glow_or_blur_type_without_a_pass_leaves_the_scene_as_it_is() {
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        gpu.upload(&quad([0.25, 0.2, 0.15, 1.0]), &mut White);
+        let plain = gpu.render(&camera(), &noon()).unwrap();
+        let mut frame = |glow: i32, blur: i32| {
+            let types = format!("GlowType={glow}\nFinalBlendBlurType={blur}");
+            let preset = format!("[S1]\nGlow=true\n{types}\nRGBCutoff=0.3\nBloomScale=1\n");
+            let settings = PostProcessSettings::read(1, false, &killer_ui::ini::parse_ini(&preset));
+            gpu.renderer_mut().set_postprocess(settings).unwrap();
+            gpu.render(&camera(), &noon()).unwrap()
+        };
+        let center = |rgba: &[u8]| -> [u8; 3] { rgba[(32 * 64 + 32) * 4..][..3].try_into().unwrap() };
+        assert!(frame(0, 0) == plain, "neither effect: {:?}, wanted {:?}", center(&frame(0, 0)), center(&plain));
+        let bloom = center(&frame(2, 0))[0];
+        assert!(bloom > center(&plain)[0], "bloom alone: {bloom}");
+        // The bloom of the last frame is still in its target.
+        assert_eq!(center(&frame(0, 2)), center(&plain), "blur alone");
+        assert!(frame(0, 0) == plain, "neither effect, after both");
     }
 }

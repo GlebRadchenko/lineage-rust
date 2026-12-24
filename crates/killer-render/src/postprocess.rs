@@ -309,17 +309,22 @@ impl PostProcess {
             for i in [0, 1, 3] {
                 draw(0, [scene; 3], &g[i], false);
             }
+            // Only the types 1 and 2 have a glow pass or a blur pass; any other type leaves that effect out.
             if matches!(settings.glow_type, 1 | 2) {
                 draw(settings.glow_type, [&g[1]; 3], &g[2], false);
-            }
-            for (mode, source, dest) in [(3, 2, 1), (4, 1, 2), (3, 2, 1), (4, 1, 2)] {
-                draw(mode, [&g[source]; 3], &g[dest], false);
+                for (mode, source, dest) in [(3, 2, 1), (4, 1, 2), (3, 2, 1), (4, 1, 2)] {
+                    draw(mode, [&g[source]; 3], &g[dest], false);
+                }
+                draw(7, [&g[0], &g[1], &g[1]], &frames.combined, false);
+            } else {
+                draw(0, [&g[0]; 3], &frames.combined, false);
             }
             if matches!(settings.blur_type, 1 | 2) {
                 draw(settings.blur_type + 4, [&g[3]; 3], &g[4], false);
+                draw(8, [&frames.combined, &g[4], &g[4]], output, false);
+            } else {
+                draw(0, [&frames.combined; 3], output, false);
             }
-            draw(7, [&g[0], &g[1], &g[1]], &frames.combined, false);
-            draw(8, [&frames.combined, &g[4], &g[4]], output, false);
         } else {
             draw(0, [scene; 3], output, false);
         }
