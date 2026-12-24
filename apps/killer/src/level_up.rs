@@ -57,7 +57,7 @@ impl LevelUpEffects {
                 self.missing = true;
                 continue;
             }
-            self.active.push((cache.spawn_owner_effect(id, key, class), now));
+            self.active.push((cache.spawn_owner_effect(id, class), now));
         }
     }
 }

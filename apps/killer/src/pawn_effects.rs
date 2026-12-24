@@ -415,7 +415,7 @@ impl Effects {
         let radar = &world.windows.radar;
         let target = glam::Vec3::from(radar.target.unwrap_or_default());
         let step = frame(radar.enabled && arrow_option, self.quest_arrow.is_some(), me.position, me.collision_height, target);
-        let owner = characters::entity_key(me).map(|key| (me.object_id, key));
+        let owner = me.object_id;
         match step {
             Frame::Idle => {}
             Frame::Spawn { location } => {
@@ -444,7 +444,7 @@ impl Effects {
                     rotation: [0; 3],
                     zone,
                     modifiers: characters::EffectModifiers::default(),
-                    owner: owner.map(|(object_id, key)| characters::OwnerSpawn { object_id, key, relative: false, pre_pivot }),
+                    owner: Some(characters::OwnerSpawn { object_id: owner, relative: false, pre_pivot }),
                     projectile: None,
                     trailer_physics: Some((ARRIVAL_PHYSICS, true, same_rotation)),
                     cast: None,
@@ -639,7 +639,7 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
             renderer.set_effect_speed_rate(id, rate);
         }
         if let Some((owner, follow)) = follow {
-            let handle = cache.follow_owner(owner.object_id, owner.key, follow);
+            let handle = cache.follow_owner(owner.object_id, follow);
             transients.active.insert(handle, id);
             let spawn = TransientSpawn { handle, class: spawn.class, stick_velocity: None, modifiers: spawn.modifiers, trailer: None };
             transients.spawned.insert(handle, spawn);
