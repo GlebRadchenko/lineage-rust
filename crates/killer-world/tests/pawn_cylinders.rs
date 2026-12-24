@@ -81,9 +81,9 @@ fn check(mover_ignores: bool, others_ignorable: bool, player: bool, heading: f32
     let blocks = killer_world::walk::pawn_blocks_mover(mover_ignores, others_ignorable);
     let (end, found) = walk(cylinders, heading, blocks, player);
     let case = format!("mover_ignores={mover_ignores} others_ignorable={others_ignorable} player={player} heading={heading} cylinders={cylinders:?}");
-    assert_eq!(found, counts, "{case}: [CannotMoveAnymore, Falling, Blocked] do porte contra o original");
+    assert_eq!(found, counts, "{case}: [CannotMoveAnymore, Falling, Blocked] of the port against the original");
     for axis in 0..3 {
-        assert!((end[axis] - expected[axis]).abs() <= TOLERANCE, "{case} axis={axis}: porte {end:?} original {expected:?}");
+        assert!((end[axis] - expected[axis]).abs() <= TOLERANCE, "{case} axis={axis}: port {end:?} original {expected:?}");
     }
 }
 

@@ -14,7 +14,7 @@ fn spawn_n_transient_effect_covers_every_row_of_the_client_skillgrp() {
     let mut instant = BTreeMap::new();
     for skill in &skills {
         let id = i32::try_from(skill.id).unwrap();
-        assert!((0..0x10000).contains(&id), "o oráculo varreu 0..0x10000");
+        assert!((0..0x10000).contains(&id), "the oracle scanned 0..0x10000");
         if skill.cast_style == 0 {
             *instant.entry(spawn_n_transient_effect(id)).or_insert(0usize) += 1;
         }

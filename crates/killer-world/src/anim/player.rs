@@ -1460,7 +1460,7 @@ mod tests {
         assert!(!matches!(events[..], [AnimEvent::TransientEffect { .. }]));
         assert!(matches!(events[..], [AnimEvent::CastStart { skill_id: 2, target: 100, .. }]));
         player.push(Trigger::MagicSkillUseOnMover { skill_id: 99, level: 1, hit_time: 1000, target: 100 });
-        assert!(player.tick(0.0, &view, &set, &Mock, false, 0.0).is_empty(), "sem GetMSData nada acontece");
+        assert!(player.tick(0.0, &view, &set, &Mock, false, 0.0).is_empty(), "nothing happens without GetMSData");
     }
 
     #[test]

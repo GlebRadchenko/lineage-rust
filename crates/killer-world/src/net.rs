@@ -481,8 +481,8 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
         | NetCommand::CardAnswer(_) => None,
         other => {
             let debug = format!("{other:?}");
-            let name = debug.split([' ', '(', '{']).next().unwrap_or("desconhecido");
-            log::warn!("H5: comando {name} sem emissor portado; nada foi enviado ao servidor");
+            let name = debug.split([' ', '(', '{']).next().unwrap_or("unknown");
+            log::warn!("H5: command {name} has no writer; nothing was sent to the server");
             None
         }
     }
@@ -1076,24 +1076,24 @@ mod tests {
             socket.write_all(&frame::encode(&cipher.seal(&playok))).unwrap();
         });
 
-        let handle = spawn("127.0.0.1".into(), login_addr.port(), "conta".into(), "senha".into());
+        let handle = spawn("127.0.0.1".into(), login_addr.port(), "alice".into(), "pass1".into());
 
         match handle.events.recv_timeout(Duration::from_secs(5)).unwrap() {
             NetEvent::Connecting => {}
-            other => panic!("esperava Connecting, veio {other:?}"),
+            other => panic!("expected Connecting, got {other:?}"),
         }
         match handle.events.recv_timeout(Duration::from_secs(5)).unwrap() {
             NetEvent::LoginOk(server) => assert_eq!(server.port, game_addr.port()),
-            other => panic!("esperava LoginOk, veio {other:?}"),
+            other => panic!("expected LoginOk, got {other:?}"),
         }
         match handle.events.recv_timeout(Duration::from_secs(5)).unwrap() {
             NetEvent::Session(SessionEvent::Characters(chars)) => assert!(chars.is_empty()),
-            other => panic!("esperava Session(Characters), veio {other:?}"),
+            other => panic!("expected Session(Characters), got {other:?}"),
         }
         handle.commands.send(NetCommand::MoveTo { target: [100, 200, -30], origin: [10, 20, -3] }).unwrap();
         match handle.events.recv_timeout(Duration::from_secs(5)).unwrap() {
             NetEvent::Closed => {}
-            other => panic!("esperava Closed, veio {other:?}"),
+            other => panic!("expected Closed, got {other:?}"),
         }
 
         login_thread.join().unwrap();
@@ -1115,8 +1115,8 @@ mod tests {
     #[test]
     fn high_five_gm_and_player_commands_reach_the_wire_with_their_own_opcodes() {
         use l2_dat::Chronicle::{C4, HighFive};
-        let gm = NetCommand::GmCommand { name: "Luz".into(), kind: 1 };
-        assert_eq!(encode_for(HighFive, &gm), Some(l2_net::game::high_five_world::request_gm_command("Luz", 1)));
+        let gm = NetCommand::GmCommand { name: "Eve".into(), kind: 1 };
+        assert_eq!(encode_for(HighFive, &gm), Some(l2_net::game::high_five_world::request_gm_command("Eve", 1)));
         assert_ne!(encode_for(HighFive, &gm), encode(&gm));
         assert_eq!(encode_for(C4, &gm), encode(&gm));
         assert_eq!(encode_for(HighFive, &NetCommand::RequestGmList), Some(vec![0x8b]));
@@ -1145,7 +1145,7 @@ mod tests {
         assert_eq!(op(NetCommand::MoveTo { target: [1, 2, 3], origin: [4, 5, 6] }), Some(0x0f));
         assert_eq!(op(NetCommand::Validate { position: [1, 2, 3], heading: 4 }), Some(0x59));
         assert_eq!(op(NetCommand::ValidateInVehicle { vehicle_id: 9, position: [1, 2, 3], heading: 4 }), Some(0x59));
-        assert_eq!(op(NetCommand::Say { text: "oi".into(), kind: 0, target: String::new() }), Some(0x49));
+        assert_eq!(op(NetCommand::Say { text: "hi".into(), kind: 0, target: String::new() }), Some(0x49));
         assert_eq!(op(NetCommand::Action { object_id: 1, origin: [0; 3], shift: false }), Some(0x1f));
         assert_eq!(op(NetCommand::AttackRequest { object_id: 1, origin: [0; 3], shift: false }), Some(0x32));
         assert_eq!(op(NetCommand::UseItem { object_id: 1, ctrl: false }), Some(0x19));
@@ -1180,8 +1180,8 @@ mod tests {
             Some(validate_position_in_vehicle(5, [1, 2, 3], 9))
         );
         assert_eq!(
-            encode(&NetCommand::Say { text: "oi".into(), kind: CHAT_TELL, target: "Luzal".into() }),
-            Some(say2("oi", CHAT_TELL, "Luzal"))
+            encode(&NetCommand::Say { text: "hi".into(), kind: CHAT_TELL, target: "Alice".into() }),
+            Some(say2("hi", CHAT_TELL, "Alice"))
         );
         assert_eq!(
             encode(&NetCommand::Action { object_id: 7, origin: [1, 2, 3], shift: true }),
@@ -1195,7 +1195,7 @@ mod tests {
     }
 
     #[test]
-    fn frente_g_commands_encode_the_inventory_npc_and_skill_packets() {
+    fn commands_encode_the_inventory_npc_and_skill_packets() {
         assert_eq!(encode(&NetCommand::RequestItemList), Some(request_item_list()));
         assert_eq!(encode(&NetCommand::UseItem { object_id: 1001, ctrl: false }), Some(use_item(1001, false)));
         assert_eq!(encode(&NetCommand::Unequip { body_part: 0x80 }), Some(request_unequip_item(0x80)));
@@ -1224,7 +1224,7 @@ mod tests {
     }
 
     #[test]
-    fn frente_p_commands_encode_the_world_and_lobby_packets() {
+    fn commands_encode_the_world_and_lobby_packets() {
         assert_eq!(
             encode(&NetCommand::GetOnVehicle { vehicle_id: 500, position: [1, -2, 3] }),
             Some(request_get_on_vehicle(500, [1, -2, 3]))
@@ -1330,7 +1330,7 @@ mod tests {
     }
 
     #[test]
-    fn frente_p_commands_encode_the_window_packets() {
+    fn commands_encode_the_window_packets() {
         let orders = vec![ItemOrder { object_id: 1001, item_id: 57, count: 1 }];
         assert_eq!(encode(&NetCommand::Trade { object_id: 7 }), Some(request_trade(7)));
         assert_eq!(
@@ -1501,7 +1501,7 @@ mod tests {
     }
 
     #[test]
-    fn frente_p_commands_encode_the_rare_packets() {
+    fn commands_encode_the_rare_packets() {
         assert_eq!(encode(&NetCommand::RequestSiegeInfo), Some(request_siege_info()));
         assert_eq!(
             encode(&NetCommand::StartPledgeWar { pledge_name: "C".into() }),
@@ -1628,7 +1628,7 @@ mod tests {
                 NetEvent::Session(SessionEvent::Malformed { opcode, size }) | NetEvent::Session(SessionEvent::Unknown { opcode, size }) => sizes.push((opcode, size)),
                 NetEvent::Session(_) => sizes.push((0, 0)),
                 NetEvent::Closed => break,
-                other => panic!("evento inesperado {other:?}"),
+                other => panic!("unexpected event {other:?}"),
             }
         }
         assert_eq!(sizes.len(), 2);

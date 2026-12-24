@@ -372,7 +372,7 @@ mod tests {
             let mut e = walker(0.0, 0.0);
             e.dest = Some(Vec3::new(dx * 1000.0, dy * 1000.0, 0.0));
             step(&mut e, 0.1);
-            assert_eq!(e.heading, expected, "direcao {dx},{dy}");
+            assert_eq!(e.heading, expected, "direction {dx},{dy}");
         }
         assert_eq!(heading_of(Vec3::new(0.0, -1.0, 0.0)), 49153);
         assert_eq!(heading_of(Vec3::ZERO), 0);
@@ -639,14 +639,14 @@ mod tests {
         e.dest = Some(Vec3::new(100.0, 0.0, -400.0));
         e.swimming = true;
         step(&mut e, 0.2);
-        assert!(e.dest.is_some(), "o plano chegou ao destino e o mergulho não");
+        assert!(e.dest.is_some(), "the plane reached the destination and the dive did not");
         for _ in 0..300 {
             if e.dest.is_none() {
                 break;
             }
             step(&mut e, 0.2);
         }
-        assert!(e.dest.is_none(), "o mergulho nunca terminou");
+        assert!(e.dest.is_none(), "the dive never ended");
         assert!((e.position - Vec3::new(100.0, 0.0, -400.0)).length() <= e.collision_radius + 1e-3, "{:?}", e.position);
     }
 
@@ -663,7 +663,7 @@ mod tests {
             step(&mut e, 0.2);
         }
         assert!(e.dest.is_none());
-        assert!(e.position.z == 0.0 && (Vec3::new(50.0, 0.0, 0.0) - e.position).length() <= e.collision_radius, "andar fica no plano: {:?}", e.position);
+        assert!(e.position.z == 0.0 && (Vec3::new(50.0, 0.0, 0.0) - e.position).length() <= e.collision_radius, "walking stays in the plane: {:?}", e.position);
     }
 
     #[test]
