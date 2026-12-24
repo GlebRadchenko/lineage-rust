@@ -113,6 +113,39 @@ mod tests {
     use ue2_level::BspVertex;
 
     #[test]
+    fn a_node_on_a_hidden_surface_is_not_drawn() {
+        let corner = |x: f32, y: f32| BspVertex {
+            position: [x, y, 0.0],
+            uv: [0.0; 2],
+            lightmap_uv: [0.0; 2],
+            normal: [0.0, 0.0, 1.0],
+        };
+        let section = BspSection {
+            vertices: [corner(0.0, 0.0), corner(64.0, 0.0), corner(0.0, 64.0)].repeat(2),
+            num_nodes: 2,
+            material: None,
+            poly_flags: PF_UNLIT,
+            light_map_texture: -1,
+        };
+        let node = |first_vertex, surface_flags| NodeDraw {
+            section: 0,
+            first_vertex,
+            num_vertices: 3,
+            light_map: -1,
+            surface_flags,
+        };
+        let mut client = Client::open(&std::env::temp_dir()).unwrap();
+        // The first value is what the shells around the catacombs have.
+        for hidden in [0x0040_A000, 0x0000_2000, 0x0000_0001, 0x0000_0080, 0x0400_0000] {
+            let node_draws = vec![node(0, PF_UNLIT), node(3, hidden)];
+            let render = BspRender { sections: vec![section.clone()], node_draws, ..Default::default() };
+            let draws = build(&mut client, &BspTree::default(), &render, &[]);
+            let triangles: usize = draws.iter().map(|draw| draw.indices.len() / 3).sum();
+            assert_eq!(triangles, 1, "surface flags {hidden:#x}");
+        }
+    }
+
+    #[test]
     fn convex_polygon_fans_from_the_first_corner() {
         let idx = fan_indices(5, 100);
         assert_eq!(idx, vec![100, 101, 102, 100, 102, 103, 100, 103, 104]);

@@ -199,7 +199,7 @@ fn all_bsp_receiver_material_pixels_match_original_driver_states() {
             }
         }
     }
-    assert_eq!(cases.len(), 335);
+    assert_eq!(cases.len(), 327);
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/projector_material_reference.py");
     let mut child = Command::new(std::env::var("KILLER_ORACLE_PYTHON").unwrap_or_else(|_| "python3".into()))
         .arg(script).arg(root).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();

@@ -5,9 +5,9 @@ use ue2_assets::{Error, object_data};
 use ue2_core::Reader;
 use ue2_package::{Export, ObjectRef, Package};
 
-/// Polygon flags whose surfaces are never drawn: invisible, portal, sky backdrop, and one Lineage II uses
-/// for hidden surfaces.
-pub const HIDDEN: u32 = 0x0000_0001 | 0x0400_0000 | 0x0000_0080;
+/// Polygon flags whose surfaces are never drawn: invisible, portal, sky backdrop, and 0x2000, which Lineage II
+/// sets on the shells around its dungeons and interiors.
+pub const HIDDEN: u32 = 0x0000_0001 | 0x0400_0000 | 0x0000_0080 | 0x0000_2000;
 pub const PF_L2WATER: u32 = 0x0008_0000;
 const VERSION_SECTIONS: u16 = 0x69;
 const LICENSEE_TIME_LIGHTMAPS: u16 = 9;

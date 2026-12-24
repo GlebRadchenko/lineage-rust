@@ -89,6 +89,7 @@ Local changes (kept minimal; describe each one here):
 - `l2-catalog`: `mesh_animation` reads the properties of such a notify from the object in its own package.
 - `ue2-assets`: a skeletal mesh of the older layout, which stores no normals, gets them from its faces.
 - The remaining Portuguese comments, messages and test texts of these crates are translated to English, and so is this file.
+- `ue2-level`: surfaces with the flag 0x2000 count as hidden (`HIDDEN_SURFACE_FLAGS`).
 - `ue2-level`: `ambient.rs` reads `AmbientSoundObject` into `Level.ambient_sounds`, with the class defaults of the
   Interlude `Engine.u` (`AmbientRandom` 100, `SoundRadius` 64, `SoundVolume` 190, `SoundPitch` 64). It is a
   `LevelObject` without a `Level` reference, so it is recognised by its class.
