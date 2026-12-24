@@ -45,6 +45,11 @@ const NAMES: &[&str] = &[
     "L2GameEvent",
     "EventID",
     "EventCmd",
+    "ZoneInfo",
+    "bDistanceFog",
+    "FogZone",
+    "Spotlight",
+    "Spot",
 ];
 
 fn name(text: &str) -> i32 {
@@ -165,6 +170,15 @@ fn map_with_mesh(mesh: i32) -> Vec<u8> {
     property(&mut point, "Rotation", 10, Some("Rotator"), &ints(&[2200, -42971, 0]));
     objects.push((-12, "Point", point));
 
+    let mut fog_zone = Vec::new();
+    level(&mut fog_zone);
+    flag(&mut fog_zone, "bDistanceFog", true);
+    objects.push((-14, "FogZone", fog_zone));
+
+    let mut spot = Vec::new();
+    level(&mut spot);
+    objects.push((-15, "Spot", spot));
+
     // Imports: (class package, class, outer, name).
     let imports = [
         ("Core", "Package", 0, "Engine"),
@@ -180,6 +194,8 @@ fn map_with_mesh(mesh: i32) -> Vec<u8> {
         ("Core", "Class", -1, "ActionWarp"),
         ("Core", "Class", -1, "InterpolationPoint"),
         ("Core", "Class", -1, "Light"),
+        ("Core", "Class", -1, "ZoneInfo"),
+        ("Core", "Class", -1, "Spotlight"),
     ];
 
     let mut file = vec![0; 36];
@@ -251,11 +267,13 @@ fn reads_actors_and_the_scene_camera() {
             ("StaticMeshActor", "Tree"),
             ("SceneManager", "Scene"),
             ("Light", "Lamp"),
-            ("InterpolationPoint", "Point")
+            ("InterpolationPoint", "Point"),
+            ("ZoneInfo", "FogZone"),
+            ("Spotlight", "Spot"),
         ]
     );
     assert_eq!(
-        level.lights,
+        level.lights[..1],
         [Light {
             name: "Lamp".into(),
             location: [10.0, 20.0, 30.0],
@@ -311,4 +329,33 @@ fn l2_event_trigger_walks_every_entry_with_a_command_and_the_id() {
     assert_eq!(l2_event_commands(&events, 8).collect::<Vec<_>>(), [LEC_SHOW]);
     assert_eq!(l2_event_commands(&events, 0).count(), 0);
     assert_eq!(l2_event_commands(&[], 7).count(), 0);
+}
+
+#[test]
+fn a_light_without_stored_properties_has_its_class_defaults() {
+    let file = map();
+    let package = Package::parse(&file).unwrap();
+    let kind = |class| light(&package, class, &[]).map(|light| (light.light_type, light.effect));
+    for class in ["Light", "EmitterLight", "TriggerLight"] {
+        assert_eq!(kind(class), Some((1, 0)), "{class}");
+    }
+    assert_eq!(kind("Spotlight"), Some((1, 12)));
+    assert_eq!(kind("Sunlight"), Some((1, 19)));
+    assert_eq!(kind("NMovableSunLight"), Some((1, 19)));
+    assert_eq!(kind("StaticMeshActor"), None);
+
+    let level = read_level(&package, &file).unwrap();
+    assert!(level.lights.iter().any(|light| light.name == "Spot"));
+    let hidden = |name: &str| level.actors.iter().find(|actor| actor.name == name).unwrap().hidden;
+    assert!(hidden("Lamp") && hidden("Spot"));
+    assert!(!hidden("Tree"));
+}
+
+#[test]
+fn a_fogged_zone_without_stored_values_has_the_zone_info_defaults() {
+    let file = map();
+    let package = Package::parse(&file).unwrap();
+    let level = read_level(&package, &file).unwrap();
+    let fog = level.zone_infos["FogZone"].distance_fog;
+    assert_eq!(fog, Some(Fog { color: [128, 128, 128, 0], start: 3000.0, end: 8000.0, blend_time: 1.0 }));
 }
