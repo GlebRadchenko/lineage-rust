@@ -4948,6 +4948,7 @@ impl KeyWindows {
                 level: None,
                 lines: killer_ui::item_tip::lines(tip, item.enchant, &lookup),
                 description: item.description.clone(),
+                set_lines: self.item_set_lines(item, &tip.set),
                 item: true,
                 row: false,
                 row_style: 0,
@@ -4967,6 +4968,11 @@ impl KeyWindows {
             description: item.description.clone(),
             ..Default::default()
         }
+    }
+
+    fn item_set_lines(&self, item: &InventoryItemView, set: &killer_ui::item_tip::ItemSet) -> Vec<killer_ui::tooltip::SetLine> {
+        let worn = self.inventory.equipped().any(|other| other.object_id == item.object_id);
+        set.lines(item.item_id, worn, |id| self.inventory.equipped().find(|other| other.item_id == id).map(|other| other.enchant))
     }
 
     fn item_tooltip_slot(&self, item: &InventoryItemView, selected: bool, window: WindowId, slot: (i32, i32)) -> Tooltip {
@@ -6016,6 +6022,7 @@ pub(crate) fn item_tip_data(tables: &DatTables, item_id: i32, type2: i32, body_p
         weight: tables.item_icons.get(id).map_or(0, |icon| icon.weight as i32),
         custom1,
         custom2,
+        set: tables.item_sets.get(&id).map(|set| item_set(tables, set)).unwrap_or_default(),
         ..Default::default()
     };
     if let Some(weapon) = tables.weapongrp.get(&id) {
@@ -6026,6 +6033,26 @@ pub(crate) fn item_tip_data(tables: &DatTables, item_id: i32, type2: i32, body_p
         data = data.with_etc(etc);
     }
     data
+}
+
+fn item_set(tables: &DatTables, set: &l2_dat::itemname::ItemNameSet) -> killer_ui::item_tip::ItemSet {
+    let part = |ids: &str, effect: &str| killer_ui::item_tip::SetPart {
+        pieces: ids
+            .split(',')
+            .filter_map(|id| id.trim().parse::<u32>().ok())
+            .map(|id| (id as i32, tables.itemname.get(&id).map(|item| item.name.clone()).unwrap_or_default()))
+            .collect(),
+        effect: effect.to_owned(),
+    };
+    killer_ui::item_tip::ItemSet {
+        parts: vec![
+            part(&set.set_ids, &set.set_effect),
+            part(&set.extra_ids, &set.extra_effect),
+            part(&set.enchant_ids, &set.enchant_effect),
+        ],
+        enchant_level: set.enchant_level as i32,
+        enchant_effect: set.enchant_text.clone(),
+    }
 }
 
 fn player_target(world: &World) -> Option<&killer_world::Entity> {
@@ -7319,6 +7346,38 @@ mod tests {
         let state = keys.key_state(world, false, false);
         let hooked = keys.hook(WM_SYSKEYDOWN, vk, 0x2000_0000, &state, bar);
         keys.apply_effects(&hooked, desktop, bar, world)
+    }
+
+    #[test]
+    fn the_tooltip_of_an_armor_lists_its_set_and_only_the_worn_one_lights_up() {
+        use killer_ui::item_tip::{SET_EFFECT_ACTIVE_COLOR, SET_EFFECT_COLOR, SET_PIECE_COLOR, SET_PIECE_WORN_COLOR};
+        let (mut keys, _, mut bar, mut world) = setup();
+        let mut tables = DatTables::default();
+        for (id, name) in [(398, "Leather"), (418, "Gaiters")] {
+            let item = l2_dat::ItemName { id, name: name.into(), add_name: String::new(), description: String::new(), popup: -1 };
+            tables.itemname.insert(id, item);
+        }
+        let icon = |id| l2_dat::itemicons::ItemIcon {
+            id,
+            kind: l2_dat::itemicons::ItemKind::Armor,
+            drop: Default::default(),
+            icons: Default::default(),
+            weight: 1,
+            type1: 0,
+        };
+        tables.item_icons.insert_all(vec![icon(398), icon(418)]);
+        let set = l2_dat::itemname::ItemNameSet { set_ids: "398,418".into(), set_effect: "STR +4".into(), ..Default::default() };
+        tables.item_sets.insert(398, set);
+        let item = |object_id, item_id, equipped| l2_net::game::InventoryItem { object_id, item_id, count: 1, equipped, ..Default::default() };
+        world.inventory.items = vec![item(1, 398, true), item(2, 418, true), item(3, 398, false)];
+        keys.sync(&world, Some(&tables), &mut bar, Instant::now());
+        let lines = |keys: &KeyWindows, object_id: i32| -> Vec<(String, killer_ui::color::Argb)> {
+            let item = keys.inventory.items.iter().find(|item| item.object_id == object_id).unwrap();
+            keys.item_tooltip(item).set_lines.into_iter().map(|line| (line.text, line.color)).collect()
+        };
+        assert_eq!(lines(&keys, 1), [("Gaiters".into(), SET_PIECE_WORN_COLOR), ("STR +4".into(), SET_EFFECT_ACTIVE_COLOR)]);
+        assert_eq!(lines(&keys, 3), [("Gaiters".into(), SET_PIECE_COLOR), ("STR +4".into(), SET_EFFECT_COLOR)]);
+        assert!(lines(&keys, 2).is_empty());
     }
 
     #[test]

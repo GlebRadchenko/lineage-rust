@@ -44,6 +44,15 @@ pub struct TooltipLine {
     pub color: Argb,
 }
 
+/// A line under the description of an item that belongs to a set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetLine {
+    pub text: String,
+    pub color: Argb,
+    /// The tooltip widens to the line instead of wrapping it.
+    pub one_line: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Tooltip {
     pub enchant: i32,
@@ -54,6 +63,7 @@ pub struct Tooltip {
     pub level: Option<(String, i32)>,
     pub lines: Vec<TooltipLine>,
     pub description: String,
+    pub set_lines: Vec<SetLine>,
     pub item: bool,
     pub row: bool,
     pub row_style: u32,
@@ -141,15 +151,11 @@ impl Tooltip {
         if let Some(first) = self.lines.first() {
             width = width.max(self.line_width(first, font));
         }
-        width
+        self.set_lines.iter().filter(|line| line.one_line).map(|line| font.measure(&line.text) as i32).fold(width, i32::max)
     }
 
     fn item_description_rows(&self, width: i32, font: &BitmapFont) -> Vec<String> {
-        self.description
-            .replace("\\n", "\r\n")
-            .split('\n')
-            .flat_map(|line| wrap_line(line.trim_end_matches('\r'), width, 0, font).into_iter().map(|(_, row)| row))
-            .collect()
+        wrapped_rows(&self.description, width, font)
     }
 
     pub fn size(&self, font: &BitmapFont) -> (i32, i32) {
@@ -171,6 +177,9 @@ impl Tooltip {
         let rows = self.description_rows(font);
         if !rows.is_empty() {
             height += rows.len() as i32 * line_height + LINE_GAP;
+        }
+        for line in &self.set_lines {
+            height += wrapped_rows(&line.text, width, font).len() as i32 * line_height + LINE_GAP;
         }
         (width + 2 * PADDING, height + 2 * PADDING)
     }
@@ -234,7 +243,21 @@ impl Tooltip {
                 ty += line_height;
             }
         }
+        for line in &self.set_lines {
+            ty += LINE_GAP;
+            for row in wrapped_rows(&line.text, w - 2 * PADDING, font) {
+                list.draw_text(tx, ty, line.color, &row, font);
+                ty += line_height;
+            }
+        }
     }
+}
+
+fn wrapped_rows(text: &str, width: i32, font: &BitmapFont) -> Vec<String> {
+    text.replace("\\n", "\r\n")
+        .split('\n')
+        .flat_map(|line| wrap_line(line.trim_end_matches('\r'), width, 0, font).into_iter().map(|(_, row)| row))
+        .collect()
 }
 
 pub fn place_slot(slot: (i32, i32), size: (i32, i32), screen: (i32, i32), compact: bool) -> (i32, i32) {
@@ -385,6 +408,24 @@ mod tests {
         assert_eq!(place_slot((10, 5), (50, 40), (800, 600), true), (10, 5));
         assert_eq!(place_slot((10, 5), (50, 40), (800, 600), false), (10, 37));
         assert_eq!(place_slot((790, 200), (50, 40), (800, 600), false), (750, 160));
+    }
+
+    #[test]
+    fn set_lines_follow_the_description_and_only_the_names_widen_the_tooltip() {
+        let font = font();
+        let line = |text: &str, one_line| SetLine { text: text.into(), color: ADD_NAME_COLOR, one_line };
+        let tip = Tooltip {
+            name: "Armor".into(),
+            description: "one".into(),
+            set_lines: vec![line(&"n".repeat(30), true), line(&"word ".repeat(10), false)],
+            ..Default::default()
+        };
+        assert_eq!(tip.size(&font), (30 * 6 + 10, 13 + (13 + 6) + (13 + 6) + (2 * 13 + 6) + 10));
+        let mut list = DrawList::default();
+        tip.paint(&mut list, 0, 0, &font);
+        let mut rows: Vec<f32> = list.quads.iter().filter(|quad| quad.color == ADD_NAME_COLOR.rgba()).map(|quad| quad.y).collect();
+        rows.dedup();
+        assert_eq!(rows, [43.0, 62.0, 75.0]);
     }
 
     fn row_tip(style: u32, lines: Vec<TooltipLine>, description: &str) -> Tooltip {

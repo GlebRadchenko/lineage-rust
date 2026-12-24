@@ -1,6 +1,7 @@
 use crate::item_stats;
 use crate::multisell_detail::{speed_name, type_name, weapon_name};
-use crate::tooltip::{TooltipLine, VALUE_COLOR};
+use crate::color::Argb;
+use crate::tooltip::{SetLine, TooltipLine, VALUE_COLOR};
 
 pub const SYS_PATK: u32 = 94;
 pub const SYS_PDEF: u32 = 95;
@@ -28,6 +29,12 @@ pub const ETC_RACE_TICKET: i32 = 14;
 pub const ETC_SEVEN_SIGNS: i32 = 15;
 pub const SHIELD_BODY: i32 = 0x180;
 pub const ROBE: i32 = 3;
+pub const SET_PIECE_COLOR: Argb = Argb(0xFF70737B);
+pub const SET_PIECE_WORN_COLOR: Argb = Argb(0xFFB0B9CD);
+pub const SET_EFFECT_COLOR: Argb = Argb(0xFF807F67);
+pub const SET_EFFECT_ACTIVE_COLOR: Argb = Argb(0xFFB7B27A);
+pub const SET_ENCHANT_COLOR: Argb = Argb(0xFF4A5C68);
+pub const SET_ENCHANT_ACTIVE_COLOR: Argb = Argb(0xFF6F92A9);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemTipData {
@@ -53,6 +60,54 @@ pub struct ItemTipData {
     pub etc_stackable: i32,
     pub custom1: i32,
     pub custom2: i32,
+    pub set: ItemSet,
+}
+
+/// The set of an item, as `itemname` lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemSet {
+    pub parts: Vec<SetPart>,
+    pub enchant_level: i32,
+    pub enchant_effect: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetPart {
+    /// Ids and names, the item itself included.
+    pub pieces: Vec<(i32, String)>,
+    pub effect: String,
+}
+
+impl ItemSet {
+    /// The lines under the description (`Tooltip` of the Interlude `Interface.u`): the other pieces and the effects.
+    /// `worn` says whether the player wears the item of the tooltip, `enchant` gives the enchant level of a worn item.
+    /// The lines light up as the conditions in `nwindow.dll` (`10067ff6`, `10068250`, `100685ee`) say, and only when the
+    /// item itself is worn: a piece when it is worn, an effect when its part and the parts before it are complete, the
+    /// enchant effect when every piece of all parts has the level.
+    pub fn lines(&self, item_id: i32, worn: bool, enchant: impl Fn(i32) -> Option<i32>) -> Vec<SetLine> {
+        let mut lines = Vec::new();
+        let mut complete = worn;
+        for part in &self.parts {
+            for (id, name) in part.pieces.iter().filter(|(id, name)| *id != item_id && !name.is_empty()) {
+                let color = if worn && enchant(*id).is_some() { SET_PIECE_WORN_COLOR } else { SET_PIECE_COLOR };
+                lines.push(SetLine { text: name.clone(), color, one_line: true });
+            }
+            complete &= part.pieces.iter().all(|(id, _)| enchant(*id).is_some());
+            if !part.effect.is_empty() {
+                let color = if complete { SET_EFFECT_ACTIVE_COLOR } else { SET_EFFECT_COLOR };
+                lines.push(SetLine { text: part.effect.clone(), color, one_line: false });
+            }
+        }
+        if !self.enchant_effect.is_empty() {
+            let mut pieces = self.parts.iter().flat_map(|part| &part.pieces);
+            let active = complete
+                && self.enchant_level > 0
+                && pieces.all(|(id, _)| enchant(*id).is_some_and(|level| level >= self.enchant_level));
+            let color = if active { SET_ENCHANT_ACTIVE_COLOR } else { SET_ENCHANT_COLOR };
+            lines.push(SetLine { text: self.enchant_effect.clone(), color, one_line: false });
+        }
+        lines
+    }
 }
 
 impl ItemTipData {
@@ -229,6 +284,35 @@ mod tests {
 
     fn values(lines: &[TooltipLine]) -> Vec<(&str, &str)> {
         lines.iter().map(|line| (line.label.as_str(), line.value.as_str())).collect()
+    }
+
+    #[test]
+    fn the_lines_of_a_set_light_up_while_the_item_is_worn_with_the_other_pieces() {
+        let part = |pieces: &[(i32, &str)], effect: &str| SetPart {
+            pieces: pieces.iter().map(|(id, name)| (*id, name.to_string())).collect(),
+            effect: effect.into(),
+        };
+        let set = ItemSet {
+            parts: vec![part(&[(356, "Armor"), (2414, "Helmet")], "HP"), part(&[(2497, "Shield")], "Block")],
+            enchant_level: 6,
+            enchant_effect: "Regeneration".into(),
+        };
+        let colors = |worn: bool, items: &[(i32, i32)]| -> Vec<Argb> {
+            let enchant = |id: i32| items.iter().find(|item| item.0 == id).map(|item| item.1);
+            set.lines(356, worn, enchant).iter().map(|line| line.color).collect()
+        };
+        let texts: Vec<_> = set.lines(356, false, |_| None).into_iter().map(|line| (line.text, line.one_line)).collect();
+        let expected = [("Helmet", true), ("HP", false), ("Shield", true), ("Block", false), ("Regeneration", false)];
+        assert_eq!(texts, expected.map(|(text, one_line)| (text.to_string(), one_line)));
+        let (piece, piece_on) = (SET_PIECE_COLOR, SET_PIECE_WORN_COLOR);
+        let (effect, effect_on) = (SET_EFFECT_COLOR, SET_EFFECT_ACTIVE_COLOR);
+        let (enchant, enchant_on) = (SET_ENCHANT_COLOR, SET_ENCHANT_ACTIVE_COLOR);
+        let all = [(356, 6), (2414, 6), (2497, 6)];
+        assert_eq!(colors(false, &all), [piece, effect, piece, effect, enchant], "another armor of the same kind");
+        assert_eq!(colors(true, &all[..2]), [piece_on, effect_on, piece, effect, enchant]);
+        assert_eq!(colors(true, &[all[0], all[2]]), [piece, effect, piece_on, effect, enchant]);
+        assert_eq!(colors(true, &all), [piece_on, effect_on, piece_on, effect_on, enchant_on]);
+        assert_eq!(colors(true, &[all[0], all[1], (2497, 5)]), [piece_on, effect_on, piece_on, effect_on, enchant]);
     }
 
     #[test]

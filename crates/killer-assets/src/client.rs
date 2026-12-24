@@ -89,6 +89,8 @@ pub struct DatTables {
     pub login_ini: crate::login_ini::LoginIni,
     pub item_icons: ItemIcons,
     pub itemname: HashMap<u32, ItemName>,
+    /// The items that belong to a set.
+    pub item_sets: HashMap<u32, itemname::ItemNameSet>,
     pub skillname: HashMap<(u32, u32), SkillName>,
     pub mobskillanimgrp: HashMap<(u32, u32), String>,
     pub actions: Vec<Action>,
@@ -665,9 +667,14 @@ impl Client {
             search_order.npc.entry(npc.id).or_insert(index as u32);
         }
         let npcs: NpcTable = npc_rows.into_iter().collect();
-        let item_names = self.table_as(&language.table_name("itemname"), itemname::read_as)?;
-        for (index, item) in item_names.iter().enumerate() {
+        let mut item_names = Vec::new();
+        let mut item_sets = HashMap::new();
+        for (index, (item, set)) in self.table_as(&language.table_name("itemname"), itemname::read_with_sets)?.into_iter().enumerate() {
             search_order.item.entry(item.id).or_insert(index as u32);
+            if set != itemname::ItemNameSet::default() {
+                item_sets.insert(item.id, set);
+            }
+            item_names.push(item);
         }
         let skill_names = self.table(&language.table_name("skillname"), skillname::read)?;
         for (index, skill) in skill_names.iter().enumerate() {
@@ -725,6 +732,7 @@ impl Client {
             login_ini: crate::login_ini::LoginIni::parse(&self.read_system_text("lineage2.ini").unwrap_or_default(), &self.read_system_text("AutoLog.txt").unwrap_or_default()),
             item_icons,
             itemname: by_id(item_names, |n| n.id),
+            item_sets,
             skillname: skillname::by_id_level(skill_names),
             search_order,
             debug_ini: self.read_system_text("L2Debug.ini").unwrap_or_default(),
