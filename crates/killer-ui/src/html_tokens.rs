@@ -1,3 +1,4 @@
+use crate::color::Argb;
 use crate::html_tags::TAGS;
 
 pub const KIND_TEXT: u32 = 1;
@@ -23,15 +24,14 @@ pub const KIND_EDIT: u32 = 51;
 pub const KIND_COMBOBOX: u32 = 52;
 pub const KIND_BR1: u32 = 53;
 
-const MARKER: char = '\u{1e}';
-
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Token {
     pub kind: u32,
     pub open: bool,
     pub attributes: Vec<(usize, String)>,
     pub text: String,
-    pub colors: String,
+    /// Coloured runs of `text`: first and last character and the colour.
+    pub segments: Vec<(usize, usize, Argb)>,
 }
 
 impl Token {
@@ -210,20 +210,21 @@ fn skip_extend(text: &[char], start: usize, tag: usize) -> usize {
     }
 }
 
-fn collapse(text: &mut Vec<char>, markers: bool) {
+/// A character and the colour of the font tag around it.
+type Colored = (char, Option<Argb>);
+
+fn collapse(text: &mut Vec<Colored>) {
     let mut index = 0;
     let (mut seen, mut pending) = (false, false);
     while index < text.len() {
-        let c = text[index];
+        let (c, color) = text[index];
         if is_space(c) {
             text.remove(index);
-            if seen && (!markers || index == 0 || text[index - 1] != MARKER) {
-                pending = true;
-            }
+            pending |= seen;
         } else {
             seen = true;
             if pending {
-                text.insert(index, ' ');
+                text.insert(index, (' ', color));
                 pending = false;
             }
             index += 1;
@@ -231,13 +232,12 @@ fn collapse(text: &mut Vec<char>, markers: bool) {
     }
 }
 
-/// Takes the font tags out of `text`. A coloured run also goes to `colors`, behind its colour between markers.
+/// Takes the font tags out of `text` and gives their colour to the characters inside.
 /// Interlude reads the tag as any other, so the quotes are optional and the attributes stand in any order.
-fn split_fonts(text: &[char], colors: &mut Vec<char>) -> Vec<char> {
+fn split_fonts(text: &[char]) -> Vec<Colored> {
     let font = lookup_tag("FONT").unwrap_or_default();
     let mut display = Vec::with_capacity(text.len());
-    let mut open: Vec<Option<String>> = Vec::new();
-    let mut run_starts = false;
+    let mut open: Vec<Option<Argb>> = Vec::new();
     let mut index = 0;
     while index < text.len() {
         let close = tag_at(text, index, "</font");
@@ -249,21 +249,12 @@ fn split_fonts(text: &[char], colors: &mut Vec<char>) -> Vec<char> {
                 let mut tag = Token::default();
                 let attributes = text.get(index + "<font".len()..end - 1).unwrap_or_default();
                 parse_attributes(attributes, 0, font, &mut tag);
-                open.push(tag.attribute(ATTR_FONT_COLOR).map(str::to_string));
+                open.push(tag.attribute(ATTR_FONT_COLOR).map(crate::html::font_color));
             }
-            run_starts = true;
             index = end;
             continue;
         }
-        if let Some(Some(color)) = open.last() {
-            if std::mem::take(&mut run_starts) {
-                colors.push(MARKER);
-                colors.extend(color.chars());
-                colors.push(MARKER);
-            }
-            colors.push(text[index]);
-        }
-        display.push(text[index]);
+        display.push((text[index], open.last().copied().flatten()));
         index += 1;
     }
     display
@@ -274,31 +265,28 @@ fn text_token(text: &[char], start: usize, resolve: &dyn Fn(crate::html::Marker,
     if at(text, index) == '<' {
         index += 1;
     }
-    let begin = index;
-    let mut has_font = false;
     while at(text, index) != '\0' {
-        if at(text, index) == '<' {
-            if starts_with(text, index, "</font") || starts_with(text, index, "<font") {
-                has_font = true;
-            } else {
-                break;
-            }
+        if at(text, index) == '<' && !starts_with(text, index, "</font") && !starts_with(text, index, "<font") {
+            break;
         }
         index += 1;
     }
-    let _ = begin;
-    let mut display: Vec<char> = text[start..index].to_vec();
-    display = drop_unpaired_fonts(&display);
-    has_font = has_font && find_tag(&display, 0, "<font").is_some();
-    let mut colors: Vec<char> = Vec::new();
-    if has_font {
-        display = split_fonts(&display, &mut colors);
+    let mut painted = split_fonts(&drop_unpaired_fonts(&text[start..index]));
+    collapse(&mut painted);
+    let mut token = Token { kind: KIND_TEXT, open: true, ..Token::default() };
+    let mut length = 0;
+    for run in painted.chunk_by(|a, b| a.1 == b.1) {
+        let expanded = crate::html::expand_markers(&run.iter().map(|(c, _)| c).collect::<String>(), resolve);
+        let end = length + expanded.chars().count();
+        if let Some((_, Some(color))) = run.first()
+            && end > length
+        {
+            token.segments.push((length, end - 1, *color));
+        }
+        token.text.push_str(&expanded);
+        length = end;
     }
-    collapse(&mut display, false);
-    collapse(&mut colors, true);
-    let display = crate::html::expand_markers(&display.iter().collect::<String>(), resolve);
-    let colors = crate::html::expand_markers(&colors.iter().collect::<String>(), resolve);
-    (Token { kind: KIND_TEXT, open: true, text: display, colors, ..Token::default() }, index)
+    (token, index)
 }
 
 fn tag_at(text: &[char], at: usize, tag: &str) -> bool {
@@ -476,7 +464,7 @@ mod unpaired_font_tests {
         let text: Vec<_> = tokens.iter().filter(|token| token.kind == KIND_TEXT).collect();
         assert_eq!(text.len(), 1);
         assert_eq!(text[0].text, "746");
-        assert!(!text[0].colors.is_empty());
+        assert_eq!(text[0].segments, [(0, 2, crate::html::LEVEL_COLOR)]);
     }
 
     #[test]
@@ -484,15 +472,25 @@ mod unpaired_font_tests {
         let read = |html: &str| {
             let tokens = tokenize(html, &|_, _| None);
             let text = tokens.into_iter().find(|token| token.kind == KIND_TEXT).unwrap();
-            (text.text, text.colors.replace(MARKER, "|"))
+            (text.text, text.segments)
         };
-        let is = |text: &str, colors: &str| (text.to_string(), colors.to_string());
-        assert_eq!(read("<font name=\"hs9\" color=\"CD9000\">Adena</font>"), is("Adena", "|CD9000|Adena"));
-        assert_eq!(read("<font color=\"CD9000\" name=\"hs9\">Adena</font>"), is("Adena", "|CD9000|Adena"));
-        assert_eq!(read("<font color=LEVEL>Gold</font>"), is("Gold", "|LEVEL|Gold"));
-        assert_eq!(read("<font name=\"hs12\">Plain</font> text"), is("Plain text", ""));
-        assert_eq!(read("<font color=A>a<font color=B>b</font>c</font>d"), is("abcd", "|A|a|B|b|A|c"));
-        assert_eq!(read("<font color=A></font>x<font </font>"), is("x", ""));
+        let is = |text: &str, segments: &[(usize, usize, &str)]| {
+            (text.to_string(), segments.iter().map(|(from, to, color)| (*from, *to, crate::html::font_color(color))).collect())
+        };
+        assert_eq!(read("<font name=\"hs9\" color=\"CD9000\">Adena</font>"), is("Adena", &[(0, 4, "CD9000")]));
+        assert_eq!(read("<font color=\"CD9000\" name=\"hs9\">Adena</font>"), is("Adena", &[(0, 4, "CD9000")]));
+        assert_eq!(read("<font color=LEVEL>Gold</font>"), is("Gold", &[(0, 3, "LEVEL")]));
+        assert_eq!(read("<font name=\"hs12\">Plain</font> text"), is("Plain text", &[]));
+        assert_eq!(read("<font color=A>a<font color=B>b</font>c</font>d"), is("abcd", &[(0, 0, "A"), (1, 1, "B"), (2, 2, "A")]));
+        assert_eq!(read("<font color=A></font>x<font </font>"), is("x", &[]));
+    }
+
+    #[test]
+    fn a_coloured_word_that_the_text_repeats_is_coloured_where_the_tag_stands() {
+        let resolve = |_, _| Some("Adena".to_string());
+        let tokens = tokenize("  Adena,  1 a <font color=LEVEL> &$469;\n</font> a <font color=LEVEL>a</font>", &resolve);
+        assert_eq!(tokens[0].text, "Adena, 1 a Adena a a");
+        assert_eq!(tokens[0].segments, [(10, 15, crate::html::LEVEL_COLOR), (18, 19, crate::html::LEVEL_COLOR)]);
     }
 }
 
