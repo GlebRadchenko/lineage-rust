@@ -47,18 +47,16 @@ pub struct PhysicsProps {
     pub veil: Option<[u8;4]>,
 }
 
-pub struct VolumeActor {
+pub struct VolumeActor<P> {
     pub index: usize,
     pub brush: String,
     pub pre_pivot: [f32;3],
-    pub props: PhysicsProps,
+    pub props: P,
+    pub placed: std::sync::OnceLock<Placed>,
 }
 
-#[derive(Debug, Clone)]
-pub struct MusicVolumeActor {
-    pub index: usize,
-    pub brush: String,
-    pub pre_pivot: [f32;3],
+#[derive(Clone, Copy, Debug)]
+pub struct MusicProps {
     pub music_id: i32,
     pub force_play: bool,
     pub looped: bool,
@@ -101,9 +99,9 @@ impl ClassCollision {
 
 pub struct Tile {
     pub actors: Vec<Actor>,
-    pub volumes: Vec<VolumeActor>,
+    pub volumes: Vec<VolumeActor<PhysicsProps>>,
     pub default_volume: Option<PhysicsProps>,
-    pub music_volumes: Vec<MusicVolumeActor>,
+    pub music_volumes: Vec<VolumeActor<MusicProps>>,
     pub terrains: Vec<super::terrain::Vertices>,
 }
 
@@ -231,11 +229,11 @@ impl Resources {
                     let int_defaults = client.class_int_defaults(&class,&["nMusicID"]).map_err(|e| format!("defaults {class}: {e}"))?;
                     let bool_defaults = client.class_boolean_defaults(&class,&["bForcePlayMusic","bLoopMusic"]).map_err(|e| format!("defaults {class}: {e}"))?;
                     let flag = |own: Option<bool>,field: &str| own.or_else(|| bool_defaults.get(field).copied()).unwrap_or(false);
-                    music_volumes.push(MusicVolumeActor {
-                        index,brush,pre_pivot,
+                    let props = MusicProps {
                         music_id: music_id.or_else(|| int_defaults.get("nMusicID").copied()).unwrap_or(0),
                         force_play: flag(music_flags[0],"bForcePlayMusic"),looped: flag(music_flags[1],"bLoopMusic"),
-                    });
+                    };
+                    music_volumes.push(VolumeActor { index,brush,pre_pivot,props,placed:Default::default() });
                 }
                 continue;
             }
@@ -262,7 +260,7 @@ impl Resources {
             if class.eq_ignore_ascii_case("Engine.DefaultPhysicsVolume") {
                 default_volume = Some(props);
             } else if let Some(brush) = brush {
-                volumes.push(VolumeActor { index,brush,pre_pivot,props });
+                volumes.push(VolumeActor { index,brush,pre_pivot,props,placed:Default::default() });
             }
         }
         let terrains = level.terrains.iter().map(|terrain| {
