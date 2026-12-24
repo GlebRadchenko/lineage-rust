@@ -268,6 +268,7 @@ export type Command =
   | { type: "connectSaved"; label: string }
   | { type: "forgetSaved"; label: string }
   | { type: "retryData" }
+  | { type: "setLanguage"; english: boolean }
   | { type: "useItem"; id: number }
   | { type: "dropItem"; id: number; count: number }
   | { type: "destroyItem"; id: number; count: number }
