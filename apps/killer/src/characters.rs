@@ -24,7 +24,7 @@ use killer_world::{
     AnimEvent, AnimPlayer, Channel, Entity, EntityKind, Hit as AnimHit, SeqInfo, Sequences, SkillData, Tables, Trigger, WaitChange,
     WaitType, World, anim_section, equipped,
 };
-use l2_dat::animnames::{AnimSet, HideWeapons};
+use l2_dat::animnames::{AnimKind, AnimSet, HideWeapons};
 use l2_dat::chargrp::{index_for, index_for_high_five};
 use l2_dat::{Equipped, Npc, NpcName};
 use l2_net::game::packets::{
@@ -1952,6 +1952,15 @@ impl Tables for AnimTables<'_> {
 
 pub const DECO_WAIT: &str = "wait";
 
+/// The weapon column of the `AnimSet` that a pawn plays. The server gives some NPCs a weapon whose column names no
+/// animation in the section of their class; those play the column of the bare hand.
+fn anim_weapon_type(weapon_type: usize, npc: bool, set: Option<&AnimSet>) -> usize {
+    match set {
+        Some(set) if npc && set.name(AnimKind::Wait, weapon_type).is_none() => 0,
+        _ => weapon_type,
+    }
+}
+
 /// Quantidade de animações sociais que o mapeamento de atraso dos macros usa (ids 0..13,
 /// a faixa da tabela em `0x100a87cc`; 0 e 1 são sentar/levantar).
 pub const MACRO_SOCIAL_ANIMS: usize = 14;
@@ -2646,7 +2655,7 @@ pub fn instances_drawn(
         }));
         let anim_tables = AnimTables { animation: animation.as_deref(), tables };
         entity.anim.npc_speed = npc.map_or(0.0, |n| n.speed);
-        let weapon = character.weapon_type;
+        let weapon = anim_weapon_type(character.weapon_type, npc.is_some(), set);
         let no_section = AnimSet::default();
         if me_id == Some(entity.object_id)
             && let Some(set) = set
@@ -5371,7 +5380,6 @@ mod tests {
     use super::*;
     use crate::loader::{LoadResult, Shared, load_character};
     use killer_assets::client::Client;
-    use l2_dat::animnames::AnimKind;
     use std::path::PathBuf;
 
     fn player_kind(class_id: i32, race: i32, sex: i32, face: i32) -> EntityKind {
@@ -6140,6 +6148,17 @@ mod tests {
         assert_eq!(character.sequence("nope"), None);
         let frame = character.frame_pose(2, 1.0);
         assert!((frame[0].transform_point3(Vec3::ZERO).z - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_npc_without_a_wait_for_its_weapon_plays_the_column_of_the_bare_hand() {
+        let mut set = AnimSet::default();
+        set.names_mut(AnimKind::Wait)[0] = Some("wait".into());
+        set.names_mut(AnimKind::Wait)[1] = Some("wait".into());
+        assert_eq!(anim_weapon_type(4, true, Some(&set)), 0);
+        assert_eq!(anim_weapon_type(1, true, Some(&set)), 1);
+        assert_eq!(anim_weapon_type(4, false, Some(&set)), 4);
+        assert_eq!(anim_weapon_type(4, true, None), 4);
     }
 
     #[test]
