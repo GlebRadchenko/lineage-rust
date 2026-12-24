@@ -291,7 +291,7 @@ impl MacroWindow {
         if desktop.window(WindowId::MACRO_INFO).is_some_and(|window| window.visible) && self.info.key(key) {
             return true;
         }
-        if !desktop.window(WindowId::MACRO_EDIT).is_some_and(|window| window.visible) { return false; }
+        if !self.edit.has_focus() || !desktop.window(WindowId::MACRO_EDIT).is_some_and(|window| window.visible) { return false; }
         if key == InputKey::Escape {
             hide_editor(desktop);
         } else {

@@ -527,6 +527,16 @@ impl MacroEditView {
         self.layout_lines();
     }
 
+    /// Takes the focus from every box and keeps what was typed.
+    pub fn blur(&mut self) {
+        self.flush_command();
+        self.blur_all();
+    }
+
+    pub fn has_focus(&self) -> bool {
+        self.name.focused || self.acronym.focused || self.focused_line().is_some()
+    }
+
     fn blur_all(&mut self) {
         for edit in self.lines.iter_mut().chain([&mut self.name, &mut self.acronym]) {
             if edit.focused {
@@ -579,8 +589,7 @@ impl MacroEditView {
                 self.focus(EditFocus::Command(self.command_scroll));
                 return true;
             }
-            self.flush_command();
-            self.blur_all();
+            self.blur();
             return false;
         };
         if self.focus != target || self.focused_box().is_some_and(|edit| !edit.focused) {
