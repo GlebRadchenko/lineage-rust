@@ -304,35 +304,52 @@ fn usable(data: &TextureData) -> bool {
     data.width > 0 && data.height > 0 && !data.mips.is_empty()
 }
 
-fn same_layout(a: &TextureData, b: &TextureData) -> bool {
-    a.width == b.width && a.height == b.height && a.format == b.format && a.mips.len() == b.mips.len()
+/// A texture array needs one size, one format and one mip count. A layer of another size is replaced by the first
+/// one. Layers of different formats are decoded to RGBA8, and the array has the mips that all layers have.
+struct LayerData {
+    size: wgpu::Extent3d,
+    mip_count: u32,
+    format: wgpu::TextureFormat,
+    bytes: Vec<u8>,
+}
+
+fn layer_data(
+    layers: &[Arc<TextureData>],
+    dimension: wgpu::TextureViewDimension,
+    bc_supported: bool,
+) -> LayerData {
+    let first = layers.first().filter(|data| usable(data)).cloned().unwrap_or_else(white_data);
+    let count = if dimension == wgpu::TextureViewDimension::Cube { 6 } else { layers.len().max(1) };
+    let fits = |data: &&Arc<TextureData>| usable(data) && (data.width, data.height) == (first.width, first.height);
+    let layers: Vec<_> = (0..count).map(|index| layers.get(index).filter(fits).unwrap_or(&first)).collect();
+    let one_format = layers.iter().all(|data| data.format == first.format);
+    let compressed = compressed_kind(first.format).filter(|_| bc_supported && one_format);
+    let mip_count = layers.iter().map(|data| data.mips.len()).min().unwrap_or(1);
+    let mut bytes = Vec::with_capacity(layers.iter().flat_map(|data| &data.mips[..mip_count]).map(Vec::len).sum());
+    for data in &layers {
+        let mips = &data.mips[..mip_count];
+        match compressed_kind(data.format).filter(|_| compressed.is_none()) {
+            Some(bc) => {
+                bytes.extend(decode_mips_to_rgba8(data.width, data.height, dxt_format(bc), mips).into_iter().flatten());
+            }
+            None => mips.iter().for_each(|mip| bytes.extend_from_slice(mip)),
+        }
+    }
+    LayerData {
+        size: wgpu::Extent3d { width: first.width, height: first.height, depth_or_array_layers: count as u32 },
+        mip_count: mip_count as u32,
+        format: compressed.map_or(wgpu::TextureFormat::Rgba8Unorm, bc_wgpu_format),
+        bytes,
+    }
 }
 
 fn upload_layers(device: &wgpu::Device, queue: &wgpu::Queue, layers: &[Arc<TextureData>], dimension: wgpu::TextureViewDimension, bc_supported: bool) -> (SharedView, [f32; 2]) {
-    let fallback = white_data();
-    let first = layers.first().filter(|data| usable(data)).cloned().unwrap_or(fallback.clone());
-    let wanted = if dimension == wgpu::TextureViewDimension::Cube { 6 } else { layers.len().max(1) };
-    let layers: Vec<Arc<TextureData>> = (0..wanted).map(|index| layers.get(index).filter(|data| same_layout(data, &first)).cloned().unwrap_or_else(|| first.clone())).collect();
-    let mut format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut bytes = Vec::with_capacity(layers.iter().map(|data| data.mips.iter().map(Vec::len).sum::<usize>()).sum());
-    let mut mip_count = 0;
-    for data in &layers {
-        let (layer_format, mips): (_, std::borrow::Cow<'_, [Vec<u8>]>) = match compressed_kind(data.format) {
-            None => (wgpu::TextureFormat::Rgba8Unorm, std::borrow::Cow::Borrowed(data.mips.as_slice())),
-            Some(bc) if bc_supported => (bc_wgpu_format(bc), std::borrow::Cow::Borrowed(data.mips.as_slice())),
-            Some(bc) => (wgpu::TextureFormat::Rgba8Unorm, std::borrow::Cow::Owned(decode_mips_to_rgba8(data.width, data.height, dxt_format(bc), &data.mips))),
-        };
-        format = layer_format;
-        mip_count = mips.len() as u32;
-        for mip in mips.iter() {
-            bytes.extend_from_slice(mip);
-        }
-    }
+    let LayerData { size, mip_count, format, bytes } = layer_data(layers, dimension, bc_supported);
     let texture = device.create_texture_with_data(
         queue,
         &wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width: first.width, height: first.height, depth_or_array_layers: layers.len() as u32 },
+            size,
             mip_level_count: mip_count,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -344,5 +361,42 @@ fn upload_layers(device: &wgpu::Device, queue: &wgpu::Queue, layers: &[Arc<Textu
         &bytes,
     );
     let view = texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(dimension), ..Default::default() });
-    (Arc::new(view), [first.width as f32, first.height as f32])
+    (Arc::new(view), [size.width as f32, size.height as f32])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn solid(rgba: [u8; 4], mips: usize) -> Arc<TextureData> {
+        let mips = (0..mips).map(|level| rgba.repeat(16 >> (2 * level))).collect();
+        Arc::new(TextureData { width: 4, height: 4, format: TextureFormatKind::Rgba8, mips })
+    }
+
+    fn red_bc1() -> Arc<TextureData> {
+        let block = vec![0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0];
+        Arc::new(TextureData { width: 4, height: 4, format: TextureFormatKind::Bc1, mips: vec![block] })
+    }
+
+    #[test]
+    fn animation_frames_of_another_format_or_mip_count_keep_their_pixels() {
+        let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        let array = |frames: &[Arc<TextureData>]| layer_data(frames, wgpu::TextureViewDimension::D2Array, true);
+        for frames in [[red_bc1(), solid(blue, 3)], [solid(red, 3), solid(blue, 1)]] {
+            let data = array(&frames);
+            assert_eq!((data.format, data.mip_count), (wgpu::TextureFormat::Rgba8Unorm, 1));
+            assert_eq!(data.bytes, [red.repeat(16), blue.repeat(16)].concat());
+        }
+        let same = array(&[red_bc1(), red_bc1()]);
+        assert_eq!((same.format, same.bytes.len()), (wgpu::TextureFormat::Bc1RgbaUnorm, 16));
+    }
+
+    #[test]
+    fn a_cube_face_with_fewer_mips_keeps_its_pixels() {
+        let mut faces: Vec<_> = (0..6).map(|face| solid([face, 0, 0, 255], 2)).collect();
+        faces[3] = solid([3, 0, 0, 255], 1);
+        let data = layer_data(&faces, wgpu::TextureViewDimension::Cube, true);
+        assert_eq!((data.size.depth_or_array_layers, data.mip_count), (6, 1));
+        assert_eq!(data.bytes, (0..6).flat_map(|face| [face, 0, 0, 255].repeat(16)).collect::<Vec<u8>>());
+    }
 }
