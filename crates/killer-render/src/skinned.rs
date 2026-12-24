@@ -320,6 +320,16 @@ mod tests {
 
     /// How much darker the shadow of two flat plates, at the heights -15 and 15 of an actor at zero, makes points.
     fn shadow_on(hour: f32, draws: Vec<killer_assets::scene::MeshDraw>, points: &[Vec3]) -> Option<Vec<i32>> {
+        shadow_in_a_crowd(&[], hour, draws, points)
+    }
+
+    /// `shadow_on` with other actors at `crowd`, which come before the actor of the plates.
+    fn shadow_in_a_crowd(
+        crowd: &[Vec3],
+        hour: f32,
+        draws: Vec<killer_assets::scene::MeshDraw>,
+        points: &[Vec3],
+    ) -> Option<Vec<i32>> {
         use killer_assets::scene::{Scene, ZoneLighting};
         const SIZE: u32 = 256;
         let mut headless = Headless::new(SIZE, SIZE).ok()?;
@@ -337,7 +347,14 @@ mod tests {
                 shadow_caster,
                 ..instance(id, 0.0, vec![Mat4::IDENTITY; 2])
             };
-            headless.renderer_mut().set_instances(&[plate(0.0, -15.0), plate(60.0, 15.0)]);
+            let others = crowd.iter().zip(2..).map(|(&at, actor_id)| CharacterInstance {
+                actor_id,
+                actor_position: at,
+                world: Mat4::from_translation(at) * flat,
+                ..plate(0.0, 0.0)
+            });
+            let instances: Vec<_> = others.chain([plate(0.0, -15.0), plate(60.0, 15.0)]).collect();
+            headless.renderer_mut().set_instances(&instances);
             headless.render(&camera, &environment).unwrap()
         };
         let (plain, shadowed) = (draw(false), draw(true));
@@ -396,6 +413,18 @@ mod tests {
         // The middle of the upper plate's right half, as the sun at (593, 236, 297) sees it.
         let Some(drops) = shadow_at(23.0, 1, &[vec3(2.5, -33.5, -25.0), vec3(150.0, 30.0, -25.0)]) else { return };
         assert!(drops[0] > 20 && drops[1] == 0, "{drops:?}");
+    }
+
+    #[test]
+    fn the_nearest_actors_in_view_get_the_shadow_targets() {
+        let in_view = vec3(40.0, 150.0, 0.0);
+        let behind_the_camera = vec3(40.0, -400.0, 0.0);
+        for place in [in_view, behind_the_camera] {
+            let crowd = [place; crate::shadow::SHADOW_TARGETS];
+            let ground = vec![floor(-25.0, Vec3::Z)];
+            let Some(drops) = shadow_in_a_crowd(&crowd, 3.0, ground, &[vec3(80.0, 0.0, -25.0)]) else { return };
+            assert!(drops[0] > 20, "a crowd at {place}: {drops:?}");
+        }
     }
 
     #[test]
