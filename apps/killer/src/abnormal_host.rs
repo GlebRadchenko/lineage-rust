@@ -163,10 +163,9 @@ impl AbnormalStatHost for Host<'_> {
     }
 
     fn spawn_emitter(&mut self, class: usize, owner: i32, _: [f32; 3], _: [i32; 3]) -> Option<u64> {
-        let key = self.key(owner)?;
         let name = self.names.get(class)?.clone();
-        log::debug!("estado anormal: {name} em {owner}");
-        Some(self.cache.spawn_owner_effect(owner, key, &name))
+        log::debug!("abnormal state: {name} on {owner}");
+        Some(self.cache.spawn_owner_effect(owner, &name))
     }
 
     fn location_rotation(&self, owner: i32) -> ([f32; 3], [i32; 3]) {

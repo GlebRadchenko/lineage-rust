@@ -57,7 +57,7 @@ impl AppendixEffects {
                 self.missing.insert(class);
                 continue;
             }
-            let handle = cache.spawn_owner_effect(slot.0, key, class);
+            let handle = cache.spawn_owner_effect(slot.0, class);
             cache.set_transient_pre_pivot_z(handle, z);
             if scales_with_radius(slot.1) {
                 cache.set_transient_size_scale(handle, radius / MARKER_SIZE_DIVISOR);

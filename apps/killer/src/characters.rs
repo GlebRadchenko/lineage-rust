@@ -393,7 +393,6 @@ fn transient_location(owner_rotation: bool, world: Mat4, relative: Vec3, heading
 pub struct Transient {
     pub handle: u64,
     pub object_id: i32,
-    pub key: AppearanceKey,
     pub bone: Option<usize>,
     pub yaw: i32,
     pub relative: Vec3,
@@ -414,7 +413,6 @@ pub struct OwnerFollow {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OwnerSpawn {
     pub object_id: i32,
-    pub key: AppearanceKey,
     pub relative: bool,
     pub pre_pivot: Vec3,
 }
@@ -880,7 +878,7 @@ fn run_skill_effects<'a>(
             rotation: planned.rotation,
             zone: zone_of(planned.location),
             modifiers: EffectModifiers::of(&planned),
-            owner: owner.map(|(object_id, key)| OwnerSpawn { object_id, key, relative: planned.relative, pre_pivot: planned.pre_pivot }),
+            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot }),
             projectile: (phase == Phase::Shot && planned.projectile && !own_target).then(|| ProjectileSpawn {
                 target: target_id,
                 caster: object_id,
@@ -1181,7 +1179,7 @@ pub fn route_explosion(
             rotation: planned.rotation,
             zone: zone_of(planned.location),
             modifiers: EffectModifiers::of(planned),
-            owner: owner.map(|(object_id, key)| OwnerSpawn { object_id, key, relative: planned.relative, pre_pivot: planned.pre_pivot }),
+            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot }),
             projectile: None,
             trailer_physics: planned.trailer_physics,
             cast: None,
@@ -1949,7 +1947,7 @@ impl CharacterCache {
             let Some(bone) = master.match_ref_bone(if effect.right { RIGHT_HAND_BONE } else { LEFT_HAND_BONE }) else { continue };
             let handle = self.next_transient;
             self.next_transient += 1;
-            self.transients.push(Transient { handle, object_id, key, bone: Some(bone), yaw: effect.yaw, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
+            self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: effect.yaw, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
             self.transient_spawns.push(TransientSpawn { handle, class: effect.class, stick_velocity: effect.stick_velocity, modifiers: EffectModifiers::default(), trailer: None });
         }
     }
@@ -1962,7 +1960,7 @@ impl CharacterCache {
     /// the string as the relative location, and the alias origin of the mesh is where its bone sits).
     pub fn spawn_skill_effect_at_alias(&mut self, object_id: i32, key: AppearanceKey, class: &str, alias: &str, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let Some((bone, origin)) = self.alias_bone(key, alias) else { return false };
-        self.attach_effect_to_bone(object_id, key, class, bone, relative + origin, modifiers)
+        self.attach_effect_to_bone(object_id, class, bone, relative + origin, modifiers)
     }
 
     pub fn rod_point(&self, object_id: i32) -> Option<Vec3> {
@@ -1997,11 +1995,11 @@ impl CharacterCache {
         self.sound_plans.push(plan);
     }
 
-    pub fn spawn_owner_effect(&mut self, object_id: i32, key: AppearanceKey, class: &str) -> u64 {
+    pub fn spawn_owner_effect(&mut self, object_id: i32, class: &str) -> u64 {
         let handle = self.next_transient;
         self.next_transient += 1;
         let follow = OwnerFollow { pre_pivot: None, rotation: None };
-        self.transients.push(Transient { handle, object_id, key, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
         handle
     }
@@ -2104,20 +2102,20 @@ impl CharacterCache {
         let Some(character) = self.loaded.get(&key) else { return false };
         let Some(master) = character.master_mesh() else { return false };
         let Some(bone) = usize::try_from(index).ok().filter(|bone| *bone < master.bones.len()) else { return false };
-        self.attach_effect_to_bone(object_id, key, class, bone, Vec3::ZERO, modifiers)
+        self.attach_effect_to_bone(object_id, class, bone, Vec3::ZERO, modifiers)
     }
 
     pub fn spawn_attached_effect(&mut self, object_id: i32, key: AppearanceKey, class: &str, bone: &str, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let Some(character) = self.loaded.get(&key) else { return false };
         let Some(master) = character.master_mesh() else { return false };
         let Some(bone) = master.match_ref_bone(bone) else { return false };
-        self.attach_effect_to_bone(object_id, key, class, bone, relative, modifiers)
+        self.attach_effect_to_bone(object_id, class, bone, relative, modifiers)
     }
 
-    fn attach_effect_to_bone(&mut self, object_id: i32, key: AppearanceKey, class: &str, bone: usize, relative: Vec3, modifiers: EffectModifiers) -> bool {
+    fn attach_effect_to_bone(&mut self, object_id: i32, class: &str, bone: usize, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let handle = self.next_transient;
         self.next_transient += 1;
-        self.transients.push(Transient { handle, object_id, key, bone: Some(bone), yaw: 0, relative, follow: None, owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: 0, relative, follow: None, owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers, trailer: None });
         true
     }
@@ -2135,17 +2133,17 @@ impl CharacterCache {
             rotation: spawn.rotation,
             zone,
             modifiers,
-            owner: Some(OwnerSpawn { object_id, key, relative: false, pre_pivot: Vec3::ZERO }),
+            owner: Some(OwnerSpawn { object_id, relative: false, pre_pivot: Vec3::ZERO }),
             projectile: None,
             trailer_physics: None,
             cast: None,
         });
     }
 
-    pub fn follow_owner(&mut self, object_id: i32, key: AppearanceKey, follow: OwnerFollow) -> u64 {
+    pub fn follow_owner(&mut self, object_id: i32, follow: OwnerFollow) -> u64 {
         let handle = self.next_transient;
         self.next_transient += 1;
-        self.transients.push(Transient { handle, object_id, key, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         handle
     }
 
@@ -2180,7 +2178,7 @@ impl CharacterCache {
         let handle = self.next_transient;
         self.next_transient += 1;
         log::debug!("trilha da arma em {object_id}: largura {} vida {}", trailer.width, trailer.life);
-        self.transients.push(Transient { handle, object_id, key, bone: Some(bone), yaw: 0, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: true, life: Some(trailer.life) });
+        self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: 0, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: true, life: Some(trailer.life) });
         self.transient_spawns.push(TransientSpawn {
             handle,
             class: killer_assets::ribbon_point::TRAILER_CLASS.to_owned(),
@@ -2625,7 +2623,7 @@ pub fn instances_drawn(
             for (bone, class) in plans {
                 let handle = cache.next_transient;
                 cache.next_transient += 1;
-                cache.transients.push(Transient { handle, object_id: entity.object_id, key, bone: Some(bone), yaw: 0, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
+                cache.transients.push(Transient { handle, object_id: entity.object_id, bone: Some(bone), yaw: 0, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
                 cache.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
             }
         }
@@ -2656,7 +2654,7 @@ pub fn instances_drawn(
                 collision_radius: collision.radius,
             });
         }
-        for transient in cache.transients.iter().filter(|t| t.object_id == entity.object_id && t.key == key) {
+        for transient in cache.transients.iter().filter(|t| t.object_id == entity.object_id) {
             let Some(bone) = transient.bone else {
                 if let Some(follow) = transient.follow {
                     cache.transient_frames.push(TransientFrame {
@@ -5714,6 +5712,27 @@ mod tests {
         assert_eq!(cache.transients[0].object_id, 7);
         assert!(!cache.spawn_skill_effect(7, key, "LineageEffect.m_u018_a", "NoSuchBone", EffectModifiers::default()));
         assert!(cache.take_transient_spawns().is_empty(), "0x104cba60: sem osso correspondente, sem efeito");
+    }
+
+    #[test]
+    fn attached_effects_stay_on_a_pawn_whose_gear_changes() {
+        let armed = EntityKind::Npc { npc_id: 1, rhand: 5, chest: 0, lhand: 0, attackable: true };
+        let tables = synthetic_tables();
+        let mut cache = CharacterCache::default();
+        cache.insert(npc_key(1), synthetic_character(0));
+        cache.insert(appearance_key(&armed).unwrap(), synthetic_character(0));
+        let mut world = World::default();
+        let unarmed = EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true };
+        world.entities.insert(1, entity(unarmed, Vec3::ZERO));
+        let above = cache.spawn_owner_effect(1, "LineageEffect.a_u002_a");
+        cache.spawn_skill_effect(1, npc_key(1), "LineageEffect.s_u010_a", "Bip01_Spine", EffectModifiers::default());
+        let mut shown = |world: &mut World| {
+            instances(world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
+            cache.take_transient_frames().iter().map(|frame| frame.handle).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&mut world), [above, above + 1]);
+        world.entities.get_mut(&1).unwrap().kind = armed;
+        assert_eq!(shown(&mut world), [above, above + 1]);
     }
 
     #[test]
