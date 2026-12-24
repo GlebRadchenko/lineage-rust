@@ -1,5 +1,5 @@
 use super::AudioError;
-use glam::{Mat4,Vec3};
+use glam::{Mat4,Vec3,Vec4};
 use killer_ui::ini::IniFile;
 
 #[derive(Clone, Copy)]
@@ -24,31 +24,51 @@ pub fn coordinates(position: Vec3) -> [f32;3] {
     [position.x*0.04,position.y*0.04,-(position.z*0.04)]
 }
 
+/// Front and up of the listener. The camera has +X to the right, +Y up and +Z ahead; `coordinates` mirrors the height,
+/// so the axes are mirrored as well. An inverted `up` swaps the two ears.
 pub fn orientation(camera_to_world: Mat4, reverse: bool) -> ([f32;3],[f32;3]) {
-    let matrix = camera_to_world.to_cols_array_2d();
-    let transform = |point: [f64;4]| std::array::from_fn::<_,3,_>(|axis| {
-        (matrix[0][axis] as f64*point[0]+matrix[1][axis] as f64*point[1]+matrix[2][axis] as f64*point[2]+matrix[3][axis] as f64*point[3]) as f32
-    });
-    let front = transform([0.0,1000.0,0.0,0.0]);
-    let right = transform([if reverse { -1000.0 } else { 1000.0 },0.0,0.0,0.0]);
-    let up = std::array::from_fn(|axis| {
-        let a = (axis+1)%3;
-        let b = (axis+2)%3;
-        (right[a] as f64*front[b] as f64-right[b] as f64*front[a] as f64) as f32
-    });
-    let up = normalize(up);
-    (normalize(front),[up[0],up[1],-up[2]])
-}
-
-fn normalize(vector: [f32;3]) -> [f32;3] {
-    let [x,y,z] = vector.map(f64::from);
-    let size = x*x+y*y+z*z;
-    if size < 1e-8 { return vector; }
-    let inverse = 1.0/size.sqrt();
-    vector.map(|value| (value as f64*inverse) as f32)
+    let mirrored = |axis: Vec4| [axis.x,axis.y,-axis.z];
+    let up = if reverse { -camera_to_world.y_axis } else { camera_to_world.y_axis };
+    (mirrored(camera_to_world.z_axis),mirrored(up))
 }
 
 pub fn source_velocity(listener_velocity: Vec3) -> [f32;3] {
     let relative = -listener_velocity*0.04;
     if relative.length() > 300.0 {[0.0;3]} else {(relative*0.04).to_array()}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Right, up and front parts of a source as OpenAL and the Web Audio panner see it.
+    fn heard(camera_to_world: Mat4, reverse: bool, source: Vec3) -> Vec3 {
+        let (front,up) = orientation(camera_to_world,reverse);
+        let (front,up) = (Vec3::from(front),Vec3::from(up));
+        let source = Vec3::from(coordinates(source*25.0));
+        Vec3::new(source.dot(front.cross(up)),source.dot(up),source.dot(front))
+    }
+
+    #[test]
+    fn a_source_is_heard_on_the_side_of_the_camera_where_it_is() {
+        for pitch in [-80.0_f32,-50.0,-45.0,-20.0,0.0,30.0,70.0] {
+            for yaw in [0.0_f32,75.0,170.0,-100.0] {
+                let ((sin,cos),(rise,flat)) = (yaw.to_radians().sin_cos(),pitch.to_radians().sin_cos());
+                let ahead = Vec3::new(cos*flat,sin*flat,rise);
+                let right = Vec3::new(-sin,cos,0.0);
+                let above = Vec3::new(-cos*rise,-sin*rise,flat);
+                let camera = glam::camera::lh::view::look_at_mat4(Vec3::ZERO,ahead,Vec3::Z).inverse();
+                for (name,source,wanted) in [
+                    ("ahead",ahead,Vec3::Z),("behind",-ahead,-Vec3::Z),("right",right,Vec3::X),("left",-right,-Vec3::X),
+                    ("above",above,Vec3::Y),("ahead right",ahead+right,Vec3::new(1.0,0.0,1.0)),
+                ] {
+                    let got = heard(camera,false,source);
+                    assert!(got.abs_diff_eq(wanted,1e-5),"{name}, pitch {pitch}, yaw {yaw}: {got} instead of {wanted}");
+                    let got = heard(camera,true,source);
+                    let swapped = (got.x+wanted.x).abs() < 1e-5 && (got.z-wanted.z).abs() < 1e-5;
+                    assert!(swapped,"{name} with reversed stereo: {got}");
+                }
+            }
+        }
+    }
 }
