@@ -26,6 +26,7 @@ pub enum LoadRequest {
     Item { item_id: u32, data: l2_dat::armorgrp::ItemDrop, sound: String },
     PlaceItem { ticket: u64, request: killer_assets::pickup::placement::Request },
     Fence { request: crate::server_objects::Request },
+    Vehicle { request: crate::vehicles::Request },
     Character { key: AppearanceKey, appearance: Appearance, draw_scale: f32 },
 }
 
@@ -58,6 +59,7 @@ pub enum LoadResult {
     Item { item_id: u32, asset: Result<Box<killer_assets::pickup::assets::Asset>,String> },
     PlaceItem { ticket: u64, pieces: Result<Vec<(usize,killer_assets::pickup::drop::Plan)>,String> },
     Fence { batch: crate::server_objects::Batch },
+    Vehicle { built: crate::vehicles::Built },
     Character {
         key: AppearanceKey,
         render_defaults: Option<ClassRenderDefaults>,
@@ -117,6 +119,7 @@ fn serve(root: &Path, inbox: &Receiver<LoadRequest>, outbox: &SyncSender<LoadRes
                     LoadRequest::PlaceItem { ticket, .. } => LoadResult::PlaceItem { ticket, pieces:Err(format!("cliente: {e}")) },
                     LoadRequest::Fence { request } => LoadResult::Fence { batch: crate::server_objects::Batch {
                         pieces: request.pieces.iter().map(|piece| (piece.key, Err(format!("cliente: {e}")))).collect(), bank: TextureBank::new() } },
+                    LoadRequest::Vehicle { request } => LoadResult::Vehicle { built: request.failed() },
                     LoadRequest::Character { key, .. } => LoadResult::Failed { key, reason: format!("cliente: {e}") },
                 },
             },
@@ -156,6 +159,7 @@ pub(crate) fn handle(client: &mut Client, shared: &mut Shared, request: LoadRequ
             LoadResult::Item { item_id,asset:Ok(Box::new(killer_assets::pickup::assets::with_effects(asset,client,effects))) }
         },
         LoadRequest::Fence { request } => LoadResult::Fence { batch: crate::server_objects::build(client,&mut shared.collision,&request) },
+        LoadRequest::Vehicle { request } => LoadResult::Vehicle { built: crate::vehicles::build(client,request) },
         LoadRequest::PlaceItem { ticket,request } => LoadResult::PlaceItem { ticket,pieces:killer_assets::pickup::placement::place(client,&mut shared.collision,&request) },
         LoadRequest::Character { key, appearance, draw_scale } => {
             load_character(client, shared, key, &appearance, draw_scale)

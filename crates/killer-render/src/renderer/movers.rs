@@ -1,4 +1,4 @@
-use super::{Renderer, TextureSource};
+use super::{GpuDraw, Renderer, TextureSource};
 use glam::{Mat3, Mat4, Vec3};
 use killer_assets::scene::{Vertex, movers::MovingAsset, transform::placement_matrix};
 use ue2_level::{
@@ -34,7 +34,8 @@ pub(super) struct MovingState {
 
 pub(super) struct MovingDraw {
     last_matrix: Option<Mat4>,
-    slot: usize,
+    /// The mover of the tile that moves it, `None` for a spawned actor.
+    slot: Option<usize>,
     grade: Option<usize>,
     vertices: Vec<Vertex>,
     index_count: u32,
@@ -45,6 +46,40 @@ impl MovingState {
     fn sound(&self, sound: MoverSound) -> Option<DoorSound> {
         let name = self.asset.mover.as_ref()?.sounds[sound as usize].clone()?;
         Some(DoorSound { object_id: self.object_id?, name, position: Vec3::from(self.pose.location) })
+    }
+}
+
+impl GpuDraw {
+    pub(super) fn set_moving(&mut self, slot: Option<usize>, grade: Option<usize>, vertices: &[Vertex]) {
+        let (index_count, center) = (self.index_count, self.center);
+        self.moving = Some(MovingDraw { last_matrix: None, slot, grade, vertices: vertices.to_vec(), index_count, center });
+    }
+
+    /// Moves the draw from the pose its vertices were built at to `pose`.
+    pub(super) fn place(&mut self, queue: &wgpu::Queue, origin: Placement, pose: Placement) {
+        let Some(moving) = &mut self.moving else { return };
+        let matrix = delta_matrix(origin, pose);
+        if moving.last_matrix == Some(matrix) {
+            return;
+        }
+        moving.last_matrix = Some(matrix);
+        let normal = Mat3::from_mat4(matrix).inverse().transpose();
+        let vertices: Vec<_> = moving
+            .vertices
+            .iter()
+            .map(|v| Vertex {
+                position: matrix.transform_point3(Vec3::from(v.position)).to_array(),
+                normal: (normal * Vec3::from(v.normal)).normalize_or(Vec3::Z).to_array(),
+                ..*v
+            })
+            .collect();
+        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
+        self.center = matrix.transform_point3(moving.center);
+        self.bounds = (self.center - self.radius, self.center + self.radius);
+        self.chunks.clear();
+        if let Some(actor) = &mut self.actor {
+            actor.xy = [pose.location[0], pose.location[1]];
+        }
     }
 }
 
@@ -81,14 +116,7 @@ impl Renderer {
             {
                 for source in sources {
                     if let Some(mut draw) = self.gpu_draw(source, textures, tile) {
-                        draw.moving = Some(MovingDraw {
-                            last_matrix: None,
-                            slot,
-                            grade,
-                            vertices: source.vertices.clone(),
-                            index_count: draw.index_count,
-                            center: draw.center,
-                        });
+                        draw.set_moving(Some(slot), grade, &source.vertices);
                         if grade.is_some() {
                             draw.index_count = 0;
                         }
@@ -204,36 +232,16 @@ impl Renderer {
 
     fn refresh_moving_draws(&mut self) {
         for draw in &mut self.draws {
-            let Some(moving) = &mut draw.moving else {
+            let Some(moving) = &draw.moving else {
                 continue;
             };
-            let state = &self.tiles[draw.tile].moving[moving.slot];
+            let Some(slot) = moving.slot else { continue };
+            let state = &self.tiles[draw.tile].moving[slot];
             draw.index_count = if state.grade == moving.grade { moving.index_count } else { 0 };
             if draw.index_count == 0 {
                 continue;
             }
-            let matrix = delta_matrix(state.asset.origin, state.pose);
-            if moving.last_matrix == Some(matrix) {
-                continue;
-            }
-            moving.last_matrix = Some(matrix);
-            let normal = Mat3::from_mat4(matrix).inverse().transpose();
-            let vertices: Vec<_> = moving
-                .vertices
-                .iter()
-                .map(|v| Vertex {
-                    position: matrix.transform_point3(Vec3::from(v.position)).to_array(),
-                    normal: (normal * Vec3::from(v.normal)).normalize_or(Vec3::Z).to_array(),
-                    ..*v
-                })
-                .collect();
-            self.queue.write_buffer(&draw.vertices, 0, bytemuck::cast_slice(&vertices));
-            draw.center = matrix.transform_point3(moving.center);
-            draw.bounds = (draw.center - draw.radius, draw.center + draw.radius);
-            draw.chunks.clear();
-            if let Some(actor) = &mut draw.actor {
-                actor.xy = [state.pose.location[0], state.pose.location[1]];
-            }
+            draw.place(&self.queue, state.asset.origin, state.pose);
         }
     }
 

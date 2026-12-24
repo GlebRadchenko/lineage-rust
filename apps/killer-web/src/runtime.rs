@@ -43,6 +43,7 @@ pub struct Runtime {
     cache: CharacterCache,
     items: crate::items::Items,
     fences: crate::server_objects::Fences,
+    vehicles: crate::vehicles::Vehicles,
     sound_bank: crate::world_sound::SoundBank,
     ambient_sounds: crate::ambient_sound::AmbientSounds,
     shakes: killer_world::camera_shake::ShakeSet,
@@ -169,7 +170,7 @@ impl Runtime {
         let mut shared=Shared::default();
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("colisão do tile: {error}");}
-        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),sound_bank:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
+        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sound_bank:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
             bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),fishing_target:None,appendix:Default::default(),level_ups:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
@@ -367,6 +368,7 @@ impl Runtime {
                 self.trace=crate::trace::TraceMesh::from_owned_scene(scene);
                 self.items.clear();
                 self.fences.clear();
+                self.vehicles.clear();
                 self.clear_marks(renderer);
                 self.tile=tile;
                 for entity in self.world.me.iter_mut().chain(self.world.entities.values_mut()) {
@@ -883,6 +885,12 @@ impl Runtime {
         self.fences.request_with(&self.world,&view,renderer,self.options.clipping,|request|{fence_requests.push(request);true});
         for request in fence_requests {
             if let LoadResult::Fence {batch}=crate::loader::handle(&mut self.client,&mut self.shared,request) {self.fences.install(batch,renderer,&mut self.client);}
+        }
+        self.vehicles.sync(&self.world,renderer);
+        let mut vehicle_requests=Vec::new();
+        self.vehicles.request_with(&self.world,&view,renderer,self.options.clipping,|request|{vehicle_requests.push(request);true});
+        for request in vehicle_requests {
+            if let LoadResult::Vehicle {built}=crate::loader::handle(&mut self.client,&mut self.shared,request) {self.vehicles.install(built,self.neighbours.window.main,renderer,&mut self.client);}
         }
         let mut lines=crate::server_objects::lines(&self.world);
         if let Some(me)=self.world.me.as_ref().map(|me|me.object_id) {

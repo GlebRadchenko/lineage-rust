@@ -181,7 +181,10 @@ pub struct SkillRemainSec {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VehicleCheckLocation {
+    /// The vehicle and where it is.
     pub values: [i32; 4],
+    /// Interlude adds the heading.
+    pub heading: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -371,7 +374,7 @@ pub fn read_vehicle_check_location(body: &[u8]) -> Result<VehicleCheckLocation> 
     for value in &mut values {
         *value = r.read_d()?;
     }
-    Ok(VehicleCheckLocation { values })
+    Ok(VehicleCheckLocation { values, heading: r.read_d().ok() })
 }
 
 pub fn read_dummy(body: &[u8]) -> Result<DummyNoop> {
@@ -4022,7 +4025,10 @@ mod tests {
         assert!(read_magic_and_skill_list(&[OP_MAGIC_AND_SKILL_LIST, 1]).is_err());
         assert_eq!(read_skill_remain_sec(&[OP_SKILL_REMAIN_SEC, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 6, 0, 0, 0, 7, 0, 0, 0]).unwrap().values, [1, 2, 3, 4, 5, 6, 7]);
         assert!(read_skill_remain_sec(&[OP_SKILL_REMAIN_SEC]).is_err());
-        assert_eq!(read_vehicle_check_location(&[OP_VEHICLE_CHECK_LOCATION, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0]).unwrap().values, [1, 2, 3, 4]);
+        let mut check = vec![OP_VEHICLE_CHECK_LOCATION, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0];
+        assert_eq!(read_vehicle_check_location(&check).unwrap(), VehicleCheckLocation { values: [1, 2, 3, 4], heading: None });
+        check.extend([5, 0, 0, 0]);
+        assert_eq!(read_vehicle_check_location(&check).unwrap().heading, Some(5));
         assert!(read_vehicle_check_location(&[OP_VEHICLE_CHECK_LOCATION, 1]).is_err());
         assert_eq!(read_dummy(&[OP_DUMMY]).unwrap(), DummyNoop);
         assert_eq!(read_abnormal_visual_effect(&[OP_ABNORMAL_VISUAL_EFFECT]).unwrap(), AbnormalVisualEffectNoop);

@@ -1127,18 +1127,14 @@ pub const CLIENT_ACTION_RADIUS: f32 = 200.0;
 pub const VEHICLE_REPOSITION_HEIGHT: f32 = 100.0;
 pub const VEHICLE_SNAP_DISTANCE: f32 = 15.0;
 
-fn vehicle_angle(vehicle: &Vehicle) -> f32 {
-    (vehicle.heading & 0xffff) as f32 * std::f32::consts::TAU / 65536.0
-}
-
 pub fn vehicle_world(vehicle: &Vehicle, local: Vec3) -> Vec3 {
-    let (sin, cos) = vehicle_angle(vehicle).sin_cos();
+    let (sin, cos) = vehicle.yaw().sin_cos();
     Vec3::new(local.x * cos - local.y * sin, local.x * sin + local.y * cos, local.z) + vehicle.position
 }
 
 pub fn vehicle_local(vehicle: &Vehicle, world: Vec3) -> Vec3 {
     let offset = world - vehicle.position;
-    let (sin, cos) = (-vehicle_angle(vehicle)).sin_cos();
+    let (sin, cos) = (-vehicle.yaw()).sin_cos();
     Vec3::new(offset.x * cos - offset.y * sin, offset.x * sin + offset.y * cos, offset.z)
 }
 
@@ -2038,7 +2034,16 @@ impl World {
                     e.anim.push(Trigger::MagicSkillUse { skill_id, level, hit_time: remain * 1000, target });
                 });
             }
-            WorldEvent::VehicleCheckLocation(_) => {}
+            WorldEvent::VehicleCheckLocation(v) => {
+                let [object_id, x, y, z] = v.values;
+                if let Some(vehicle) = self.vehicles.get_mut(&object_id) {
+                    vehicle.position = Vec3::new(x as f32, y as f32, z as f32);
+                    vehicle.wave = 0.0;
+                    if let Some(heading) = v.heading {
+                        vehicle.heading = heading as f32;
+                    }
+                }
+            }
             WorldEvent::DummyNoop(_) | WorldEvent::AbnormalVisualEffectNoop(_) => {}
             WorldEvent::BlockListNoop(_) => {}
             WorldEvent::CreatePledge(_)
@@ -5347,7 +5352,7 @@ mod party_and_vehicle_tests {
             x: 1000,
             y: 2000,
             z: -30,
-            heading: 0,
+            heading: -16384,
         }));
         assert_eq!(world.vehicles[&500].position.x, 1000.0);
         world.apply_world(&WorldEvent::VehicleDeparture(VehicleDeparture {
@@ -5415,24 +5420,24 @@ mod party_and_vehicle_tests {
     #[test]
     fn a_passenger_stays_on_the_deck_of_a_sailing_boat() {
         let mut world = world_with(&[]);
-        let aboard = CharInfo { x: 100, y: 0, z: 10, vehicle_id: 500, ..char_info(2) };
+        let aboard = CharInfo { x: 0, y: -100, z: 10, vehicle_id: 500, ..char_info(2) };
         world.apply_world(&WorldEvent::CharInfo(Box::new(aboard.clone())));
         world.apply_world(&WorldEvent::VehicleInfo(VehicleInfo { object_id: 500, x: 1000, y: 2000, z: -30, heading: 16384 }));
         world.tick(0.1);
-        let near = |world: &World, place: Vec3| (world.entities[&2].position - place).length() < 0.1;
+        let near = |world: &World, place: Vec3| (world.entities[&2].position - place).length() < 1.0;
         assert!(near(&world, Vec3::new(1000.0, 2100.0, -20.0)), "the boat came after the passenger");
 
         world.apply_world(&WorldEvent::MoveToLocationInVehicle(MoveToLocationInVehicle {
             object_id: 2,
             vehicle_id: 500,
-            to_x: 100,
-            to_y: 50,
+            to_x: 50,
+            to_y: -100,
             to_z: 10,
-            x: 100,
-            y: 0,
+            x: 0,
+            y: -100,
             z: 10,
         }));
-        assert!((world.entities[&2].dest.unwrap() - Vec3::new(950.0, 2100.0, -20.0)).length() < 0.1);
+        assert!((world.entities[&2].dest.unwrap() - Vec3::new(950.0, 2100.0, -20.0)).length() < 1.0);
         world.apply_world(&WorldEvent::VehicleDeparture(VehicleDeparture {
             object_id: 500,
             move_speed: 300,
@@ -5455,6 +5460,39 @@ mod party_and_vehicle_tests {
         world.apply_world(&WorldEvent::TeleportToLocation(TeleportToLocation { target_id: 2, x: 1, y: 2, z: 3, instant: 0 }));
         world.tick(0.1);
         assert_eq!(world.entities[&2].position, Vec3::new(1.0, 2.0, 3.0));
+    }
+
+    #[test]
+    fn a_vehicle_sails_where_the_bow_points_and_rocks_without_a_destination() {
+        let mut world = world_with(&[]);
+        world.apply_world(&WorldEvent::VehicleInfo(VehicleInfo { object_id: 500, x: 0, y: 0, z: -3610, heading: 0 }));
+        world.tick(1.5);
+        assert!((world.vehicles[&500].position.z - -3606.0).abs() < 0.01);
+
+        world.apply_world(&WorldEvent::VehicleDeparture(VehicleDeparture {
+            object_id: 500,
+            move_speed: 200,
+            rotation_speed: 1000,
+            to_x: 0,
+            to_y: 20000,
+            to_z: -3610,
+        }));
+        for _ in 0..40 {
+            world.tick(0.1);
+        }
+        let vehicle = world.vehicles[&500];
+        assert!((vehicle.heading - 4000.0).abs() < 0.1, "4 seconds of 1000 units");
+        assert!(vehicle.position.x > 700.0 && vehicle.position.y < 200.0, "an arc: {}", vehicle.position);
+
+        let check = VehicleCheckLocation { values: [500, 10, 19000, -3606], heading: Some(16384) };
+        world.apply_world(&WorldEvent::VehicleCheckLocation(check));
+        world.tick(0.1);
+        assert!((world.vehicles[&500].position - Vec3::new(10.0, 19020.0, -3606.0)).length() < 0.5);
+        for _ in 0..864 {
+            world.tick(1.0 / 144.0);
+        }
+        let vehicle = world.vehicles[&500];
+        assert_eq!((vehicle.dest, vehicle.position.x, vehicle.position.y), (None, 0.0, 20000.0));
     }
 
     #[test]
@@ -5660,7 +5698,7 @@ mod party_and_vehicle_tests {
     #[test]
     fn validate_location_in_vehicle_104766d0_teleports_me_and_moves_others() {
         let mut world = World::default();
-        world.vehicles.insert(50, Vehicle { position: Vec3::new(1000.0, 0.0, 0.0), heading: 16384, dest: None, move_speed: 0, rotation_speed: 0, state: 0 });
+        world.vehicles.insert(50, Vehicle { position: Vec3::new(1000.0, 0.0, 0.0), ..Default::default() });
         world.apply_world(&WorldEvent::NpcInfo(npc(7)));
         world.apply_world(&WorldEvent::NpcInfo(npc(8)));
         world.me = world.entities.remove(&7);

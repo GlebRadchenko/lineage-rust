@@ -186,6 +186,9 @@ pub mod tiles;
 pub mod items;
 #[path = "../../killer/src/server_objects.rs"]
 pub mod server_objects;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../killer/src/vehicles.rs"]
+pub mod vehicles;
 
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_video.rs"]
