@@ -271,8 +271,8 @@ impl PetWndView {
         true
     }
 
-    pub fn set_actions(&mut self, all: &[crate::actions::ActionEntry]) {
-        self.actions = all.iter().filter(|a| a.category == PET_ACTION_CATEGORY).take(ACTIONS_MAX).cloned().collect();
+    pub fn set_actions(&mut self, all: &[crate::actions::ActionEntry], npc_id: i32) {
+        self.actions = all.iter().filter(|a| a.category == PET_ACTION_CATEGORY && a.is_for(npc_id)).take(ACTIONS_MAX).cloned().collect();
     }
 
     pub fn set_items(&mut self, items: Vec<PetItem>) {
@@ -495,7 +495,7 @@ mod tests {
         let font = font();
         let mut view = view();
         let all: Vec<_> = (0..20).map(|id| crate::actions::ActionEntry { id, category: if id % 2 == 0 { 4 } else { 1 }, icon: format!("icon.a{id}"), name: String::new(), ..Default::default() }).collect();
-        view.set_actions(&all);
+        view.set_actions(&all, 12077);
         assert_eq!(view.actions.len(), 10);
         view.press_tab(PAGE_ACTIONS);
         let mut list = DrawList::default();
@@ -588,8 +588,8 @@ pub mod summoned {
             self.tabs.control.press(index, true, &mut events);
         }
 
-        pub fn set_actions(&mut self, all: &[crate::actions::ActionEntry]) {
-            self.actions = all.iter().filter(|a| a.category == SUMMON_ACTION_CATEGORY).take(ACTIONS_MAX).cloned().collect();
+        pub fn set_actions(&mut self, all: &[crate::actions::ActionEntry], npc_id: i32) {
+            self.actions = all.iter().filter(|a| a.category == SUMMON_ACTION_CATEGORY && a.is_for(npc_id)).take(ACTIONS_MAX).cloned().collect();
         }
 
         pub fn hit(&self, x: i32, y: i32) -> Option<PetHit> {
@@ -632,7 +632,7 @@ pub mod summoned {
             assert_eq!(view.tabs.buttons.len(), 2);
             view.stats = PetStats { hp: 50, max_hp: 100, mp: 10, max_mp: 100, level: 3, name: "Kat".into(), ..Default::default() };
             let all: Vec<_> = (0..8).map(|id| crate::actions::ActionEntry { id, category: if id < 3 { 5 } else { 4 }, icon: format!("i{id}"), name: String::new(), ..Default::default() }).collect();
-            view.set_actions(&all);
+            view.set_actions(&all, 14111);
             assert_eq!(view.actions.len(), 3);
             let mut list = DrawList::default();
             view.paint(&mut list, 0, 0, &font, 1.0);

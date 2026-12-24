@@ -30,9 +30,15 @@ pub struct ActionEntry {
     pub name: String,
     pub desc: String,
     pub ride: bool,
+    /// The kinds of pets and summons that have the action. Empty: all of them.
+    pub npc_ids: Vec<i32>,
 }
 
 impl ActionEntry {
+    pub fn is_for(&self, npc_id: i32) -> bool {
+        self.npc_ids.is_empty() || self.npc_ids.contains(&npc_id)
+    }
+
     pub fn tooltip(&self) -> crate::tooltip::Tooltip {
         crate::tooltip::Tooltip { name: self.name.clone(), description: self.desc.clone(), ..Default::default() }
     }
@@ -139,7 +145,7 @@ mod tests {
     }
 
     fn action(id: i32, category: u32) -> ActionEntry {
-        ActionEntry { id, category, icon: format!("icon.action{id:03}"), name: format!("a{id}"), desc: String::new(), ride: false }
+        ActionEntry { id, category, icon: format!("icon.action{id:03}"), name: format!("a{id}"), desc: String::new(), ride: false, npc_ids: Vec::new() }
     }
 
     fn view() -> ActionsView {
