@@ -58,7 +58,7 @@ fn the_nine_lineage_decos_meshes_render_in_the_corner_viewport() {
             let inside = x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3];
             let at = ((y * WIDTH + x) * 4) as usize;
             if !inside {
-                assert!(background(&rgba[at..at + 4]), "fora do radar em {x},{y}");
+                assert!(background(&rgba[at..at + 4]), "outside the radar at {x},{y}");
             }
         }
     }

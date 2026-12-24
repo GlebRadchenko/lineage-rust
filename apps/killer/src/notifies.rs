@@ -838,7 +838,7 @@ mod tests {
                 missing.push(name.clone());
             }
         }
-        eprintln!("sons conferidos: {} ausentes: {} {:?}", names.len(), missing.len(), &missing[..missing.len().min(10)]);
+        eprintln!("sounds checked: {} missing: {} {:?}", names.len(), missing.len(), &missing[..missing.len().min(10)]);
         assert!(names.len() > 300);
         assert!(missing.is_empty(), "{} de {} ausentes", missing.len(), names.len());
     }

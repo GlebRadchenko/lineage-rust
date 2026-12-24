@@ -40,7 +40,7 @@ fn dwords(value: &Value) -> Vec<u32> {
 fn check_state(light: &PawnLight, native: &[u32], label: &str) {
     let bytes = native[2].to_le_bytes();
     assert_eq!([light.kind, light.light_type, light.effect, light.attach], bytes, "{label}: bytes +8");
-    assert_eq!(bits(&light.color), native[3..7], "{label}: cor +0xc");
+    assert_eq!(bits(&light.color), native[3..7], "{label}: color +0xc");
     assert_eq!(bits(&light.plane), native[7..11], "{label}: plane +0x1c");
     assert_eq!(bits(&light.location), native[11..14], "{label}: position +0x2c");
     assert_eq!(bits(&light.direction), native[14..17], "{label}: direction +0x38");

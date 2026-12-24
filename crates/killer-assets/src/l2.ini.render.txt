@@ -1,6 +1,6 @@
-; Extrato do system/l2.ini do cliente C4 (cabecalho Lineage2Ver413), decifrado em 2026-09-21 com research/client-port/ini_codec.py do repositorio L2Killer (fora deste repo).
-; So as secoes e chaves que o render le (UGameEngine::Init 0x10544f70, UD3DRenderDevice::SetRes, AProjector::Attach, FSkySceneNode::Render).
-; [AutoLogOn], [URL] de rede e o resto do arquivo ficaram de fora de proposito.
+; Excerpt of system/l2.ini of the C4 client (header Lineage2Ver413), decrypted on 2026-09-21.
+; Only the sections and keys that the renderer reads (UGameEngine::Init 0x10544f70, UD3DRenderDevice::SetRes, AProjector::Attach, FSkySceneNode::Render).
+; [AutoLogOn], the network part of [URL] and the rest of the file are left out on purpose.
 
 
 [URL]

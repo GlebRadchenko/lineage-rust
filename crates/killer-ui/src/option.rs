@@ -519,7 +519,7 @@ mod tests {
         let mut view = view0;
         view.set_checked(0xf0f01475, true);
         assert!(view.checked(0xf0f01475));
-        // clicar no Transparent alterna
+        // a click on Transparent toggles it
         let idx = view.game_page.checks.iter().position(|c| c.id == 0xf0f01475).unwrap();
         view.toggle(idx);
         assert!(!view.checked(0xf0f01475));

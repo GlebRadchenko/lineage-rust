@@ -759,7 +759,7 @@ mod tests {
     fn create_validates_in_the_order_of_cdc30_and_sends_the_class_id() {
         let mut screen = screen();
         assert_eq!(screen.create(|_| false), vec![CreateAction::Message(SYSMSG_NAME_LENGTH)]);
-        for c in "Heroi".chars() {
+        for c in "Alice".chars() {
             screen.key(InputKey::Char(c));
         }
         assert_eq!(screen.create(|_| false), vec![CreateAction::Message(SYSMSG_NO_RACE)]);
@@ -771,12 +771,12 @@ mod tests {
         screen.choose_look(3, 2);
         assert_eq!(screen.create(|_| true), vec![CreateAction::Message(SYSMSG_BAD_NAME)]);
         assert!(screen.name.text.is_empty());
-        for c in "Heroi".chars() {
+        for c in "Alice".chars() {
             screen.key(InputKey::Char(c));
         }
         assert_eq!(
             screen.create(|_| false),
-            vec![CreateAction::Create { name: "Heroi".into(), race: 1, sex: 1, class_id: 25, style: 2, color: 0, face: 0 }]
+            vec![CreateAction::Create { name: "Alice".into(), race: 1, sex: 1, class_id: 25, style: 2, color: 0, face: 0 }]
         );
         screen.name = TextInput::new(&"x".repeat(17));
         assert_eq!(screen.create(|_| false), vec![CreateAction::Message(SYSMSG_NAME_LENGTH)]);
@@ -784,7 +784,7 @@ mod tests {
 
     #[test]
     fn the_name_is_measured_in_ansi_bytes_with_the_thai_limit_of_12() {
-        assert_eq!(ansi_length("Heroi", 1), 5);
+        assert_eq!(ansi_length("Alice", 1), 5);
         assert_eq!(ansi_length("\u{c9}a", 1), 2);
         assert_eq!(ansi_length("\u{4e2d}a", 4), 3);
         assert_eq!(ansi_length("\u{ff76}", 2), 1);
@@ -809,7 +809,7 @@ mod tests {
         assert_eq!(base_class_id(3, Some(0)), Some(44));
         assert_eq!(base_class_id(5, Some(0)), None);
         let mut screen = screen();
-        for c in "Heroi".chars() {
+        for c in "Alice".chars() {
             screen.key(InputKey::Char(c));
         }
         screen.choose_race(2);
