@@ -304,7 +304,7 @@ pub fn build_with_states(
             if points.len() < 3 { continue; }
             let base = section.material.as_deref();
             let batch = match batches.iter().position(|batch| batch.base == base && batch.zone == polygon.zone) {
-                Some(batch) => &mut batches[batch],
+                Some(batch) => batch,
                 None => {
                     let Some(mut material) = client.catalog().bsp_projector_material(path, base,
                         p.material_blend, p.frame_blend, projection.matrix.to_cols_array_2d()) else { continue };
@@ -314,9 +314,10 @@ pub fn build_with_states(
                         }
                     }
                     batches.push(BspBatch { base, zone: polygon.zone, material, vertices: Vec::new(), indices: Vec::new() });
-                    batches.last_mut().unwrap()
+                    batches.len() - 1
                 }
             };
+            let batch = &mut batches[batch];
             batch.indices.extend(super::bsp::fan_indices(points.len(), batch.vertices.len() as u32));
             let stream = bsp_vertex_stream(p, &projection, &points, Vec3::from(polygon.normal), true, 0.0, 0.0);
             batch.vertices.extend(stream.into_iter().map(|v| Vertex {
