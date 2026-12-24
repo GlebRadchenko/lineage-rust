@@ -621,10 +621,17 @@ fn stranded(flying_class: bool, has_flight: bool) -> bool {
     flying_class && !has_flight
 }
 
+/// An effect that goes on until something takes it away. The others play once.
+fn plays_on(definition: &ue2_level::Emitter) -> bool {
+    let resets = definition.auto_reset || definition.sprites.iter().any(|sprite| sprite.auto_reset);
+    (resets && !definition.auto_destroy) || definition.sprites.iter().any(|sprite| sprite.respawn_dead_particles)
+}
+
 fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transients: &mut Effects, client: &mut Client, world: &World, options: &ClientOptions) {
     let exists = |object_id: i32| world.me.iter().any(|me| me.object_id == object_id) || world.entities.contains_key(&object_id);
     let respawn: Vec<TransientSpawn> = transients.respawn.drain(..).filter(|spawn| cache.transient_alive(spawn.handle, exists)).collect();
-    for spawn in respawn.into_iter().chain(cache.take_transient_spawns()) {
+    let respawn = respawn.into_iter().map(|spawn| (spawn, true));
+    for (spawn, again) in respawn.chain(cache.take_transient_spawns().into_iter().map(|spawn| (spawn, false))) {
         let loaded = transients.assets.entry(spawn.class.clone()).or_insert_with(|| {
             client.emitter_class(&spawn.class).map(|emitter| killer_assets::scene::emitters::effect_asset(client, &emitter, options))
         });
@@ -632,6 +639,10 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
             cache.forget_transient(spawn.handle);
             continue;
         };
+        if again && !plays_on(&asset.definition) {
+            cache.forget_transient(spawn.handle);
+            continue;
+        }
         spawn.modifiers.apply(&mut asset.definition);
         if let Some(velocity) = spawn.stick_velocity {
             for sprite in asset.definition.sprites.iter_mut().take(2) {
@@ -839,6 +850,28 @@ mod tests {
         effects.cast_trailing.push((7, 1204, 3));
         effects.clear(gpu.renderer_mut());
         assert_eq!(effects.cast_trailing, [(7, 1204, 3)]);
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn an_effect_that_plays_once_does_not_start_again_after_the_map_is_loaded_again() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let options = ClientOptions::load(&mut client).unwrap();
+        let mut gpu = killer_render::headless::Headless::new(16, 16).unwrap();
+        let world = characters::demo_world(glam::Vec3::ZERO, 0, 0);
+        let me = world.me.as_ref().unwrap().object_id;
+        let mut cache = CharacterCache::default();
+        let mut effects = Effects::default();
+        let once = ["LineageEffect.e_u004_a", "LineageEffect.el_flame_strike_ta"].map(|class| cache.spawn_owner_effect(me, class));
+        let stays = ["LineageEffect.a_u002_a", "LineageEffect.e_u520_identifier_r"].map(|class| cache.spawn_owner_effect(me, class));
+        effects.sync(gpu.renderer_mut(), &mut cache, &mut client, &world, &options);
+        assert_eq!(effects.active.len(), 4);
+        effects.clear(gpu.renderer_mut());
+        effects.sync(gpu.renderer_mut(), &mut cache, &mut client, &world, &options);
+        assert!(once.iter().all(|handle| !effects.active.contains_key(handle) && !cache.transient_alive(*handle, |_| true)));
+        assert!(stays.iter().all(|handle| effects.active.contains_key(handle)));
+        assert_eq!(effects.active.len(), 2);
     }
 
     #[test]
