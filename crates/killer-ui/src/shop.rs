@@ -549,9 +549,16 @@ impl ShopView {
     }
 
     fn grid_entries(&self, side: Side) -> Vec<GridEntry> {
+        // the stock of a merchant or of another player does not change here, what the player gives away does
+        let stock = side == Side::Top
+            && match self.mode {
+                ShopMode::Deposit | ShopMode::Withdraw | ShopMode::Deliver => false,
+                ShopMode::Sell => self.private_window == PrivateWindow::Buy && !self.private_manage,
+                _ => true,
+            };
         self.entries(side)
             .iter()
-            .map(|e| GridEntry { count: if side == Side::Top { e.stock } else { e.quantity.min(i32::MAX as i64) as i32 }, ..e.grid.clone() })
+            .map(|e| GridEntry { count: if stock { e.stock } else { e.quantity.min(i32::MAX as i64) as i32 }, ..e.grid.clone() })
             .collect()
     }
 
@@ -1414,6 +1421,20 @@ mod tests {
         assert_eq!((ShopMode::ManorSeed.capacity(), ShopMode::ManorProcure.capacity()), (160, 160));
         assert!(!view.top_grid.show_count && !view.bottom_grid.show_count);
         assert_eq!((view.list_id, view.adena), (3, 5_000));
+    }
+
+    #[test]
+    fn a_list_that_gives_away_shows_what_is_left() {
+        let mut view = ShopView::with_sysstrings(|_| None);
+        let counts = |view: &ShopView, side| view.grid_entries(side).iter().map(|entry| entry.count).collect::<Vec<_>>();
+        for mode in [ShopMode::Deposit, ShopMode::Sell] {
+            view.open(mode, 0, 1000, vec![entry(10, 5, 100, 100, 10, 1, "s")]);
+            view.move_entry(Side::Top, 0, 35);
+            assert_eq!((counts(&view, Side::Top), counts(&view, Side::Bottom)), (vec![65], vec![35]), "{mode:?}");
+        }
+        view.open(ShopMode::Buy, 0, 1000, vec![entry(10, 5, 1, 100, 10, 1, "s")]);
+        view.move_entry(Side::Top, 0, 35);
+        assert_eq!(counts(&view, Side::Top), [100]);
     }
 
     #[test]
