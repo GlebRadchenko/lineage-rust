@@ -124,6 +124,8 @@ pub struct Follow {
 pub struct Entity {
     pub item_origin: Option<ItemOrigin>,
     pub abnormal_effect: i32,
+    /// The ids of the cubics around the pawn.
+    pub cubics: Vec<u16>,
     pub object_id: i32,
     pub kind: EntityKind,
     pub weapon_augmentation: i32,
@@ -304,6 +306,7 @@ impl Entity {
         Entity {
             item_origin: None,
             abnormal_effect: head.abnormal_effect,
+            cubics: head.social.cubic_ids.clone(),
             object_id: head.object_id,
             kind: EntityKind::Player {
                 class_id: head.class_id,
@@ -383,6 +386,7 @@ impl Entity {
         Entity {
             item_origin: None,
             abnormal_effect: c.abnormal_effect,
+            cubics: c.cubics.clone(),
             object_id: c.object_id,
             kind: EntityKind::Player {
                 class_id: c.class_id,
@@ -462,6 +466,7 @@ impl Entity {
         Entity {
             item_origin: None,
             abnormal_effect: n.abnormal_effect,
+            cubics: Vec::new(),
             object_id: n.object_id,
             kind: EntityKind::Npc {
                 npc_id: n.npc_id,
@@ -597,6 +602,7 @@ impl Entity {
         Entity {
             item_origin: None,
             abnormal_effect: 0,
+            cubics: Vec::new(),
             object_id,
             kind: EntityKind::Item { item_id, count, stackable },
             weapon_augmentation: 0,
@@ -664,6 +670,7 @@ impl Entity {
 
     fn refresh(&mut self, fresh: Entity) {
         self.abnormal_effect = fresh.abnormal_effect;
+        self.cubics = fresh.cubics;
         self.run_speed = fresh.run_speed;
         self.walk_speed = fresh.walk_speed;
         self.swim_run_speed = fresh.swim_run_speed;

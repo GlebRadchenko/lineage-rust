@@ -12,6 +12,8 @@ pub struct Effects {
     spawned: HashMap<u64, TransientSpawn>,
     respawn: Vec<TransientSpawn>,
     loose: Vec<EffectId>,
+    cubics: HashMap<(i32, usize), Cubic>,
+    cubic_time: f32,
     /// Cast-phase effects standing in the world, with their (caster, skill): removed when the cast ends.
     cast_loose: Vec<(i32, i32, EffectId)>,
     /// The same for those trailing a pawn, by the handle of their transient.
@@ -85,6 +87,44 @@ impl Firecracker {
 }
 
 const ARROW_CLASS: &str = "LineageEffect.NArrow";
+
+struct Cubic {
+    id: u16,
+    effect: EffectId,
+}
+
+/// The gap between the pawn and the circle its cubics fly on, in world units.
+const CUBIC_ORBIT_GAP: f32 = 12.0;
+/// In radians per second.
+const CUBIC_ORBIT_SPEED: f32 = 1.15;
+/// Above the middle of the pawn, as a part of its collision height.
+const CUBIC_HEIGHT: f32 = 0.72;
+const CUBIC_BOB_HEIGHT: f32 = 2.5;
+/// In radians per second.
+const CUBIC_BOB_SPEED: f32 = 2.4;
+
+/// The class of a cubic by the ids of the server (`Cubic.java`: storm, vampiric, life, viper, poltergeist, binding,
+/// aqua, spark, attract). `NCubics` has one type for all that cast debuffs, and `s_u013_b` is its class.
+fn cubic_class(id: u16) -> Option<&'static str> {
+    Some(match id {
+        1 => "LineageEffect.s_u013_a",
+        2 => "LineageEffect.s_u013_d",
+        3 => "LineageEffect.s_u013_c",
+        4 => "LineageEffect.s_u013_e",
+        5..=8 => "LineageEffect.s_u013_b",
+        9 => "LineageEffect.e_u096_cubic",
+        _ => return None,
+    })
+}
+
+/// The cubics of a pawn share one circle around it, evenly spaced.
+fn cubic_location(owner: &killer_world::Entity, slot: usize, time: f32) -> glam::Vec3 {
+    let share = std::f32::consts::TAU * slot as f32 / owner.cubics.len() as f32;
+    let radius = owner.collision_radius + CUBIC_ORBIT_GAP;
+    let (sin, cos) = (time * CUBIC_ORBIT_SPEED + share).sin_cos();
+    let height = owner.collision_height * CUBIC_HEIGHT + (time * CUBIC_BOB_SPEED + share).sin() * CUBIC_BOB_HEIGHT;
+    owner.position + glam::Vec3::new(cos * radius, sin * radius, height)
+}
 
 struct ArrowMesh {
     id: CharacterId,
@@ -278,6 +318,7 @@ impl Effects {
     }
 
     pub fn fly(&mut self, renderer: &mut Renderer, cache: &mut CharacterCache, world: &World, dt: f32) {
+        self.cubic_time += dt;
         self.fly_arrows(cache, world, dt);
         let mut arrivals = Vec::new();
         self.flights.retain_mut(|flight| {
@@ -408,6 +449,38 @@ impl Effects {
         self.spawn_arrows(renderer, cache, client);
         sync_weapon_effects(renderer, cache, &mut self.weapons, client, world);
         sync_transients(renderer, cache, self, client, world, options);
+        self.sync_cubics(renderer, cache, client, world, options);
+    }
+
+    fn sync_cubics(&mut self, renderer: &mut Renderer, cache: &CharacterCache, client: &mut Client, world: &World, options: &ClientOptions) {
+        let mut present = std::collections::HashSet::new();
+        for entity in world.me.iter().chain(world.entities.values()) {
+            for (slot, &id) in entity.cubics.iter().enumerate() {
+                let key = (entity.object_id, slot);
+                if self.cubics.get(&key).is_none_or(|cubic| cubic.id != id) {
+                    let Some(class) = cubic_class(id) else { continue };
+                    let loaded = self.assets.entry(class.to_owned()).or_insert_with(|| {
+                        client.emitter_class(class).map(|emitter| killer_assets::scene::emitters::effect_asset(client, &emitter, options))
+                    });
+                    let Some(asset) = loaded else { continue };
+                    let effect = renderer.add_effect(asset, &mut BankSource { bank: &mut self.bank, catalog: client.catalog() });
+                    if let Some(old) = self.cubics.insert(key, Cubic { id, effect }) {
+                        renderer.remove_effect(old.effect);
+                    }
+                }
+                present.insert(key);
+                let zone = cache.instance_lighting(entity.object_id).map_or(0, |lighting| lighting.zone);
+                let location = cubic_location(entity, slot, self.cubic_time);
+                renderer.place_effect(self.cubics[&key].effect, EffectPlacement { location, rotation: [0; 3], zone, visible: true });
+            }
+        }
+        self.cubics.retain(|key, cubic| {
+            let keep = present.contains(key);
+            if !keep {
+                renderer.remove_effect(cubic.effect);
+            }
+            keep
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -472,6 +545,7 @@ impl Effects {
         }
         self.spawned.clear();
         for id in self.loose.drain(..) {renderer.remove_effect(id);}
+        for (_, cubic) in self.cubics.drain() {renderer.remove_effect(cubic.effect);}
         for (_, _, id) in self.cast_loose.drain(..) {renderer.remove_effect(id);}
         self.cast_trailing.clear();
         if let Some(id) = self.quest_arrow.take() {renderer.remove_effect(id);}
@@ -710,6 +784,35 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cubics_of_a_pawn_are_spread_over_one_circle_around_it() {
+        let kind = killer_world::EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: false };
+        let mut owner = crate::characters::demo_entity(7, kind, glam::Vec3::new(10.0, 20.0, 30.0), 0, 24.0);
+        owner.cubics = vec![1, 3];
+        for time in [0.0, 2.5] {
+            let [first, second] = [0, 1].map(|slot| cubic_location(&owner, slot, time) - owner.position);
+            let radius = owner.collision_radius + CUBIC_ORBIT_GAP;
+            assert!((first.truncate().length() - radius).abs() < 1e-3);
+            assert!((first.truncate() + second.truncate()).length() < 1e-3, "opposite sides: {first} {second}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn every_cubic_has_a_class_with_its_mesh_that_never_ends() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let meshes = ["wind00", "vamp00", "heal00", "vipr00", "supp00", "supp00", "supp00", "supp00", "12Faces"];
+        for (id, mesh) in (1..).zip(meshes) {
+            let class = cubic_class(id).unwrap();
+            let emitter = client.emitter_class(class).expect(class);
+            assert!(emitter.sprites.iter().all(|sprite| sprite.respawn_dead_particles), "{class}");
+            let named = format!("LineageEffectsStaticmeshes.Cubics.cubic_{mesh}");
+            let shapes = emitter.sprites.iter().filter_map(|sprite| sprite.mesh.as_ref()?.mesh.as_deref());
+            assert!(shapes.into_iter().any(|shape| shape == named), "{class}");
+        }
+    }
 
     #[test]
     fn a_projectile_without_a_flight_is_not_left_in_the_world() {
