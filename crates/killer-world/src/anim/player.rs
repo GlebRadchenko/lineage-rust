@@ -1,4 +1,5 @@
 use l2_dat::animnames::{AnimKind, AnimSet, FishingKind, HideWeapons};
+use std::cmp::Ordering;
 
 use super::channel::{Channel, Sequences};
 use super::notify::NotifyKind;
@@ -39,9 +40,32 @@ pub enum AttackKind {
 pub struct Attack {
     pub kind: AttackKind,
     pub status: u8,
-    pub hit: Hit,
+    pub hits: Vec<Hit>,
     pub shots: usize,
     pub fired: usize,
+}
+
+impl Attack {
+    /// How many earlier hits of this attack land on the same target.
+    fn turn(&self, index: usize) -> usize {
+        self.hits[..index].iter().filter(|hit| hit.target == self.hits[index].target).count()
+    }
+
+    /// A shot notify of a melee swing reaches every target at once (pole). A target struck twice (dual, fists) takes one
+    /// hit per notify: the last notify brings the hits that are left, and a target without any repeats its last one.
+    fn strike(&mut self, events: &mut Vec<AnimEvent>) {
+        for (index, &hit) in self.hits.iter().enumerate() {
+            let lands = match self.turn(index).cmp(&self.fired) {
+                Ordering::Equal => true,
+                Ordering::Greater => self.fired + 1 >= self.shots,
+                Ordering::Less => !self.hits[index + 1..].iter().any(|later| later.target == hit.target),
+            };
+            if lands {
+                events.push(AnimEvent::AttackShot(hit));
+            }
+        }
+        self.fired += 1;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,7 +120,7 @@ impl WaitChange {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trigger {
     Spawn,
-    Attack(Hit),
+    Attack(Vec<Hit>),
     ChangeWaitType { change: WaitChange, from: WaitType },
     Die,
     Revive,
@@ -492,7 +516,7 @@ impl AnimPlayer {
             5 => {
                 let end = if self.channel.attack_end_eff_frame != 0.0 { self.channel.attack_end_eff_frame } else { self.channel.shot_time };
                 if self.channel.frame > end {
-                    events.push(AnimEvent::ArrowReleased(attack.hit));
+                    events.extend(attack.hits.iter().map(|&hit| AnimEvent::ArrowReleased(hit)));
                     attack.status = 6;
                     attack.fired = attack.shots;
                 }
@@ -581,8 +605,7 @@ impl AnimPlayer {
     fn on_attack_shot(&mut self, events: &mut Vec<AnimEvent>) {
         match &mut self.action {
             Action::Attack(attack) if attack.kind == AttackKind::Melee && attack.status == 3 => {
-                events.push(AnimEvent::AttackShot(attack.hit));
-                attack.fired += 1;
+                attack.strike(events);
                 if attack.fired >= attack.shots {
                     attack.status = 4;
                 }
@@ -629,7 +652,7 @@ impl AnimPlayer {
                 let wait = cur_wait_anim_name(set, view).map(str::to_string);
                 self.play_anim(wait.as_deref(), rate, 0.0, true, UpdateMovementAnim::None, tables);
             }
-            Trigger::Attack(hit) => {
+            Trigger::Attack(hits) => {
                 if view.dead {
                     return;
                 }
@@ -640,9 +663,9 @@ impl AnimPlayer {
                     (6, _) => AttackKind::Throw,
                     _ => AttackKind::Melee,
                 };
-                log::debug!("ataque: arma tipo {} montaria {:?} -> {:?}, Atk01 {:?}", view.weapon_type, view.ride_type, kind, set.name(AnimKind::Atk01, view.weapon_type));
-                log::debug!("ataque: velocidade {} duração {:?}", view.attack_speed_rate, set.name(AnimKind::Atk01, view.weapon_type).and_then(|name| tables.seq(name)).map(|seq| (seq.seconds(), seq.attack_eff_frame(), seq.attack_end_eff_frame(), seq.notify_time(true), seq.notify_time(false))));
-                self.action = Action::Attack(Attack { kind, status: 1, hit, shots: 0, fired: 0 });
+                log::debug!("attack: weapon type {} ride {:?} -> {:?}, Atk01 {:?}", view.weapon_type, view.ride_type, kind, set.name(AnimKind::Atk01, view.weapon_type));
+                log::debug!("attack: speed {} duration {:?}", view.attack_speed_rate, set.name(AnimKind::Atk01, view.weapon_type).and_then(|name| tables.seq(name)).map(|seq| (seq.seconds(), seq.attack_eff_frame(), seq.attack_end_eff_frame(), seq.notify_time(true), seq.notify_time(false))));
+                self.action = Action::Attack(Attack { kind, status: 1, hits, shots: 0, fired: 0 });
             }
             Trigger::ChangeWaitType { change, from } => {
                 if from.code() == change.code() {
@@ -1006,7 +1029,7 @@ mod tests {
         view.attack_speed_rate = 1.2;
         let mut player = spawned(&view, &set);
         let hit = Hit { target: 9, damage: 30, ..Hit::default() };
-        player.push(Trigger::Attack(hit));
+        player.push(Trigger::Attack(vec![hit]));
         view.auto_attacking = true;
         let events = player.tick(0.0, &view, &set, &Mock, false, 0.0);
         assert!(events.is_empty());
@@ -1040,7 +1063,7 @@ mod tests {
         let mut view = PawnView::standing(1);
         view.auto_attacking = true;
         let mut player = spawned(&view, &set);
-        player.push(Trigger::Attack(Hit::default()));
+        player.push(Trigger::Attack(vec![Hit::default()]));
         player.tick(0.0, &view, &set, &Mock, false, 0.0);
         let swing = player.current().unwrap().to_string();
         player.tick(0.1, &view, &set, &Mock, false, 0.0);
@@ -1051,13 +1074,33 @@ mod tests {
     }
 
     #[test]
+    fn each_shot_notify_brings_every_target_its_next_hit() {
+        let hit = |target, damage| Hit { target, damage, ..Hit::default() };
+        let landed = |hits: &[Hit], shots: usize| -> Vec<Vec<i32>> {
+            let mut attack = Attack { kind: AttackKind::Melee, status: 3, hits: hits.to_vec(), shots, fired: 0 };
+            let strike = |_| {
+                let mut events = Vec::new();
+                attack.strike(&mut events);
+                events.iter().map(|e| if let AnimEvent::AttackShot(hit) = e { hit.damage } else { panic!("{e:?}") }).collect()
+            };
+            (0..shots).map(strike).collect()
+        };
+        assert_eq!(landed(&[hit(7, 1), hit(8, 2), hit(9, 3)], 1), [[1, 2, 3]]);
+        assert_eq!(landed(&[hit(7, 1), hit(7, 2)], 2), [[1], [2]]);
+        assert_eq!(landed(&[hit(7, 1), hit(7, 2)], 1), [[1, 2]]);
+        assert_eq!(landed(&[hit(7, 1), hit(7, 2), hit(7, 3)], 2), [vec![1], vec![2, 3]]);
+        assert_eq!(landed(&[hit(7, 1)], 2), [[1], [1]]);
+        assert_eq!(landed(&[hit(7, 1), hit(8, 2), hit(7, 3)], 2), [[1, 2], [2, 3]]);
+    }
+
+    #[test]
     fn bow_attacks_always_use_atk01_and_release_the_arrow_at_the_last_shot() {
         let set = fighter();
         let mut view = PawnView::standing(5);
         view.attack_speed_rate = 1.0;
         let mut player = spawned(&view, &set);
         let hit = Hit { target: 3, ..Hit::default() };
-        player.push(Trigger::Attack(hit));
+        player.push(Trigger::Attack(vec![hit]));
         player.tick(0.0, &view, &set, &Mock, false, 0.0);
         assert_eq!(player.current(), Some("Atk01_Bow_MFighter"));
         assert!((player.channel.rate - 1.1111 * 15.0 / 30.0).abs() < 1e-5);
@@ -1133,7 +1176,7 @@ mod tests {
         let mut view = PawnView::standing(2);
         view.non_attack_speed_rate = 1.3;
         let mut player = spawned(&view, &set);
-        player.push(Trigger::Attack(Hit::default()));
+        player.push(Trigger::Attack(vec![Hit::default()]));
         player.tick(0.0, &view, &set, &Mock, false, 0.0);
         player.push(Trigger::Die);
         player.tick(0.0, &view, &set, &Mock, false, 0.0);

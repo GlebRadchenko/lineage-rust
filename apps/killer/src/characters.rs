@@ -2771,7 +2771,7 @@ pub fn instances_drawn(
     for (object_id, _, kind) in notifies {
         let Some(entity) = world.me.iter().chain(world.entities.values()).find(|entity| entity.object_id == object_id) else { continue };
         let target = match &entity.anim.action {
-            killer_world::anim::Action::Attack(attack) => attack.hit.target,
+            killer_world::anim::Action::Attack(attack) => attack.hits.first().map_or(0, |hit| hit.target),
             killer_world::anim::Action::Magic(magic) => magic.target,
             killer_world::anim::Action::None => 0,
         };
