@@ -50,7 +50,7 @@ const MATERIAL_SLOTS: u64 = 1024;
 #[derive(Clone)]
 struct PassViews {
     textures: Vec<SharedView>,
-    clamps: Vec<bool>,
+    clamps: Vec<[bool; 2]>,
     cube: SharedView,
     mask: SharedView,
     lightmap: SharedView,
@@ -398,7 +398,7 @@ pub struct Renderer {
     queue: wgpu::Queue,
     pipelines: Pipelines,
     textures: GpuTextures,
-    samplers: [wgpu::Sampler; 2],
+    samplers: [wgpu::Sampler; 4],
     texture_filtering: crate::video::TextureFiltering,
     color_format: wgpu::TextureFormat,
     sample_count: u32,
@@ -483,17 +483,8 @@ impl Renderer {
         let pipelines = Pipelines::new(&device, COLOR_FORMAT);
         let present = (color_format != COLOR_FORMAT).then(|| Present::new(&device, color_format));
         let textures = GpuTextures::new(&device, &queue);
-        let sampler = |address: wgpu::AddressMode| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
-                address_mode_u: address,
-                address_mode_v: address,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                ..Default::default()
-            })
-        };
-        let samplers = [sampler(wgpu::AddressMode::Repeat), sampler(wgpu::AddressMode::ClampToEdge)];
+        let texture_filtering = crate::video::TextureFiltering { trilinear: true, mipmaps: true };
+        let samplers = stage_samplers(&device, texture_filtering);
         let zone_buffer = zone_buffer(&device, &[], 0);
         let env_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("ambiente"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let stride = size_of::<ObjectUniform>() as u64;
@@ -514,7 +505,7 @@ impl Renderer {
             pipelines,
             textures,
             samplers,
-            texture_filtering: crate::video::TextureFiltering { trilinear: true, mipmaps: true },
+            texture_filtering,
             color_format,
             sample_count: 1,
             multisample_frame: None,
@@ -674,8 +665,7 @@ impl Renderer {
         if self.texture_filtering == filtering { return; }
         self.texture_filtering = filtering;
         self.ui.set_texture_filtering(&self.device, filtering);
-        self.samplers = [wgpu::AddressMode::Repeat, wgpu::AddressMode::ClampToEdge]
-            .map(|address| self.device.create_sampler(&filtering.sampler(address)));
+        self.samplers = stage_samplers(&self.device, filtering);
         self.refresh_materials();
     }
 
@@ -1141,7 +1131,7 @@ impl Renderer {
 
     fn refresh_materials(&mut self) {
         let time = self.time;
-        let refresh = |device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, materials: &MaterialSlots, samplers: &[wgpu::Sampler; 2], material: &mut GpuMaterial| {
+        let refresh = |device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, materials: &MaterialSlots, samplers: &[wgpu::Sampler; 4], material: &mut GpuMaterial| {
             for pass in &mut material.passes {
                 let gpu = MaterialGpu::new(&material.material, &material.material.passes[pass.pass], &material.context, time);
                 materials.write(queue, pass.slot, &gpu);
@@ -1624,27 +1614,27 @@ impl Renderer {
                         paths.extend(texture.frames.iter().cloned());
                     }
                     views.push(self.textures.material_array_view(&self.device, &self.queue, textures, &paths, slot));
-                    clamps.push(texture.clamp[0] || texture.clamp[1]);
+                    clamps.push(texture.clamp);
                 }
                 StageSource::Cubemap(cubemap) => {
                     cube = Some(self.textures.cube_view(&self.device, &self.queue, textures, &cubemap.faces));
                     views.push(self.textures.white_array());
-                    clamps.push(false);
+                    clamps.push([false; 2]);
                 }
                 StageSource::Factor | StageSource::Diffuse => {
                     views.push(self.textures.white_array());
-                    clamps.push(false);
+                    clamps.push([false; 2]);
                 }
                 StageSource::ProjectorFacing => {
                     cube = Some(self.textures.projector_facing(&self.device, &self.queue));
                     views.push(self.textures.white_array());
-                    clamps.push(true);
+                    clamps.push([true; 2]);
                 }
             }
         }
         while views.len() < MAX_STAGES {
             views.push(self.textures.white_array());
-            clamps.push(false);
+            clamps.push([false; 2]);
         }
         let lightmap = lightmap.and_then(|group| self.lightmaps.get(group)).map_or_else(|| self.textures.white_array(), |(view, _)| view.clone());
         PassViews { textures: views, clamps, cube: cube.unwrap_or_else(|| self.textures.white_cube()), mask: mask.unwrap_or_else(|| self.textures.white()), lightmap }
@@ -1746,7 +1736,7 @@ impl Renderer {
             let target_view = self.shadow_targets.blurred_array_view.clone();
             let views = PassViews {
                 textures: std::iter::once(Arc::new(target_view.clone())).chain((1..MAX_STAGES).map(|_| self.textures.white_array())).collect(),
-                clamps: vec![true; MAX_STAGES],
+                clamps: vec![[true; 2]; MAX_STAGES],
                 cube: self.textures.projector_facing(&self.device, &self.queue),
                 mask: self.textures.white(),
                 lightmap: self.textures.white_array(),
@@ -2259,8 +2249,16 @@ impl Renderer {
     }
 }
 
-fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers: &[wgpu::Sampler; 2], buffer: &wgpu::Buffer, slot: u32, views: &PassViews) -> wgpu::BindGroup {
-    let sampler = |clamp: bool| &samplers[usize::from(clamp)];
+/// The samplers of a texture stage by `[UClampMode, VClampMode]`, read as the low and the high bit of the index.
+fn stage_samplers(device: &wgpu::Device, filtering: crate::video::TextureFiltering) -> [wgpu::Sampler; 4] {
+    use wgpu::AddressMode::{ClampToEdge, Repeat};
+    [[Repeat, Repeat], [ClampToEdge, Repeat], [Repeat, ClampToEdge], [ClampToEdge, ClampToEdge]].map(|[u, v]| {
+        device.create_sampler(&wgpu::SamplerDescriptor { address_mode_u: u, address_mode_v: v, ..filtering.sampler(u) })
+    })
+}
+
+fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers: &[wgpu::Sampler; 4], buffer: &wgpu::Buffer, slot: u32, views: &PassViews) -> wgpu::BindGroup {
+    let sampler = |[u, v]: [bool; 2]| &samplers[usize::from(u) | usize::from(v) << 1];
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout,
@@ -2272,11 +2270,11 @@ fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers
             wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&views.textures[2]) },
             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(sampler(views.clamps[2])) },
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&views.cube) },
-            wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(sampler(true)) },
+            wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(sampler([true; 2])) },
             wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&views.mask) },
-            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(sampler(false)) },
+            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(sampler([false; 2])) },
             wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&views.lightmap) },
-            wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::Sampler(sampler(true)) },
+            wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::Sampler(sampler([true; 2])) },
             wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&views.textures[3]) },
             wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(sampler(views.clamps[3])) },
             wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&views.textures[4]) },

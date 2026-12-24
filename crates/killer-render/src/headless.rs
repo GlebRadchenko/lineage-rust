@@ -1921,4 +1921,29 @@ mod tests {
         assert_eq!(center(&frame(0, 2)), center(&plain), "blur alone");
         assert!(frame(0, 0) == plain, "neither effect, after both");
     }
+
+    #[test]
+    fn a_texture_clamped_on_one_axis_repeats_on_the_other() {
+        const TEXELS: [[u8; 4]; 4] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]];
+        struct Corners;
+        impl TextureSource for Corners {
+            fn texture(&mut self, _: &str) -> Arc<TextureData> {
+                let mips = vec![TEXELS.concat()];
+                Arc::new(TextureData { width: 2, height: 2, format: TextureFormatKind::Rgba8, mips })
+            }
+        }
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        gpu.renderer_mut().set_texture_filtering(crate::video::TextureFiltering { trilinear: false, mipmaps: false });
+        // The whole quad has the coordinate (1.25, 1.25): the first texel if repeated, the last one if clamped.
+        for (clamp, texel) in [([false, false], 0), ([true, false], 1), ([false, true], 2), ([true, true], 3)] {
+            let mut vertices = quad_vertices([0.5, 0.5, 0.5, 1.0], [0.0; 2]);
+            vertices.iter_mut().for_each(|vertex| vertex.uv = [1.25, 1.25]);
+            let mut draw = flat(vertices, 0);
+            let l2_catalog::StageSource::Texture(texture) = &mut draw.material.stages[0].source else { unreachable!() };
+            (texture.path, texture.clamp) = ("Corners".into(), clamp);
+            gpu.upload(&Scene { zones: vec![unlit_zone()], draws: vec![draw], ..Default::default() }, &mut Corners);
+            let rgba = gpu.render(&camera(), &noon()).unwrap();
+            assert_eq!(rgba[(32 * 64 + 32) * 4..][..4], TEXELS[texel], "clamp {clamp:?}");
+        }
+    }
 }
