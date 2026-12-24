@@ -59,6 +59,7 @@ pub fn entry(
         class_id,
         last_used: 0,
         enchant_effect: 0,
+        weapon_augmentation: 0,
     }
 }
 

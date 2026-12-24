@@ -236,10 +236,22 @@ pub fn load_character(
         appearance
             .weapon_effects
             .iter()
-            .filter(|effect| killer_assets::weapon_effects::enabled(options.enchant_effect_show, appearance.enchant_effect, effect.hero))
+            .filter(|effect| {
+                effect.variation
+                    || killer_assets::weapon_effects::enabled(
+                        options.enchant_effect_show,
+                        appearance.enchant_effect,
+                        effect.hero,
+                    )
+            })
             .filter_map(|effect| {
                 let mut emitter = client.emitter_class(&effect.class)?;
-                let particles = options.enchant_effect_particles.get(&appearance.enchant_effect).copied()?;
+                let particles = if effect.variation {
+                    &options.variation_effect_particles
+                } else {
+                    &options.enchant_effect_particles
+                };
+                let particles = particles.get(&appearance.enchant_effect).copied()?;
                 killer_assets::weapon_effects::apply_enchant(&mut emitter, effect, particles);
                 Some((PawnEffect::Weapon(effect.clone()), effect_asset(client, &emitter, options)))
             }),
@@ -249,7 +261,9 @@ pub fn load_character(
     {
         effects.push((PawnEffect::Class, effect_asset(client, &emitter, options)));
     }
-    let colors = options.enchant_mesh_colors.get(&appearance.enchant_effect).copied();
+    let augmented = appearance.weapon_effects.iter().any(|effect| effect.variation);
+    let colors = if augmented { &options.variation_mesh_colors } else { &options.enchant_mesh_colors };
+    let colors = colors.get(&appearance.enchant_effect).copied();
     let mut enchant_materials = HashMap::new();
     for part in &appearance.parts {
         if let killer_assets::pawn::Placement::Enchanted { hero, .. } = part.placement {
@@ -368,7 +382,7 @@ mod tests {
         let mut meshes = HashSet::new();
         for (row, &weapon) in weapons.iter().enumerate().take(tables.chargrp.len()) {
             let (race, class_id, sex) = CLASSIC_ROW_IDENTITY[row];
-            let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped { rhand: weapon as i32, ..Equipped::default() }, enchant_effect: 0, hero: false, mounted: 0 };
+            let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped { rhand: weapon as i32, ..Equipped::default() }, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
             let look = crate::characters::look(key, &tables).unwrap();
             meshes.extend(look.appearance.parts.iter().map(|part| part.mesh.clone()));
             let result = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale);

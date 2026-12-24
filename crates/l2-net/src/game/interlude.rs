@@ -16,6 +16,9 @@ pub const KEY_PACKET_LEN: usize = 23;
 const PAPERDOLL_SLOTS: usize = 17;
 const USER_AUGMENTATION_BLOCK: usize = 68;
 const CHAR_AUGMENTATION_BLOCK: usize = 48;
+/// Both blocks hold four bytes per paperdoll slot. These are the right hand and the two-handed slot in each order.
+const USER_WEAPON_SLOTS: [usize; 2] = [7, 14];
+const CHAR_WEAPON_SLOTS: [usize; 2] = [c4::EQUIP_RHAND, c4::EQUIP_LRHAND];
 const ITEM_SIZE: usize = 36;
 
 const SHORTCUT_ITEM: i32 = 1;
@@ -113,7 +116,7 @@ pub fn read_char_select_info(body: &[u8]) -> Result<Vec<CharSelectEntry>> {
         let class_id = r.read_d()?;
         let last_used = r.read_d()?;
         let enchant_effect = r.read_c()?;
-        r.read_d()?;
+        let weapon_augmentation = r.read_d()?;
         entries.push(CharSelectEntry {
             name,
             char_id,
@@ -143,6 +146,7 @@ pub fn read_char_select_info(body: &[u8]) -> Result<Vec<CharSelectEntry>> {
             class_id,
             last_used,
             enchant_effect,
+            weapon_augmentation,
         });
     }
     Ok(entries)
@@ -199,6 +203,15 @@ impl<'a> Splice<'a> {
     }
 }
 
+/// The server may fill the two-handed slot, the right hand or both.
+fn weapon_augmentation(s: &Splice<'_>, slots: [usize; 2]) -> Result<i32> {
+    let [right, two_handed] = slots.map(|slot| s.peek_d_at(s.at + slot * 4));
+    Ok(match right? {
+        0 => two_handed?,
+        augmentation => augmentation,
+    })
+}
+
 pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     let mut s = Splice::new(body);
     s.keep(1 + 5 * 4)?;
@@ -212,6 +225,7 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
         s.keep(16 * 4)?;
         s.skip(4)?;
     }
+    let weapon_augmentation = weapon_augmentation(&s, USER_WEAPON_SLOTS)?;
     s.skip(USER_AUGMENTATION_BLOCK)?;
     s.keep(10 * 4 + 2 * 4 + 8 * 4 + 4 * 8 + 4 * 4)?;
     s.keep_string()?;
@@ -222,7 +236,7 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     s.keep(4)?;
     s.out.extend_from_slice(&[0u8; 28]);
     s.keep_rest();
-    c4::read_user_info_head(&s.out)
+    Ok(UserInfoHead { weapon_augmentation, ..c4::read_user_info_head(&s.out)? })
 }
 
 pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
@@ -230,9 +244,12 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     s.keep(1 + 5 * 4)?;
     s.keep_string()?;
     s.keep(3 * 4 + 11 * 4)?;
-    s.skip(4 + CHAR_AUGMENTATION_BLOCK)?;
+    s.skip(4)?;
+    let weapon_augmentation = weapon_augmentation(&s, CHAR_WEAPON_SLOTS)?;
+    s.skip(CHAR_AUGMENTATION_BLOCK)?;
     s.keep_rest();
     let mut info = c4::read_char_info(&s.out)?;
+    info.weapon_augmentation = weapon_augmentation;
     // Interlude appends heading, pledge class, pledge type, title colour and cursed weapon level to the C4 tail.
     let tail = 5 * 4;
     if body.len() >= tail {
@@ -697,7 +714,11 @@ mod tests {
         for slot in 0..12 {
             w.write_d(100 + slot);
         }
-        w.write_b(&[0xee; CHAR_AUGMENTATION_BLOCK]);
+        let mut augmentations = [0; CHAR_AUGMENTATION_BLOCK / 4];
+        augmentations[c4::EQUIP_LRHAND] = 0x38f1_0bb8;
+        for v in augmentations {
+            w.write_d(v);
+        }
         for v in [0, 0, 333, 444, 0, 0, 120, 80, 50, 50, 0, 0, 0, 0] {
             w.write_d(v);
         }
@@ -736,6 +757,16 @@ mod tests {
         assert_eq!((info.title.as_str(), info.clan_id, info.heading), ("Title", 5, 4096));
         assert_eq!((info.active_class_id, info.mount_npc_id, info.enchant_effect), (12, 0, 3));
         assert_eq!(info.name_color, 0x00ff_ffff);
+        assert_eq!(info.weapon_augmentation, 0x38f1_0bb8);
+    }
+
+    #[test]
+    fn user_info_carries_the_augmentation_of_either_weapon_slot() {
+        for slot in USER_WEAPON_SLOTS {
+            let mut block = [0u8; USER_AUGMENTATION_BLOCK];
+            block[slot * 4..slot * 4 + 4].copy_from_slice(&77i32.to_le_bytes());
+            assert_eq!(weapon_augmentation(&Splice::new(&block), USER_WEAPON_SLOTS).unwrap(), 77);
+        }
     }
 
     #[test]

@@ -179,6 +179,7 @@ mod tests {
             effects: vec![],
             enchant_meshes: vec![],
             crystallizable: false,
+            variation_types: [-1; 2],
         }
     }
 

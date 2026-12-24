@@ -32,6 +32,8 @@ pub struct Weapon {
     pub effects: Vec<WeaponEffect>,
     pub enchant_meshes: Vec<EnchantMesh>,
     pub crystallizable: bool,
+    /// The `variationeffectgrp` weapon type of the right and the left mesh, `-1` for none.
+    pub variation_types: [i32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -146,15 +148,19 @@ pub fn body_as(r: &mut DatReader<'_>, id: u32, chronicle: crate::Chronicle) -> R
         crate::Chronicle::Interlude => 4,
         crate::Chronicle::HighFive => 6,
     };
+    let mut variation_types = [-1; 2];
     if appendix != 0 {
-        for _ in 0..appendix {
-            r.i32()?;
+        for index in 0..appendix {
+            let value = r.i32()?;
+            if chronicle == crate::Chronicle::Interlude && index < variation_types.len() {
+                variation_types[index] = value;
+            }
         }
         for _ in 0..4 {
             r.unicode()?;
         }
     }
-    Ok(Weapon { id, drop_sound, equip_sound, attack_sounds, body_part, handness, meshes, textures, weapon_type, attributes_cc, attributes_dc, curvature, sub_mesh_skipped, crest_texture, hero_weapon, effects, enchant_meshes, crystallizable: false })
+    Ok(Weapon { id, drop_sound, equip_sound, attack_sounds, body_part, handness, meshes, textures, weapon_type, attributes_cc, attributes_dc, curvature, sub_mesh_skipped, crest_texture, hero_weapon, effects, enchant_meshes, crystallizable: false, variation_types })
 }
 
 #[cfg(test)]

@@ -6244,6 +6244,7 @@ pub(crate) mod tests {
                 enchant_effect: 0,
                 hero: false,
             },
+            weapon_augmentation: 0,
             name: "Killer".into(),
             title: String::new(),
             position: glam::Vec3::ZERO,

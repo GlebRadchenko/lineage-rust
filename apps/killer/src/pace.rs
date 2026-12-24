@@ -99,6 +99,7 @@ mod tests {
             name_color: 0xffffff,
             social: Default::default(),
             enchant_effect: 0,
+            weapon_augmentation: 0,
         }
     }
 

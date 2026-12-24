@@ -482,6 +482,7 @@ mod tests {
             abnormal_effect: 0,
             object_id: 1,
             kind: EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: false },
+            weapon_augmentation: 0,
             name: String::new(),
             title: String::new(),
             position,

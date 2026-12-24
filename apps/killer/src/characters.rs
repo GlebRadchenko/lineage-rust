@@ -202,6 +202,7 @@ pub enum AppearanceKey {
         hair_color: i32,
         equipped: Equipped,
         enchant_effect: u8,
+        augmentation: i32,
         hero: bool,
         mounted: u8,
     },
@@ -220,6 +221,7 @@ pub fn appearance_key(kind: &EntityKind) -> Option<AppearanceKey> {
                 hair_color: *hair_color,
                 equipped: equipped(kind),
                 enchant_effect: *enchant_effect,
+                augmentation: 0,
                 hero: *hero,
                 mounted: 0,
             })
@@ -235,7 +237,8 @@ pub fn mount_key(entity: &Entity) -> Option<AppearanceKey> {
 
 pub fn entity_key(entity: &Entity) -> Option<AppearanceKey> {
     let mut key = appearance_key(&entity.kind)?;
-    if let AppearanceKey::Player { mounted, .. } = &mut key {
+    if let AppearanceKey::Player { mounted, augmentation, .. } = &mut key {
+        *augmentation = entity.weapon_augmentation;
         *mounted = killer_world::anim::ride::valid(entity.mount).map_or(0, |mount| mount.ride_type as u8);
     }
     Some(key)
@@ -265,7 +268,7 @@ pub fn look(key: AppearanceKey, tables: &DatTables) -> Option<Look> {
             }
             Some(mount)
         }
-        AppearanceKey::Player { race, class_id, sex, face, hair_style, hair_color, equipped, enchant_effect, hero, mounted } => {
+        AppearanceKey::Player { race, class_id, sex, face, hair_style, hair_color, equipped, enchant_effect, augmentation, hero, mounted } => {
             let resolved = if tables.chargrp_high_five.is_empty() {
                 index_for(race, sex, class_id).and_then(|row| tables.chargrp.get(row).map(|template| (row, CharLook::Classic(template))))
             } else {
@@ -300,9 +303,16 @@ pub fn look(key: AppearanceKey, tables: &DatTables) -> Option<Look> {
                     let id = l2_dat::equipment::item_class_id(&items, &equipped, submesh);
                     let Some(weapon) = items.weapon(id) else { continue };
                     let index = usize::from(slot == SLOT_LEFT_HAND && weapon.handness != l2_dat::weapongrp::anim_type::BOW);
-                    if let Some(effect) = weapon.effects.get(index).filter(|e| !e.name.is_empty() && !e.name.eq_ignore_ascii_case("None")) {
+                    let effect = weapon.effects.get(index);
+                    let weapon_type = weapon.variation_types[index];
+                    let variation = tables.weapon_variations.class(augmentation, enchant_effect, weapon_type);
+                    let named = |name: &&str| !name.is_empty() && !name.eq_ignore_ascii_case("None");
+                    let own = || effect.map(|effect| effect.name.as_str()).filter(named);
+                    // An augmented blade shows the variation emitter in place of its own, at the same offset and scale.
+                    if let Some((effect, class)) = effect.zip(variation.or_else(own)) {
                         appearance.weapon_effects.push(WeaponEffect {
-                            class: effect.name.clone(),
+                            class: class.to_owned(),
+                            variation: variation.is_some(),
                             bone,
                             right: slot == SLOT_RIGHT_HAND,
                             offset: effect.offset,
@@ -3025,6 +3035,7 @@ pub fn demo_entity(object_id: i32, kind: EntityKind, position: Vec3, heading: i3
         abnormal_effect: 0,
         object_id,
         kind,
+        weapon_augmentation: 0,
         name: String::new(),
         title: String::new(),
         position,
@@ -4100,13 +4111,13 @@ mod tests {
         let mut shared = Shared::default();
         for (weapon, class) in [(80, "LineageEffect.c_u006"), (150, "LineageEffect.c_u004")] {
             let equipped = Equipped { rhand: weapon, ..Default::default() };
-            let plain = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, hero: false, mounted: 0 };
+            let plain = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
             let look_plain = look(plain, &tables).unwrap();
             assert_eq!(look_plain.appearance.weapon_effects.len(), 1);
             assert_eq!(look_plain.appearance.weapon_effects[0].class, class);
             let LoadResult::Character { effects, .. } = load_character(&mut client, &mut shared, plain, &look_plain.appearance, look_plain.draw_scale) else { panic!("carga") };
             assert!(effects.effects.is_empty(), "EnchantEffectShow=1 exige +1");
-            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 16, hero: false, mounted: 0 };
+            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 16, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
             let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, effects: load, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
             let crate::loader::EffectLoad { effects, bank: mut effect_bank } = *load;
@@ -4187,11 +4198,11 @@ mod tests {
         let tables = client.tables().unwrap();
         let timeenv = TimeEnv::load(&mut client, 0).unwrap();
         let mut shared = Shared::default();
-        let plain = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped::default(), enchant_effect: 0, hero: false, mounted: 0 };
+        let plain = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped::default(), enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
         let look_plain = look(plain, &tables).unwrap();
         let LoadResult::Character { effects, .. } = load_character(&mut client, &mut shared, plain, &look_plain.appearance, look_plain.draw_scale) else { panic!("carga") };
         assert!(effects.effects.is_empty());
-        let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped::default(), enchant_effect: 0, hero: true, mounted: 0 };
+        let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped::default(), enchant_effect: 0, augmentation: 0, hero: true, mounted: 0 };
         let look = look(key, &tables).unwrap();
         let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, effects: load, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
         let crate::loader::EffectLoad { effects, bank: mut effect_bank } = *load;
@@ -4261,7 +4272,7 @@ mod tests {
         let timeenv = TimeEnv::load(&mut client, 0).unwrap();
         let mut shared = Shared::default();
         let equipped = Equipped { rhand: 1, ..Default::default() };
-        let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, hero: false, mounted: 0 };
+        let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
         let look = look(key, &tables).unwrap();
         let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
         let mut gpu = Headless::new(512, 512).unwrap();
@@ -4641,7 +4652,7 @@ mod tests {
         let mut captures = Vec::new();
         for level in [0, 20] {
             let equipped = Equipped { rhand: 1, lhand: 18, ..Default::default() };
-            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: level, hero: false, mounted: 0 };
+            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: level, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
             let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
             let auras = parts.iter().filter(|p| matches!(p.placement, Placement::Enchanted { .. })).count();
@@ -4704,7 +4715,7 @@ mod tests {
         std::fs::create_dir_all(&out_dir).unwrap();
         for (row, &(race, class_id, sex)) in CLASSIC_ROW_IDENTITY.iter().enumerate() {
             let equipped = Equipped { head: 8063, chest: 8064, legs: 8065, gloves: 8066, feet: 8067, ..Default::default() };
-            let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, hero: false, mounted: 0 };
+            let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
             let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
             assert_eq!(parts.len(),look.appearance.parts.len(),"row {row}: parte descartada");
@@ -4776,7 +4787,7 @@ mod tests {
             } else {
                 Equipped { rhand: weapon.id as i32, ..Default::default() }
             };
-            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 20, hero: false, mounted: 0 };
+            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 20, augmentation: 0, hero: false, mounted: 0 };
             let appearance = look(key, &tables).unwrap().appearance;
             for part in &appearance.parts {
                 let Placement::Enchanted { scale, offset, hero, .. } = part.placement else { continue };
@@ -4800,7 +4811,7 @@ mod tests {
                 }
                 let index = usize::from(slot == SLOT_LEFT_HAND && weapon.handness != l2_dat::weapongrp::anim_type::BOW);
                 let Some(data) = weapon.effects.get(index).filter(|e| !e.name.is_empty() && !e.name.eq_ignore_ascii_case("None")) else { continue };
-                expected.push(WeaponEffect { class: data.name.clone(), bone, right: slot == SLOT_RIGHT_HAND, offset: data.offset, size_scale: data.parameter_1c4, velocity_scale: data.parameter_1d4, hero: weapon.hero_weapon >= 0 });
+                expected.push(WeaponEffect { class: data.name.clone(), bone, right: slot == SLOT_RIGHT_HAND, offset: data.offset, size_scale: data.parameter_1c4, velocity_scale: data.parameter_1d4, hero: weapon.hero_weapon >= 0, variation: false });
             }
             effects += expected.len();
             assert_eq!(appearance.weapon_effects, expected, "{}", weapon.id);
@@ -4871,6 +4882,7 @@ mod tests {
             abnormal_effect: 0,
             object_id: 1,
             kind,
+            weapon_augmentation: 0,
             name: String::new(),
             title: String::new(),
             position,
@@ -4976,7 +4988,7 @@ mod tests {
 
     fn player_key_for(row: usize, face: i32, equipped: Equipped) -> AppearanceKey {
         let (race, class_id, sex) = CLASSIC_ROW_IDENTITY[row];
-        AppearanceKey::Player { race, class_id, sex, face, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, hero: false, mounted: 0 }
+        AppearanceKey::Player { race, class_id, sex, face, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 }
     }
 
     fn player_key(row: usize, face: i32) -> AppearanceKey {
@@ -5269,6 +5281,7 @@ mod tests {
                 hair_color: 0,
                 equipped: Equipped::default(),
                 enchant_effect: 0,
+                augmentation: 0,
                 hero: false,
                 mounted: 0,
             })
@@ -6130,6 +6143,7 @@ mod tests {
                     ..Default::default()
                 },
                 enchant_effect: 0,
+                augmentation: 0,
                 hero: false,
                 mounted: 0,
             })

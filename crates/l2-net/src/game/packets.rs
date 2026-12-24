@@ -161,6 +161,8 @@ pub struct UserInfoHead {
     pub name_color: i32,
     pub social: UserSocial,
     pub enchant_effect: u8,
+    /// The weapon's two augmentation options, the first in the low word; 0 when it has none.
+    pub weapon_augmentation: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -470,6 +472,7 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
         name_color,
         social,
         enchant_effect,
+        weapon_augmentation: 0,
     })
 }
 
@@ -576,6 +579,8 @@ pub struct CharSelectEntry {
     pub class_id: i32,
     pub last_used: i32,
     pub enchant_effect: u8,
+    /// The weapon's two augmentation options, the first in the low word; 0 when it has none.
+    pub weapon_augmentation: i32,
 }
 
 pub fn read_char_select_info(body: &[u8]) -> Result<Vec<CharSelectEntry>> {
@@ -652,6 +657,7 @@ pub fn read_char_select_info(body: &[u8]) -> Result<Vec<CharSelectEntry>> {
             class_id,
             last_used,
             enchant_effect,
+            weapon_augmentation: 0,
         });
     }
     Ok(entries)
@@ -867,6 +873,8 @@ pub struct CharInfo {
     pub mount_npc_id: i32,
     pub active_class_id: i32,
     pub enchant_effect: u8,
+    /// The weapon's two augmentation options, the first in the low word; 0 when it has none.
+    pub weapon_augmentation: i32,
     pub team: u8,
     pub large_crest_id: i32,
     pub noble: u8,
@@ -1000,6 +1008,7 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
         mount_npc_id,
         active_class_id,
         enchant_effect,
+        weapon_augmentation: 0,
         team,
         large_crest_id,
         noble,
