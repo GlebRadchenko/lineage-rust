@@ -27,10 +27,10 @@ impl HennaWindows {
         }
     }
 
-    /// Os quatro pacotes que mexem nas duas janelas. O cabeçalho da lista esvazia a lista, guarda a
-    /// adena, esconde a janela de informação e mostra a lista (`0x10070d70` e `0x10071120`); cada
-    /// linha vira uma entrada (`0x10070e80` e `0x10071230`); a informação esconde a lista e mostra a
-    /// janela de informação (`0x10070fa0` e `0x10071390`).
+    /// The four packets that touch the two windows. The header of the list empties the list, stores the adena, hides
+    /// the information window and shows the list (`0x10070d70` and `0x10071120`); each row becomes an entry
+    /// (`0x10070e80` and `0x10071230`); the information hides the list and shows the information window (`0x10070fa0`
+    /// and `0x10071390`).
     pub fn world_event(&mut self, event: &WorldEvent, tables: Option<&DatTables>, desktop: &mut Desktop) {
         match event {
             WorldEvent::HennaEquipList(list) => self.open_list(HennaMode::Draw, list, tables, desktop),
@@ -67,8 +67,8 @@ impl HennaWindows {
         visible(desktop, WindowId::HENNA_INFO, true);
     }
 
-    /// O `NCHennaListBox::OnLButtonDown @ 0x100917e0` escolhe a linha e avisa o pai na hora, que
-    /// pede a informação do símbolo (`RequestHennaItemInfo` ou `RequestHennaUnequipInfo`).
+    /// `NCHennaListBox::OnLButtonDown @ 0x100917e0` chooses the row and tells the parent at once, which
+    /// asks for the information of the symbol (`RequestHennaItemInfo` or `RequestHennaUnequipInfo`).
     pub fn list_mouse_down(&mut self, x: i32, y: i32, desktop: &mut Desktop) {
         self.list_pressed = self.list.hit(x, y);
         match self.list_pressed {
@@ -105,8 +105,8 @@ impl HennaWindows {
         }
     }
 
-    /// `OK` (`0xf02`, `0x10091b80`) manda o pedido e esconde a janela; `Back` (`0xf03`,
-    /// `0x10091be0`) esconde primeiro e pede a lista de novo ao servidor.
+    /// `OK` (`0xf02`, `0x10091b80`) sends the request and hides the window; `Back` (`0xf03`, `0x10091be0`)
+    /// hides it first and asks the server for the list again.
     pub fn info_mouse_up(&mut self, over: Option<(WindowId, i32, i32)>, desktop: &mut Desktop) {
         let Some(pressed) = self.info.pressed.take() else { return };
         let released = over.filter(|(id, _, _)| *id == WindowId::HENNA_INFO).and_then(|(_, x, y)| self.info.hit(x, y));
@@ -141,8 +141,8 @@ impl HennaWindows {
     }
 }
 
-/// No modo de desenhar as três cadeias da linha vêm do item do corante (`GetItemData`), no de
-/// apagar vêm do registro do `hennagrp` (`GetHennaData`).
+/// When drawing, the three strings of the row come from the dye item (`GetItemData`); when erasing,
+/// from the record of `hennagrp` (`GetHennaData`).
 fn row(mode: HennaMode, symbol_id: i32, dye_item_id: i32, tables: Option<&DatTables>) -> Option<HennaRow> {
     let block = match mode {
         HennaMode::Draw => item_block(dye_item_id, tables)?,
@@ -244,8 +244,8 @@ mod tests {
         HennaWindows::new(|_| None)
     }
 
-    /// `HennaEquipList` abre a lista com os nomes do **item** do corante, esconde a janela de
-    /// informação e guarda a adena do cabeçalho.
+    /// `HennaEquipList` opens the list with the names of the dye **item**, hides the information window and
+    /// stores the adena of the header.
     #[test]
     fn the_equip_list_fills_the_rows_from_the_dye_item() {
         let (tables, mut desktop, mut henna) = (tables(), desktop(), windows());
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!((row.symbol_id, row.dye_item_id, row.price, row.available), (145, 4589, 33000, 1));
     }
 
-    /// `HennaUnequipList` usa a mesma janela em modo de apagar, com os nomes do `hennagrp`.
+    /// `HennaUnequipList` uses the same window in erase mode, with the names of `hennagrp`.
     #[test]
     fn the_unequip_list_fills_the_rows_from_the_henna_table() {
         let (tables, mut desktop, mut henna) = (tables(), desktop(), windows());
@@ -271,8 +271,8 @@ mod tests {
         assert_eq!(row.icon, "icon.etc_str_symbol_i01");
     }
 
-    /// Uma linha sem item nem símbolo na tabela é descartada, como o `GetItemData`/`GetHennaData`
-    /// nulo faz o original descartar.
+    /// A row with neither an item nor a symbol in the table is dropped, as a null
+    /// `GetItemData`/`GetHennaData` makes the original drop it.
     #[test]
     fn a_row_without_a_record_is_dropped() {
         let (tables, mut desktop, mut henna) = (tables(), desktop(), windows());
@@ -282,8 +282,8 @@ mod tests {
         assert_eq!(henna.list.rows.len(), 1);
     }
 
-    /// Apertar numa linha pede a informação no canal do modo, e a janela de informação troca de
-    /// lugar com a lista quando a resposta chega.
+    /// A press on a row asks for the information on the channel of the mode, and the information window
+    /// takes the place of the list when the answer arrives.
     #[test]
     fn pressing_a_row_asks_for_the_symbol_information() {
         let (tables, mut desktop, mut henna) = (tables(), desktop(), windows());
@@ -314,8 +314,8 @@ mod tests {
         ));
     }
 
-    /// `OK` manda `RequestHennaEquip` no modo de desenhar e `RequestHennaUnequip` no de apagar, e
-    /// fecha; `Back` fecha e pede a lista do modo de novo.
+    /// `OK` sends `RequestHennaEquip` in draw mode and `RequestHennaUnequip` in erase mode, and closes;
+    /// `Back` closes and asks for the list of the mode again.
     #[test]
     fn the_buttons_send_the_request_of_the_current_mode() {
         let (tables, mut desktop, mut henna) = (tables(), desktop(), windows());
@@ -344,8 +344,8 @@ mod tests {
         assert!(matches!(henna.commands[3], UiCommand::Net(NetCommand::HennaList)));
     }
 
-    /// Soltar fora do controle apertado não faz nada, e o botão de fechar da barra de título
-    /// esconde cada janela.
+    /// A release outside the pressed control does nothing, and the close button of the title bar hides each
+    /// window.
     #[test]
     fn releasing_elsewhere_does_nothing_and_the_title_bar_closes() {
         let (tables, mut desktop, mut henna) = (tables(), desktop(), windows());
@@ -367,7 +367,7 @@ mod tests {
         assert!(henna.commands.is_empty());
     }
 
-    /// A roda e a barra rolam a lista pela produção.
+    /// The wheel and the scroll bar scroll the list through the production path.
     #[test]
     fn the_wheel_and_the_bar_scroll_the_list() {
         let (tables, mut desktop, mut henna) = (tables(), desktop(), windows());
