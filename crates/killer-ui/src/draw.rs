@@ -390,6 +390,7 @@ impl DrawList {
         let limit = x.saturating_add(max_width);
         let mut cursor_x = x;
         let mut cursor_y = y;
+        let mut full = false;
         let mut blocked = false;
         if let Some(anim) = self.text_anim.as_mut() {
             anim.begin_string();
@@ -403,11 +404,14 @@ impl DrawList {
                 if self.capture_text { visible.push(c); }
                 cursor_x = x;
                 cursor_y += font.line_height as i32;
+                full = false;
                 continue;
             }
+            if full { continue; }
             let Some(glyph) = font.glyph(c) else { continue };
             let (w, h) = (glyph.width as i32, glyph.height as i32);
             if cursor_x + w > limit {
+                full = true;
                 continue;
             }
             if self.capture_text { visible.push(c); }
@@ -677,6 +681,17 @@ mod tests {
         let mut none = DrawList::default();
         assert_eq!(none.draw_text_clipped(10, 0, 5, TEXT, "!", &font), 10);
         assert!(none.quads.is_empty());
+    }
+
+    #[test]
+    fn clipped_text_draws_nothing_after_the_first_glyph_that_does_not_fit() {
+        let bytes = gly(&[(0x20, &[[0, 3, 0, 13], [4, 6, 0, 13], [11, 2, 0, 13]])], (1024, 128));
+        let font = BitmapFont { atlas: "a".into(), glyphs: Glyphs::parse(&bytes).unwrap(), line_height: 13 };
+        let mut list = DrawList::default();
+        assert_eq!(list.draw_text_clipped(10, 0, 15, TEXT, "!!!\"", &font), 22);
+        assert_eq!(list.quads.len(), 2);
+        list.draw_text_clipped(10, 0, 15, TEXT, "!!!\"\n\"", &font);
+        assert_eq!(list.quads.len(), 5, "the next line starts again");
     }
 
     #[test]
