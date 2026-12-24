@@ -1,7 +1,7 @@
 use glam::Vec3;
 use killer_assets::skill_effects::{
-    Actor, Context, Party, Phase, SELF_TARGET, SITES, Site, SiteKind, Step, TARGET_LIST, evaluate_site, plan_with_area,
-    steps,
+    Actor, Context, FLAG_548, Party, Phase, SELF_TARGET, SITES, Site, SiteKind, Step, TARGET_LIST, evaluate_site,
+    plan_with_area, steps,
 };
 use serde_json::Value;
 
@@ -53,18 +53,25 @@ fn context(geometry: &Value, bits: u8) -> Context {
     Context {
         caster: Some(caster),
         target: Some(if own { caster } else { target }),
-        area: (bits & TARGET_LIST != 0).then_some(target),
+        area: match bits & (TARGET_LIST | FLAG_548) {
+            0 => None,
+            FLAG_548 => Some(Actor::default()),
+            _ => Some(target),
+        },
         cast_time: number(geometry, "cast", 1.5),
         ..Context::default()
     }
 }
+
+/// The spawn of `s_u513_b` by skill 362. The engine passes a vector and a rotator that it never set and attaches the
+/// effect to the right hand at once, so the recorded values are those of an earlier call.
+const HAND_SITE: u16 = 382;
 
 #[test]
 fn every_site_expression_equals_the_arguments_the_engine_computed_in_the_oracle() {
     let fixture: Value = serde_json::from_str(FIXTURE).expect("fixture");
     let geometries = fixture["geometries"].as_array().expect("geometries");
     let (mut checked, mut listed) = (0, 0);
-    let mut unread = std::collections::BTreeSet::new();
     for (key, per_geometry) in fixture["records"].as_object().expect("records") {
         let parts: Vec<&str> = key.split('/').collect();
         let phase = phase(parts[0]);
@@ -75,22 +82,16 @@ fn every_site_expression_equals_the_arguments_the_engine_computed_in_the_oracle(
             .iter()
             .filter_map(|step| if let Step::Spawn { site, .. } = step { Some(*site) } else { None })
             .collect();
-        let all_read = sites.iter().all(|site| !matches!(SITES[usize::from(*site)], Site::Unsupported(_)));
         for (index, geometry) in geometries.iter().enumerate() {
             let Some(expected) = per_geometry.get(index.to_string()).and_then(Value::as_array) else { continue };
             assert_eq!(sites.len(), expected.len(), "{key} geometry {index}: number of spawns");
             let context = context(geometry, bits);
-            if all_read {
-                let planned = plan_with_area(phase, list, &Context { area: None, ..context }, context.area.as_slice());
-                assert_eq!(planned.len(), expected.len(), "{key} geometry {index}: number of planned spawns");
-            }
+            let planned = plan_with_area(phase, list, &Context { area: None, ..context }, context.area.as_slice());
+            assert_eq!(planned.len(), expected.len(), "{key} geometry {index}: number of planned spawns");
             for (site, want) in sites.iter().zip(expected) {
                 let at = format!("{key} geometry {index} site {site}");
                 let site_data = &SITES[usize::from(*site)];
-                let Site::Known { kind, parent, .. } = site_data else {
-                    unread.insert(*site);
-                    continue;
-                };
+                let Site::Known { kind, parent, .. } = site_data else { panic!("{at}: no expression") };
                 assert_eq!(want[0], if *kind == SiteKind::SkillEffect { "spawn" } else { "spawn_actor" }, "{at}");
                 if *kind == SiteKind::SkillEffect {
                     let want_parent = match parent {
@@ -101,6 +102,9 @@ fn every_site_expression_equals_the_arguments_the_engine_computed_in_the_oracle(
                         other => panic!("{at}: parent {other:?}"),
                     };
                     assert_eq!(want[2], want_parent, "{at}: parent");
+                }
+                if *site == HAND_SITE {
+                    continue;
                 }
                 let values = evaluate_site(site_data, &context).unwrap_or_else(|| panic!("{at}: no value"));
                 let want_vector = vec3(&want[3]);
@@ -116,6 +120,5 @@ fn every_site_expression_equals_the_arguments_the_engine_computed_in_the_oracle(
             }
         }
     }
-    assert_eq!(unread.into_iter().collect::<Vec<_>>(), [275, 286, 287, 382, 694, 695], "sites without an expression");
     assert!(checked > 3000 && listed > 10000, "{checked} cases without and {listed} with a target list");
 }

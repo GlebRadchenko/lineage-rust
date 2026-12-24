@@ -844,7 +844,8 @@ fn run_skill_effects<'a>(
     flies: &impl Fn(&str) -> bool,
 ) {
     use killer_assets::skill_effects::{
-        Actor, Context, NPC, Party, Phase, SELF_TARGET, SHOT_STAGE_TWO, TARGET_LIST, plan_spawn, plan_with_area, steps,
+        Actor, Context, FLAG_548, NPC, Party, Phase, SELF_TARGET, SHOT_STAGE_TWO, TARGET_LIST, plan_spawn,
+        plan_with_area, steps,
     };
     let Some(caster) = find(object_id) else { return };
     let own_target = target_id == object_id;
@@ -890,6 +891,10 @@ fn run_skill_effects<'a>(
     if !listed_pawns.is_empty() {
         env |= TARGET_LIST;
     }
+    let ground_targets = &caster.magic.current.ground_targets;
+    if !ground_targets.is_empty() {
+        env |= FLAG_548;
+    }
     let steps = steps(phase, skill_id, env);
     if steps.is_empty() {
         return;
@@ -916,7 +921,11 @@ fn run_skill_effects<'a>(
             add_skill_phase_light(cache, &light, &planned, caster, target_entity, shot_time);
         }
     }
-    let areas: Vec<Actor> = listed_pawns.iter().map(|(_, actor)| *actor).collect();
+    // the cast of a skill aimed at the ground goes over its points, the shot over the pawns that it hit
+    let areas: Vec<Actor> = match phase {
+        Phase::Cast => ground_targets.iter().map(|&position| Actor { position, ..Actor::default() }).collect(),
+        _ => listed_pawns.iter().map(|(_, actor)| *actor).collect(),
+    };
     let planned_list = plan_with_area(phase, steps, &context, &areas);
     let listed = planned_list.iter().rposition(|planned| planned.projectile);
     for (index, planned) in planned_list.into_iter().enumerate() {
@@ -4002,6 +4011,34 @@ mod tests {
             );
             shoot(&mut cache, 279, &[8, 9, 10]);
             assert!([8, 9, 10].iter().all(|id| !cache.pawn_lights_mut(*id).is_empty()), "the light of the shot");
+        }
+
+        #[test]
+        fn the_meteor_of_skill_4690_falls_on_every_ground_point() {
+            let points = [Vec3::new(300.0, 10.0, 0.0), Vec3::new(350.0, -20.0, 0.0)];
+            let mut caster = demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0);
+            caster.magic.current.ground_targets = points.to_vec();
+            let find = |id: i32| (id == 7).then_some(&caster);
+            let key = npc_key(1);
+            let mut cache = cache_with(&[key]);
+            run_skill_effects(
+                &mut cache,
+                &find,
+                Phase::Cast,
+                7,
+                key,
+                4690,
+                1,
+                8,
+                1.0,
+                &[],
+                &|_| 0,
+                &empty_tables(),
+                &|_| false,
+            );
+            let spawns = cache.take_world_spawns();
+            assert_eq!(spawn_classes(&spawns), ["LineageEffect.e_u524_meteor"; 2]);
+            assert_eq!(spawns.iter().map(|spawn| spawn.location).collect::<Vec<_>>(), points);
         }
 
         #[test]
