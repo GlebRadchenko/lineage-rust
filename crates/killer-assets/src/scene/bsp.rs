@@ -1,7 +1,7 @@
 use super::{DrawKind, LightmapGroup, MeshDraw, Vertex, ZoneLighting, draw_pass, resolve_material, sun_affect};
 use crate::client::Client;
 use std::collections::BTreeMap;
-use ue2_level::{BspRender, BspTree, HIDDEN_SURFACE_FLAGS};
+use ue2_level::{BspRender, BspSection, BspTree, HIDDEN_SURFACE_FLAGS, NodeDraw};
 
 const PF_UNLIT: u32 = 0x0040_0000;
 const PF_TWO_SIDED_OR_PORTAL: u32 = 0x0400_0100;
@@ -27,6 +27,21 @@ pub fn lightmap_groups(render: &BspRender) -> Vec<LightmapGroup> {
             }
         })
         .collect()
+}
+
+/// Adds the polygon of a node with only its own vertices: a draw is culled by the sphere around all of its vertices.
+fn push_polygon(section: &BspSection, node: &NodeDraw, vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>) {
+    let corners = usize::from(node.num_vertices);
+    let polygon = usize::try_from(node.first_vertex).ok().and_then(|first| section.vertices.get(first..first + corners));
+    let Some(polygon) = polygon else { return };
+    indices.extend(fan_indices(corners, vertices.len() as u32));
+    vertices.extend(polygon.iter().map(|vertex| Vertex {
+        position: vertex.position,
+        normal: vertex.normal,
+        uv: vertex.uv,
+        mask_uv: vertex.lightmap_uv,
+        color: [1.0; 4],
+    }));
 }
 
 pub fn build(client: &mut Client, tree: &BspTree, render: &BspRender, zones: &[ZoneLighting]) -> Vec<MeshDraw> {
@@ -61,24 +76,18 @@ pub fn build(client: &mut Client, tree: &BspTree, render: &BspRender, zones: &[Z
         }
         let modulate_2x = material.root_class != COLOR_MODIFIER;
         let lightmap = (!unlit).then(|| usize::try_from(section.light_map_texture).ok()).flatten().filter(|group| *group < render.groups.len());
-        let vertices: Vec<Vertex> = section
-            .vertices
-            .iter()
-            .map(|vertex| Vertex { position: vertex.position, normal: vertex.normal, uv: vertex.uv, mask_uv: vertex.lightmap_uv, color: [1.0; 4] })
-            .collect();
         let node_zone = |node: usize| tree.nodes.get(node).map_or(0, |node| node.zone_front);
         let node_sun = |node: usize| sun_affect(zones, node_zone(node));
-        let mut groups: BTreeMap<(bool, u8), Vec<u32>> = BTreeMap::new();
+        let mut groups: BTreeMap<(bool, u8), (Vec<Vertex>, Vec<u32>)> = BTreeMap::new();
         for &node in nodes {
-            let draw = render.node_draws[node];
-            let base = draw.first_vertex as u32;
-            let indices = groups.entry((node_sun(node), node_zone(node))).or_default();
-            indices.extend(fan_indices(usize::from(draw.num_vertices), base));
+            let (vertices, indices) = groups.entry((node_sun(node), node_zone(node))).or_default();
+            push_polygon(section, &render.node_draws[node], vertices, indices);
         }
         let pass = draw_pass(&material);
-        for ((sun, zone), indices) in groups {
+        for ((sun, zone), (vertices, indices)) in groups {
             draws.push(MeshDraw {
-                instances: Vec::new(), vertices: vertices.clone(),
+                instances: Vec::new(),
+                vertices,
                 indices,
                 material: material.clone(),
                 mask: None,
@@ -101,11 +110,33 @@ pub fn build(client: &mut Client, tree: &BspTree, render: &BspRender, zones: &[Z
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ue2_level::BspVertex;
 
     #[test]
     fn convex_polygon_fans_from_the_first_corner() {
         let idx = fan_indices(5, 100);
         assert_eq!(idx, vec![100, 101, 102, 100, 102, 103, 100, 103, 104]);
+    }
+
+    #[test]
+    fn a_polygon_brings_only_its_own_vertices() {
+        let vertex = |x: f32| BspVertex {
+            position: [x, 0.0, 0.0],
+            uv: [0.0; 2],
+            lightmap_uv: [0.0; 2],
+            normal: [0.0, 0.0, 1.0],
+        };
+        let vertices = (0..10).map(|x| vertex(x as f32)).collect();
+        let section = BspSection { vertices, num_nodes: 2, material: None, poly_flags: 0, light_map_texture: -1 };
+        let node = |first_vertex, num_vertices| {
+            NodeDraw { section: 0, first_vertex, num_vertices, light_map: -1, surface_flags: 0 }
+        };
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        push_polygon(&section, &node(6, 4), &mut vertices, &mut indices);
+        push_polygon(&section, &node(1, 3), &mut vertices, &mut indices);
+        let along: Vec<_> = vertices.iter().map(|vertex| vertex.position[0]).collect();
+        assert_eq!(along, [6.0, 7.0, 8.0, 9.0, 1.0, 2.0, 3.0]);
+        assert_eq!(indices, [0, 1, 2, 0, 2, 3, 4, 5, 6]);
     }
 
     #[test]
