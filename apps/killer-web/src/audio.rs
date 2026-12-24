@@ -226,8 +226,8 @@ impl Audio {
             self.commands.push(Command::Listener {position:spatial_state::coordinates(listener),front,up});
         }
         for slot in &mut self.sources {
-            let Some((voice,scaled))=slot.as_mut().and_then(|voice|{let (_,(_,scaled))=voice.spatial?;Some((voice,scaled))}) else {continue;};
-            let Some(position)=voice.identity.actor.and_then(|id|positions.get(&id)).copied() else {
+            let Some((voice,last,scaled))=slot.as_mut().and_then(|voice|{let (last,(_,scaled))=voice.spatial?;Some((voice,last,scaled))}) else {continue;};
+            let Some(position)=voice.identity.follow(positions,last) else {
                 self.commands.push(Command::Stop(voice.id));
                 *slot=None;
                 continue;
@@ -523,7 +523,9 @@ mod tests {
         assert!(commands.iter().any(|command|matches!(command,Command::Gain {id:2,value} if (*value-0.482).abs()<1e-6)));
         positions.remove(&1);
         audio.update_spatial(Some(AudioFrame {time:2.0,..moved}),Mat4::IDENTITY,&positions).unwrap();
-        assert!(audio.drain().iter().any(|command|matches!(command,Command::Stop(2))));
+        let commands=audio.drain();
+        assert!(!commands.iter().any(|command|matches!(command,Command::Stop(_))),"the sound plays on without its actor");
+        assert!(commands.iter().any(|command|matches!(command,Command::Position {id:2,position,..} if *position==[4.0,0.0,-0.0])));
         audio.update_spatial(None,Mat4::IDENTITY,&positions).unwrap();
         assert_eq!(audio.sources.iter().flatten().count(),1);
         assert!(audio.sources.iter().flatten().all(|voice|voice.id==33));
