@@ -323,7 +323,7 @@ fn every_weapon_mesh_attaches_to_its_bone_with_a_coherent_orientation() {
                 report.count("ex-meshes (varas/draconic)");
             }
             let Some(mesh) = load(&mut client, part, &mut report) else { continue };
-            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, hero: false, mounted: 0 };
+            let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
             let Some(character) = character(&mut client, &mut shared, key, &appearance) else {
                 report.code(format!("{} não montou o personagem", part.mesh));
                 continue;
@@ -526,7 +526,7 @@ fn every_hair_style_and_head_accessory_lands_on_the_head() {
                     continue;
                 }
                 let (race, class_id, sex) = CLASS_ROW_IDENTITY[row];
-                let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: style, hair_color: 0, equipped, enchant_effect: 0, hero: false, mounted: 0 };
+                let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: style, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
                 let Some(mut character) = character(&mut client, &mut shared, key, &appearance) else {
                     report.code(format!("{}: não montou", part.mesh));
                     continue;
@@ -579,7 +579,7 @@ fn the_beret_sits_on_the_dwarf_head() {
     let helm = appearance.part(SLOT_HELM).expect("boina no slot 6");
     assert_eq!(helm.mesh, "L2killer_Helmet_UN.MW_viRUS_Beret_1_m002_a");
     assert_eq!(helm.placement, Placement::Helm { offset: [0.0; 3], rotation: [0; 3] });
-    let key = AppearanceKey::Player { race: 4, class_id: 53, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, hero: false, mounted: 0 };
+    let key = AppearanceKey::Player { race: 4, class_id: 53, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
     let mut character = character(&mut client, &mut shared, key, &appearance).unwrap();
     let helm_index = character.parts().iter().position(|(_, m)| m.slot == SLOT_HELM).unwrap();
     let Some(PartKind::Attached { bone: Some(head), .. }) = character.kind(helm_index) else { panic!("sem cabeça") };

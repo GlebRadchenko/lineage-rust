@@ -126,6 +126,7 @@ pub struct Entity {
     pub abnormal_effect: i32,
     pub object_id: i32,
     pub kind: EntityKind,
+    pub weapon_augmentation: i32,
     pub name: String,
     pub title: String,
     pub position: Vec3,
@@ -315,6 +316,7 @@ impl Entity {
                 enchant_effect: head.enchant_effect,
                 hero: head.social.hero,
             },
+            weapon_augmentation: head.weapon_augmentation,
             name: head.name.clone(),
             title: head.title.clone(),
             position: Vec3::new(head.x as f32, head.y as f32, head.z as f32),
@@ -393,6 +395,7 @@ impl Entity {
                 enchant_effect: c.enchant_effect,
                 hero: c.hero != 0,
             },
+            weapon_augmentation: c.weapon_augmentation,
             name: c.name.clone(),
             title: c.title.clone(),
             position: Vec3::new(c.x as f32, c.y as f32, c.z as f32),
@@ -467,6 +470,7 @@ impl Entity {
                 lhand: n.lhand,
                 attackable: n.attackable,
             },
+            weapon_augmentation: 0,
             name: n.name.clone(),
             title: n.title.clone(),
             position: Vec3::new(n.x as f32, n.y as f32, n.z as f32),
@@ -595,6 +599,7 @@ impl Entity {
             abnormal_effect: 0,
             object_id,
             kind: EntityKind::Item { item_id, count, stackable },
+            weapon_augmentation: 0,
             name: String::new(),
             title: String::new(),
             position,
@@ -675,6 +680,7 @@ impl Entity {
         self.name = fresh.name;
         self.title = fresh.title;
         self.kind = fresh.kind;
+        self.weapon_augmentation = fresh.weapon_augmentation;
         self.collision_radius = fresh.collision_radius;
         self.collision_height = fresh.collision_height;
         self.base_collision = fresh.base_collision;
@@ -2737,6 +2743,7 @@ impl World {
             }
             equipped[EQUIP_RHAND] = slot(7);
             *enchant_effect = 0;
+            me.weapon_augmentation = 0;
         }
         if slot(8) != 0 {
             if equipped[EQUIP_LRHAND] != 0 {
@@ -2777,6 +2784,7 @@ impl World {
             equipped[EQUIP_RHAND] = 0;
             equipped[EQUIP_LRHAND] = slot(14);
             *enchant_effect = 0;
+            me.weapon_augmentation = 0;
         }
         if slot(15) != 0 {
             equipped[EQUIP_HAIR] = slot(15);
@@ -2855,6 +2863,7 @@ mod tests {
             name_color: 0xffffff,
             social: Default::default(),
             enchant_effect: 0,
+            weapon_augmentation: 0,
         }
     }
 
@@ -3087,6 +3096,7 @@ mod tests {
             mount_npc_id: 0,
             active_class_id: 20,
             enchant_effect: 0,
+            weapon_augmentation: 0,
             team: 0,
             large_crest_id: 0,
             noble: 0,
@@ -4667,6 +4677,7 @@ mod frente_g_tests {
             name_color: 0xffffff,
             social: Default::default(),
             enchant_effect: 0,
+            weapon_augmentation: 0,
         }
     }
 

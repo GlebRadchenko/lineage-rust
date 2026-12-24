@@ -1,4 +1,5 @@
 use crate::lighting::SceneLighting;
+use crate::weapon_effects::WeaponVariations;
 use l2_catalog::Catalog;
 use l2_dat::animnames::{self, AnimSet, decode_text};
 use l2_dat::{
@@ -62,6 +63,7 @@ pub struct DatTables {
     pub accessory_locs: HashMap<String, HairAccessoryLoc>,
     pub armorgrp: HashMap<u32, Armor>,
     pub weapongrp: HashMap<u32, Weapon>,
+    pub weapon_variations: WeaponVariations,
     pub etcitemgrp: HashMap<u32, EtcItem>,
     pub skillsound: Vec<l2_dat::skillsoundgrp::SkillSound>,
     pub eula: Option<l2_dat::eula::Eula>,
@@ -697,6 +699,7 @@ impl Client {
             ),
             armorgrp,
             weapongrp,
+            weapon_variations: self.weapon_variations(language),
             etcitemgrp,
             skillsound: self.table_as("skillsoundgrp.dat", l2_dat::skillsoundgrp::read_as)?,
             eula: self.table_as(&language.table_name("eula"), l2_dat::eula::read_as).ok(),
@@ -733,6 +736,13 @@ impl Client {
             musicinfo: self.table("musicinfo.dat", l2_dat::musicinfo::read).map(|rows| rows.into_iter().map(|row| (row.id, row.titles)).collect()).unwrap_or_default(),
             entereventgrp: self.table("entereventgrp.dat", l2_dat::entereventgrp::read).map(l2_dat::entereventgrp::by_npc).unwrap_or_default(),
         })
+    }
+
+    /// Augmentation came with Interlude; an earlier client has neither table.
+    fn weapon_variations(&mut self, language: &crate::language::ClientLanguage) -> WeaponVariations {
+        let options = self.table(&language.table_name("optiondata_client"), l2_dat::optiondata::read);
+        let effects = self.table(&language.table_name("variationeffectgrp"), l2_dat::variationeffectgrp::read);
+        WeaponVariations::new(options.unwrap_or_default(), effects.unwrap_or_default())
     }
 
     fn table_with_icons_as<T>(&mut self, name: &str, read: fn(&[u8], l2_dat::Chronicle) -> Result<Vec<T>, l2_dat::Error>, kind: ItemKind) -> Result<(Vec<T>, Vec<itemicons::ItemIcon>), AssetError> {

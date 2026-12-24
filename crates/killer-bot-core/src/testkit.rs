@@ -57,6 +57,7 @@ pub fn user_info(object_id: i32, name: &str, vitals: &Vitals, at: [i32; 3]) -> S
         name_color: 0xffffff,
         social: UserSocial::default(),
         enchant_effect: 0,
+        weapon_augmentation: 0,
     }))
 }
 
@@ -166,6 +167,7 @@ pub fn character(object_id: i32, name: &str, at: [i32; 3]) -> SessionEvent {
         mount_npc_id: 0,
         active_class_id: 0,
         enchant_effect: 0,
+        weapon_augmentation: 0,
         team: 0,
         large_crest_id: 0,
         noble: 0,
@@ -208,5 +210,6 @@ pub fn char_entry(name: &str) -> CharSelectEntry {
         class_id: 0,
         last_used: 0,
         enchant_effect: 0,
+        weapon_augmentation: 0,
     }
 }

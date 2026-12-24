@@ -392,6 +392,7 @@ pub struct PawnLook {
     pub hair_color: i32,
     pub equipped: [i32; VISIBLE_EQUIP_SLOTS],
     pub enchant_effect: u8,
+    pub weapon_augmentation: i32,
 }
 
 pub fn lobby_entity(object_id: i32, look: PawnLook, spot: Spot) -> Entity {
@@ -409,6 +410,7 @@ pub fn lobby_entity(object_id: i32, look: PawnLook, spot: Spot) -> Entity {
     };
     let mut entity =
         demo_entity(object_id, kind, spot_position(spot) + Vec3::new(0.0, 0.0, height), heading_of(spot.yaw), height);
+    entity.weapon_augmentation = look.weapon_augmentation;
     entity.collision_radius = radius;
     entity.walk_speed = LOBBY_WALK_SPEED;
     entity.run_speed = LOBBY_RUN_SPEED;
@@ -427,6 +429,7 @@ pub fn select_entity(slot: usize, entry: &CharSelectEntry, spot: Spot) -> Entity
         hair_color: entry.hair_color,
         equipped: visible_equipment(entry),
         enchant_effect: entry.enchant_effect,
+        weapon_augmentation: entry.weapon_augmentation,
     };
     let mut entity = lobby_entity(object_id, look, spot);
     entity.name = entry.name.clone();
@@ -449,6 +452,7 @@ pub fn stage_entity(model: &StageModel) -> Entity {
         hair_color: 0,
         equipped: [0; VISIBLE_EQUIP_SLOTS],
         enchant_effect: 0,
+        weapon_augmentation: 0,
     };
     let mut entity = lobby_entity(STAGE_FIRST_ID + model.index as i32, look, model.spot);
     entity.position.z += scene::ENGINE_STAGE_SPAWN_LIFT;
@@ -1178,6 +1182,7 @@ mod tests {
             class_id,
             last_used: 0,
             enchant_effect: 0,
+            weapon_augmentation: 0,
         }
     }
 
@@ -1592,6 +1597,7 @@ mod client_tests {
                 hair_color: 0,
                 equipped: l2_dat::Equipped::default(),
                 enchant_effect: 0,
+                augmentation: 0,
                 hero: false,
                 mounted: 0,
             };

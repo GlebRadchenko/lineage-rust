@@ -218,6 +218,7 @@ pub fn read_char_select_info(body: &[u8]) -> Result<CharSelectionInfoHighFive> {
             class_id,
             last_used,
             enchant_effect,
+            weapon_augmentation: 0,
         };
         characters.push(CharSelectEntryHighFive {
             entry,

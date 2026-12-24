@@ -109,6 +109,8 @@ pub struct WeaponEffect {
     pub size_scale: f32,
     pub velocity_scale: f32,
     pub hero: bool,
+    /// The glow of an augmented weapon, from `variationeffectgrp`.
+    pub variation: bool,
 }
 
 pub const HERO_AURA_CLASS: &str = "LineageEffect.e_u091_aura";
@@ -884,6 +886,7 @@ mod tests {
             effects: vec![],
             enchant_meshes: vec![],
             crystallizable: false,
+            variation_types: [-1; 2],
         }
     }
 

@@ -1,6 +1,39 @@
 use crate::options::EnchantParticles;
 use crate::pawn::WeaponEffect;
+use l2_dat::optiondata::{self, OptionData};
+use l2_dat::variationeffectgrp::VariationEffect;
+use std::collections::HashMap;
 use ue2_level::Emitter;
+
+/// The emitters of augmented weapons.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WeaponVariations {
+    option_levels: HashMap<u32, u32>,
+    effects: Vec<VariationEffect>,
+}
+
+impl WeaponVariations {
+    pub fn new(options: Vec<OptionData>, effects: Vec<VariationEffect>) -> Self {
+        Self { option_levels: options.into_iter().map(|option| (option.id, option.level)).collect(), effects }
+    }
+
+    /// The first option's level picks the first level column and the second option's the second. The +1 STR/CON/INT/MEN
+    /// options are marked for the first column, but the server sends them as second options and they are read as such.
+    pub fn class(&self, augmentation: i32, enchant: u8, weapon_type: i32) -> Option<&str> {
+        let [first, second] = optiondata::options(augmentation).map(|id| self.option_levels.get(&id).copied());
+        let levels = [first?, second?];
+        let enchant = u32::from(enchant);
+        self.effects
+            .iter()
+            .find(|row| {
+                row.levels == levels
+                    && (row.enchant_min..=row.enchant_max).contains(&enchant)
+                    && row.weapon_type == weapon_type
+            })
+            .map(|row| row.class.as_str())
+            .filter(|class| !class.is_empty())
+    }
+}
 
 pub fn enabled(show: Option<i32>, enchant: u8, hero: bool) -> bool {
     show.is_some_and(|show| show >= 0 && (hero || show <= i32::from(enchant)))
@@ -114,13 +147,70 @@ mod tests {
     use ue2_level::SpriteEmitter;
 
     fn effect(hero: bool) -> WeaponEffect {
-        WeaponEffect { class: "LineageEffect.c_u007".to_owned(), bone: "Weapon_R_Bone", right: true, offset: [1.0, 2.0, 3.0], size_scale: 0.8, velocity_scale: 0.5, hero }
+        WeaponEffect { class: "LineageEffect.c_u007".to_owned(), bone: "Weapon_R_Bone", right: true, offset: [1.0, 2.0, 3.0], size_scale: 0.8, velocity_scale: 0.5, hero, variation: false }
     }
 
     fn emitter() -> Emitter {
         let sprite = SpriteEmitter { max_particles: 8, initial_particles_per_second: 4.0, opacity: 0.5, start_size: [[3.0, 4.0]; 3], start_velocity: [[4.0, 4.0], [0.0, 1.0], [0.0, 0.0]], start_offset: [25.0, 0.0, 0.0], ..Default::default() };
         let idle = SpriteEmitter { max_particles: 5, initial_particles_per_second: 0.0, ..Default::default() };
         Emitter { sprites: vec![sprite, idle], ..Default::default() }
+    }
+
+    #[test]
+    fn an_augmentation_picks_its_emitter_by_both_levels_the_enchant_and_the_weapon_type() {
+        let option = |id, level, level_slot| OptionData { id, level, level_slot, lines: Default::default() };
+        let row = |levels, enchant_min, enchant_max, class: &str| VariationEffect {
+            levels,
+            enchant_min,
+            enchant_max,
+            weapon_type: 4,
+            class: class.into(),
+            name_prefix: String::new(),
+        };
+        let variations = WeaponVariations::new(
+            vec![option(100, 1, 1), option(1_000, 2, 1), option(9_100, 3, 2), option(16_341, 4, 1)],
+            vec![
+                row([1, 3], 0, 15, ""),
+                row([2, 3], 0, 15, "LineageEffect.w_vari_b1_004_a"),
+                row([2, 3], 16, 50, "LineageEffect.w_vari_r1_004_a"),
+                row([2, 4], 0, 15, "LineageEffect.w_vari_b2_004_a"),
+            ],
+        );
+        let id = |first: i32, second: i32| (second << 16) | first;
+        assert_eq!(variations.class(id(1_000, 9_100), 0, 4), Some("LineageEffect.w_vari_b1_004_a"));
+        assert_eq!(variations.class(id(1_000, 9_100), 15, 4), Some("LineageEffect.w_vari_b1_004_a"));
+        assert_eq!(variations.class(id(1_000, 9_100), 16, 4), Some("LineageEffect.w_vari_r1_004_a"));
+        assert_eq!(variations.class(id(1_000, 16_341), 7, 4), Some("LineageEffect.w_vari_b2_004_a"));
+        assert_eq!(variations.class(id(100, 9_100), 7, 4), None);
+        assert_eq!(variations.class(id(1_000, 9_100), 7, -1), None);
+        assert_eq!(variations.class(0, 7, 4), None);
+    }
+
+    #[test]
+    #[ignore]
+    fn every_variation_type_of_the_client_weapons_has_its_emitters() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = crate::client::Client::open(&root).unwrap();
+        let tables = client.tables().unwrap();
+        let mut augmentable = 0;
+        for weapon in tables.weapongrp.values().filter(|weapon| weapon.variation_types[0] >= 0) {
+            assert!(weapon.hero_weapon < 0, "{}", weapon.id);
+            assert_eq!(weapon.variation_types[1] >= 0, weapon.is_dual(), "{}", weapon.id);
+            for weapon_type in &weapon.variation_types[..weapon.meshes.len()] {
+                for enchant in [0, 16] {
+                    let class = tables.weapon_variations.class((14_600 << 16) | 2_000, enchant, *weapon_type);
+                    assert!(class.is_some(), "{} +{enchant}", weapon.id);
+                }
+            }
+            augmentable += 1;
+        }
+        let effects = tables.weapon_variations.effects.iter();
+        let classes: std::collections::BTreeSet<&str> =
+            effects.map(|row| row.class.as_str()).filter(|class| !class.is_empty()).collect();
+        for class in &classes {
+            assert!(client.emitter_class(class).is_some_and(|emitter| !emitter.sprites.is_empty()), "{class}");
+        }
+        assert_eq!((augmentable, classes.len()), (705, 72));
     }
 
     #[test]

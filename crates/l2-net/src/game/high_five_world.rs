@@ -813,6 +813,7 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
         name_color,
         social,
         enchant_effect,
+        weapon_augmentation: 0,
     };
     let extras = UserInfoExtrasHighFive {
         vehicle_id,
@@ -995,6 +996,7 @@ pub fn read_char_info(body: &[u8]) -> Result<(CharInfo, CharInfoExtrasHighFive)>
         mount_npc_id,
         active_class_id,
         enchant_effect,
+        weapon_augmentation: 0,
         team,
         large_crest_id,
         noble,

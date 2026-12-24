@@ -62,6 +62,9 @@ pub struct ClientOptions {
     pub enchant_mesh_colors: HashMap<u8, [[u8; 3]; 2]>,
     pub enchant_effect_show: Option<i32>,
     pub enchant_effect_particles: HashMap<u8, EnchantParticles>,
+    /// `env.int [Variation]`: the glow of augmented weapons.
+    pub variation_mesh_colors: HashMap<u8, [[u8; 3]; 2]>,
+    pub variation_effect_particles: HashMap<u8, EnchantParticles>,
     /// `env.int [WIND]` when `DefaultWind` is on.
     pub wind: Option<crate::scene::sway::Wind>,
 }
@@ -101,6 +104,12 @@ impl ClientOptions {
             strength: env.float("WIND", "Speed", 0.0),
             direction: struct_vector(env.get("WIND", "Direction").unwrap_or_default()),
         });
+        let glow = |section: &str, level: u8| {
+            env.get(section, &format!("Enchant{level}")).or_else(|| env.get(section, "Enchant"))
+        };
+        let glow_colors = |section| (0..=255).map(|level| (level, enchant_colors(glow(section, level)))).collect();
+        let glow_particles =
+            |section| (0..=255).map(|level| (level, enchant_particles(glow(section, level)))).collect();
         Self {
             wind,
             clipping: ClippingRange {
@@ -137,15 +146,11 @@ impl ClientOptions {
             enchant_mesh_show: env.get("EnchantEffect", "EnchantMeshShow").and_then(|v| v.parse().ok()),
             enchant_mesh_texture: env.get("EnchantEffect", "CubeTexName").unwrap_or("LineageEffectsTextures.Etc.Enchant_Aura001_Shader01").to_owned(),
             hero_weapon_texture: env.get("EnchantEffect", "HeroWeaponTex").unwrap_or("LineageEffectsTextures.Etc.Enchant_Aura001_Shader01").to_owned(),
-            enchant_mesh_colors: (0..=255).map(|level| {
-                let value = env.get("EnchantEffect", &format!("Enchant{level}")).or_else(|| env.get("EnchantEffect", "Enchant"));
-                (level as u8, enchant_colors(value))
-            }).collect(),
+            enchant_mesh_colors: glow_colors("EnchantEffect"),
             enchant_effect_show: env.get("EnchantEffect", "EnchantEffectShow").and_then(|v| v.parse().ok()),
-            enchant_effect_particles: (0..=255).map(|level| {
-                let value = env.get("EnchantEffect", &format!("Enchant{level}")).or_else(|| env.get("EnchantEffect", "Enchant"));
-                (level as u8, enchant_particles(value))
-            }).collect(),
+            enchant_effect_particles: glow_particles("EnchantEffect"),
+            variation_mesh_colors: glow_colors("Variation"),
+            variation_effect_particles: glow_particles("Variation"),
         }
     }
 
@@ -408,6 +413,16 @@ Speed=48
         assert_eq!(options.enchant_mesh_colors[&4], [[91, 112, 255], [66, 99, 255]]);
         assert_eq!(options.enchant_mesh_colors[&20], [[255, 0, 0], [195, 0, 0]]);
         assert_eq!(options.enchant_mesh_colors[&50][1], [100; 3]);
+    }
+
+    #[test]
+    fn the_glow_of_augmented_weapons_has_its_own_section() {
+        let env = "[EnchantEffect]\nEnchant7=(R1=1,Opacity=0.4)\n\
+            [Variation]\nEnchant7=(R1=2,Opacity=1)\nEnchant=(R1=3)\n";
+        let options = ClientOptions::parse("", "", env);
+        assert_eq!((options.enchant_mesh_colors[&7][0][0], options.enchant_effect_particles[&7].opacity), (1, 0.4));
+        assert_eq!((options.variation_mesh_colors[&7][0][0], options.variation_effect_particles[&7].opacity), (2, 1.0));
+        assert_eq!(options.variation_mesh_colors[&21][0][0], 3);
     }
 
     #[test]
