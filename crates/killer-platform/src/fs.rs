@@ -1,3 +1,4 @@
+use crate::range::{self, Failure};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -9,6 +10,8 @@ const CHUNK: u64 = 1 << 20;
 const CACHE_LIMIT: usize = 192 << 20;
 const READAHEAD: u64 = 8;
 const DIRECT: u64 = 16 << 20;
+/// A blocking read cannot pause, so it asks again at once and gives up earlier than a deferred one.
+const BLOCKING_ATTEMPTS: u32 = 3;
 
 #[derive(Clone)]
 enum Entry {
@@ -53,6 +56,7 @@ thread_local! {
     static WANTED: RefCell<Vec<(Origin, u64)>> = const { RefCell::new(Vec::new()) };
     static PENDING: RefCell<std::collections::HashSet<(Rc<str>, u64)>> = RefCell::new(std::collections::HashSet::new());
     static BROKEN: RefCell<HashMap<(Rc<str>, u64), String>> = RefCell::new(HashMap::new());
+    static ABANDONED: Cell<u64> = const { Cell::new(0) };
     static MISSING: RefCell<Vec<(Rc<str>, u64)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -63,9 +67,17 @@ pub fn take_ticket() -> Ticket {
     Ticket(MISSING.with(|missing| std::mem::take(&mut *missing.borrow_mut())))
 }
 
+/// Whether every part of the ticket has arrived or failed.
 pub fn ready(ticket: &Ticket) -> bool {
-    ticket.0.iter().all(|key| CHUNKS.with(|chunks| chunks.borrow().map.contains_key(key)) || BROKEN.with(|broken| broken.borrow().contains_key(key)))
+    let wanted = |key: &(Rc<str>, u64)| WANTED.with(|wanted| wanted.borrow().iter().any(|(origin, index)| *index == key.1 && origin.id() == key.0));
+    ticket.0.iter().all(|key| !PENDING.with(|pending| pending.borrow().contains(key)) && !wanted(key))
 }
+
+pub fn incomplete(ticket: &Ticket) -> bool {
+    !ticket.0.iter().all(|key| CHUNKS.with(|chunks| chunks.borrow().map.contains_key(key)) || BROKEN.with(|broken| broken.borrow().contains_key(key)))
+}
+
+pub fn abandoned_reads() -> u64 { ABANDONED.with(Cell::get) }
 
 const SPAN: u64 = 8;
 const EDGE: u64 = 2;
@@ -197,7 +209,9 @@ pub fn dispatch() {
                             BROKEN.with(|broken| broken.borrow_mut().insert(key, "read past the end of the file".into()));
                         }
                     }
-                    Err(reason) => {
+                    // Neither here nor broken: the next load asks for it again.
+                    Err(Failure::Passing(_)) => {}
+                    Err(Failure::Final(reason)) => {
                         if let Origin::Blob(_, path) = &origin {
                             STALE.with(|stale| { stale.borrow_mut().insert(path.to_string()); });
                         }
@@ -209,38 +223,54 @@ pub fn dispatch() {
     }
 }
 
-async fn fetch_async(origin: &Origin, start: u64, end: u64) -> Result<Vec<u8>, String> {
-    let describe = |value: wasm_bindgen::JsValue| value.as_string().unwrap_or_else(|| "the asynchronous read failed".into());
-    let expected = (end - start) as usize;
-    let buffer = match origin {
-        Origin::Blob(blob, _) => {
-            let slice = blob.slice_with_f64_and_f64(start as f64, end as f64).map_err(describe)?;
-            wasm_bindgen_futures::JsFuture::from(slice.array_buffer()).await.map_err(describe)?
-        }
-        Origin::Remote(remote) => {
-            let started = js_sys::Date::now();
-            let headers = web_sys::Headers::new().map_err(describe)?;
-            headers.set("Range", &format!("bytes={start}-{}", end - 1)).map_err(describe)?;
-            let init = web_sys::RequestInit::new();
-            init.set_headers(&headers);
-            let scope: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
-            let response: web_sys::Response = wasm_bindgen_futures::JsFuture::from(scope.fetch_with_str_and_init(&remote.url, &init)).await.map_err(describe)?.unchecked_into();
-            if response.status() != 206 {
-                return Err(format!("downloading {} failed (HTTP {})", remote.url, response.status()));
-            }
-            let buffer = wasm_bindgen_futures::JsFuture::from(response.array_buffer().map_err(describe)?).await.map_err(describe)?;
-            STATS.with(|stats| {
-                let (requests, bytes, ms) = stats.get();
-                stats.set((requests + 1, bytes + expected as u64, ms + js_sys::Date::now() - started));
-            });
-            buffer
-        }
-    };
+async fn fetch_async(origin: &Origin, start: u64, end: u64) -> Result<Vec<u8>, Failure> {
+    match origin {
+        Origin::Blob(blob, _) => read_blob(blob, start, end).await.map_err(Failure::Final),
+        Origin::Remote(remote) => range::repeat(|| download(remote, start, end), sleep).await,
+    }
+}
+
+fn describe(value: wasm_bindgen::JsValue) -> String {
+    value.as_string().unwrap_or_else(|| "the asynchronous read failed".into())
+}
+
+async fn read_blob(blob: &web_sys::Blob, start: u64, end: u64) -> Result<Vec<u8>, String> {
+    let slice = blob.slice_with_f64_and_f64(start as f64, end as f64).map_err(describe)?;
+    let buffer = wasm_bindgen_futures::JsFuture::from(slice.array_buffer()).await.map_err(describe)?;
     let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
-    if bytes.len() != expected {
-        return Err(format!("incomplete read: {} of {expected} bytes", bytes.len()));
+    if bytes.len() as u64 != end - start {
+        return Err(format!("incomplete read: {} of {} bytes", bytes.len(), end - start));
     }
     Ok(bytes)
+}
+
+async fn download(remote: &Remote, start: u64, end: u64) -> Result<Vec<u8>, Failure> {
+    let passing = |value| Failure::Passing(describe(value));
+    let started = js_sys::Date::now();
+    let headers = web_sys::Headers::new().map_err(passing)?;
+    headers.set("Range", &format!("bytes={start}-{}", end - 1)).map_err(passing)?;
+    let init = web_sys::RequestInit::new();
+    init.set_headers(&headers);
+    init.set_signal(Some(&web_sys::AbortSignal::timeout_with_u32(range::timeout_ms(end - start))));
+    let scope: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
+    let response: web_sys::Response = wasm_bindgen_futures::JsFuture::from(scope.fetch_with_str_and_init(&remote.url, &init)).await.map_err(passing)?.unchecked_into();
+    let buffer = wasm_bindgen_futures::JsFuture::from(response.array_buffer().map_err(passing)?).await.map_err(passing)?;
+    let bytes = range::body(response.status(), js_sys::Uint8Array::new(&buffer).to_vec(), start, end, remote.size)?;
+    STATS.with(|stats| {
+        let (requests, total, ms) = stats.get();
+        stats.set((requests + 1, total + bytes.len() as u64, ms + js_sys::Date::now() - started));
+    });
+    Ok(bytes)
+}
+
+async fn sleep(ms: u32) {
+    let timer = js_sys::Promise::new(&mut |resolve, _| {
+        let scope: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
+        if scope.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms as i32).is_err() {
+            let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(timer).await;
 }
 
 fn key(path: impl AsRef<Path>) -> io::Result<String> {
@@ -291,21 +321,30 @@ fn fetch_span(remote: &Remote, start: u64, end: u64) -> io::Result<Vec<u8>> {
 }
 
 fn fetch_range(remote: &Remote, start: u64, end: u64) -> io::Result<Vec<u8>> {
-    let request = web_sys::XmlHttpRequest::new().map_err(js_error)?;
-    request.open_with_async("GET", &remote.url, false).map_err(js_error)?;
-    request.set_response_type(web_sys::XmlHttpRequestResponseType::Arraybuffer);
-    request.set_request_header("Range", &format!("bytes={start}-{end}")).map_err(js_error)?;
-    request.send().map_err(js_error)?;
-    let status = request.status().map_err(js_error)?;
-    let body = request.response().map_err(js_error)?;
-    let bytes = js_sys::Uint8Array::new(&body).to_vec();
-    let expected = (end - start + 1) as usize;
-    match status {
-        206 if bytes.len() == expected => Ok(bytes),
-        200 if bytes.len() as u64 == remote.size => Ok(bytes[start as usize..=end as usize].to_vec()),
-        404 | 403 => Err(io::ErrorKind::NotFound.into()),
-        _ => Err(io::Error::other(format!("downloading {} failed (HTTP {status}, {} bytes)", remote.url, bytes.len()))),
+    let mut attempt = 1;
+    loop {
+        let (status, bytes) = request_range(remote, start, end).unwrap_or_default();
+        match range::body(status, bytes, start, end + 1, remote.size) {
+            Ok(bytes) => return Ok(bytes),
+            Err(Failure::Passing(_)) if attempt < BLOCKING_ATTEMPTS => attempt += 1,
+            Err(Failure::Passing(reason)) => {
+                ABANDONED.with(|abandoned| abandoned.set(abandoned.get() + 1));
+                return Err(io::Error::other(format!("downloading {} failed ({reason})", remote.url)));
+            }
+            Err(Failure::Final(_)) if matches!(status, 403 | 404) => return Err(io::ErrorKind::NotFound.into()),
+            Err(Failure::Final(reason)) => return Err(io::Error::other(format!("downloading {} failed ({reason})", remote.url))),
+        }
     }
+}
+
+fn request_range(remote: &Remote, start: u64, end: u64) -> Result<(u16, Vec<u8>), wasm_bindgen::JsValue> {
+    let request = web_sys::XmlHttpRequest::new()?;
+    request.open_with_async("GET", &remote.url, false)?;
+    request.set_response_type(web_sys::XmlHttpRequestResponseType::Arraybuffer);
+    request.set_timeout(range::timeout_ms(end - start + 1));
+    request.set_request_header("Range", &format!("bytes={start}-{end}"))?;
+    request.send()?;
+    Ok((request.status()?, js_sys::Uint8Array::new(&request.response()?).to_vec()))
 }
 
 fn chunk(remote: &Remote, index: u64) -> io::Result<Rc<Vec<u8>>> {

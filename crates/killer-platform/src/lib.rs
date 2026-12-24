@@ -1,4 +1,6 @@
 pub mod preferences;
+#[cfg(any(target_arch = "wasm32", test))]
+mod range;
 pub mod calendar;
 
 pub use web_time as time;
@@ -156,5 +158,21 @@ pub mod deferred_io {
         { crate::fs::ready(ticket) }
         #[cfg(not(target_arch = "wasm32"))]
         { let _ = ticket; true }
+    }
+
+    /// Whether a part that a ready ticket asked for did not arrive. A new load asks for it again.
+    pub fn incomplete(ticket: &Ticket) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        { crate::fs::incomplete(ticket) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { let _ = ticket; false }
+    }
+
+    /// How many blocking reads gave up on the network so far. If it grew while a file was read, the file may be there.
+    pub fn abandoned_reads() -> u64 {
+        #[cfg(target_arch = "wasm32")]
+        { crate::fs::abandoned_reads() }
+        #[cfg(not(target_arch = "wasm32"))]
+        { 0 }
     }
 }

@@ -92,3 +92,4 @@ Local changes (kept minimal; describe each one here):
 - `ue2-level`: `ambient.rs` reads `AmbientSoundObject` into `Level.ambient_sounds`, with the class defaults of the
   Interlude `Engine.u` (`AmbientRandom` 100, `SoundRadius` 64, `SoundVolume` 190, `SoundPitch` 64). It is a
   `LevelObject` without a `Level` reference, so it is recognised by its class.
+- `l2-catalog`: a package whose read was given up because of the network is not remembered as missing.

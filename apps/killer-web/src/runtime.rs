@@ -928,6 +928,7 @@ impl Runtime {
         let fresh=self.cache.take_wanted(CHARACTER_INFLIGHT.saturating_sub(queued.len()));
         for (key,ticket) in queued.into_iter().chain(fresh.into_iter().map(|key|(key,Default::default()))) {
             if loading_started.elapsed().as_secs_f64()*1000.0>=CHARACTER_BUDGET_MS || !killer_platform::deferred_io::ready(&ticket) {waiting.push((key,ticket));continue;}
+            if killer_platform::deferred_io::incomplete(&ticket) {self.cache.forget(key);continue;}
             let load_started=Instant::now();
             let Some(look) = characters::look(key,&self.tables) else { self.cache.fail(key); continue };
             match crate::loader::try_load_character(&mut self.client,&mut self.shared,key,&look.appearance,look.draw_scale) {

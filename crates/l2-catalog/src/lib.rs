@@ -676,9 +676,13 @@ impl Catalog {
                 Some(bare) => self.fallback.get(bare),
                 None => self.files.get(name),
             };
+            let abandoned = killer_platform::deferred_io::abandoned_reads();
             let loaded = source.and_then(|path| {
                 load(path).or_else(|| if is_proprietary_container(path) { load(&standard_copy(path)?) } else { None })
             });
+            if loaded.is_none() && killer_platform::deferred_io::abandoned_reads() != abandoned {
+                return None;
+            }
             self.packages.insert(name.to_owned(), loaded);
         }
         self.packages.get(name)?.as_ref()

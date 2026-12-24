@@ -2413,6 +2413,12 @@ impl CharacterCache {
         self.failed.insert(key);
     }
 
+    /// Drops a request that brought nothing, so that the next frame that needs the character asks again.
+    #[cfg(target_arch = "wasm32")]
+    pub fn forget(&mut self, key: AppearanceKey) {
+        self.pending.remove(&key);
+    }
+
     pub fn is_pending(&self, key: AppearanceKey) -> bool {
         self.pending.contains(&key)
     }
