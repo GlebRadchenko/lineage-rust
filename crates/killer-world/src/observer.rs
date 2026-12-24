@@ -19,6 +19,11 @@ impl ObserverControl {
         self.fade_out_pending = true;
     }
 
+    pub fn cancel_teleport(&mut self) {
+        self.teleport_loc = None;
+        self.fade_out_pending = false;
+    }
+
     pub fn start(&mut self, values: [i32; 5], collision_height: f32) -> i32 {
         let [x, y, z, yaw, _] = values;
         self.teleport(x as f32, y as f32, z as f32, collision_height);
