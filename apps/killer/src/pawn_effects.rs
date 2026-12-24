@@ -16,7 +16,8 @@ pub struct Effects {
     cubic_time: f32,
     /// Cast-phase effects standing in the world, with their (caster, skill): removed when the cast ends.
     cast_loose: Vec<(i32, i32, EffectId)>,
-    /// The same for those trailing a pawn, by the handle of their transient.
+    /// The same for those trailing a pawn, by the handle of their transient. `clear` keeps the list: the transients come
+    /// back under the same handles and still have to go when the cast ends.
     cast_trailing: Vec<(i32, i32, u64)>,
     camera: Vec<EffectId>,
     viewer: Option<(glam::Vec3, [i32; 3], u8)>,
@@ -565,7 +566,6 @@ impl Effects {
         for id in self.loose.drain(..) {renderer.remove_effect(id);}
         for (_, cubic) in self.cubics.drain() {renderer.remove_effect(cubic.effect);}
         for (_, _, id) in self.cast_loose.drain(..) {renderer.remove_effect(id);}
-        self.cast_trailing.clear();
         if let Some(id) = self.quest_arrow.take() {renderer.remove_effect(id);}
         self.assets.clear();
         self.bank=TextureBank::new();
@@ -830,6 +830,15 @@ mod tests {
             let shapes = emitter.sprites.iter().filter_map(|sprite| sprite.mesh.as_ref()?.mesh.as_deref());
             assert!(shapes.into_iter().any(|shape| shape == named), "{class}");
         }
+    }
+
+    #[test]
+    fn clearing_the_effects_keeps_the_cast_that_a_trailing_one_belongs_to() {
+        let Ok(mut gpu) = killer_render::headless::Headless::new(16, 16) else { return };
+        let mut effects = Effects::default();
+        effects.cast_trailing.push((7, 1204, 3));
+        effects.clear(gpu.renderer_mut());
+        assert_eq!(effects.cast_trailing, [(7, 1204, 3)]);
     }
 
     #[test]
