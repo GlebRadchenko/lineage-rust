@@ -5,22 +5,22 @@ use l2_dat::variationeffectgrp::VariationEffect;
 use std::collections::HashMap;
 use ue2_level::Emitter;
 
-/// The emitters of augmented weapons.
+/// The emitters and the texts of augmented weapons.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WeaponVariations {
-    option_levels: HashMap<u32, u32>,
+    options: HashMap<u32, OptionData>,
     effects: Vec<VariationEffect>,
 }
 
 impl WeaponVariations {
     pub fn new(options: Vec<OptionData>, effects: Vec<VariationEffect>) -> Self {
-        Self { option_levels: options.into_iter().map(|option| (option.id, option.level)).collect(), effects }
+        Self { options: options.into_iter().map(|option| (option.id, option)).collect(), effects }
     }
 
     /// The first option's level picks the first level column and the second option's the second. The +1 STR/CON/INT/MEN
     /// options are marked for the first column, but the server sends them as second options and they are read as such.
     pub fn class(&self, augmentation: i32, enchant: u8, weapon_type: i32) -> Option<&str> {
-        let [first, second] = optiondata::options(augmentation).map(|id| self.option_levels.get(&id).copied());
+        let [first, second] = optiondata::options(augmentation).map(|id| self.options.get(&id).map(|option| option.level));
         let levels = [first?, second?];
         let enchant = u32::from(enchant);
         self.effects
@@ -32,6 +32,17 @@ impl WeaponVariations {
             })
             .map(|row| row.class.as_str())
             .filter(|class| !class.is_empty())
+    }
+
+    pub fn options(&self, augmentation: i32) -> [Option<&OptionData>; 2] {
+        optiondata::options(augmentation).map(|id| self.options.get(&id))
+    }
+
+    /// What stands before the name of the item, for two known options.
+    pub fn name_prefix(&self, augmentation: i32) -> &str {
+        let [Some(first), Some(second)] = self.options(augmentation) else { return "" };
+        let levels = [first.level, second.level];
+        self.effects.iter().find(|row| row.levels == levels).map_or("", |row| row.name_prefix.as_str())
     }
 }
 

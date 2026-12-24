@@ -4824,6 +4824,7 @@ mod inventory_and_skill_tests {
             body_part,
             enchant: 0,
             custom_type2: 0,
+            augmentation: 0,
         }
     }
 
@@ -6334,6 +6335,7 @@ mod window_tests {
             body_part: 0,
             enchant: 0,
             custom_type2: 0,
+            augmentation: 0,
         };
         world.apply_world(&WorldEvent::PetItemList(PetItemList { items: vec![pet_item] }));
         assert_eq!(world.pet_inventory.items.len(), 1);
