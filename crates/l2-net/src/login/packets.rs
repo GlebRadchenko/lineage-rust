@@ -93,9 +93,15 @@ pub struct ServerCharacters {
     pub deletions: Vec<i32>,
 }
 
+/// Some servers end the list here and leave out how many characters the account has on each of them.
 pub fn read_server_list_modern(body: &[u8]) -> Result<(Vec<GameServer>, Vec<ServerCharacters>)> {
     let mut r = Reader::new(body);
     let servers = read_servers(&mut r)?;
+    let characters = read_server_characters(&mut r).unwrap_or_default();
+    Ok((servers, characters))
+}
+
+fn read_server_characters(r: &mut Reader) -> Result<Vec<ServerCharacters>> {
     r.read_h()?;
     let count = r.read_c()?;
     let mut characters = Vec::with_capacity(count as usize);
@@ -109,7 +115,7 @@ pub fn read_server_list_modern(body: &[u8]) -> Result<(Vec<GameServer>, Vec<Serv
         }
         characters.push(ServerCharacters { server_id, characters: owned, deletions });
     }
-    Ok((servers, characters))
+    Ok(characters)
 }
 
 fn read_servers(r: &mut Reader) -> Result<Vec<GameServer>> {
@@ -318,8 +324,12 @@ mod tests {
                 ServerCharacters { server_id: 4, characters: 0, deletions: vec![] },
             ]
         );
-        for end in 0..body.len() {
+        let list = 3 + 21;
+        for end in 0..list {
             assert!(read_server_list_modern(&body[..end]).is_err());
+        }
+        for end in list..body.len() {
+            assert_eq!(read_server_list_modern(&body[..end]).unwrap(), (servers.clone(), vec![]));
         }
     }
 }
