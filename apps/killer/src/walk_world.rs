@@ -2,7 +2,9 @@ use glam::Vec3;
 use std::sync::Arc;
 use killer_assets::client::Client;
 use killer_assets::collision::resources::Resources;
-use killer_assets::collision::world::{Spawned, Target, View, ground_loaded, physics_volume_at, trace_spawned};
+use killer_assets::collision::world::{
+    Spawned, Target, View, ground_loaded, physics_volume_at, trace_spawned, water_surface,
+};
 use killer_assets::pickup::TraceQuery;
 use killer_world::walk::{ControllerCall, HitActor, Sweep, SweepHit, WORLD_FLAGS};
 
@@ -258,6 +260,8 @@ impl WalkPhysics {
 pub struct FootVolume {
     pub grass: bool,
     pub water: bool,
+    /// Where the surface of the water crosses the body.
+    pub water_surface: Option<Vec3>,
     pub step: bool,
     pub step_sound_id: i32,
 }
@@ -497,7 +501,25 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
             }
             grass = state.grass.as_ref().is_some_and(|(_, _, field)| field.count_within(from.x, from.y, killer_assets::scene::deco::GrassField::RADIUS) > 1);
         }
-        state.foot.insert(object_id, FootVolume { grass, water: foot.l2_water, step: foot.l2_step, step_sound_id: foot.step_sound_id });
+        let mut surface = None;
+        if foot.l2_water {
+            let half = Vec3::Z * entity.collision_height;
+            let (top, bottom) = (from + half, from - half);
+            surface = water_surface(sweep.client, sweep.resources, views, top, bottom).unwrap_or_else(|error| {
+                sweep.error.get_or_insert(error);
+                None
+            });
+        }
+        state.foot.insert(
+            object_id,
+            FootVolume {
+                grass,
+                water: foot.l2_water,
+                water_surface: surface,
+                step: foot.l2_step,
+                step_sound_id: foot.step_sound_id,
+            },
+        );
         let mut remaining = dt;
         walker.human = world_me == Some(object_id);
         walker.controller = if walker.human { Controller::Player } else { Controller::Ai };

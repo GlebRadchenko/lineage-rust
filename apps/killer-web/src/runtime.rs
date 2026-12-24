@@ -81,6 +81,7 @@ pub struct Runtime {
     music_zone: Option<killer_assets::collision::world::MusicZone>,
     music_times: crate::zone_music::MusicTimes,
     fishing_host: crate::fishing_host::FishingHost,
+    water_rings: crate::water_rings::WaterRings,
     fishing_target: Option<killer_render::viewport::ViewportTarget>,
     appendix: crate::appendix_effects::AppendixEffects,
     level_ups: crate::level_up::LevelUpEffects,
@@ -172,7 +173,7 @@ impl Runtime {
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("tile collision: {error}");}
         Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sound_bank:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,arriving:None,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
-            bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),fishing_target:None,appendix:Default::default(),level_ups:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
+            bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),water_rings:Default::default(),fishing_target:None,appendix:Default::default(),level_ups:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
     pub fn ground_diagnostic(&self) -> Option<serde_json::Value> {
@@ -861,6 +862,7 @@ impl Runtime {
         let (client,flying_classes)=(std::cell::RefCell::new(&mut self.client),std::cell::RefCell::new(&mut self.flying_classes));
         let flies=|class: &str|*flying_classes.borrow_mut().entry(class.to_owned()).or_insert_with(||client.borrow_mut().class_is_a(class,crate::pawn_effects::PROJECTILE_BASE).unwrap_or(false));
         let mut instances = characters::instances_drawn(&mut self.world,&mut self.cache,&self.tables,&frame,zone,|query|self.neighbours.tile_at(query.position).map_or(&self.lights,|tile|&tile.lighting).sample(query,0,0.0),|center,radius|frustum.contains_sphere(center,radius),|_|None,&drawn,&flies);
+        self.water_rings.update(&mut self.cache,&self.world,&self.walk_state.foot,zone,dt);
         if (self.orbit.default_move.hide_player || self.world.observer.hides_player())
             && let Some(me)=self.world.me.as_ref().map(|me|me.object_id) {
             instances.retain(|instance|instance.actor_id!=me);

@@ -428,13 +428,27 @@ pub fn default_physics_props() -> PhysicsProps {
     }
 }
 
-/// Whether the segment meets the brush of a volume. The placement of a volume without a pose is kept in `placed`.
+/// Whether the segment meets the brush of a volume.
 fn crosses_volume<P>(
     client: &mut Client, resources: &mut Resources, view: &View, volume: &VolumeActor<P>, from: Vec3, to: Vec3,
 ) -> Result<bool,String> {
+    Ok(volume_hit(client,resources,view,volume,from,to)?.is_some())
+}
+
+/// Where the segment meets the brush of a volume. The placement of a volume without a pose is kept in `placed`.
+fn volume_hit<P>(
+    client: &mut Client,
+    resources: &mut Resources,
+    view: &View,
+    volume: &VolumeActor<P>,
+    from: Vec3,
+    to: Vec3,
+) -> Result<Option<Hit>, String> {
     let actor = &view.level.actors[volume.index];
     let pose = view.poses.get(&actor.name);
-    if pose.is_some_and(|pose| pose.disabled) { return Ok(false); }
+    if pose.is_some_and(|pose| pose.disabled) {
+        return Ok(None);
+    }
     let cached = if pose.is_none() { volume.placed.get().copied() } else { None };
     let placed = match cached {
         Some(placed) => placed,
@@ -447,11 +461,11 @@ fn crosses_volume<P>(
             placed
         }
     };
-    if let Some((lo,hi)) = placed.corners && !touches(lo,hi,from,to,Vec3::ZERO) { return Ok(false); }
+    if let Some((lo,hi)) = placed.corners && !touches(lo,hi,from,to,Vec3::ZERO) { return Ok(None); }
     let data = resources.model(client,&volume.brush)?;
     let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
     let model = Model { tree:&data.tree,data:&data.render,transform:Some(placed.transform),unscaled };
-    Ok(model.trace_line(from.to_array(),to.to_array(),0).is_some())
+    Ok(model.trace_line(from.to_array(),to.to_array(),0))
 }
 
 pub fn physics_volume_at(client: &mut Client, resources: &mut Resources, views: &[View], point: Vec3) -> Result<PhysicsProps,String> {
@@ -500,6 +514,28 @@ pub fn water_surface_crossed(client: &mut Client, resources: &mut Resources, vie
         }
     }
     Ok(false)
+}
+
+/// Where the segment enters the water. `None` when it starts in water or meets none.
+pub fn water_surface(
+    client: &mut Client,
+    resources: &mut Resources,
+    views: &[View],
+    from: Vec3,
+    to: Vec3,
+) -> Result<Option<Vec3>, String> {
+    let mut first = None::<Hit>;
+    for view in views {
+        let tile = resources.tile(client, &view.name, &view.level)?;
+        for volume in tile.volumes.iter().filter(|volume| volume.props.l2_water) {
+            if let Some(hit) = volume_hit(client, resources, view, volume, from, to)?
+                && first.is_none_or(|first| hit.time < first.time)
+            {
+                first = Some(hit);
+            }
+        }
+    }
+    Ok(first.filter(|hit| hit.time > 0.0).map(|hit| Vec3::from(hit.position)))
 }
 
 #[cfg(test)]

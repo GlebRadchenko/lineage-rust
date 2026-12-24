@@ -1,7 +1,9 @@
 use glam::Vec3;
 use killer_assets::client::Client;
 use killer_assets::collision::model::Model;
-use killer_assets::collision::world::{DEFAULT_VOLUME_PRIORITY, View, default_physics_props, music_volume_at, physics_volume_at};
+use killer_assets::collision::world::{
+    DEFAULT_VOLUME_PRIORITY, View, default_physics_props, music_volume_at, physics_volume_at, water_surface,
+};
 use killer_assets::collision::{resources::Resources, transform};
 use std::{path::PathBuf, sync::Arc};
 
@@ -176,6 +178,12 @@ fn interlude_water_volumes_are_placed_around_their_pre_pivot() {
     };
     assert!(water(&mut client, &mut resources, Vec3::new(-59000.0, 126700.0, -3679.0)));
     assert!(!water(&mut client, &mut resources, Vec3::new(-75392.0, 143104.0, -2900.0)));
+    let (over, under) = (Vec3::new(-59000.0, 126700.0, 2000.0), Vec3::new(-59000.0, 126700.0, -3679.0));
+    let surface = water_surface(&mut client, &mut resources, &views, over, under).unwrap().expect("the surface");
+    assert_eq!(surface.truncate(), over.truncate());
+    assert!(water(&mut client, &mut resources, surface - Vec3::Z));
+    assert!(!water(&mut client, &mut resources, surface + Vec3::Z));
+    assert_eq!(water_surface(&mut client, &mut resources, &views, surface - Vec3::Z, under), Ok(None));
 }
 
 /// Points in and around every volume of three tiles, against the brush of every volume without its bounds.
