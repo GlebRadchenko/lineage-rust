@@ -708,9 +708,18 @@ impl Lobby {
     }
 
     pub fn look_changed(&mut self) {
+        self.show_look();
         if !self.zoomed {
             self.zoom(true);
         }
+    }
+
+    /// Gives the chosen model the hair and the face of the form.
+    fn show_look(&mut self) {
+        let form = &self.create;
+        let (Some(race), Some(female), Some(class_id)) = (form.race, form.female, form.class_id()) else { return };
+        let (style, color, face) = (form.hair_style, form.hair_color, form.face);
+        self.apply_look(Logongrp::stage_index(race as i32, i32::from(female), class_id), style, color, face);
     }
 
     pub fn zoom(&mut self, zoom_in: bool) {
@@ -738,6 +747,7 @@ impl Lobby {
         }
         let event = create_transition(self.choice, next);
         self.apply_choice_with(event, true);
+        self.show_look();
     }
 
     pub fn apply_choice_with(&mut self, event: Option<(String, bool)>, fallback: bool) {
@@ -1394,7 +1404,18 @@ mod tests {
         assert_eq!(lobby.description(), "Elven Fighter text");
         lobby.create.female = Some(false);
         lobby.apply_choice();
+        (lobby.create.hair_style, lobby.create.hair_color, lobby.create.face) = (4, 3, 2);
         lobby.look_changed();
+        let look = |lobby: &Lobby| match lobby.world.entities.values().next().map(|entity| &entity.kind) {
+            Some(EntityKind::Player { sex, hair_style, hair_color, face, .. }) => [*sex, *hair_style, *hair_color, *face],
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(look(&lobby), [0, 4, 3, 2]);
+        lobby.create.female = Some(true);
+        lobby.apply_choice();
+        assert_eq!(look(&lobby), [1, 4, 3, 2], "the next model keeps the look");
+        lobby.create.female = Some(false);
+        lobby.apply_choice();
         assert!(!lobby.zoomed);
         let mut level = ue2_level::Level::default();
         level.shots.insert(
