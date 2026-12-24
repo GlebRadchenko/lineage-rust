@@ -1574,7 +1574,9 @@ impl LoadedCharacter {
             .into_iter()
             .map(|(effect, asset)| {
                 let bone = match &effect {
-                    PawnEffect::Weapon(weapon) => master.as_ref().and_then(|master| master.match_ref_bone(weapon.bone)),
+                    PawnEffect::Weapon(weapon) => {
+                        master.as_ref().and_then(|master| master.match_held_bone(weapon.bone))
+                    }
                     PawnEffect::HeroAura => master.is_some_and(|master| !master.bones.is_empty()).then_some(0),
                     PawnEffect::Class => None,
                 };
@@ -1820,10 +1822,10 @@ fn part_kind(mesh: &CharacterMesh, master: &CharacterMesh, draw_scale: f32, dual
         }
         Placement::Attached { bone } | Placement::Extra { bone: Some(bone) } => {
             let local = Mat4::from_translation(-mesh.origin / draw_scale);
-            PartKind::Attached { bone: master.match_ref_bone(bone), local, dual_fist }
+            PartKind::Attached { bone: master.match_held_bone(bone), local, dual_fist }
         }
         Placement::Enchanted { bone, scale, offset, .. } => PartKind::Enchanted {
-            bone: master.match_ref_bone(bone),
+            bone: master.match_held_bone(bone),
             scale: Vec3::from(scale),
             offset: Vec3::from(offset),
             dual_fist,
@@ -2104,7 +2106,9 @@ impl CharacterCache {
         let Some(master) = character.master_mesh() else { return };
         let effects = activation_effects(data, kind, grade, character.weapon_type, left.as_deref(), right.as_deref());
         for effect in effects {
-            let Some(bone) = master.match_ref_bone(if effect.right { RIGHT_HAND_BONE } else { LEFT_HAND_BONE }) else { continue };
+            let Some(bone) = master.match_held_bone(if effect.right { RIGHT_HAND_BONE } else { LEFT_HAND_BONE }) else {
+                continue;
+            };
             let handle = self.next_transient;
             self.next_transient += 1;
             self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: effect.yaw, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
@@ -2272,7 +2276,7 @@ impl CharacterCache {
     pub fn spawn_attached_effect(&mut self, object_id: i32, key: AppearanceKey, class: &str, bone: &str, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let Some(character) = self.loaded.get(&key) else { return false };
         let Some(master) = character.master_mesh() else { return false };
-        let Some(bone) = master.match_ref_bone(bone) else { return false };
+        let Some(bone) = master.match_held_bone(bone) else { return false };
         self.attach_effect_to_bone(object_id, class, bone, relative, modifiers)
     }
 
@@ -2338,7 +2342,7 @@ impl CharacterCache {
         let scale = weapon_scale(collision.0, collision.1, 0.0);
         let Some(trailer) = killer_assets::ribbon_point::trailer(length, scale, shot_time, points, time) else { return false };
         let name = if right { killer_assets::pawn::RIGHT_HAND_BONE } else { killer_assets::pawn::LEFT_HAND_BONE };
-        let Some(bone) = character.master_mesh().and_then(|master| master.match_ref_bone(name)) else { return false };
+        let Some(bone) = character.master_mesh().and_then(|master| master.match_held_bone(name)) else { return false };
         let handle = self.next_transient;
         self.next_transient += 1;
         log::debug!("trilha da arma em {object_id}: largura {} vida {}", trailer.width, trailer.life);
@@ -2755,13 +2759,13 @@ pub fn instances_drawn(
         if let Some(bone) = character.bone_world(EFFECT_TARGET_BONE, &master_pose, place, rotation) {
             cache.effect_targets.insert(entity.object_id, bone.transform_point3(Vec3::ZERO));
         }
-        if let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(RIGHT_HAND_BONE))
+        if let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_held_bone(RIGHT_HAND_BONE))
             && let Some(bone) = character.bone_world(hand, &master_pose, place, rotation)
         {
             let draw_hand = bone.transform_point3(Vec3::ZERO);
             cache.hand_positions.insert(entity.object_id, draw_hand);
             if entity.anim.channel.drawing_bow()
-                && let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(LEFT_HAND_BONE))
+                && let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_held_bone(LEFT_HAND_BONE))
                 && let Some(bone) = character.bone_world(hand, &master_pose, place, rotation)
             {
                 nocked.push((entity.object_id, draw_hand, bone.transform_point3(Vec3::ZERO)));

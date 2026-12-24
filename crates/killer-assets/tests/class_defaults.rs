@@ -69,3 +69,21 @@ fn init_properties_10161ac0_inherits_render_fields_for_every_player_class() {
         assert!(client.class_render_defaults(invalid).is_err(), "{invalid}");
     }
 }
+
+#[test]
+#[ignore]
+fn a_pawn_class_names_the_bones_of_its_hands_and_arms() {
+    let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+    let mut client = Client::open(&root).unwrap();
+    for (class, bones) in [
+        ("LineageWarrior.MFighter", ["Weapon_R_Bone", "Weapon_L_Bone", "Shield_R_Bone", "Shield_L_Bone"]),
+        ("LineageWarrior.LineagePawn", ["Sword Bone", "Bow Bone", "Shield Bone", "Shield Bone"]),
+        ("LineageMonster.minotaur_100_bi", ["Sword Bone", "Bow Bone", "Shield Bone", "Shield Bone"]),
+        ("LineageMonster2.lilith", ["RHand", "LHand", "Shield Bone", "Shield Bone"]),
+        ("LineageMonster2.nephilim_lord", ["None"; 4]),
+    ] {
+        let held = client.held_bones(class).unwrap();
+        let held = [held.right_hand, held.left_hand, held.right_arm, held.left_arm];
+        assert!(held.iter().zip(bones).all(|(held, bone)| held.eq_ignore_ascii_case(bone)), "{class}: {held:?}");
+    }
+}

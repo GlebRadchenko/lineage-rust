@@ -473,6 +473,19 @@ impl Client {
         })
     }
 
+    /// The bones that hold the weapons and shields of a pawn class.
+    pub fn held_bones(&mut self, path: &str) -> Result<crate::characters::HeldBones, AssetError> {
+        let mut names =
+            self.class_name_defaults(path, &["RightHandBone", "LeftHandBone", "RightArmBone", "LeftArmBone"])?;
+        let mut bone = |property: &str| names.remove(property).unwrap_or_default();
+        Ok(crate::characters::HeldBones {
+            right_hand: bone("RightHandBone"),
+            left_hand: bone("LeftHandBone"),
+            right_arm: bone("RightArmBone"),
+            left_arm: bone("LeftArmBone"),
+        })
+    }
+
     pub fn pawn_class_defaults(&mut self, path: &str) -> Result<crate::damage_act::PawnDefaults,AssetError> {
         let flags = self.class_boolean_defaults(path,&["bSpineRotation"])?;
         let mut names = self.class_name_defaults(path,&["SpineBone","HeadBone"])?;
