@@ -19,6 +19,12 @@ pub fn baked_light(entry: Option<[u8; 4]>) -> [f32; 4] {
     vertex_color(entry.map(|[r, g, b, _]| [r, g, b, 255]))
 }
 
+/// The alpha of a mesh vertex, by which a combiner with a `VertexColor` mask blends its two materials. It comes from
+/// the color stream of the mesh; the baked light and the point lights only give the color.
+pub(super) fn vertex_alpha(mesh: &ue2_assets::StaticMesh, vertex: usize) -> f32 {
+    mesh.colors.get(vertex).map_or(1.0, |color| f32::from(color[3]) / 255.0)
+}
+
 /// The compiler leaves the entries of actors the static light never reached at zero (the temple of Giran, `Giran_CH_in_*`
 /// of 22_22); the original lights those per frame, like an actor with no bake.
 pub fn baked_lighting_carries_light(lighting: &[[u8; 4]]) -> bool {
@@ -111,13 +117,14 @@ fn mesh_draws(client: &mut Client, loaded: &mut LoadedMeshes, actor: &ue2_level:
                 let normal = (normal_matrix * Vec3::from(mesh.mesh.normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]))).normalize_or(Vec3::Z).to_array();
                 let uv = mesh.mesh.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
                 let mask_uv = mesh.mesh.uvs2.get(i).copied().unwrap_or(uv);
-                let color = if level == LOD_UNLIT || actor.unlit {
+                let [red, green, blue, _] = if level == LOD_UNLIT || actor.unlit {
                     vertex_color(None)
                 } else if baked {
                     baked_light(actor.lighting.get(i).copied())
                 } else {
                     hardware_light(Vec3::from(position), Vec3::from(normal), lights, sphere)
                 };
+                let color = [red, green, blue, vertex_alpha(&mesh.mesh, i)];
                 vertices.push(Vertex { position, normal, uv, mask_uv, color });
                 next
             });
@@ -374,6 +381,21 @@ mod tests {
         let paths: Vec<_> = scene.draws.iter().flat_map(|draw| draw.material.texture_paths()).collect();
         assert!(!paths.contains(&""));
         assert!(paths.iter().any(|path| path.eq_ignore_ascii_case("Engine.DefaultTexture")));
+    }
+
+    #[test]
+    #[ignore = "reads the client"]
+    fn a_vertex_color_mask_blends_by_the_alpha_of_the_mesh() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = Client::open(std::path::Path::new(&root)).unwrap();
+        // The cliffs of 22_15 blend rock and ground with a combiner whose mask is a `VertexColor`.
+        let level = client.load_level("22_15").unwrap().level;
+        let draws = build(&mut client, &level, &crate::options::ClientOptions::default().clipping);
+        let masked = |draw: &&MeshDraw| {
+            draw.material.stages.iter().any(|stage| stage.color_op == l2_catalog::ColorOp::BlendDiffuseAlpha)
+        };
+        let alphas = || draws.iter().filter(masked).flat_map(|draw| draw.vertices.iter().map(|vertex| vertex.color[3]));
+        assert!(alphas().any(|alpha| alpha == 0.0) && alphas().any(|alpha| alpha == 1.0));
     }
 
     #[test]
