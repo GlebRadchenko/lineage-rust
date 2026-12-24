@@ -138,31 +138,34 @@ pub fn status_event(attribute: i32) -> Option<(i32, &'static str)> {
     }
 }
 
-pub fn party_member_param(member: &PartyMember) -> String {
+fn add_party_member(param: &mut String, member: &PartyMember) {
+    param_add(param, "Name", &member.name);
+    int(param, "ID", member.object_id);
+    int(param, "CurCP", member.cp);
+    int(param, "MaxCP", member.max_cp);
+    int(param, "CurHP", member.hp);
+    int(param, "MaxHP", member.max_hp);
+    int(param, "CurMP", member.mp);
+    int(param, "MaxMP", member.max_mp);
+    int(param, "ClassID", member.class_id);
+    int(param, "Level", member.level);
+}
+
+fn party_add_param(leader_id: i32, loot_distribution: i32, member: &PartyMember) -> String {
     let mut param = String::new();
-    param_add(&mut param, "Name", &member.name);
-    int(&mut param, "ID", member.object_id);
-    int(&mut param, "CurCP", member.cp);
-    int(&mut param, "MaxCP", member.max_cp);
-    int(&mut param, "CurHP", member.hp);
-    int(&mut param, "MaxHP", member.max_hp);
-    int(&mut param, "CurMP", member.mp);
-    int(&mut param, "MaxMP", member.max_mp);
-    int(&mut param, "ClassID", member.class_id);
-    int(&mut param, "Level", member.level);
+    int(&mut param, "MasterID", leader_id);
+    int(&mut param, "RoutingType", loot_distribution);
+    add_party_member(&mut param, member);
     param
 }
 
-pub fn pledge_member_param(member: &PledgeMember, pledge_type: i32) -> String {
-    let mut param = String::new();
-    param_add(&mut param, "Name", &member.name);
-    int(&mut param, "Level", member.level);
-    int(&mut param, "Class", member.class_id);
-    int(&mut param, "Gender", member.unknown);
-    int(&mut param, "Race", member.flag);
-    int(&mut param, "ID", member.online_object_id);
-    int(&mut param, "PledgeType", pledge_type);
-    param
+fn add_pledge_member(param: &mut String, member: &PledgeMember) {
+    param_add(param, "Name", &member.name);
+    int(param, "Level", member.level);
+    int(param, "Class", member.class_id);
+    int(param, "Gender", member.unknown);
+    int(param, "Race", member.flag);
+    int(param, "ID", member.online_object_id);
 }
 
 fn spelled_param(effects: &[game::PartyBuff], object_id: i32) -> String {
@@ -199,16 +202,19 @@ fn buffs_param(world: &World, tables: Option<&DatTables>) -> String {
 fn henna_item_param(info: &game::HennaItemInfo, tables: Option<&DatTables>) -> String {
     let mut param = String::new();
     int(&mut param, "Adena", info.adena);
-    let dye = tables.and_then(|tables| tables.itemname.get(&u32::try_from(info.dye_item_id).unwrap_or(0)));
-    param_add(&mut param, "DyeIconName", "");
+    let dye_id = u32::try_from(info.dye_item_id).unwrap_or(0);
+    let dye = tables.and_then(|tables| tables.itemname.get(&dye_id));
+    let dye_icon = tables.and_then(|tables| tables.item_icons.texture(dye_id)).unwrap_or_default();
+    let tattoo = tables.and_then(|tables| tables.hennagrp.get(&u32::try_from(info.symbol_id).ok()?));
+    param_add(&mut param, "DyeIconName", &dye_icon);
     param_add(&mut param, "DyeName", dye.map(|item| item.name.as_str()).unwrap_or_default());
     int(&mut param, "HennaID", info.symbol_id);
     int(&mut param, "ClassID", info.dye_item_id);
     int(&mut param, "NumOfItem", info.dye_amount);
     int(&mut param, "Fee", info.price);
-    param_add(&mut param, "TattooIconName", "");
-    param_add(&mut param, "TattooName", "");
-    param_add(&mut param, "TattooAddName", "");
+    param_add(&mut param, "TattooIconName", tattoo.map(|henna| henna.icon.trim()).unwrap_or_default());
+    param_add(&mut param, "TattooName", tattoo.map(|henna| henna.name.as_str()).unwrap_or_default());
+    param_add(&mut param, "TattooAddName", tattoo.map(|henna| henna.add_name.as_str()).unwrap_or_default());
     for (label, (now, change)) in [("INT", info.int_), ("STR", info.str_), ("CON", info.con), ("MEN", info.men), ("DEX", info.dex), ("WIT", info.wit)] {
         int(&mut param, &format!("{label}now"), now);
         int(&mut param, &format!("{label}change"), change);
@@ -218,9 +224,11 @@ fn henna_item_param(info: &game::HennaItemInfo, tables: Option<&DatTables>) -> S
 
 fn radar_events(control: &game::RadarControl) -> Vec<(i32, String)> {
     let mut coords = String::new();
-    int(&mut coords, "X", control.x);
-    int(&mut coords, "Y", control.y);
-    int(&mut coords, "Z", control.z);
+    if control.show != 2 {
+        int(&mut coords, "X", control.x);
+        int(&mut coords, "Y", control.y);
+        int(&mut coords, "Z", control.z);
+    }
     let mut out = Vec::new();
     let ids = |base: i32| match control.show {
         0 => Some(base),
@@ -311,14 +319,20 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             let mut count = String::new();
             int(&mut count, "PartyMemberCount", 0);
             out.push((EVENT_PARTY_DELETE_ALL, String::new()));
-            out.push((EVENT_PARTY_COUNT, count.clone()));
-            out.push((EVENT_PARTY_COUNT_CHAT, count));
+            out.push((EVENT_PARTY_COUNT, count));
+            out.push((EVENT_PARTY_COUNT_CHAT, String::new()));
             for member in &party.members {
-                out.push((EVENT_PARTY_ADD, party_member_param(member)));
+                out.push((EVENT_PARTY_ADD, party_add_param(party.leader_id, party.loot_distribution, member)));
             }
         }
-        WorldEvent::PartySmallWindowAdd(party) => out.push((EVENT_PARTY_ADD, party_member_param(&party.member))),
-        WorldEvent::PartySmallWindowUpdate(member) => out.push((EVENT_PARTY_UPDATE, party_member_param(member))),
+        WorldEvent::PartySmallWindowAdd(party) => {
+            out.push((EVENT_PARTY_ADD, party_add_param(party.leader_id, party.loot_distribution, &party.member)));
+        }
+        WorldEvent::PartySmallWindowUpdate(member) => {
+            let mut param = String::new();
+            add_party_member(&mut param, member);
+            out.push((EVENT_PARTY_UPDATE, param));
+        }
         WorldEvent::PartySmallWindowDelete(member) => {
             let mut param = String::new();
             int(&mut param, "ID", member.object_id);
@@ -332,8 +346,8 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             let mut count = String::new();
             int(&mut count, "PartyMemberCount", 0);
             out.push((EVENT_PARTY_DELETE_ALL, String::new()));
-            out.push((EVENT_PARTY_COUNT, count.clone()));
-            out.push((EVENT_PARTY_COUNT_CHAT, count));
+            out.push((EVENT_PARTY_COUNT, count));
+            out.push((EVENT_PARTY_COUNT_CHAT, String::new()));
         }
         WorldEvent::ShortCutInit(init) => {
             out.push((EVENT_SHORTCUT_LIST, String::new()));
@@ -405,12 +419,15 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             for member in &list.members {
                 let mut param = String::new();
                 int(&mut param, "ClanType", 0);
-                param.push_str(&pledge_member_param(member, 0));
+                add_pledge_member(&mut param, member);
                 out.push((EVENT_PLEDGE_MEMBER_ADD_ALL, param));
             }
         }
         WorldEvent::PledgeShowMemberListAdd(member) | WorldEvent::PledgeShowMemberListUpdate(member) => {
-            out.push((EVENT_PLEDGE_MEMBER, pledge_member_param(member, 0)));
+            let mut param = String::new();
+            add_pledge_member(&mut param, member);
+            int(&mut param, "PledgeType", 0);
+            out.push((EVENT_PLEDGE_MEMBER, param));
         }
         WorldEvent::PledgeShowMemberListDelete(delete) => {
             let mut param = String::new();
@@ -454,7 +471,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
         WorldEvent::TradeStart(trade) => {
             let mut param = String::new();
             int(&mut param, "targetID", trade.partner_id);
-            out.push((EVENT_INVENTORY_TRADE, param.clone()));
+            out.push((EVENT_INVENTORY_TRADE, String::new()));
             out.push((EVENT_TRADE_START, param));
         }
         WorldEvent::TradeDone(_) => out.push((EVENT_TRADE_DONE, String::new())),
@@ -511,6 +528,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             for (name, value) in ["ClassID", "CurHP", "MaxHP", "CurCP", "MaxCP"].into_iter().zip(info.values) {
                 int(&mut param, name, value);
             }
+            int(&mut param, "IsPlayer", flag(world.observer.ctrl_broadcast));
             out.push((EVENT_OLYMPIAD_USER, param));
         }
         WorldEvent::MultiPartyChannelInfo(info) => {
@@ -582,8 +600,8 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "MaxMember", detail.max_members);
             int(&mut param, "MinLevel", detail.min_level);
             int(&mut param, "MaxLevel", detail.max_level);
-            int(&mut param, "LootingMethod", detail.loot_type);
-            int(&mut param, "Location", detail.location);
+            int(&mut param, "LootingMethodID", detail.loot_type);
+            int(&mut param, "ZoneID", detail.location);
             param_add(&mut param, "RoomName", &detail.title);
             out.push((EVENT_PARTY_ROOM_DETAIL, param));
         }
@@ -625,14 +643,16 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 380, params: &[ParamSpec { name: "Grade", kind: ParamKind::Int }, ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "PowerValue%d", kind: ParamKind::Loop }], source: "0x1015a4e0#1" },
     EventSpec { id: 390, params: &[], source: "0x101596a0#1" },
     EventSpec { id: 400, params: &[], source: "0x10159b45#1" },
-    EventSpec { id: 410, params: &[ParamSpec { name: "ClanType", kind: ParamKind::Int }, ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "Level", kind: ParamKind::Int }, ParamSpec { name: "Class", kind: ParamKind::Int }, ParamSpec { name: "Gender", kind: ParamKind::Int }, ParamSpec { name: "Race", kind: ParamKind::Int }, ParamSpec { name: "HaveMaster", kind: ParamKind::Int }], source: "0x10159bc0#1" },
+    EventSpec { id: 410, params: &[ParamSpec { name: "ClanType", kind: ParamKind::Int }, ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "Level", kind: ParamKind::Int }, ParamSpec { name: "Class", kind: ParamKind::Int }, ParamSpec { name: "Gender", kind: ParamKind::Int }, ParamSpec { name: "Race", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "HaveMaster", kind: ParamKind::Int }], source: "0x10159bc0#1" },
     EventSpec { id: 420, params: &[], source: "0x101598d0#1" },
     EventSpec { id: 430, params: &[], source: "0x1015a82d#1" },
-    EventSpec { id: 440, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "Level", kind: ParamKind::Int }, ParamSpec { name: "Class", kind: ParamKind::Int }, ParamSpec { name: "Gender", kind: ParamKind::Int }, ParamSpec { name: "Race", kind: ParamKind::Int }, ParamSpec { name: "PledgeType", kind: ParamKind::Int }, ParamSpec { name: "HaveMaster", kind: ParamKind::Int }], source: "0x10159e40#1" },
+    EventSpec { id: 440, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "Level", kind: ParamKind::Int }, ParamSpec { name: "Class", kind: ParamKind::Int }, ParamSpec { name: "Gender", kind: ParamKind::Int }, ParamSpec { name: "Race", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "PledgeType", kind: ParamKind::Int }, ParamSpec { name: "HaveMaster", kind: ParamKind::Int }], source: "0x10159e40#1" },
     EventSpec { id: 450, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }], source: "0x1015a0c0#1" },
     EventSpec { id: 490, params: &[ParamSpec { name: "Count", kind: ParamKind::Int }, ParamSpec { name: "SkillID%d", kind: ParamKind::Loop }, ParamSpec { name: "SkillLevel%d", kind: ParamKind::Loop }], source: "0x10159410#1" },
     EventSpec { id: 500, params: &[ParamSpec { name: "SkillID", kind: ParamKind::Int }, ParamSpec { name: "SkillLevel", kind: ParamKind::Int }], source: "0x10159580#1" },
     EventSpec { id: 520, params: &[ParamSpec { name: "PartyMemberCount", kind: ParamKind::Int }], source: "0x1015d110#2" },
+    EventSpec { id: 520, params: &[ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "PartyMemberCount", kind: ParamKind::Int }], source: "NConsoleWnd::PartyDeleteMemberPacket" },
+    EventSpec { id: 540, params: &[ParamSpec { name: "Type", kind: ParamKind::Int }, ParamSpec { name: "Msg", kind: ParamKind::Str }, ParamSpec { name: "ColorR", kind: ParamKind::Int }, ParamSpec { name: "ColorG", kind: ParamKind::Int }, ParamSpec { name: "ColorB", kind: ParamKind::Int }, ParamSpec { name: "SysType", kind: ParamKind::Int }], source: "NCChatWnd::AddChatMessage" },
     EventSpec { id: 530, params: &[], source: "0x10155280#1" },
     EventSpec { id: 550, params: &[], source: "0x1015d270#1" },
     EventSpec { id: 560, params: &[ParamSpec { name: "String", kind: ParamKind::Str }], source: "0x10108850#1" },
@@ -658,7 +678,7 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 860, params: &[ParamSpec { name: "RecipeID", kind: ParamKind::Int }], source: "0x10155e50#1" },
     EventSpec { id: 870, params: &[ParamSpec { name: "RecipeID", kind: ParamKind::Int }, ParamSpec { name: "CanbeMade", kind: ParamKind::Int }, ParamSpec { name: "MakingFee", kind: ParamKind::Int }], source: "0x10155f30#1" },
     EventSpec { id: 910, params: &[], source: "0x10154b70#1" },
-    EventSpec { id: 920, params: &[ParamSpec { name: "PlayerNum", kind: ParamKind::Int }, ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "CurHP", kind: ParamKind::Int }, ParamSpec { name: "MaxHP", kind: ParamKind::Int }, ParamSpec { name: "CurCP", kind: ParamKind::Int }, ParamSpec { name: "MaxCP", kind: ParamKind::Int }], source: "0x101545a0#1" },
+    EventSpec { id: 920, params: &[ParamSpec { name: "PlayerNum", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "CurHP", kind: ParamKind::Int }, ParamSpec { name: "MaxHP", kind: ParamKind::Int }, ParamSpec { name: "CurCP", kind: ParamKind::Int }, ParamSpec { name: "MaxCP", kind: ParamKind::Int }, ParamSpec { name: "IsPlayer", kind: ParamKind::Int }], source: "0x101545a0#1" },
     EventSpec { id: 950, params: &[], source: "0x101587b0#1" },
     EventSpec { id: 950, params: &[ParamSpec { name: "Max", kind: ParamKind::Int }, ParamSpec { name: "SkillID_%d", kind: ParamKind::Loop }, ParamSpec { name: "SkillLevel_%d", kind: ParamKind::Loop }, ParamSpec { name: "RemainTime_%d", kind: ParamKind::Loop }, ParamSpec { name: "Name_%d", kind: ParamKind::Loop }, ParamSpec { name: "IconName_%d", kind: ParamKind::Loop }, ParamSpec { name: "Description_%d", kind: ParamKind::Loop }], source: "0x1016abb0#1" },
     EventSpec { id: 960, params: &[], source: "0x10158910#1" },
@@ -673,8 +693,9 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 1080, params: &[ParamSpec { name: "WorkType", kind: ParamKind::Int }], source: "0x1015e160#1" },
     EventSpec { id: 1120, params: &[ParamSpec { name: "RemainTime", kind: ParamKind::Int }, ParamSpec { name: "MaxTime", kind: ParamKind::Int }], source: "0x1015dca0#1" },
     EventSpec { id: 1130, params: &[], source: "0x1015dd90#1" },
-    EventSpec { id: 1150, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "CurCP", kind: ParamKind::Int }, ParamSpec { name: "MaxCP", kind: ParamKind::Int }, ParamSpec { name: "CurHP", kind: ParamKind::Int }, ParamSpec { name: "MaxHP", kind: ParamKind::Int }, ParamSpec { name: "CurMP", kind: ParamKind::Int }, ParamSpec { name: "MaxMP", kind: ParamKind::Int }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "Level", kind: ParamKind::Int }], source: "0x1015cd40#1" },
-    EventSpec { id: 1160, params: &[], source: "0x1015d110#1" },
+    EventSpec { id: 1140, params: &[ParamSpec { name: "MasterID", kind: ParamKind::Int }, ParamSpec { name: "RoutingType", kind: ParamKind::Int }, ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "CurCP", kind: ParamKind::Int }, ParamSpec { name: "MaxCP", kind: ParamKind::Int }, ParamSpec { name: "CurHP", kind: ParamKind::Int }, ParamSpec { name: "MaxHP", kind: ParamKind::Int }, ParamSpec { name: "CurMP", kind: ParamKind::Int }, ParamSpec { name: "MaxMP", kind: ParamKind::Int }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "Level", kind: ParamKind::Int }], source: "NConsoleWnd::PartyAddMemberPacket" },
+    EventSpec { id: 1150, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "CurCP", kind: ParamKind::Int }, ParamSpec { name: "MaxCP", kind: ParamKind::Int }, ParamSpec { name: "CurHP", kind: ParamKind::Int }, ParamSpec { name: "MaxHP", kind: ParamKind::Int }, ParamSpec { name: "CurMP", kind: ParamKind::Int }, ParamSpec { name: "MaxMP", kind: ParamKind::Int }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "Level", kind: ParamKind::Int }], source: "0x1015cd40#1" },
+    EventSpec { id: 1160, params: &[ParamSpec { name: "ID", kind: ParamKind::Int }], source: "0x1015d110#1" },
     EventSpec { id: 1170, params: &[], source: "0x1015d270#2" },
     EventSpec { id: 1190, params: &[ParamSpec { name: "Index", kind: ParamKind::Int }], source: "0x100065b0#2" },
     EventSpec { id: 1190, params: &[ParamSpec { name: "Init", kind: ParamKind::Int }], source: "0x1013c460#1" },
@@ -707,6 +728,7 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 1540, params: &[], source: "0x10166510#1" },
     EventSpec { id: 1550, params: &[ParamSpec { name: "RoomNum", kind: ParamKind::Int }, ParamSpec { name: "MaxMember", kind: ParamKind::Int }, ParamSpec { name: "MinLevel", kind: ParamKind::Int }, ParamSpec { name: "MaxLevel", kind: ParamKind::Int }, ParamSpec { name: "LootingMethodID", kind: ParamKind::Int }, ParamSpec { name: "ZoneID", kind: ParamKind::Int }, ParamSpec { name: "RoomName", kind: ParamKind::Str }], source: "0x101665c0#1" },
     EventSpec { id: 1560, params: &[], source: "0x10166a80#1" },
+    EventSpec { id: 1570, params: &[ParamSpec { name: "PageNum", kind: ParamKind::Int }, ParamSpec { name: "RoomCount", kind: ParamKind::Int }, ParamSpec { name: "RoomNum_%d", kind: ParamKind::Loop }, ParamSpec { name: "Leader_%d", kind: ParamKind::Loop }, ParamSpec { name: "ZoneID_%d", kind: ParamKind::Loop }, ParamSpec { name: "MinLevel_%d", kind: ParamKind::Loop }, ParamSpec { name: "MaxLevel_%d", kind: ParamKind::Loop }, ParamSpec { name: "CurMember_%d", kind: ParamKind::Loop }, ParamSpec { name: "MaxMember_%d", kind: ParamKind::Loop }, ParamSpec { name: "RoomName_%d", kind: ParamKind::Loop }], source: "NConsoleWnd::OnListPartyWating" },
     EventSpec { id: 1580, params: &[ParamSpec { name: "MyMembershipType", kind: ParamKind::Int }, ParamSpec { name: "MemberCount", kind: ParamKind::Int }, ParamSpec { name: "MemberID_%d", kind: ParamKind::Loop }, ParamSpec { name: "MemberName_%d", kind: ParamKind::Loop }, ParamSpec { name: "ClassID_%d", kind: ParamKind::Loop }, ParamSpec { name: "Level_%d", kind: ParamKind::Loop }, ParamSpec { name: "ZoneID_%d", kind: ParamKind::Loop }, ParamSpec { name: "MembershipType_%d", kind: ParamKind::Loop }], source: "0x101667e0#1" },
     EventSpec { id: 1590, params: &[ParamSpec { name: "UpdateType", kind: ParamKind::Int }, ParamSpec { name: "MemberID", kind: ParamKind::Int }, ParamSpec { name: "MemberName", kind: ParamKind::Str }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "Level", kind: ParamKind::Int }, ParamSpec { name: "ZoneID", kind: ParamKind::Int }, ParamSpec { name: "MembershipType", kind: ParamKind::Int }], source: "0x10166b40#1" },
     EventSpec { id: 1600, params: &[ParamSpec { name: "ColorR", kind: ParamKind::Int }, ParamSpec { name: "ColorG", kind: ParamKind::Int }, ParamSpec { name: "ColorB", kind: ParamKind::Int }, ParamSpec { name: "ColorA", kind: ParamKind::Int }], source: "0x10136ec0#1" },
@@ -826,9 +848,9 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 2920, params: &[ParamSpec { name: "SourceType", kind: ParamKind::Int }, ParamSpec { name: "TooltipType", kind: ParamKind::Str }], source: "0x101b6a30#1" },
     EventSpec { id: 2920, params: &[ParamSpec { name: "SourceType", kind: ParamKind::Int }, ParamSpec { name: "TooltipType", kind: ParamKind::Str }, ParamSpec { name: "szReserved", kind: ParamKind::Str }, ParamSpec { name: "nReserved1", kind: ParamKind::Int }, ParamSpec { name: "nReserved2", kind: ParamKind::Int }, ParamSpec { name: "nReserved3", kind: ParamKind::Int }, ParamSpec { name: "MaxColumn", kind: ParamKind::Int }, ParamSpec { name: "szData_%d", kind: ParamKind::Loop }, ParamSpec { name: "szReserved_%d", kind: ParamKind::Loop }, ParamSpec { name: "nReserved1_%d", kind: ParamKind::Loop }, ParamSpec { name: "nReserved2_%d", kind: ParamKind::Loop }, ParamSpec { name: "nReserved3_%d", kind: ParamKind::Loop }], source: "0x101b6bc0#1" },
     EventSpec { id: 3000, params: &[], source: "0x1015fd80#1" },
-    EventSpec { id: 1050, params: &[ParamSpec { name: "Max", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "SkillID_%d", kind: ParamKind::Loop }, ParamSpec { name: "Level_%d", kind: ParamKind::Loop }, ParamSpec { name: "Sec_%d", kind: ParamKind::Loop }], source: "0x1015c660#1 (0x41a por tipo)" },
-    EventSpec { id: 1110, params: &[ParamSpec { name: "Max", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "SkillID_%d", kind: ParamKind::Loop }, ParamSpec { name: "Level_%d", kind: ParamKind::Loop }, ParamSpec { name: "Sec_%d", kind: ParamKind::Loop }], source: "0x1015c660#1 (0x456 por tipo)" },
-    EventSpec { id: 1180, params: &[ParamSpec { name: "Max", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "SkillID_%d", kind: ParamKind::Loop }, ParamSpec { name: "Level_%d", kind: ParamKind::Loop }, ParamSpec { name: "Sec_%d", kind: ParamKind::Loop }], source: "0x1015c660#1 (0x49c por tipo)" },
+    EventSpec { id: 1050, params: &[ParamSpec { name: "Max", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "SkillID_%d", kind: ParamKind::Loop }, ParamSpec { name: "Level_%d", kind: ParamKind::Loop }, ParamSpec { name: "Sec_%d", kind: ParamKind::Loop }], source: "0x1015c660#1 (0x41a by type)" },
+    EventSpec { id: 1110, params: &[ParamSpec { name: "Max", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "SkillID_%d", kind: ParamKind::Loop }, ParamSpec { name: "Level_%d", kind: ParamKind::Loop }, ParamSpec { name: "Sec_%d", kind: ParamKind::Loop }], source: "0x1015c660#1 (0x456 by type)" },
+    EventSpec { id: 1180, params: &[ParamSpec { name: "Max", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "SkillID_%d", kind: ParamKind::Loop }, ParamSpec { name: "Level_%d", kind: ParamKind::Loop }, ParamSpec { name: "Sec_%d", kind: ParamKind::Loop }], source: "0x1015c660#1 (0x49c by type)" },
     EventSpec { id: 1730, params: &[ParamSpec { name: "X", kind: ParamKind::Int }, ParamSpec { name: "Y", kind: ParamKind::Int }, ParamSpec { name: "Z", kind: ParamKind::Int }], source: "0x1015f2f0 (0x6c2 show 0)" },
     EventSpec { id: 1740, params: &[ParamSpec { name: "X", kind: ParamKind::Int }, ParamSpec { name: "Y", kind: ParamKind::Int }, ParamSpec { name: "Z", kind: ParamKind::Int }], source: "0x1015f2f0 (0x6cc show 1)" },
     EventSpec { id: 1790, params: &[ParamSpec { name: "X", kind: ParamKind::Int }, ParamSpec { name: "Y", kind: ParamKind::Int }, ParamSpec { name: "Z", kind: ParamKind::Int }], source: "0x1015f2f0 (0x6fe show 0)" },
@@ -865,8 +887,8 @@ mod tests {
         let out = only(&event);
         assert_eq!(out[0].0, 1170);
         assert_eq!(out[1], (520, "PartyMemberCount=0".to_string()));
-        assert_eq!(out[2], (550, "PartyMemberCount=0".to_string()));
-        assert_eq!(out[3], (1140, "Name=\u{7f}Ana\u{7f} ID=5 CurCP=1 MaxCP=2 CurHP=3 MaxHP=4 CurMP=5 MaxMP=6 ClassID=8 Level=7".to_string()));
+        assert_eq!(out[2], (550, String::new()));
+        assert_eq!(out[3], (1140, "MasterID=5 RoutingType=0 Name=\u{7f}Ana\u{7f} ID=5 CurCP=1 MaxCP=2 CurHP=3 MaxHP=4 CurMP=5 MaxMP=6 ClassID=8 Level=7".to_string()));
         let spelled = WorldEvent::PartySpelled(game::PartySpelled { summon_type: 1, object_id: 9, effects: vec![game::PartyBuff { skill_id: 1204, level: 2, duration: 30 }] });
         assert_eq!(only(&spelled), [(1050, "Max=1 ID=9 SkillID_0=1204 Level_0=2 Sec_0=30".to_string())]);
     }
@@ -874,7 +896,7 @@ mod tests {
     #[test]
     fn radar_control_picks_the_radar_and_minimap_ids_by_show_and_kind() {
         let event = WorldEvent::RadarControl(game::RadarControl { show: 2, kind: 2, x: 1, y: 2, z: 3 });
-        assert_eq!(only(&event), [(1750, "X=1 Y=2 Z=3".to_string()), (1810, "X=1 Y=2 Z=3".to_string())]);
+        assert_eq!(only(&event), [(1750, String::new()), (1810, String::new())]);
         let event = WorldEvent::RadarControl(game::RadarControl { show: 0, kind: 0, x: 1, y: 2, z: 3 });
         assert_eq!(only(&event), [(1730, "X=1 Y=2 Z=3".to_string())]);
     }
@@ -884,7 +906,7 @@ mod tests {
         let init = WorldEvent::ShortCutInit(game::ShortCutInit { shortcuts: vec![game::Shortcut { slot: 3, kind: game::ShortcutKind::Item { object_id: 1 }, character_type: 1 }] });
         assert_eq!(only(&init), [(650, String::new()), (630, "ShortcutID=3".to_string())]);
         let trade = WorldEvent::TradeStart(game::TradeStart { partner_id: 44, items: Vec::new() });
-        assert_eq!(only(&trade), [(2590, "targetID=44".to_string()), (1950, "targetID=44".to_string())]);
+        assert_eq!(only(&trade), [(2590, String::new()), (1950, "targetID=44".to_string())]);
         let html = WorldEvent::TutorialShowHtml(game::TutorialShowHtml { html: "<html>oi</html>".into() });
         assert_eq!(only(&html), [(2430, "HtmlString=\u{7f}<html>oi</html>\u{7f}".to_string())]);
     }
@@ -892,9 +914,393 @@ mod tests {
     #[test]
     fn every_bridged_id_has_a_spec_from_the_dll_and_the_specs_are_unique_per_shape() {
         for id in [50, 70, 190, 200, 210, 220, 230, 240, 280, 290, 300, 330, 410, 420, 440, 450, 520, 550, 630, 650, 700, 720, 780, 800, 820, 840, 850, 920, 950, 980, 1050, 1110, 1050, 1110, 1120, 1150, 1160, 1170, 1180, 1230, 1290, 1420, 1510, 1520, 1530, 1550, 1580, 1590, 1610, 1620, 1640, 1660, 1670, 1690, 1730, 1740, 1750, 1770, 1790, 1800, 1810, 1950, 1970, 2430, 2570, 2580, 2590] {
-            assert!(spec(id).is_some(), "sem spec para {id}");
+            assert!(spec(id).is_some(), "no spec for {id}");
         }
         let shapes: Vec<Vec<&str>> = SPECS.iter().filter(|spec| spec.id == 950).map(|spec| spec.params.iter().map(|p| p.name).collect()).collect();
         assert!(shapes.contains(&vec!["Max", "SkillID_%d", "SkillLevel_%d", "RemainTime_%d", "Name_%d", "IconName_%d", "Description_%d"]), "{shapes:?}");
+    }
+
+    /// Names of the client's own builders that no packet kept by this client carries. The scripts leave the variable of
+    /// a missing name as it was.
+    const NOT_SENT: [(i32, &str); 7] = [
+        (EVENT_PLEDGE_INFO, "ClanRank"),
+        (EVENT_PLEDGE_INFO, "Guilty"),
+        (EVENT_PLEDGE_INFO, "LargeCrestID"),
+        (EVENT_PLEDGE_MEMBER_ADD_ALL, "HaveMaster"),
+        (EVENT_PLEDGE_MEMBER, "HaveMaster"),
+        (EVENT_CHAT_MESSAGE, "SysType"),
+        (EVENT_UNION_DETAIL, "ClassID_%d"),
+    ];
+
+    fn sent_names(param: &str) -> Vec<String> {
+        let unquoted: String = param.split(super::super::PARAM_DELIMITER).step_by(2).collect();
+        let mut names = Vec::new();
+        for pair in unquoted.split_whitespace() {
+            let (name, value) = pair.split_once('=').unwrap_or_else(|| panic!("no value: {param}"));
+            let name = match name.rsplit_once('_') {
+                _ if value.contains('=') => pair.to_owned(),
+                Some((stem, index)) if index.parse::<usize>().is_ok() => format!("{stem}_%d"),
+                _ => name.to_owned(),
+            };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    fn fits(spec: &EventSpec, sent: &[String]) -> bool {
+        let known: Vec<&str> =
+            spec.params.iter().map(|param| param.name).filter(|name| sent.iter().any(|sent| sent == name)).collect();
+        let loops_sent = sent.iter().any(|name| name.ends_with("%d"));
+        let missing = spec
+            .params
+            .iter()
+            .filter(|param| !known.contains(&param.name) && (param.kind != ParamKind::Loop || loops_sent));
+        known == *sent && missing.into_iter().all(|param| NOT_SENT.contains(&(spec.id, param.name)))
+    }
+
+    #[test]
+    fn every_event_sends_the_names_the_scripts_read() {
+        let mut world = World::default();
+        for (id, name) in [(1, "Alice"), (2, "Bob")] {
+            let kind = killer_world::EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true };
+            let mut entity = crate::characters::demo_entity(id, kind, glam::Vec3::ZERO, 0, 20.0);
+            entity.name = name.into();
+            if id == 1 {
+                world.me = Some(entity)
+            } else {
+                world.entities.insert(id, entity);
+            }
+        }
+        world.buffs = vec![game::Buff { skill_id: 1204, level: 2, duration: 30 }];
+        let mut tables = DatTables::default();
+        tables.skillname.insert(
+            (1204, 2),
+            l2_dat::SkillName {
+                id: 1204,
+                level: 2,
+                name: "Wind Walk".into(),
+                description: "Speed".into(),
+                desc_add1: String::new(),
+                desc_add2: String::new(),
+            },
+        );
+        tables.skillgrp.insert(
+            (1204, 2),
+            l2_dat::Skill {
+                id: 1204,
+                level: 2,
+                oper_type: 0,
+                mp_consume: 0,
+                cast_range: 0,
+                cast_style: 0,
+                hit_time: 1.0,
+                is_magic: 1,
+                ani_char: String::new(),
+                visual_effect: String::new(),
+                icon: "icon.skill1204".into(),
+                icon_type: None,
+                extra_eff: 0,
+                is_ench: 0,
+                ench_skill_id: 0,
+                hp_consume: 0,
+                rumble_self: 0,
+                rumble_target: 0,
+            },
+        );
+        tables.itemname.insert(
+            4589,
+            l2_dat::ItemName {
+                id: 4589,
+                name: "Dye".into(),
+                add_name: String::new(),
+                description: String::new(),
+                popup: 0,
+            },
+        );
+        tables.item_icons.items.insert(
+            4589,
+            l2_dat::ItemIcon {
+                id: 4589,
+                kind: l2_dat::ItemKind::Etc,
+                drop: Default::default(),
+                icons: std::array::from_fn(|_| "icon.dye".into()),
+                weight: 0,
+                type1: 0,
+            },
+        );
+        tables.hennagrp.insert(
+            5,
+            l2_dat::HennaGrp {
+                symbol_id: 5,
+                dye_item_id: 4589,
+                name: "Symbol".into(),
+                icon: "icon.symbol".into(),
+                description: String::new(),
+                add_name: "STR+1".into(),
+            },
+        );
+
+        let member = PartyMember {
+            object_id: 5,
+            name: "Alice".into(),
+            cp: 1,
+            max_cp: 2,
+            hp: 3,
+            max_hp: 4,
+            mp: 5,
+            max_mp: 6,
+            level: 7,
+            class_id: 8,
+        };
+        let clan_member =
+            PledgeMember { name: "Alice".into(), level: 7, class_id: 8, unknown: 0, flag: 1, online_object_id: 5 };
+        let henna = game::HennaItemInfo {
+            symbol_id: 5,
+            dye_item_id: 4589,
+            dye_amount: 10,
+            price: 100,
+            available: true,
+            adena: 500,
+            int_: (1, 1),
+            str_: (1, 2),
+            con: (1, 1),
+            men: (1, 1),
+            dex: (1, 1),
+            wit: (1, 1),
+        };
+        let radar = |show| WorldEvent::RadarControl(game::RadarControl { show, kind: 2, x: 1, y: 2, z: 3 });
+        let spelled = |summon_type| {
+            WorldEvent::PartySpelled(game::PartySpelled {
+                summon_type,
+                object_id: 9,
+                effects: vec![game::PartyBuff { skill_id: 1204, level: 2, duration: 30 }],
+            })
+        };
+        let status = [
+            game::ATTRIBUTE_CURRENT_HP,
+            game::ATTRIBUTE_MAX_HP,
+            game::ATTRIBUTE_CURRENT_MP,
+            game::ATTRIBUTE_MAX_MP,
+            game::ATTRIBUTE_CURRENT_CP,
+            game::ATTRIBUTE_MAX_CP,
+        ];
+        let events = [
+            WorldEvent::StatusUpdate(StatusUpdate {
+                object_id: 1,
+                attributes: status.map(|attribute| (attribute, 1)).to_vec(),
+            }),
+            WorldEvent::Die(game::Die {
+                object_id: 1,
+                to_village: true,
+                to_hideout: false,
+                to_castle: false,
+                to_siege_hq: false,
+                sweepable: false,
+                to_fixed_spot: false,
+            }),
+            WorldEvent::RegenMax(game::RegenMax { values: [1, 2, 3], amount: 1.5 }),
+            WorldEvent::Attack(game::Attack {
+                attacker_id: 1,
+                x: 0,
+                y: 0,
+                z: 0,
+                hits: vec![Hit { target_id: 2, damage: 10, flags: 0 }],
+            }),
+            WorldEvent::MagicSkillUse(game::MagicSkillUse {
+                caster_id: 1,
+                target_id: 2,
+                skill_id: 3,
+                skill_level: 1,
+                hit_time: 0,
+                reuse_delay: 0,
+                x: 0,
+                y: 0,
+                z: 0,
+                extra: Vec::new(),
+                positions: Vec::new(),
+            }),
+            WorldEvent::MyTargetSelected(game::MyTargetSelected { object_id: 2, color: 1 }),
+            WorldEvent::TargetUnselected(game::TargetUnselected { object_id: 1, x: 0, y: 0, z: 0 }),
+            WorldEvent::MagicEffectIcons(game::MagicEffectIcons { effects: Vec::new() }),
+            spelled(0),
+            spelled(1),
+            spelled(2),
+            WorldEvent::PartySmallWindowAll(game::PartySmallWindowAll {
+                leader_id: 5,
+                loot_distribution: 1,
+                members: vec![member.clone()],
+            }),
+            WorldEvent::PartySmallWindowAdd(game::PartySmallWindowAdd {
+                leader_id: 5,
+                loot_distribution: 1,
+                member: member.clone(),
+            }),
+            WorldEvent::PartySmallWindowUpdate(member),
+            WorldEvent::PartySmallWindowDelete(game::PartySmallWindowDelete { object_id: 5, name: "Alice".into() }),
+            WorldEvent::PartySmallWindowDeleteAll(game::PartySmallWindowDeleteAll),
+            WorldEvent::ShortCutInit(game::ShortCutInit {
+                shortcuts: vec![game::Shortcut {
+                    slot: 3,
+                    kind: game::ShortcutKind::Item { object_id: 1 },
+                    character_type: 1,
+                }],
+            }),
+            WorldEvent::ShortCutDelete(game::ShortCutDelete { slot: 3 }),
+            WorldEvent::Say2(game::Say2 {
+                object_id: 1,
+                kind: 0,
+                body: game::Say2Body::Text { name: "Alice".into(), text: "two words".into() },
+            }),
+            WorldEvent::PetDelete(game::PetDelete { summon_type: 1, object_id: 9 }),
+            WorldEvent::SetSummonRemainTime(game::SetSummonRemainTime { max_time: 2, remaining_time: 1 }),
+            WorldEvent::HennaEquipList(game::HennaEquipList { adena: 1, slots: 3, offers: Vec::new() }),
+            WorldEvent::HennaItemInfo(henna.clone()),
+            WorldEvent::HennaUnequipInfo(henna),
+            WorldEvent::PledgeShowInfoUpdate(game::PledgeShowInfoUpdate {
+                pledge_id: 1,
+                crest_id: 2,
+                level: 3,
+                castle_id: 4,
+                hideout_id: 5,
+                leader_level: 6,
+                dissolving: 0,
+                ally_id: 7,
+                ally_name: "Ally".into(),
+                ally_crest_id: 8,
+                at_war: false,
+            }),
+            WorldEvent::PledgeShowMemberListAll(game::PledgeShowMemberListAll {
+                pledge_id: 1,
+                name: "Clan".into(),
+                leader_name: "Alice".into(),
+                crest_id: 2,
+                level: 3,
+                castle_id: 4,
+                hideout_id: 5,
+                my_level: 6,
+                dissolving: 0,
+                ally_id: 0,
+                ally_name: String::new(),
+                ally_crest_id: 0,
+                at_war: false,
+                members: vec![clan_member.clone()],
+            }),
+            WorldEvent::PledgeShowMemberListUpdate(clan_member),
+            WorldEvent::PledgeShowMemberListDelete(game::PledgeShowMemberListDelete { name: "Alice".into() }),
+            WorldEvent::QuestList(game::QuestList { quests: Vec::new(), extras: Vec::new() }),
+            WorldEvent::ShowQuestMark(game::ShowQuestMark { value: 1 }),
+            WorldEvent::TutorialShowQuestionMark(game::TutorialShowQuestionMark { mark_id: 1 }),
+            WorldEvent::TutorialShowHtml(game::TutorialShowHtml { html: "<html>text</html>".into() }),
+            WorldEvent::MailArrived,
+            radar(0),
+            radar(1),
+            radar(2),
+            WorldEvent::ShowTownMap(game::ShowTownMap { texture: "map".into(), x: 1, y: 2 }),
+            WorldEvent::TradeStart(game::TradeStart { partner_id: 2, items: Vec::new() }),
+            WorldEvent::TradeDone(game::TradeDone { success: true }),
+            WorldEvent::ItemList(game::ItemList { show_window: true, items: Vec::new() }),
+            WorldEvent::RecipeBookItemList(game::RecipeBookItemList { common: true, max_mp: 1, recipes: Vec::new() }),
+            WorldEvent::RecipeItemMakeInfo(game::RecipeItemMakeInfo {
+                recipe_id: 1,
+                common: true,
+                mp: 1,
+                max_mp: 2,
+                status: 1,
+            }),
+            WorldEvent::RecipeShopManageList(game::RecipeShopManageList {
+                common: true,
+                mp: 1,
+                max_mp: 2,
+                recipes: Vec::new(),
+                items: Vec::new(),
+            }),
+            WorldEvent::RecipeShopSellList(game::RecipeShopSellList {
+                manufacturer_id: 2,
+                mp: 1,
+                max_mp: 2,
+                adena: 3,
+                items: Vec::new(),
+            }),
+            WorldEvent::RecipeShopItemInfo(game::RecipeShopItemInfo {
+                manufacturer_id: 2,
+                recipe_id: 1,
+                mp: 1,
+                max_mp: 2,
+                status: 1,
+                cost: 3,
+            }),
+            WorldEvent::OlympiadUserInfo(game::OlympiadUserInfo {
+                flag: 1,
+                value: 2,
+                name: "Bob".into(),
+                values: [1, 2, 3, 4, 5],
+            }),
+            WorldEvent::MultiPartyChannelInfo(game::MultiPartyChannelInfo {
+                name: "Alice".into(),
+                values: [0, 1],
+                members: vec![game::MultiPartyChannelMember { name: "Bob".into(), value: 2 }],
+            }),
+            WorldEvent::PartyRoomMember(game::PartyRoomMember {
+                header: [0, 1],
+                entries: vec![game::PartyRoomMemberEntry { id: 1, name: "Alice".into(), values: [1, 2, 3, 4] }],
+            }),
+            WorldEvent::ManagePartyRoomMember(game::ManagePartyRoomMember {
+                header: [0, 1],
+                name: "Alice".into(),
+                values: [1, 2, 3, 4],
+            }),
+            WorldEvent::PartyMatchDetail(game::PartyMatchDetail {
+                id: 7,
+                max_members: 12,
+                min_level: 1,
+                max_level: 80,
+                loot_type: 2,
+                location: 3,
+                title: "Room".into(),
+            }),
+            WorldEvent::PartyWaitingList(game::PartyWaitingList {
+                page: 1,
+                entries: vec![game::PartyWaitingEntry { name: "Alice".into(), class_id: 1, level: 40 }],
+            }),
+            WorldEvent::PartyMatchList(game::PartyMatchList {
+                flag: 1,
+                rooms: vec![game::PartyRoom {
+                    id: 7,
+                    title: "Room".into(),
+                    location: 3,
+                    min_level: 1,
+                    max_level: 80,
+                    members: 2,
+                    max_members: 12,
+                    owner_name: "Alice".into(),
+                }],
+            }),
+        ];
+        let mut wrong = Vec::new();
+        for (id, param) in events.iter().flat_map(|event| bridge(event, &world, Some(&tables))) {
+            let sent = sent_names(&param);
+            if !SPECS.iter().any(|spec| spec.id == id && fits(spec, &sent)) && !(spec(id).is_none() && sent.is_empty())
+            {
+                wrong.push(format!("{id}: {sent:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn a_spectator_of_the_olympiad_gets_the_info_for_the_player_windows() {
+        let info = WorldEvent::OlympiadUserInfo(game::OlympiadUserInfo {
+            flag: 1,
+            value: 2,
+            name: "Bob".into(),
+            values: [1, 2, 3, 4, 5],
+        });
+        let mut world = World::default();
+        for (mode, is_player) in [(3, 1), (0, 0)] {
+            world.observer.olympiad_mode(mode);
+            assert_eq!(super::super::parse_int(&bridge(&info, &world, None)[0].1, "IsPlayer"), Some(is_player));
+        }
     }
 }
