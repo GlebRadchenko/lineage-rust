@@ -193,6 +193,8 @@ pub struct AnimPlayer {
     pub pending: Vec<Trigger>,
     pub npc_class_id: i32,
     pub npc_speed: f32,
+    /// The pawn is in the air: set by the simulation of its movement.
+    pub falling: bool,
     pub seed: u32,
     pub ride_attack: Option<AnimKind>,
     /// The death animation has played and the pawn has not stood up since: another `Die` leaves the body lying.
@@ -211,6 +213,7 @@ impl Default for AnimPlayer {
             pending: Vec::new(),
             npc_class_id: 0,
             npc_speed: 0.0,
+            falling: false,
             seed: 0x2545_f491,
             ride_attack: None,
             down: false,
