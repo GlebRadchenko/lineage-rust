@@ -1433,6 +1433,8 @@ pub enum SystemMessageArg {
     ItemName(i32),
     SkillName { id: i32, level: i32 },
     CastleName(i32),
+    /// A place in the world, shown as the name of its region.
+    ZoneName([i32; 3]),
     Unknown { kind: i32 },
 }
 

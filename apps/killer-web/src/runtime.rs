@@ -186,6 +186,25 @@ impl Runtime {
         }))
     }
 
+    fn load_zone_textures(&mut self) {
+        for cell in self.ui.take_zone_texture_requests() {
+            let texture=self.client.catalog().texture_raw(&killer_ui::zone_title::zone_texture_name(cell)).and_then(|raw|{
+                let mip=raw.mips.into_iter().next()?;
+                Some(killer_ui::zone_title::ZoneTexture {width:mip.width as i32,height:mip.height as i32,pixels:mip.data})
+            });
+            self.ui.set_zone_texture(cell,texture);
+        }
+    }
+
+    /// The names go in before the message reaches the chat or a dialog.
+    pub fn name_zones(&mut self,event: &mut killer_world::session::SessionEvent) {
+        let killer_world::session::SessionEvent::World(event)=event else {return;};
+        if !self.ui.name_zones(&self.tables,event) {
+            self.load_zone_textures();
+            self.ui.name_zones(&self.tables,event);
+        }
+    }
+
     pub fn apply(&mut self,event: &killer_world::session::SessionEvent,renderer: &mut Renderer) -> Result<(),String> {
         let entering=self.world.me.is_none() && matches!(event,killer_world::session::SessionEvent::UserInfo(_));
         let placed_from=match event {
@@ -931,13 +950,7 @@ impl Runtime {
         self.modern.sync(&mut self.ui);
         self.sync_video_page();
         self.ui.sync_windows(&self.world,Some(&self.tables),Instant::now());
-        for cell in self.ui.take_zone_texture_requests() {
-            let texture=self.client.catalog().texture_raw(&killer_ui::zone_title::zone_texture_name(cell)).and_then(|raw|{
-                let mip=raw.mips.into_iter().next()?;
-                Some(killer_ui::zone_title::ZoneTexture {width:mip.width as i32,height:mip.height as i32,pixels:mip.data})
-            });
-            self.ui.set_zone_texture(cell,texture);
-        }
+        self.load_zone_textures();
         let (hovered,item_label)=self.hover_feedback(&camera,renderer);
         let mut views = ui2d::world_views(&self.world,Some(&self.tables),Instant::now());
         views.item_label=item_label;

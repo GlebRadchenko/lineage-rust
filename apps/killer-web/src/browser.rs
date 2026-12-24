@@ -305,7 +305,7 @@ impl WebClient {
 
     fn apply_network_events(&mut self, mut result: serde_json::Value) -> Result<String,JsValue> {
         let mut events = std::mem::take(&mut self.network.events).into_iter();
-        while let Some(event) = events.next() {
+        while let Some(mut event) = events.next() {
             match &event {
                 killer_world::session::SessionEvent::Characters(characters) => {
                     self.entry_events.clear();
@@ -353,9 +353,10 @@ impl WebClient {
                 self.load_world(&tile,Some((spawn,info.heading)),None,None)?;
             }
             if let Some(runtime)=&mut self.runtime {
-                for pending in self.entry_events.take() {runtime.apply(&pending,&mut self.renderer).map_err(error)?;}
+                for mut pending in self.entry_events.take() {runtime.name_zones(&mut pending); runtime.apply(&pending,&mut self.renderer).map_err(error)?;}
                 let entering=runtime.world.me.is_none();
                 let teleported=matches!(&event,killer_world::session::SessionEvent::World(killer_world::WorldEvent::TeleportToLocation(value)) if runtime.world.me.as_ref().is_some_and(|me|me.object_id==value.target_id));
+                runtime.name_zones(&mut event);
                 runtime.apply(&event,&mut self.renderer).map_err(error)?;
                 if matches!(event,killer_world::session::SessionEvent::ServerClosed) {runtime.world.dialogs.push(killer_world::Dialog::Disconnected {reason:2});}
                 if let (killer_world::session::SessionEvent::World(killer_world::WorldEvent::SsqInfo(info)),Some(weather),Some(clock))=(&event,&mut self.timeenv,&runtime.world.clock) {

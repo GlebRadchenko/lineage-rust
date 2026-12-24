@@ -1297,10 +1297,7 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
                     Err(_) => SystemMessageArg::Text(value.to_string()),
                 }
             }
-            ARGUMENT_PLACE_NAME => {
-                skip_d(r, 3)?;
-                SystemMessageArg::Unknown { kind }
-            }
+            ARGUMENT_PLACE_NAME => SystemMessageArg::ZoneName([r.read_d()?, r.read_d()?, r.read_d()?]),
             _ => {
                 r.read_d()?;
                 SystemMessageArg::Unknown { kind }
@@ -3094,7 +3091,7 @@ mod tests {
                 SystemMessageArg::SkillName { id: 1177, level: 3 },
                 SystemMessageArg::Number(7),
                 SystemMessageArg::Text("8000000000".into()),
-                SystemMessageArg::Unknown { kind: ARGUMENT_PLACE_NAME },
+                SystemMessageArg::ZoneName([1, 2, 3]),
                 SystemMessageArg::Text("Luz".into()),
                 SystemMessageArg::Unknown { kind: 13 },
             ]

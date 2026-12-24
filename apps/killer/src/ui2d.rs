@@ -36,7 +36,7 @@ use killer_ui::window::{Desktop, Rect, Window, WindowId};
 use killer_ui::window_registry::{RegistryError, WindowRegistry};
 use killer_ui::zone_title::{self, TrueTypeFont, ZoneTitleView, paint_zone_title};
 use killer_world::chat::CHAT_SYSTEM;
-use killer_world::{ChatLine, Dialog, Entity, EntityKind, World};
+use killer_world::{ChatLine, Dialog, Entity, EntityKind, World, WorldEvent};
 use l2_net::game::packets::{NpcHtmlMessage, SUMMON_PET};
 use l2_net::game::{SystemMessage, SystemMessageArg};
 use std::collections::HashMap;
@@ -1871,6 +1871,22 @@ impl GameUi {
 
     pub fn set_zone_texture(&mut self, cell: (i32, i32), texture: Option<zone_title::ZoneTexture>) {
         self.keys.zones.set_texture(cell, texture);
+    }
+
+    /// Turns the places a message names by position into region names. False while a place has no name, which is
+    /// also the case until the region map of its tile is loaded.
+    pub fn name_zones(&mut self, tables: &DatTables, event: &mut WorldEvent) -> bool {
+        let (WorldEvent::SystemMessage(message) | WorldEvent::ConfirmDlg(message, ..)) = event else { return true };
+        self.keys.zones.ensure(&tables.zonename);
+        let mut named = true;
+        for arg in &mut message.args {
+            let SystemMessageArg::ZoneName([x, y, z]) = *arg else { continue };
+            match self.keys.zones.lookup((x as f32, y as f32, z as f32)) {
+                Some(zone) => *arg = SystemMessageArg::Text(zone.name.clone()),
+                None => named = false,
+            }
+        }
+        named
     }
 
     pub fn update_zone(&mut self, tables: &DatTables, position: (f32, f32, f32), now: Instant) {
@@ -5104,7 +5120,7 @@ fn argument(tables: &DatTables, arg: &SystemMessageArg) -> Option<String> {
             .and_then(|id| tables.castlename.get(&id))
             .filter(|castle| castle.present != 0 && castle.index < 100)
             .map(|castle| castle.name.clone()),
-        SystemMessageArg::Unknown { .. } => None,
+        SystemMessageArg::ZoneName(_) | SystemMessageArg::Unknown { .. } => None,
     }
 }
 
@@ -6888,6 +6904,14 @@ pub(crate) mod tests {
         assert_eq!(width, 96);
         assert_eq!((window.rect, window.visible), (Rect::new(779 - width / 2, 933 / 5, width, ui.large.line_height as i32), true));
         ui.tick_zone_title(now + Duration::from_secs(1));
+        let args = vec![SystemMessageArg::ZoneName([82157, 147057, -134]), SystemMessageArg::Number(1)];
+        let mut here = WorldEvent::SystemMessage(SystemMessage { id: 1816, args });
+        assert!(ui.name_zones(&tables, &mut here));
+        let WorldEvent::SystemMessage(message) = here else { panic!() };
+        assert_eq!(message.args, [SystemMessageArg::Text("Giran Castle Town".into()), SystemMessageArg::Number(1)]);
+        let elsewhere = SystemMessage { id: 1816, args: vec![SystemMessageArg::ZoneName([0, 0, 0])] };
+        let mut elsewhere = WorldEvent::SystemMessage(elsewhere);
+        assert!(!ui.name_zones(&tables, &mut elsewhere), "the region map of that tile is not loaded");
         let list = ui.frame(&world(), &[], &[], None, &WorldViews::default());
         let deco = with_texture(&list.quads, killer_ui::zone_title::FONT_DECO);
         assert_eq!((deco[0].x, deco[0].y), ((779 - width / 2 - 100) as f32, (933 / 5 - 80) as f32));

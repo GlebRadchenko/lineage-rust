@@ -314,12 +314,7 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
             ARGUMENT_LONG_NUMBER => {
                 SystemMessageArg::Number(r.read_q()?.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
             }
-            ARGUMENT_ZONE_NAME => {
-                r.read_d()?;
-                r.read_d()?;
-                r.read_d()?;
-                SystemMessageArg::Unknown { kind }
-            }
+            ARGUMENT_ZONE_NAME => SystemMessageArg::ZoneName([r.read_d()?, r.read_d()?, r.read_d()?]),
             _ => {
                 r.read_d()?;
                 SystemMessageArg::Unknown { kind }
@@ -994,7 +989,7 @@ mod tests {
             message.args,
             [
                 SystemMessageArg::Number(i32::MAX),
-                SystemMessageArg::Unknown { kind: 7 },
+                SystemMessageArg::ZoneName([1, 2, 3]),
                 SystemMessageArg::Text("Bot".into()),
                 SystemMessageArg::Number(42),
             ]

@@ -100,6 +100,7 @@ fn describe(arg: &SystemMessageArg) -> String {
         SystemMessageArg::ItemName(id) => format!("item {id}"),
         SystemMessageArg::SkillName { id, level } => format!("skill {id} level {level}"),
         SystemMessageArg::CastleName(id) => format!("castle {id}"),
+        SystemMessageArg::ZoneName([x, y, _]) => format!("({x}, {y})"),
         SystemMessageArg::Unknown { kind } => format!("?{kind}"),
     }
 }
