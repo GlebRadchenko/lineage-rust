@@ -1,7 +1,10 @@
+use crate::walk_world::packet_coords;
 use glam::{Vec3, Vec4};
+use killer_assets::collision::world::Selection;
 use killer_render::camera::Camera;
 use killer_world::{World,NetCommand};
 use killer_world::anim::WaitType;
+use killer_world::world::vehicle_local;
 
 pub const CLICK_DRAG_THRESHOLD_PX: f32 = 4.0;
 
@@ -87,6 +90,43 @@ pub fn target_action(world: &mut World, object_id: i32, ctrl: bool, shift: bool)
 pub fn ground_click_allowed(world: &World, keyboard_moving: bool, shift: bool) -> bool {
     let Some(me) = world.me.as_ref() else { return false };
     !shift && !me.dead && !world.camera_fixed && !keyboard_moving && me.wait_type() == WaitType::Stand
+}
+
+/// A walk to `target`, on the deck for a passenger.
+pub fn walk_command(world: &World, target: Vec3) -> Option<NetCommand> {
+    let me = world.me.as_ref()?;
+    let Some(passenger) = me.vehicle else {
+        return Some(NetCommand::MoveTo { target: packet_coords(target), origin: packet_coords(me.position) });
+    };
+    let vehicle = world.vehicles.get(&passenger.vehicle_id)?;
+    Some(NetCommand::MoveToInVehicle {
+        vehicle_id: passenger.vehicle_id,
+        local_target: packet_coords(vehicle_local(vehicle, target)),
+        local_origin: packet_coords(passenger.position),
+    })
+}
+
+/// The server lets nobody board from farther away.
+const BOARDING_RANGE: f32 = 1000.0;
+
+/// What a click on the ground or on a vehicle asks for. It boards a vehicle at rest and leaves it again; one that sails
+/// can be neither boarded nor left.
+pub fn ground_command(world: &World, selection: &Selection) -> Option<NetCommand> {
+    let me = world.me.as_ref()?;
+    let point = selection.hit.position;
+    let at_rest = |id: i32| world.vehicles.get(&id).filter(|vehicle| vehicle.dest.is_none());
+    match (me.vehicle.map(|passenger| passenger.vehicle_id), selection.spawned) {
+        (Some(aboard), clicked) if clicked != Some(aboard) => {
+            at_rest(aboard).map(|_| NetCommand::GetOffVehicle { vehicle_id: aboard, position: packet_coords(point) })
+        }
+        (None, Some(vehicle_id)) => match at_rest(vehicle_id) {
+            Some(vehicle) if vehicle.position.distance(me.position) < BOARDING_RANGE => {
+                Some(NetCommand::GetOnVehicle { vehicle_id, position: packet_coords(vehicle_local(vehicle, point)) })
+            }
+            _ => walk_command(world, point),
+        },
+        _ => walk_command(world, point),
+    }
 }
 
 pub const TELEPORT_RAISE: f32 = 10.0;
@@ -214,5 +254,40 @@ mod tests {
         click.press(Some((0.0, 0.0)));
         click.cancel();
         assert_eq!(click.release(), None);
+    }
+
+    #[test]
+    fn a_click_boards_a_ship_at_rest_walks_on_its_deck_and_goes_ashore() {
+        use killer_assets::pickup::TraceHit;
+        use killer_world::state::{Passenger, Vehicle};
+        let mut world = demo_world(Vec3::ZERO, 0, 0);
+        world.vehicles.insert(50, Vehicle { position: Vec3::new(600.0, 0.0, 0.0), ..Default::default() });
+        let click = |x: f32, spawned| Selection {
+            hit: TraceHit { position: Vec3::new(x, 0.0, 10.0), normal: Vec3::Z, time: 0.5, non_level_actor: true },
+            target: None,
+            surface: None,
+            immediately_stop: false,
+            pushable_mass: None,
+            server_id: None,
+            spawned,
+        };
+        let (deck, pier) = (click(700.0, Some(50)), click(-200.0, None));
+        let is_walk = |command: Option<NetCommand>| matches!(command, Some(NetCommand::MoveTo { .. }));
+        assert!(is_walk(ground_command(&world, &pier)));
+        let board = NetCommand::GetOnVehicle { vehicle_id: 50, position: [0, -100, 10] };
+        assert_eq!(ground_command(&world, &deck), Some(board));
+        world.me.as_mut().unwrap().position.x = -500.0;
+        assert!(is_walk(ground_command(&world, &deck)), "too far to board");
+        world.me.as_mut().unwrap().position.x = 0.0;
+        world.vehicles.get_mut(&50).unwrap().dest = Some(Vec3::ZERO);
+        assert!(is_walk(ground_command(&world, &deck)), "it sails");
+
+        world.me.as_mut().unwrap().vehicle = Some(Passenger { vehicle_id: 50, position: Vec3::new(5.0, 6.0, 7.0), dest: None });
+        let walk = NetCommand::MoveToInVehicle { vehicle_id: 50, local_target: [0, -100, 10], local_origin: [5, 6, 7] };
+        assert_eq!(ground_command(&world, &deck), Some(walk));
+        assert_eq!(ground_command(&world, &pier), None, "it sails");
+        world.vehicles.get_mut(&50).unwrap().dest = None;
+        let ashore = NetCommand::GetOffVehicle { vehicle_id: 50, position: [-200, 0, 10] };
+        assert_eq!(ground_command(&world, &pier), Some(ashore));
     }
 }

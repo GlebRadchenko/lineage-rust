@@ -81,8 +81,20 @@ pub fn camera_hit(client: &mut Client, resources: &mut Resources, views: &[View]
     }))
 }
 
-fn packet_coords(v: Vec3) -> [i32; 3] {
+pub fn packet_coords(v: Vec3) -> [i32; 3] {
     [v.x.round() as i32, v.y.round() as i32, v.z.round() as i32]
+}
+
+/// Where `me` is, for the server: aboard a vehicle that is its place on the deck.
+pub fn validate(world: &killer_world::World, me: &killer_world::Entity, location: Vec3) -> Option<killer_world::NetCommand> {
+    use killer_world::NetCommand;
+    let heading = me.heading;
+    let Some(passenger) = me.vehicle else {
+        return Some(NetCommand::Validate { position: packet_coords(location), heading });
+    };
+    let vehicle = world.vehicles.get(&passenger.vehicle_id)?;
+    let position = packet_coords(killer_world::world::vehicle_local(vehicle, location));
+    Some(NetCommand::ValidateInVehicle { vehicle_id: passenger.vehicle_id, position, heading })
 }
 
 pub fn controller_commands(world: &mut killer_world::World, calls: &[(i32, ControllerCall)]) -> (Vec<killer_world::NetCommand>, bool) {
@@ -92,7 +104,6 @@ pub fn controller_commands(world: &mut killer_world::World, calls: &[(i32, Contr
     for &(object_id, call) in calls {
         let Some(me) = world.me.as_mut().filter(|me| me.object_id == object_id) else { continue };
         let heading = me.heading;
-        let on_vehicle = me.vehicle.is_some();
         let base = me.vehicle.and_then(|aboard| world.vehicles.get(&aboard.vehicle_id).map(|vehicle| (aboard.vehicle_id, *vehicle)));
         match call {
             ControllerCall::CannotMoveAnymore { location, from_hit_wall } => match base {
@@ -108,15 +119,7 @@ pub fn controller_commands(world: &mut killer_world::World, calls: &[(i32, Contr
             ControllerCall::Stop { location } => {
                 killer_world::movement::stop(me);
                 stopped = true;
-                match (on_vehicle, base) {
-                    (false, _) => commands.push(NetCommand::Validate { position: packet_coords(location), heading }),
-                    (true, Some((vehicle_id, vehicle))) => commands.push(NetCommand::ValidateInVehicle {
-                        vehicle_id,
-                        position: packet_coords(killer_world::world::vehicle_local(&vehicle, location)),
-                        heading,
-                    }),
-                    (true, None) => {}
-                }
+                commands.extend(world.me.as_ref().and_then(|me| validate(world, me, location)));
             }
         }
     }

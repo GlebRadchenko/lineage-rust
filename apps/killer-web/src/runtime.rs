@@ -547,10 +547,8 @@ impl Runtime {
             return Ok(());
         }
         if !crate::input::ground_click_allowed(&self.world,self.keyboard_moving,shift) {return Ok(());}
-        if let Some(me)=self.world.me.as_ref() {
-            let target=hit.hit.position.to_array().map(|v|v as i32);
-            let command=killer_world::NetCommand::MoveTo {target,origin:me.position.to_array().map(|v|v as i32)};
-            self.world.walk_ahead(Vec3::new(target[0] as f32,target[1] as f32,target[2] as f32));
+        if let Some(command)=crate::input::ground_command(&self.world,&hit) {
+            if let killer_world::NetCommand::MoveTo {target,..}=command {self.world.walk_ahead(glam::IVec3::from(target).as_vec3());}
             self.ui.keys.send(command);
             if let Some(command)=self.ui.tutorial.fire(killer_ui::tutorial::EVENT_MOVE) {self.ui.keys.send(command);}
         }
@@ -564,7 +562,7 @@ impl Runtime {
         let views=crate::items::views(&view,Some(renderer),origin);
         let targets=self.items.targets(&self.world);
         let query=crate::input::pick_query(origin,direction,self.ui.keys.shift);
-        let spawned=self.fences.colliders(&self.world);
+        let spawned: Vec<_>=self.fences.colliders(&self.world).into_iter().chain(crate::vehicles::colliders(&self.world)).collect();
         let selection=killer_assets::collision::world::trace_targets(&mut self.client,&mut self.shared.collision,&views,query,&targets,&spawned)?;
         Ok(selection.map(|selection|crate::input::bind_server_object(&self.world,selection)))
     }

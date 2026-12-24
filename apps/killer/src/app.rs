@@ -1494,7 +1494,7 @@ impl App {
             views:crate::items::views(view,self.stage.as_ref().map(|stage| &stage.renderer),origin),
             query:input::pick_query(origin,dir,self.game_ui.as_ref().is_some_and(|ui| ui.keys.shift)),
             targets:self.items.targets(&self.world),
-            spawned:self.fences.colliders(&self.world),
+            spawned:self.fences.colliders(&self.world).into_iter().chain(crate::vehicles::colliders(&self.world)).collect(),
         };
         if loader.requests.send(LoadRequest::Pick { ticket:self.pick_ticket,request }).is_ok() {
             self.pending_pick = Some(pending);
@@ -1514,7 +1514,7 @@ impl App {
             views:crate::items::views(view,self.stage.as_ref().map(|stage| &stage.renderer),origin),
             query:input::pick_query(origin,dir,self.game_ui.as_ref().is_some_and(|ui| ui.keys.shift)),
             targets:pieces.iter().map(|(target,_)| *target).collect(),
-            spawned:self.fences.colliders(&self.world),
+            spawned:self.fences.colliders(&self.world).into_iter().chain(crate::vehicles::colliders(&self.world)).collect(),
         };
         if loader.requests.send(LoadRequest::Hover { ticket:self.hover_ticket,request }).is_ok() {
             self.hover_pending = true;
@@ -1575,11 +1575,11 @@ impl App {
         if !input::ground_click_allowed(&self.world, self.moves.forward || self.moves.back, shift) {
             return;
         }
-        let Some(me) = self.world.me.as_ref() else { return };
-        let target = coords(hit.hit.position);
-        let command = NetCommand::MoveTo { target, origin: coords(me.position) };
-        self.world.walk_ahead(Vec3::new(target[0] as f32, target[1] as f32, target[2] as f32));
-        log::debug!("andar para {} {} {}", target[0], target[1], target[2]);
+        let Some(command) = input::ground_command(&self.world, &hit) else { return };
+        if let NetCommand::MoveTo { target, .. } = command {
+            self.world.walk_ahead(glam::IVec3::from(target).as_vec3());
+        }
+        log::debug!("click on the ground: {command:?}");
         self.send(command);
         if let Some(command) = self.game_ui.as_mut().and_then(|ui| ui.tutorial.fire(killer_ui::tutorial::EVENT_MOVE)) {
             self.send(command);
@@ -1603,8 +1603,9 @@ impl App {
         }
         let Some((right, forward)) = vector else {
             if self.joystick_sent.take().is_some() {
-                let position = me.position;
-                self.send(NetCommand::MoveTo { target: coords(position), origin: coords(position) });
+                if let Some(command) = input::walk_command(&self.world, me.position) {
+                    self.send(command);
+                }
                 if let Some(me) = self.world.me.as_mut() {
                     me.dest = None;
                 }
@@ -1622,11 +1623,14 @@ impl App {
         let from = me.position;
         let x = from.x + direction.x * STEP;
         let y = from.y + direction.y * STEP;
-        let z = view.ground_for(Vec3::new(x, y, from.z)).ground_at(x, y, from.z + 200.0, from.z - 400.0).unwrap_or(from.z);
-        let target = Vec3::new(x, y, z);
+        let ground = view.ground_for(Vec3::new(x, y, from.z)).ground_at(x, y, from.z + 200.0, from.z - 400.0);
+        let target = Vec3::new(x, y, ground.filter(|_| me.vehicle.is_none()).unwrap_or(from.z));
         self.joystick_sent = Some((Instant::now(), (right, forward)));
-        self.send(NetCommand::MoveTo { target: coords(target), origin: coords(from) });
-        self.world.walk_ahead(target);
+        let Some(command) = input::walk_command(&self.world, target) else { return };
+        if matches!(command, NetCommand::MoveTo { .. }) {
+            self.world.walk_ahead(target);
+        }
+        self.send(command);
     }
 
     fn landmark_life(&mut self, class: &'static str) -> f32 {
@@ -3775,9 +3779,9 @@ impl App {
         }
         let walking = pace::moved(me_before, self.world.me.as_ref().map(|me| me.position));
         if self.validate.poll(dt, walking)
-            && let Some(me) = &self.world.me
+            && let Some(command) = self.world.me.as_ref().and_then(|me| crate::walk_world::validate(&self.world, me, me.position))
         {
-            self.send(NetCommand::Validate { position: coords(me.position), heading: me.heading });
+            self.send(command);
         }
         if let Some(view) = self.world_view.as_mut() {
             if view.use_free {
@@ -5245,7 +5249,7 @@ mod tests {
         app.world = characters::demo_world(Vec3::ZERO,0,0);
         app.world.inventory.items = vec![l2_net::game::InventoryItem { object_id:97001,item_id:57,count:5,..Default::default() }];
         let dialog = || PendingPick::Drop(killer_world::Dialog::DropItem { object_id:97001,name:"Adena".into(),message_id:ui2d::DROP_COUNT_SYSMSG,count:Some(5),position:[0;3],kind:killer_world::ItemDropKind::Drop });
-        let hit = Selection { hit:TraceHit { position:Vec3::new(10.0,20.0,-30.0),normal:Vec3::Z,time:0.5,non_level_actor:false },target:None,surface:None,immediately_stop:false,pushable_mass:None,server_id:None };
+        let hit = Selection { hit:TraceHit { position:Vec3::new(10.0,20.0,-30.0),normal:Vec3::Z,time:0.5,non_level_actor:false },target:None,surface:None,immediately_stop:false,pushable_mass:None,server_id:None,spawned:None };
         app.pick_ticket = 2;
         app.pending_pick = Some(dialog());
         app.finish_pick(1,Ok(Some(hit)));
@@ -5285,7 +5289,7 @@ mod tests {
         assert!(PendingPick::Drop(killer_world::Dialog::DropItem { object_id:1,name:String::new(),message_id:0,count:None,position:[0;3],kind:killer_world::ItemDropKind::Drop }).holds());
         let mut app = app_in_world();
         app.world = characters::demo_world(Vec3::ZERO,0,0);
-        let ground = |x: f32| Selection { hit:TraceHit { position:Vec3::new(x,0.0,0.0),normal:Vec3::Z,time:0.5,non_level_actor:false },target:None,surface:None,immediately_stop:false,pushable_mass:None,server_id:None };
+        let ground = |x: f32| Selection { hit:TraceHit { position:Vec3::new(x,0.0,0.0),normal:Vec3::Z,time:0.5,non_level_actor:false },target:None,surface:None,immediately_stop:false,pushable_mass:None,server_id:None,spawned:None };
         app.pick_ticket = 2;
         app.pending_pick = Some(PendingPick::Move { ctrl:false,shift:false });
         app.finish_pick(1,Ok(Some(ground(100.0))));

@@ -78,7 +78,7 @@ pub fn actor_id(key: u64) -> u32 {
 }
 
 pub fn collider(mesh: &str, location: Vec3, rotation: [i32; 3]) -> Spawned {
-    Spawned { class: PIECE_CLASS.into(), mesh: mesh.into(), placement: ue2_level::Placement { location: location.to_array(), rotation } }
+    Spawned { class: PIECE_CLASS.into(), mesh: mesh.into(), placement: ue2_level::Placement { location: location.to_array(), rotation }, object_id: None }
 }
 
 pub fn build(client: &mut Client, resources: &mut Resources, request: &Request) -> Batch {

@@ -1,6 +1,7 @@
 use crate::items::Geometry;
 use crate::loader::LoadRequest;
 use killer_assets::client::Client;
+use killer_assets::collision::world::Spawned;
 use killer_assets::options::ClippingRange;
 use killer_assets::scene::MeshDraw;
 use killer_assets::scene::props::{SpawnedMesh, build_spawned};
@@ -69,6 +70,16 @@ fn key(object_id: i32) -> u64 {
 
 fn pose(vehicle: &Vehicle) -> Placement {
     Placement { location: vehicle.position.to_array(), rotation: [0, vehicle.rotation().round() as i32, 0] }
+}
+
+/// The hulls, for the mouse. The class lets pawns and the camera through, and the mast has no collision.
+pub fn colliders(world: &World) -> impl Iterator<Item = Spawned> + '_ {
+    world.vehicles.iter().map(|(&object_id, vehicle)| Spawned {
+        class: "LineageVehicle.PassengerShip".into(),
+        mesh: HULL_MESH.into(),
+        placement: pose(vehicle),
+        object_id: Some(object_id),
+    })
 }
 
 #[derive(Default)]
