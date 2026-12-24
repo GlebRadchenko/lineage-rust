@@ -6,7 +6,7 @@
 use super::packets::{
     self as c4, CharInfo, CharSelectEntry, InventoryItem, InventoryUpdate, ItemChange, ItemList, PetInfo,
     PetStatusUpdate, ShortCutInit, Shortcut, ShortcutKind, SkillEntry, SkillList, SystemMessage, SystemMessageArg,
-    UserInfoHead, counted,
+    UserInfoHead, counted, read_up_to,
 };
 use crate::wire::{Reader, Result, WireError, Writer};
 
@@ -288,11 +288,9 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
     r.read_c()?;
     let id = r.read_d()?;
     let declared = r.read_d()?;
-    let count = counted(&r, declared, 6)?;
-    let mut args = Vec::with_capacity(count);
-    for _ in 0..count {
+    let args = read_up_to(&mut r, declared, |r| {
         let kind = r.read_d()?;
-        let arg = match kind {
+        Ok(match kind {
             c4::ARGUMENT_TEXT | ARGUMENT_PLAYER_NAME => SystemMessageArg::Text(r.read_s()?),
             c4::ARGUMENT_NUMBER => SystemMessageArg::Number(r.read_d()?),
             c4::ARGUMENT_NPC_NAME => SystemMessageArg::NpcName(r.read_d()?),
@@ -316,9 +314,8 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
                 r.read_d()?;
                 SystemMessageArg::Unknown { kind }
             }
-        };
-        args.push(arg);
-    }
+        })
+    })?;
     Ok(SystemMessage { id, args })
 }
 
@@ -761,6 +758,21 @@ mod tests {
         let list = read_item_list(&w.into_bytes()).unwrap();
         assert!(list.show_window);
         assert_eq!(list.items.iter().map(|item| item.item_id).collect::<Vec<_>>(), [57, 1835]);
+    }
+
+    #[test]
+    fn a_system_message_without_a_parameter_the_server_did_not_fill_keeps_its_text() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_SYSTEM_MESSAGE);
+        w.write_d(29);
+        w.write_d(2);
+        let unfilled = w.into_bytes();
+        let empty = SystemMessage { id: 29, args: vec![] };
+        for read in [read_system_message, c4::read_system_message, super::super::high_five_world::read_system_message] {
+            assert_eq!(read(&unfilled), Ok(empty.clone()));
+            let half = [&unfilled[..], &c4::ARGUMENT_NUMBER.to_le_bytes(), &[7, 0]].concat();
+            assert_eq!(read(&half), Err(WireError::Short));
+        }
     }
 
     #[test]

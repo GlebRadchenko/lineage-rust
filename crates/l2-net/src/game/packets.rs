@@ -1438,11 +1438,9 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
     r.read_c()?;
     let id = r.read_d()?;
     let declared = r.read_d()?;
-    let count = counted(&r, declared, 6)?;
-    let mut args = Vec::with_capacity(count);
-    for _ in 0..count {
+    let args = read_up_to(&mut r, declared, |r| {
         let kind = r.read_d()?;
-        let arg = match kind {
+        Ok(match kind {
             ARGUMENT_TEXT => {
                 let text = r.read_s()?;
                 if text.encode_utf16().count() > SYSTEM_MESSAGE_TEXT_MAX_CHARS {
@@ -1465,9 +1463,8 @@ pub fn read_system_message(body: &[u8]) -> Result<SystemMessage> {
                 SystemMessageArg::SkillName { id, level }
             }
             _ => SystemMessageArg::Unknown { kind },
-        };
-        args.push(arg);
-    }
+        })
+    })?;
     Ok(SystemMessage { id, args })
 }
 
@@ -2215,6 +2212,22 @@ pub fn request_skill_cool_time() -> Vec<u8> {
 pub(super) fn counted(r: &Reader, count: i32, min_size: usize) -> Result<usize> {
     let fits = |n: &usize| r.remaining().checked_div(min_size).is_none_or(|max| *n <= max);
     usize::try_from(count).ok().filter(fits).ok_or(WireError::Short)
+}
+
+/// Reads a list of at most `declared` entries that also ends where the body does. Servers announce some lists whole and
+/// then leave out entries: a sold-out product, a dye the character does not carry, a clan that no longer exists. A body
+/// cut inside an entry is still an error.
+pub(super) fn read_up_to<'a, T>(
+    r: &mut Reader<'a>,
+    declared: i32,
+    mut entry: impl FnMut(&mut Reader<'a>) -> Result<T>,
+) -> Result<Vec<T>> {
+    let declared = usize::try_from(declared).map_err(|_| WireError::Short)?;
+    let mut entries = Vec::new();
+    while entries.len() < declared && r.remaining() > 0 {
+        entries.push(entry(r)?);
+    }
+    Ok(entries)
 }
 
 pub fn appearing() -> Vec<u8> {
@@ -3139,7 +3152,6 @@ mod world_tests {
             w.write_d(1);
         }
         assert_eq!(read_system_message(&w.into_bytes()).unwrap().args.len(), 70);
-        assert!(read_system_message(&ds(OP_SYSTEM_MESSAGE, &[30, i32::MAX])).is_err());
         assert!(read_system_message(&ds(OP_SYSTEM_MESSAGE, &[30, -1])).is_err());
     }
 

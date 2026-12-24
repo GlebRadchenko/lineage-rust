@@ -1,4 +1,4 @@
-use super::{OP_EXTENDED_CLIENT, counted, read_d_or_zero};
+use super::{OP_EXTENDED_CLIENT, counted, read_d_or_zero, read_up_to};
 use crate::wire::{Reader, Result, WireError, Writer};
 
 pub const OP_CASTLE_SIEGE_INFO: u8 = 0xc9;
@@ -152,9 +152,7 @@ fn read_siege_clan_list(body: &[u8], with_kind: bool) -> Result<SiegeClanList> {
     }
     let total = r.read_d()?;
     let declared = r.read_d()?;
-    let count = counted(&r, declared, 4 + 2 + 2 + 4 + 4 + 4 + 2 + 2 + 4)?;
-    let mut clans = Vec::with_capacity(count);
-    for _ in 0..count {
+    let clans = read_up_to(&mut r, declared, |r| {
         let pledge_id = r.read_d()?;
         let name = r.read_s()?;
         let leader_name = r.read_s()?;
@@ -165,7 +163,7 @@ fn read_siege_clan_list(body: &[u8], with_kind: bool) -> Result<SiegeClanList> {
         let ally_name = r.read_s()?;
         let ally_leader_name = r.read_s()?;
         let ally_crest_id = r.read_d()?;
-        clans.push(SiegeClan {
+        Ok(SiegeClan {
             pledge_id,
             name,
             leader_name,
@@ -176,8 +174,8 @@ fn read_siege_clan_list(body: &[u8], with_kind: bool) -> Result<SiegeClanList> {
             ally_name,
             ally_leader_name,
             ally_crest_id,
-        });
-    }
+        })
+    })?;
     Ok(SiegeClanList { castle_id, header, total, clans })
 }
 
@@ -1095,6 +1093,20 @@ mod tests {
                 .clans
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_siege_list_without_the_clans_that_no_longer_exist_ends_with_the_body() {
+        let mut w = Writer::new();
+        w.write_c(OP_CASTLE_SIEGE_ATTACKER_LIST);
+        for v in [3, 0, 1, 0, 2, 2] {
+            w.write_d(v);
+        }
+        siege_clan(&mut w, 33, None);
+        let body = w.into_bytes();
+        let list = read_castle_siege_attacker_list(&body).unwrap();
+        assert_eq!(list.clans.iter().map(|clan| clan.pledge_id).collect::<Vec<_>>(), [33]);
+        assert!(read_castle_siege_attacker_list(&body[..body.len() - 1]).is_err());
     }
 
     #[test]
