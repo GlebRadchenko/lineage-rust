@@ -2982,6 +2982,12 @@ impl KeyWindows {
                     entry.item_id = item.map_or(0, |i| i.item_id);
                     entry.soulshot = killer_ui::shortcut::is_soulshot_item(entry.item_id);
                     entry.disabled = world.combat.auto_soulshots.get(&entry.item_id).copied().unwrap_or(false);
+                    if let Some((started, reuse)) = world.item_reuse.of(entry.item_id) {
+                        let elapsed = now.duration_since(started).as_secs_f64();
+                        let cool = killer_ui::cooltime::CoolTime { total: f64::from(reuse.total), remaining: f64::from(reuse.remaining) };
+                        entry.cool = cool.running(elapsed);
+                        entry.cooldown = entry.cool.map(|_| ((cool.remaining - elapsed) / cool.total) as f32);
+                    }
                     entry
                 }
                 ShortcutKind::Skill { skill_id, level } => {
@@ -8202,6 +8208,25 @@ mod tests {
             }
             keys.dialogs.clear();
         }
+    }
+
+    #[test]
+    fn an_item_slot_counts_down_the_reuse_of_its_group() {
+        let (mut keys, _desktop, mut bar, mut world) = setup();
+        world.shortcuts = vec![Shortcut { slot: 0, kind: ShortcutKind::Item { object_id: 108 }, character_type: 1 }];
+        let item_id = world.inventory.find(108).unwrap().item_id;
+        let now = Instant::now();
+        let reuse = |item_id| l2_net::game::interlude::SharedGroupItem { item_id, group_id: 7, remaining: 100, total: 200 };
+        world.item_reuse.start(reuse(item_id), now);
+        keys.sync(&world, None, &mut bar, now + Duration::from_millis(50_300));
+        let slot = bar.slot(0).unwrap();
+        assert_eq!(slot.cool, Some(killer_ui::cooltime::CoolFrame::Running(270)), "three quarters of 360 frames");
+        assert!(slot.cooldown.is_some_and(|left| (left - 0.2485).abs() < 1e-4));
+        keys.sync(&world, None, &mut bar, now + Duration::from_secs(101));
+        assert_eq!((bar.slot(0).unwrap().cool, bar.slot(0).unwrap().cooldown), (None, None));
+        world.item_reuse.start(reuse(item_id + 1), now + Duration::from_secs(101));
+        keys.sync(&world, None, &mut bar, now + Duration::from_secs(101));
+        assert!(bar.slot(0).unwrap().cool.is_some(), "another item of the group was used");
     }
 
     #[test]

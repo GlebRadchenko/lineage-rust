@@ -1,6 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use killer_platform::time::Instant;
 
+use l2_net::game::interlude::SharedGroupItem;
 use l2_net::game::{
     AcquireSkillInfo, AcquireSkillList, AskJoinAlliance, AskJoinParty, AskJoinPledge, BuyListSeed, DoorStatusUpdate,
     Earthquake, Friend, FriendRecvMsg, HennaEquipList, HennaInfo, HennaItemInfo, Hit, InventoryItem, ManagePledgePower,
@@ -289,6 +290,26 @@ impl Vehicle {
         self.move_speed = departure.move_speed;
         self.rotation_speed = departure.rotation_speed;
         self.dest = Some([departure.to_x, departure.to_y, departure.to_z]);
+    }
+}
+
+/// Reuse times of item groups. The client files do not say which items share a group: an item is known to belong to one
+/// once the server has named it.
+#[derive(Debug, Default)]
+pub struct ItemReuse {
+    groups: HashMap<i32, i32>,
+    running: HashMap<i32, (Instant, SharedGroupItem)>,
+}
+
+impl ItemReuse {
+    pub fn start(&mut self, reuse: SharedGroupItem, now: Instant) {
+        self.groups.insert(reuse.item_id, reuse.group_id);
+        self.running.insert(reuse.group_id, (now, reuse));
+    }
+
+    /// When the reuse of the item was announced, and its times in seconds.
+    pub fn of(&self, item_id: i32) -> Option<(Instant, SharedGroupItem)> {
+        self.running.get(self.groups.get(&item_id)?).copied()
     }
 }
 
