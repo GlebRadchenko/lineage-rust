@@ -461,3 +461,17 @@ fn calc_matrix_1060c540_matches_original_engine_and_core() {
         }
     }
 }
+
+#[test]
+#[ignore]
+fn a_projector_without_project_bsp_leaves_the_bsp_alone() {
+    use killer_assets::scene::projectors::build_with_states;
+    use ue2_level::projectors::BSP;
+    let mut client = killer_assets::client::Client::open(std::path::Path::new(
+        &std::env::var("KILLER_CLIENT_DIR").unwrap(),
+    )).unwrap();
+    let level = client.load_level("24_20").unwrap().level;
+    assert!(level.projectors.iter().all(|projector| projector.flags & BSP == 0));
+    let (draws, _) = build_with_states(&mut client, &level, Default::default());
+    assert!(!draws.is_empty() && draws.iter().all(|draw| draw.sector.is_some()));
+}
