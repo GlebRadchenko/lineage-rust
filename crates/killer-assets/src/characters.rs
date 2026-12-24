@@ -72,6 +72,40 @@ pub struct CharacterMesh {
     pub aliases: Vec<Alias>,
     pub hair_kind: i32,
     pub floats_150: Vec<f32>,
+    pub held_bones: HeldBones,
+}
+
+/// The bones of a pawn class for what it holds (`RightHandBone`, `LeftHandBone`, `RightArmBone`, `LeftArmBone`).
+/// The defaults are those of the player classes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldBones {
+    pub right_hand: String,
+    pub left_hand: String,
+    pub right_arm: String,
+    pub left_arm: String,
+}
+
+impl Default for HeldBones {
+    fn default() -> Self {
+        Self {
+            right_hand: WEAPON_R_BONE.into(),
+            left_hand: WEAPON_L_BONE.into(),
+            right_arm: SHIELD_R_BONE.into(),
+            left_arm: SHIELD_L_BONE.into(),
+        }
+    }
+}
+
+impl HeldBones {
+    fn name<'a>(&'a self, name: &'a str) -> &'a str {
+        match name {
+            WEAPON_R_BONE => &self.right_hand,
+            WEAPON_L_BONE => &self.left_hand,
+            SHIELD_R_BONE => &self.right_arm,
+            SHIELD_L_BONE => &self.left_arm,
+            _ => name,
+        }
+    }
 }
 
 impl CharacterMesh {
@@ -96,6 +130,7 @@ impl CharacterMesh {
             aliases: Vec::new(),
             hair_kind: 0,
             floats_150: Vec::new(),
+            held_bones: HeldBones::default(),
         }
     }
 
@@ -110,6 +145,12 @@ impl CharacterMesh {
     pub fn match_ref_bone(&self, name: &str) -> Option<usize> {
         let name = self.alias(name).map_or(name, |a| a.bone.as_str());
         self.bones.iter().position(|b| b.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The bone that holds what a pawn wears in a hand or on an arm. `name` is the player's name for it, one of the
+    /// bone constants of `pawn`; any other name is looked up as it is.
+    pub fn match_held_bone(&self, name: &str) -> Option<usize> {
+        self.match_ref_bone(self.held_bones.name(name))
     }
 }
 
@@ -193,6 +234,7 @@ pub fn load_part_lod(client: &mut Client, part: &Part, lod: usize) -> Option<Cha
         aliases: mesh.aliases,
         hair_kind: mesh.hair_kind,
         floats_150: mesh.floats_150.clone(),
+        held_bones: HeldBones::default(),
     })
 }
 
@@ -308,5 +350,25 @@ mod tests {
         assert_eq!(mesh.match_ref_bone("Bip01 Pelvis"), None);
         assert_eq!(mesh.match_ref_bone(""), None);
         assert_eq!(mesh.alias("e_hand").map(|a| a.origin), Some([0.8, 2.3, 0.0]));
+    }
+
+    #[test]
+    fn the_class_names_the_bones_that_hold_weapons_and_shields() {
+        let mut npc = CharacterMesh::empty();
+        npc.bones = ["Bip01", "Bip01 head", "Sword Bone", "Bow Bone", "Shield Bone"]
+            .map(|name| bone(name, 0, [0.0, 0.0, 0.0, 1.0], [0.0; 3]))
+            .into();
+        let held = |npc: &CharacterMesh| {
+            [WEAPON_R_BONE, WEAPON_L_BONE, SHIELD_R_BONE, SHIELD_L_BONE].map(|name| npc.match_held_bone(name))
+        };
+        assert_eq!(held(&npc), [None; 4]);
+        npc.held_bones = HeldBones {
+            right_hand: "Sword Bone".into(),
+            left_hand: "Bow Bone".into(),
+            right_arm: "Shield Bone".into(),
+            left_arm: "Shield Bone".into(),
+        };
+        assert_eq!(held(&npc), [Some(2), Some(3), Some(4), Some(4)]);
+        assert_eq!(npc.match_held_bone("Bip01 head"), Some(1));
     }
 }

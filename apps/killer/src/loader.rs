@@ -282,7 +282,7 @@ pub fn load_character(
             });
         }
     }
-    let parts = match loaded_parts(&appearance, &mut shared.missing, |part| {
+    let mut parts = match loaded_parts(&appearance, &mut shared.missing, |part| {
         if let killer_assets::pawn::Placement::Enchanted { hero, .. } = part.placement {
             let material = enchant_materials.get(&hero)?.as_ref()?;
             let mut mesh = load_part(client, part)?;
@@ -299,6 +299,14 @@ pub fn load_character(
         Err(_) if bodyless_ok(&appearance, &effects) => Vec::new(),
         Err(reason) => return LoadResult::Failed { key, reason },
     };
+    if let Some(name) = appearance.class_name.as_deref()
+        && let Some(master) = parts.iter_mut().find(|part| part.is_master())
+    {
+        match client.held_bones(name) {
+            Ok(bones) => master.held_bones = bones,
+            Err(error) => log::warn!("bones of {name}: {error}"),
+        }
+    }
     let path = parts.iter().find_map(|p| p.animation.clone());
     let animation = path.and_then(|path| animation(client, &mut shared.animations, &path));
     let mut bank = TextureBank::new();
@@ -481,6 +489,27 @@ mod tests {
             eprintln!("KILLER_CLIENT_DIR not set; skipping");
         }
         root
+    }
+
+    #[test]
+    #[ignore]
+    fn a_monster_is_loaded_with_the_hands_of_its_class() {
+        let Some(root) = client_dir() else { return };
+        let mut client = Client::open(&root).unwrap();
+        let tables = client.tables().unwrap();
+        // A minotaur with the weapon that the server gives it.
+        let key = AppearanceKey::Npc { npc_id: 20159, equipped: Equipped { rhand: 300, ..Equipped::default() } };
+        let look = crate::characters::look(key, &tables).unwrap();
+        let LoadResult::Character { parts, .. } =
+            load_character(&mut client, &mut Shared::default(), key, &look.appearance, look.draw_scale)
+        else {
+            panic!("the monster did not load")
+        };
+        let master = parts.iter().find(|part| part.is_master()).unwrap();
+        let weapon = parts.iter().find(|part| part.slot == killer_assets::pawn::SLOT_RIGHT_HAND).unwrap();
+        let Placement::Attached { bone } = weapon.placement else { panic!("{:?}", weapon.placement) };
+        let bone = master.match_held_bone(bone).unwrap();
+        assert!(master.bones[bone].name.eq_ignore_ascii_case("Sword Bone"), "{}", master.bones[bone].name);
     }
 
     #[test]
