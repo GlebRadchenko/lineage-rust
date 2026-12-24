@@ -735,30 +735,35 @@ pub fn read_ex_event_match_manage(body: &[u8]) -> Result<EventMatchManage> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MultiPartyChannelMember {
-    pub name: String,
-    pub value: i32,
+pub struct MultiPartyChannelParty {
+    pub leader: String,
+    /// 0 in C4, which does not send it.
+    pub leader_id: i32,
+    pub member_count: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MultiPartyChannelInfo {
-    pub name: String,
-    pub values: [i32; 2],
-    pub members: Vec<MultiPartyChannelMember>,
+    pub leader: String,
+    /// 0 in C4, which does not send it.
+    pub loot_type: i32,
+    pub member_count: i32,
+    pub parties: Vec<MultiPartyChannelParty>,
 }
 
 pub fn read_ex_multi_party_command_channel_info(body: &[u8]) -> Result<MultiPartyChannelInfo> {
     let mut r = Reader::new(body);
     r.read_c()?;
     r.read_h()?;
-    let name = r.read_s()?;
-    let values = [r.read_d()?, r.read_d()?];
-    let count = counted(&r, values[1], 6)?;
-    let mut members = Vec::with_capacity(count);
+    let leader = r.read_s()?;
+    let member_count = r.read_d()?;
+    let declared = r.read_d()?;
+    let count = counted(&r, declared, 6)?;
+    let mut parties = Vec::with_capacity(count);
     for _ in 0..count {
-        members.push(MultiPartyChannelMember { name: r.read_s()?, value: r.read_d()? });
+        parties.push(MultiPartyChannelParty { leader: r.read_s()?, leader_id: 0, member_count: r.read_d()? });
     }
-    Ok(MultiPartyChannelInfo { name, values, members })
+    Ok(MultiPartyChannelInfo { leader, loot_type: 0, member_count, parties })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1556,7 +1561,7 @@ mod tests {
     }
 
     #[test]
-    fn receive_ex_multi_party_command_channel_info_1040ef80_reads_members() {
+    fn receive_ex_multi_party_command_channel_info_1040ef80_reads_parties() {
         let mut writer = Writer::new();
         writer.write_c(0xfe);
         writer.write_h(0x0030);
@@ -1567,9 +1572,10 @@ mod tests {
         writer.write_d(22);
         let body = writer.into_bytes();
         assert_eq!(read_ex_multi_party_command_channel_info(&body), Ok(MultiPartyChannelInfo {
-            name: "Channel".into(),
-            values: [11, 1],
-            members: vec![MultiPartyChannelMember { name: "Leader".into(), value: 22 }],
+            leader: "Channel".into(),
+            loot_type: 0,
+            member_count: 11,
+            parties: vec![MultiPartyChannelParty { leader: "Leader".into(), leader_id: 0, member_count: 22 }],
         }));
         assert_eq!(read_ex_multi_party_command_channel_info(&body[..body.len() - 1]), Err(WireError::Short));
     }

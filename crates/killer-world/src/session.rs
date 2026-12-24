@@ -381,6 +381,19 @@ impl Session {
             l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_CURSED_WEAPON_LOCATION) => {
                 world(il::read_ex_cursed_weapon_location(body).map(WorldEvent::CursedWeaponLocation))
             }
+            l2_net::game::OP_EX_PACKET
+                if in_world
+                    && l2_net::game::read_ex_subopcode(body).ok()
+                        == Some(l2_net::game::EX_MULTI_PARTY_COMMAND_CHANNEL_INFO) =>
+            {
+                world(il::read_ex_multi_party_command_channel_info(body).map(WorldEvent::MultiPartyChannelInfo))
+            }
+            l2_net::game::OP_EX_PACKET
+                if in_world
+                    && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_MPCC_SHOW_PARTY_MEMBER_INFO) =>
+            {
+                world(il::read_ex_mpcc_show_party_member_info(body).map(WorldEvent::MultiPartyChannelMembers))
+            }
             l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(l2_net::game::EX_PARTY_ROOM_MEMBER) => {
                 world(il::read_ex_party_room_member(body).map(WorldEvent::PartyRoomMember))
             }

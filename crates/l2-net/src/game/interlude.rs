@@ -475,6 +475,56 @@ pub fn read_ex_party_room_member(body: &[u8]) -> Result<c4::PartyRoomMember> {
     whole(5).or_else(|| whole(4)).map(|(room, _)| room).ok_or(WireError::Short)
 }
 
+/// C4 has neither the loot type nor the object id of each party leader.
+pub fn read_ex_multi_party_command_channel_info(body: &[u8]) -> Result<c4::MultiPartyChannelInfo> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    let leader = r.read_s()?;
+    let loot_type = r.read_d()?;
+    let member_count = r.read_d()?;
+    let declared = r.read_d()?;
+    let count = counted(&r, declared, 10)?;
+    let mut parties = Vec::with_capacity(count);
+    for _ in 0..count {
+        parties.push(c4::MultiPartyChannelParty {
+            leader: r.read_s()?,
+            leader_id: r.read_d()?,
+            member_count: r.read_d()?,
+        });
+    }
+    Ok(c4::MultiPartyChannelInfo { leader, loot_type, member_count, parties })
+}
+
+pub const EX_MPCC_SHOW_PARTY_MEMBER_INFO: u16 = 0x4a;
+
+/// Asks for the members of the party that `leader_id` leads.
+pub fn request_ex_mpcc_show_party_members_info(leader_id: i32) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.write_c(0xd0);
+    w.write_h(0x26);
+    w.write_d(leader_id);
+    w.into_bytes()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MultiPartyChannelMember {
+    pub name: String,
+    pub object_id: i32,
+    pub class_id: i32,
+}
+
+pub fn read_ex_mpcc_show_party_member_info(body: &[u8]) -> Result<Vec<MultiPartyChannelMember>> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    let declared = r.read_d()?;
+    let count = counted(&r, declared, 10)?;
+    (0..count)
+        .map(|_| Ok(MultiPartyChannelMember { name: r.read_s()?, object_id: r.read_d()?, class_id: r.read_d()? }))
+        .collect()
+}
+
 /// Interlude sends two ints more than C4; both are 0 when a room is picked from the list.
 pub fn request_join_party_room(room_id: i32, location: i32) -> Vec<u8> {
     let mut body = c4::request_join_party_room(room_id, location);
@@ -1183,6 +1233,39 @@ mod tests {
             assert_eq!(rows, [(101, "Alice", [12, 40, 1, 1]), (102, "Bob", [16, 42, 1, 2])]);
             assert!(read_ex_party_room_member(&body[..body.len() - 1]).is_err());
         }
+    }
+
+    #[test]
+    fn a_command_channel_lists_its_parties_and_the_members_of_one() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_EX_PACKET);
+        w.write_h(c4::EX_MULTI_PARTY_COMMAND_CHANNEL_INFO);
+        w.write_s("Alice");
+        [1, 14, 2].into_iter().for_each(|v| w.write_d(v));
+        for (leader, leader_id, members) in [("Alice", 101, 9), ("Bob", 102, 5)] {
+            w.write_s(leader);
+            w.write_d(leader_id);
+            w.write_d(members);
+        }
+        let body = w.into_bytes();
+        let info = read_ex_multi_party_command_channel_info(&body).unwrap();
+        assert_eq!((info.leader.as_str(), info.loot_type, info.member_count), ("Alice", 1, 14));
+        let parties: Vec<_> = info.parties.iter().map(|p| (p.leader.as_str(), p.leader_id, p.member_count)).collect();
+        assert_eq!(parties, [("Alice", 101, 9), ("Bob", 102, 5)]);
+        assert!(read_ex_multi_party_command_channel_info(&body[..body.len() - 1]).is_err());
+
+        assert_eq!(request_ex_mpcc_show_party_members_info(102), [0xd0, 0x26, 0x00, 102, 0, 0, 0]);
+        let mut w = Writer::new();
+        w.write_c(c4::OP_EX_PACKET);
+        w.write_h(EX_MPCC_SHOW_PARTY_MEMBER_INFO);
+        w.write_d(1);
+        w.write_s("Bob");
+        w.write_d(102);
+        w.write_d(5);
+        assert_eq!(
+            read_ex_mpcc_show_party_member_info(&w.into_bytes()).unwrap(),
+            [MultiPartyChannelMember { name: "Bob".into(), object_id: 102, class_id: 5 }]
+        );
     }
 
     #[test]
