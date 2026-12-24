@@ -1653,6 +1653,13 @@ impl KeyWindows {
 
     /// Closes the windows in which the player deals with a merchant, a trainer, a warehouse keeper or a store.
     fn close_dealing_windows(&mut self, desktop: &mut Desktop) {
+        self.close_item_windows(desktop);
+        self.train.view.clear();
+        set_visible(desktop, WindowId::TRAIN, false);
+    }
+
+    /// Closes the windows that show the items of the player for a sale, a purchase or a deposit.
+    pub fn close_item_windows(&mut self, desktop: &mut Desktop) {
         self.delivery.clear();
         self.select_delivery.clear();
         set_visible(desktop, WindowId::DELIVERY, false);
@@ -1673,8 +1680,6 @@ impl KeyWindows {
         self.shop_preview.clear();
         set_visible(desktop, WindowId::SHOP_PREVIEW, false);
         self.multisell.clear(desktop);
-        self.train.view.clear();
-        set_visible(desktop, WindowId::TRAIN, false);
     }
 
     /// After a teleport nobody that the player dealt with is near any more.
