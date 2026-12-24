@@ -125,6 +125,10 @@ impl Renderer {
                 }
             }
         }
+    }
+
+    /// Gives the doors that the server already described their place among the movers of a new tile.
+    pub(super) fn bind_doors(&mut self) {
         let pending: Vec<_> = self.door_bindings.iter().map(|(id, value)| (*id, *value)).collect();
         for (object_id, binding) in pending {
             self.door_info(object_id, binding.door_id);
