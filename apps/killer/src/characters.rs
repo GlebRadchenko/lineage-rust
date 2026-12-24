@@ -419,8 +419,9 @@ pub struct Transient {
     pub life: Option<f32>,
 }
 
-/// `AActor::physTrailer` (0x105fe4c0), ramo `Physics == 10`: posição = `Owner.Location` mais o `TrailerPrePivot` quando a
-/// classe tem `bTrailerPrePivot`; rotação = `Owner.Rotation` quando tem `bTrailerSameRotation`, senão a do próprio ator.
+/// `AActor::physTrailer` (0x105fe4c0), branch `Physics == 10`: location = `Owner.Location` plus the `TrailerPrePivot` when
+/// the class has `bTrailerPrePivot`; rotation = `Owner.Rotation` when it has `bTrailerSameRotation`, else the actor's own.
+/// On a transient with a bone (`bAbsolute` of `skill.usk`) the bone takes the place of the owner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OwnerFollow {
     pub pre_pivot: Option<Vec3>,
@@ -1056,22 +1057,30 @@ fn spawn_visual_placement(
                 log::debug!("skill.usk: effect {} on {attach:?} has no body with a mesh", placement.class);
                 return;
             };
-            let relative = placement.relative;
-            match attach {
+            let absolute = matches!(attach, Attach::Hand { absolute: true, .. } | Attach::Bone { absolute: true, .. } | Attach::Alias { absolute: true, .. });
+            let relative = if absolute { Vec3::ZERO } else { placement.relative };
+            let attached = match attach {
                 Attach::Hand { left, .. } => {
                     let bone = if *left { LEFT_HAND_BONE } else { RIGHT_HAND_BONE };
-                    cache.spawn_attached_effect(object_id, key, &placement.class, bone, relative, modifiers);
+                    cache.spawn_attached_effect(object_id, key, &placement.class, bone, relative, modifiers)
                 }
                 Attach::Bone { name, .. } => {
-                    cache.spawn_attached_effect(object_id, key, &placement.class, name, relative, modifiers);
+                    cache.spawn_attached_effect(object_id, key, &placement.class, name, relative, modifiers)
                 }
                 Attach::Alias { name, .. } => {
-                    cache.spawn_skill_effect_at_alias(object_id, key, &placement.class, name, relative, modifiers);
+                    cache.spawn_skill_effect_at_alias(object_id, key, &placement.class, name, relative, modifiers)
                 }
                 Attach::Foot { left, .. } => {
                     log::debug!("skill.usk: effect {} on the {} foot has no bone", placement.class, if *left { "left" } else { "right" });
+                    false
                 }
                 Attach::World | Attach::Trail { .. } => unreachable!(),
+            };
+            if attached
+                && absolute
+                && let Some(transient) = cache.transients.last_mut()
+            {
+                transient.follow = Some(OwnerFollow { pre_pivot: Some(placement.pre_pivot), rotation: Some(placement.rotation) });
             }
         }
     }
@@ -2719,7 +2728,8 @@ pub fn instances_drawn(
                 continue;
             };
             let Some(world) = character.bone_world(bone, &master_pose, place, rotation) else { continue };
-            let location = transient_location(transient.owner_rotation, world, transient.relative, entity.heading);
+            let (pre_pivot, own_rotation) = transient.follow.map_or((None, None), |follow| (follow.pre_pivot, follow.rotation));
+            let location = transient_location(transient.owner_rotation, world, transient.relative, entity.heading) + pre_pivot.unwrap_or(Vec3::ZERO);
             let axes = Mat3::from_mat4(world);
             let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
             let ribbon = transient.ribbon.then(|| {
@@ -2735,7 +2745,7 @@ pub fn instances_drawn(
             cache.transient_frames.push(TransientFrame {
                 handle: transient.handle,
                 location,
-                rotation: transient_rotation(transient.owner_rotation, axes, transient.yaw, entity.heading),
+                rotation: own_rotation.unwrap_or_else(|| transient_rotation(transient.owner_rotation, axes, transient.yaw, entity.heading)),
                 zone,
                 ribbon,
             });
@@ -3836,6 +3846,47 @@ mod tests {
             let physics = killer_assets::client::PHYS_TRAILER;
             assert_eq!(spawns[0].trailer_physics, Some((physics, true, true)));
             assert_eq!(spawns[1].trailer_physics, Some((physics, true, false)));
+        }
+
+        #[test]
+        fn an_absolute_effect_is_carried_by_its_bone_but_not_turned_by_it() {
+            let action = |absolute: bool| SkillActionRef {
+                locate_effect: LocateEffect {
+                    effect_class: "LineageEffect.visual_cast".into(),
+                    attach_on: AttachOn::EAM_BoneSpecified,
+                    attach_bone_name: Some("Bip01".into()),
+                    absolute,
+                    use_character_rotation: true,
+                    relative_to_cylinder: false,
+                    offset: [10.0, 0.0, 5.0],
+                    ..LocateEffect::default()
+                },
+                specific_stage: 0,
+            };
+            let visual = SkillVisualEffect { casting: vec![action(false), action(true)], ..SkillVisualEffect::default() };
+            let tables = visual_tables(visual);
+            let key = npc_key(1);
+            let mut character = synthetic_character(0);
+            let quarter = std::f32::consts::FRAC_1_SQRT_2;
+            let master = Arc::make_mut(&mut character.parts[0].1);
+            master.bones[0].rotation = [quarter, 0.0, 0.0, quarter];
+            master.bind = compose_pose(&master.bones, &bind_local_pose(&master.bones));
+            character.animation = None;
+            let mut cache = CharacterCache::default();
+            cache.insert(key, character);
+            let mut world = World::default();
+            let caster = demo_entity(7, gremlin_kind(), Vec3::new(100.0, 200.0, 30.0), 16384, 24.0);
+            run_skill_effects(&mut cache, &|id| (id == 7).then_some(&caster), Phase::Cast, 7, key, 2, 1, 7, 1.0, &[], &|_| 0, &tables, &|_| false);
+            world.entities.insert(7, caster);
+            let frame = Frame { display: DisplaySettings::default(), viewer: Vec3::ZERO, dt: 0.0 };
+            instances(&mut world, &mut cache, &tables, &frame, |_| 0, |_| Sample::default(), |_, _| true);
+            let frames = cache.take_transient_frames();
+            let [turned, absolute] = frames.as_slice() else { panic!("{frames:?}") };
+            assert_ne!(turned.rotation, [0, 16384, 0], "the bone turns this one");
+            assert_eq!(absolute.rotation, [0, 16384, 0]);
+            let bone = world.entities[&7].position;
+            assert!((absolute.location - bone - Vec3::new(0.0, 10.0, 5.0)).length() < 1e-2, "{absolute:?}");
+            assert!((turned.location - absolute.location).length() > 1.0, "{turned:?}");
         }
 
         #[test]

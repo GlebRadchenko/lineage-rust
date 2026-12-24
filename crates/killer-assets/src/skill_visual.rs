@@ -319,7 +319,8 @@ pub struct Placement {
     pub pre_pivot: Vec3,
     pub rotation: [i32; 3],
     pub attach: Attach,
-    /// The offset scaled but not turned: bone space already turns with the pawn (INFERRED; `bAbsolute` is not modelled).
+    /// The offset scaled but not turned: bone space already turns with the pawn (INFERRED). With `bAbsolute` the bone
+    /// only carries the emitter, which keeps `rotation` and stands `pre_pivot` away in the world (INFERRED).
     pub relative: Vec3,
     /// `bSizeScale`: the aim's `CollisionRadius` over 9.0 (a constant of the DLL); `None` when not above 0.0001.
     pub size: Option<f32>,
