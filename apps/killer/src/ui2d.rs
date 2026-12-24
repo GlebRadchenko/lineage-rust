@@ -4834,8 +4834,7 @@ impl GameUi {
                 && !self.keys.enter_chatting
                 && !self.keys.alt
                 && !self.keys.ctrl
-                && c.is_ascii()
-                && !c.is_ascii_control()
+                && !c.is_control()
                 && !"wasdfhWASDFH".contains(c)
             {
                 self.chat.focused = true;

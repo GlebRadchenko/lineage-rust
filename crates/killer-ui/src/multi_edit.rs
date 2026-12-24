@@ -236,7 +236,11 @@ impl MultiEdit {
         use crate::chat::InputKey;
         let code = match key {
             InputKey::Char(c) => {
-                self.char_input(c as u32, m);
+                if let Ok(unit) = u16::try_from(u32::from(c))
+                    && !c.is_control()
+                {
+                    self.insert_char(unit, m);
+                }
                 return EditInput::Handled;
             }
             InputKey::Copy => {
@@ -901,6 +905,15 @@ mod tests {
         edit.char_input(0x20, &Fixed);
         edit.char_input(0x7e, &Fixed);
         assert_eq!(edit.get_text().as_deref(), Some(" ~"));
+    }
+
+    #[test]
+    fn a_typed_letter_outside_ascii_is_kept() {
+        let mut edit = edit();
+        for c in ['\u{e9}', '\u{43f}', '\u{7}', '\u{85}'] {
+            edit.input_key(crate::chat::InputKey::Char(c), &Fixed);
+        }
+        assert_eq!(edit.get_text().as_deref(), Some("\u{e9}\u{43f}"));
     }
 
     #[test]
