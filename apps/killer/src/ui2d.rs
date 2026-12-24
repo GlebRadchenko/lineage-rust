@@ -3185,6 +3185,33 @@ impl GameUi {
         }) || self.board.html_form.focus.is_some() && self.desktop.window(WindowId::BOARD).is_some_and(|w| w.visible)
     }
 
+    /// Whether one of the edit boxes that `field_key` serves has the focus.
+    fn field_focused(&self) -> bool {
+        let visible = |id| self.desktop.window(id).is_some_and(|window| window.visible);
+        let keys = &self.keys;
+        let manor = &keys.manor_setting;
+        keys.messenger.chats.iter().any(|chat| chat.edit.focused && visible(chat.id))
+            || visible(WindowId::PARTY_ROOM) && keys.party_room.edit.focused
+            || visible(WindowId::PARTY_ROOM_MAKING) && keys.party_room_making.focus.is_some()
+            || visible(killer_ui::command_channel::WINDOW_ID) && keys.command_channel.edit.focused
+            || visible(WindowId::MACRO_INFO) && keys.macros.info.edit.focused
+            || visible(WindowId::MACRO_EDIT)
+            || visible(WindowId::MULTISELL) && keys.multisell.view.quantity.focused
+            || visible(killer_ui::manor_setting::CHANGE_ID) && (manor.change.quantity.focused || manor.change.price.focused)
+            || visible(killer_ui::manor_crop_setting::CHANGE_ID) && (manor.crop_change.amount.focused || manor.crop_change.price.focused)
+            || visible(killer_ui::manor_crop_sell::CHANGE_ID) && manor.procure_change.count.focused
+            || visible(killer_ui::hero_tower::TOWER_ID) && keys.hero_tower.tower.words.focused
+            || visible(killer_ui::petition_begin::ID) && keys.petition.begin.edit.focused
+            || visible(killer_ui::petition_feedback::ID) && keys.petition.feedback.edit.focused
+            || visible(killer_ui::petition_chat::PLAYER_ID) && keys.petition.player.edit.focused
+            || visible(killer_ui::petition_chat::GM_ID) && keys.petition.gm.edit.focused
+            || visible(WindowId::GM) && keys.gm.edit.focused
+            || visible(WindowId::GM_FENCE) && keys.gm_fence.edits.iter().any(|edit| edit.focused)
+            || visible(WindowId::GM_EVENT) && keys.gm_event.edits.iter().any(|edit| edit.focused)
+            || visible(WindowId::CALC) && keys.calc.edit.focused
+            || self.interlude.as_ref().is_some_and(|interlude| interlude.edit_focus.is_some())
+    }
+
     fn blur_html_forms(&mut self, except: Option<WindowId>) {
         for id in [WindowId::ITEM_HTML, WindowId::NPC_HTML].into_iter().filter(|id| Some(*id) != except) {
             if let Some(viewer) = self.html_viewer_slot(id).as_mut() {
@@ -3200,10 +3227,12 @@ impl GameUi {
         if self.dialog.as_ref().is_some_and(|d| d.view.input.is_some()) {
             return false;
         }
-        if !self.keys.alt && self.html_form_focused() {
+        // The edit box of a window takes the keyboard as the chat line does: only the F keys are left to the bar.
+        let field = self.html_form_focused() || self.field_focused();
+        if !self.keys.alt && field && !(killer_ui::keys::VK_F1..killer_ui::keys::VK_F1 + 12).contains(&vk) {
             return false;
         }
-        let mut state = self.keys.key_state(world, self.chat.focused, self.dialog.is_some());
+        let mut state = self.keys.key_state(world, self.chat.focused || field, self.dialog.is_some());
         state.tab_blocked = self.desktop.window(WindowId::SHOP).is_some_and(|w| w.visible);
         let hooked = self.keys.hook(msg, vk, lparam, &state, &mut self.shortcut);
         self.apply_hooked(&hooked, world);
@@ -9658,6 +9687,44 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_friend_chat_keeps_the_keys_that_would_open_the_chat_line() {
+        use killer_ui::keys::{VK_ESCAPE, VK_F1, VK_RETURN, WM_KEYDOWN};
+        const VK_BACK: u32 = 0x08;
+        for enter_chatting in [false, true] {
+            let mut ui = game_ui((1280, 720));
+            let mut world = world();
+            world.friends.list = vec![l2_net::game::Friend { name: "Bob".into(), online: true, object_id: 42, tail: 0 }];
+            ui.keys.enter_chatting = enter_chatting;
+            ui.keys.messenger.open_chat("Bob", &mut ui.desktop);
+            assert!(ui.field_focused());
+            for key in ['h', 'i', '\u{e9}'] {
+                ui.key(InputKey::Char(key));
+            }
+            assert!(!ui.hook_key(WM_KEYDOWN, VK_BACK, 0, &world));
+            ui.key(InputKey::Backspace);
+            assert_eq!(ui.keys.messenger.chats[0].edit.get_text().as_deref(), Some("hi"));
+            assert!(!ui.hook_key(WM_KEYDOWN, VK_RETURN, 0, &world));
+            ui.key(InputKey::Enter);
+            assert_eq!(ui.keys.messenger.chats[0].edit.get_text(), None, "sent");
+            assert!(!ui.chat.focused);
+            ui.hook_key(WM_KEYDOWN, VK_F1 + 10, 0, &world);
+            assert!(!ui.chat.focused);
+            ui.take_commands();
+            assert!(!ui.hook_key(WM_KEYDOWN, VK_ESCAPE, 0, &world));
+            ui.key(InputKey::Escape);
+            assert!(ui.take_commands().is_empty());
+        }
+    }
+
+    #[test]
+    fn the_wheel_over_a_window_without_a_list_does_not_reach_the_camera() {
+        let mut ui = game_ui((1280, 720));
+        let rect = ui.desktop.window(WindowId::STATUS).unwrap().rect;
+        assert!(ui.wheel_over(rect.x + 20, rect.y + 20, 1.0, &[]));
+        assert!(!ui.wheel_over(640, 300, 1.0, &[]));
+    }
+
+    #[test]
     fn a_printable_key_focuses_the_chat_line_unless_enter_chatting_is_on_or_the_key_belongs_to_the_camera() {
         let mut ui = game_ui((1024, 768));
         ui.keys.enter_chatting = false;
@@ -9685,14 +9752,6 @@ pub(crate) mod tests {
         ui.chat.input.text = "oi".into();
         ui.keys.enter_chatting = true;
         assert_eq!(ui.key(InputKey::Enter), KeyAction::Say("oi".into()));
-    #[test]
-    fn the_wheel_over_a_window_without_a_list_does_not_reach_the_camera() {
-        let mut ui = game_ui((1280, 720));
-        let rect = ui.desktop.window(WindowId::STATUS).unwrap().rect;
-        assert!(ui.wheel_over(rect.x + 20, rect.y + 20, 1.0, &[]));
-        assert!(!ui.wheel_over(640, 300, 1.0, &[]));
-    }
-
         assert!(!ui.chat.focused);
     }
 
