@@ -283,8 +283,12 @@ pub struct Cast {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Attach {
-    /// `EAM_None` and `EAM_Trail`.
+    /// `EAM_None`.
     World,
+    /// `EAM_Trail`: the emitter trails its host like a `PHYS_Trailer` actor, `Placement::pre_pivot` away from it.
+    Trail {
+        same_rotation: bool,
+    },
     Hand {
         left: bool,
         absolute: bool,
@@ -311,6 +315,8 @@ pub struct Placement {
     pub on_target: bool,
     /// Host location plus the offset, scaled by the host's collision cylinder and turned by `rotation`.
     pub location: Vec3,
+    /// The turned offset: `location` less the host location.
+    pub pre_pivot: Vec3,
     pub rotation: [i32; 3],
     pub attach: Attach,
     /// The offset scaled but not turned: bone space already turns with the pawn (INFERRED; `bAbsolute` is not modelled).
@@ -351,10 +357,12 @@ pub fn place(action: &LocateEffect, cast: &Cast) -> Option<Placement> {
     } else {
         None
     };
+    let pre_pivot = Vec3::from_array(turned);
     Some(Placement {
         class: action.effect_class.clone(),
         on_target: action.spawn_on_target,
-        location: host.position + Vec3::new(turned[0], turned[1], turned[2]),
+        location: host.position + pre_pivot,
+        pre_pivot,
         rotation,
         attach: attach_of(action),
         relative: Vec3::new(offset[0], offset[1], offset[2]),
@@ -373,7 +381,8 @@ fn attach_of(action: &LocateEffect) -> Attach {
         AttachOn::EAM_AliasSpecified => bone_name.map_or(Attach::World, |name| Attach::Alias { name, absolute }),
         AttachOn::EAM_RF => Attach::Foot { left: false, absolute },
         AttachOn::EAM_LF => Attach::Foot { left: true, absolute },
-        AttachOn::EAM_None | AttachOn::EAM_Trail => Attach::World,
+        AttachOn::EAM_Trail => Attach::Trail { same_rotation: action.use_character_rotation },
+        AttachOn::EAM_None => Attach::World,
     }
 }
 
@@ -395,6 +404,9 @@ pub enum Shot {
     /// A class with no `FlyingTime` that is not a projectile (INFERRED; most `*_ta` on-target effects): it stands
     /// where it was placed and the explosion actions run along with it.
     Landed { placement: Placement, explosion: Vec<(Option<usize>, Placement)> },
+    /// A trailing emitter of a skill with a `FlyingTime`: it stays on its host while the projectile, another action of
+    /// the shot, brings the explosion.
+    Beside(Placement),
 }
 
 /// `TriggerShot` (Engine.dll). `area` holds the targets of MagicSkillLaunched; `class_flies` says whether a class
@@ -416,11 +428,14 @@ pub fn shot(visual: &SkillVisualEffect, cast: &Cast, area: &[Cast], class_flies:
             continue;
         }
         let Some(placement) = place(&action.locate_effect, cast) else { continue };
-        let flies = placement.attach == Attach::World
+        let trails = matches!(placement.attach, Attach::Trail { .. });
+        let flies = (trails || placement.attach == Attach::World)
             && !cast.self_aim
-            && (visual.flying_time.is_some() || class_flies(&placement.class));
+            && ((visual.flying_time.is_some() && !trails) || class_flies(&placement.class));
         out.push(if flies {
             Shot::Flies { placement, flying_time: visual.flying_time }
+        } else if trails && visual.flying_time.is_some() {
+            Shot::Beside(placement)
         } else {
             Shot::Landed { placement, explosion: explosion(visual, cast, area) }
         });
@@ -876,7 +891,7 @@ mod tests {
             attached(AttachOn::EAM_AliasSpecified, Some("e_bone"), false),
             Attach::Alias { name: "e_bone".into(), absolute: false }
         );
-        assert_eq!(attached(AttachOn::EAM_Trail, None, false), Attach::World);
+        assert_eq!(attached(AttachOn::EAM_Trail, None, false), Attach::Trail { same_rotation: false });
         assert_eq!(attached(AttachOn::EAM_RF, Some("foot"), false), Attach::Foot { left: false, absolute: false });
         assert_eq!(attached(AttachOn::EAM_LF, Some("foot"), false), Attach::Foot { left: true, absolute: false });
         assert_eq!(attached(AttachOn::EAM_None, None, false), Attach::World);
@@ -961,6 +976,34 @@ mod tests {
     }
 
     #[test]
+    fn a_trailing_emitter_stays_on_the_caster_beside_the_projectile_of_the_skill() {
+        let caster = pawn(100.0, 200.0, 20.0);
+        let cast = acting(caster, Some(pawn(900.0, 0.0, 30.0)), false);
+        let action = |class: &str, attach_on: AttachOn| SkillActionRef {
+            locate_effect: LocateEffect { effect_class: class.into(), attach_on, ..LocateEffect::default() },
+            specific_stage: 0,
+        };
+        let visual = SkillVisualEffect {
+            flying_time: Some(0.4),
+            shot: vec![
+                action("LineageEffect.test_fl", AttachOn::EAM_None),
+                action("LineageEffect.test_cs", AttachOn::EAM_Trail),
+            ],
+            explosion: vec![action("LineageEffect.test_boom", AttachOn::EAM_None)],
+            ..SkillVisualEffect::default()
+        };
+        let outcomes = shot(&visual, &cast, &[], &|_| false);
+        let [Shot::Flies { placement: flying, .. }, Shot::Beside(trailing)] = outcomes.as_slice() else {
+            panic!("{outcomes:?}")
+        };
+        assert_eq!(flying.class, "LineageEffect.test_fl");
+        assert_eq!(trailing.class, "LineageEffect.test_cs");
+        assert_eq!(trailing.location, caster.position + trailing.pre_pivot);
+        let projectile = shot(&visual, &cast, &[], &|_| true);
+        assert!(matches!(projectile.as_slice(), [Shot::Flies { .. }, Shot::Flies { .. }]), "{projectile:?}");
+    }
+
+    #[test]
     fn the_explosion_of_a_multi_target_action_reaches_every_target_of_the_area() {
         let projectile =
             Cast { ctx: pawn(100.0, 200.0, 0.0), aim: Some(pawn(900.0, 0.0, 30.0)), self_aim: false, projectile: true };
@@ -1019,7 +1062,7 @@ mod tests {
         assert_eq!(at.len(), targets.len());
         for ((_, placement), target) in at.iter().zip(&targets) {
             assert_eq!(placement.class, "LineageEffect.el_hydro_blast_ta");
-            assert_eq!(placement.attach, Attach::World);
+            assert_eq!(placement.attach, Attach::Trail { same_rotation: false });
             assert!(
                 (placement.location.x - target.position.x).abs() < 1e-3
                     && (placement.location.y - target.position.y).abs() < 1e-3,
@@ -1033,6 +1076,12 @@ mod tests {
         let [Shot::Flies { flying_time, placement }] = outcomes.as_slice() else { panic!("{outcomes:?}") };
         assert_eq!(*flying_time, Some(0.4));
         assert_eq!(placement.attach, Attach::World);
+        let prominence = shot(&named(".1230"), &cast, &[], &|_| false);
+        let [Shot::Flies { placement: flying, .. }, Shot::Beside(trailing)] = prominence.as_slice() else {
+            panic!("{prominence:?}")
+        };
+        assert_eq!(flying.class, "LineageEffect.el_prominence_fl");
+        assert_eq!(trailing.class, "LineageEffect.el_prominence_cs");
         let aim = pawn(500.0, 0.0, 30.0);
         let projectile = Cast { ctx: caster, aim: Some(aim), self_aim: false, projectile: true };
         let landed = explosion(&flight, &projectile, &[]);

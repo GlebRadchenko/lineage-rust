@@ -14,6 +14,8 @@ pub struct Effects {
     loose: Vec<EffectId>,
     /// Cast-phase effects standing in the world, with their (caster, skill): removed when the cast ends.
     cast_loose: Vec<(i32, i32, EffectId)>,
+    /// The same for those trailing a pawn, by the handle of their transient.
+    cast_trailing: Vec<(i32, i32, u64)>,
     camera: Vec<EffectId>,
     viewer: Option<(glam::Vec3, [i32; 3], u8)>,
     pub assets: HashMap<String, Option<EmitterAsset>>,
@@ -471,6 +473,7 @@ impl Effects {
         self.spawned.clear();
         for id in self.loose.drain(..) {renderer.remove_effect(id);}
         for (_, _, id) in self.cast_loose.drain(..) {renderer.remove_effect(id);}
+        self.cast_trailing.clear();
         if let Some(id) = self.quest_arrow.take() {renderer.remove_effect(id);}
         self.assets.clear();
         self.bank=TextureBank::new();
@@ -641,8 +644,10 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
         if let Some((owner, follow)) = follow {
             let handle = cache.follow_owner(owner.object_id, follow);
             transients.active.insert(handle, id);
+            let cast = spawn.cast;
             let spawn = TransientSpawn { handle, class: spawn.class, stick_velocity: None, modifiers: spawn.modifiers, trailer: None };
             transients.spawned.insert(handle, spawn);
+            transients.cast_trailing.extend(cast.map(|(caster, skill)| (caster, skill, handle)));
             continue;
         }
         renderer.place_effect(id, EffectPlacement { location: spawn.location, rotation: spawn.rotation, zone: spawn.zone, visible: true });
@@ -651,10 +656,19 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
             None => transients.loose.push(id),
         }
     }
-    transients.cast_loose.retain(|&(caster, skill, id)| {
+    let casting = |caster: i32, skill: i32| {
         let entity = world.me.iter().find(|me| me.object_id == caster).or_else(|| world.entities.get(&caster));
-        let casting = entity.is_some_and(|entity| matches!(&entity.anim.action, killer_world::anim::Action::Magic(magic) if magic.skill_id == skill));
-        let keep = casting && !renderer.effect_finished(id);
+        entity.is_some_and(|entity| matches!(&entity.anim.action, killer_world::anim::Action::Magic(magic) if magic.skill_id == skill))
+    };
+    transients.cast_trailing.retain(|&(caster, skill, handle)| {
+        let keep = casting(caster, skill);
+        if !keep {
+            cache.forget_transient(handle);
+        }
+        keep && transients.active.contains_key(&handle)
+    });
+    transients.cast_loose.retain(|&(caster, skill, id)| {
+        let keep = casting(caster, skill) && !renderer.effect_finished(id);
         if !keep {
             renderer.remove_effect(id);
         }
