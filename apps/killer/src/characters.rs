@@ -519,6 +519,15 @@ pub struct ArrowModel {
     pub texture: Option<String>,
 }
 
+/// The arrow on the string of a bow being drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NockedArrow {
+    pub model: ArrowModel,
+    pub location: Vec3,
+    pub rotation: [i32; 3],
+    pub scale: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArrowSpawn {
     pub model: Option<ArrowModel>,
@@ -1908,6 +1917,7 @@ pub struct CharacterCache {
     rod_points: HashMap<i32, Vec3>,
     instance_lighting: HashMap<i32, InstanceLighting>,
     arrow_spawns: Vec<ArrowSpawn>,
+    nocked_arrows: Vec<NockedArrow>,
     arrow_impacts: Vec<(i32, AnimHit)>,
     notify_effects: Vec<(i32, AppearanceKey, crate::notifies::EffectSpawn, u8)>,
     sound_plans: Vec<crate::world_sound::SoundPlan>,
@@ -2042,6 +2052,10 @@ impl CharacterCache {
 
     pub fn take_arrow_spawns(&mut self) -> Vec<ArrowSpawn> {
         std::mem::take(&mut self.arrow_spawns)
+    }
+
+    pub fn nocked_arrows(&self) -> &[NockedArrow] {
+        &self.nocked_arrows
     }
 
     pub fn push_world_spawn(&mut self, spawn: WorldSpawn) {
@@ -2499,6 +2513,8 @@ pub fn instances_drawn(
     let mut out = Vec::new();
     cache.effect_frames.clear();
     cache.transient_frames.clear();
+    cache.nocked_arrows.clear();
+    let mut nocked = Vec::new();
     let mut shots = Vec::new();
     let mut hits = Vec::new();
     let mut instants = Vec::new();
@@ -2648,7 +2664,14 @@ pub fn instances_drawn(
         if let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(RIGHT_HAND_BONE))
             && let Some(bone) = character.bone_world(hand, &master_pose, place, rotation)
         {
-            cache.hand_positions.insert(entity.object_id, bone.transform_point3(Vec3::ZERO));
+            let draw_hand = bone.transform_point3(Vec3::ZERO);
+            cache.hand_positions.insert(entity.object_id, draw_hand);
+            if entity.anim.channel.drawing_bow()
+                && let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(LEFT_HAND_BONE))
+                && let Some(bone) = character.bone_world(hand, &master_pose, place, rotation)
+            {
+                nocked.push((entity.object_id, draw_hand, bone.transform_point3(Vec3::ZERO)));
+            }
         }
         for smoke in bone_smokes.iter().filter(|smoke| smoke.object_id == entity.object_id) {
             let Some(bone) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(smoke.bone)) else { continue };
@@ -3020,6 +3043,16 @@ pub fn instances_drawn(
                 add_hit_light(cache.pawn_lights_mut(hit.target), attacker.position, victim.position, victim.collision_radius);
             }
         }
+    }
+    for (object_id, draw_hand, bow_hand) in nocked {
+        let Some(archer) = find(object_id) else { continue };
+        let Some(model) = arrow_model(world, archer, tables) else { continue };
+        cache.nocked_arrows.push(NockedArrow {
+            model,
+            location: draw_hand,
+            rotation: vector_rotation(bow_hand - draw_hand),
+            scale: arrow_scale(archer.collision_radius, archer.collision_height),
+        });
     }
     cache.forget_poses(world);
     update_skill_aim(world);

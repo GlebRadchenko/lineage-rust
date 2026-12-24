@@ -131,6 +131,41 @@ struct ArrowMesh {
     mesh: CharacterMesh,
 }
 
+fn arrow_instance(
+    arrow: &ArrowMesh,
+    position: glam::Vec3,
+    rotation: [i32; 3],
+    scale: f32,
+    view: &impl crate::items::Geometry,
+) -> CharacterInstance {
+    use killer_assets::scene::actor_lighting::{Bounds, Query};
+    let world = killer_assets::collision::transform::actor(
+        ue2_level::Placement { location: position.to_array(), rotation },
+        [scale, 1.0, 1.0],
+        [0.0; 3],
+    ) * arrow.mesh.local;
+    let bounds = Bounds::transformed(arrow.mesh.bounding_box, world);
+    let center = world.transform_point3(glam::Vec3::from_slice(&arrow.mesh.bounding_sphere[..3]));
+    let radius = arrow.mesh.bounding_sphere[3] * arrow.mesh.scale.abs().max_element();
+    let lighting = view.actor_lighting(Query { position, center, radius, bounds });
+    CharacterInstance {
+        overlay: [0.0; 4],
+        actor_id: 0,
+        actor_position: position,
+        collision_height: 0.0,
+        shadow_caster: false,
+        light_sphere: [center.x, center.y, center.z, radius],
+        mesh: arrow.id,
+        world,
+        palette: vec![glam::Mat4::IDENTITY; arrow.mesh.bones.len()],
+        zone: view.zone_at(position),
+        lights: lighting.lights,
+        pawn_lights: Vec::new(),
+        ambient: lighting.ambient,
+        sun_affect: lighting.sun_affect,
+    }
+}
+
 struct ArrowFlight {
     item: i32,
     projectile: Projectile,
@@ -172,62 +207,45 @@ fn target_point(cache: &CharacterCache, world: &World, object_id: i32) -> Option
 }
 
 impl Effects {
-    pub fn arrow_instances(&self, view: &impl crate::items::Geometry) -> Vec<CharacterInstance> {
-        use killer_assets::scene::actor_lighting::{Bounds, Query};
-        self.arrows
-            .iter()
-            .filter(|flight| flight.launched)
-            .filter_map(|flight| {
-                let Some(Some(arrow)) = self.arrow_meshes.get(&flight.item) else { return None };
-                let position = flight.projectile.location;
-                let world = killer_assets::collision::transform::actor(
-                    ue2_level::Placement { location: position.to_array(), rotation: flight.projectile.rotation },
-                    [flight.scale, 1.0, 1.0],
-                    [0.0; 3],
-                ) * arrow.mesh.local;
-                let bounds = Bounds::transformed(arrow.mesh.bounding_box, world);
-                let center = world.transform_point3(glam::Vec3::from_slice(&arrow.mesh.bounding_sphere[..3]));
-                let radius = arrow.mesh.bounding_sphere[3] * arrow.mesh.scale.abs().max_element();
-                let lighting = view.actor_lighting(Query { position, center, radius, bounds });
-                Some(CharacterInstance {
-                    overlay: [0.0; 4],
-                    actor_id: 0,
-                    actor_position: position,
-                    collision_height: 0.0,
-                    shadow_caster: false,
-                    light_sphere: [center.x, center.y, center.z, radius],
-                    mesh: arrow.id,
-                    world,
-                    palette: vec![glam::Mat4::IDENTITY; arrow.mesh.bones.len()],
-                    zone: view.zone_at(position),
-                    lights: lighting.lights,
-                    pawn_lights: Vec::new(),
-                    ambient: lighting.ambient,
-                    sun_affect: lighting.sun_affect,
-                })
+    pub fn arrow_instances(&self, cache: &CharacterCache, view: &impl crate::items::Geometry) -> Vec<CharacterInstance> {
+        let nocked = cache.nocked_arrows().iter().map(|arrow| (arrow.model.item, arrow.location, arrow.rotation, arrow.scale));
+        let flying = self.arrows.iter().filter(|flight| flight.launched);
+        nocked
+            .chain(flying.map(|flight| (flight.item, flight.projectile.location, flight.projectile.rotation, flight.scale)))
+            .filter_map(|(item, location, rotation, scale)| {
+                let arrow = self.arrow_meshes.get(&item)?.as_ref()?;
+                Some(arrow_instance(arrow, location, rotation, scale, view))
             })
             .collect()
     }
 
+    fn load_arrow_mesh(&mut self, renderer: &mut Renderer, client: &mut Client, model: &characters::ArrowModel) {
+        if self.arrow_meshes.contains_key(&model.item) {
+            return;
+        }
+        let part = killer_assets::pawn::Part::new(&model.mesh, model.texture.iter().cloned().collect());
+        let loaded = killer_assets::characters::load_part(client, &part).map(|mesh| {
+            let id = renderer.upload_character(&mesh, &mut BankSource { bank: &mut self.arrow_bank, catalog: client.catalog() });
+            ArrowMesh { id, mesh }
+        });
+        log::info!("arrow item {:#x}: mesh {} texture {:?} loaded={}", model.item, model.mesh, model.texture, loaded.is_some());
+        self.arrow_meshes.insert(model.item, loaded);
+    }
+
     fn spawn_arrows(&mut self, renderer: &mut Renderer, cache: &mut CharacterCache, client: &mut Client) {
+        for arrow in cache.nocked_arrows() {
+            self.load_arrow_mesh(renderer, client, &arrow.model);
+        }
         let spawns = cache.take_arrow_spawns();
         if spawns.is_empty() {
             return;
         }
         for spawn in &spawns {
             let Some(model) = &spawn.model else {
-                log::warn!("flecha de {}: sem modelo do item", spawn.attacker);
+                log::warn!("arrow of {}: the item has no model", spawn.attacker);
                 continue;
             };
-            if !self.arrow_meshes.contains_key(&model.item) {
-                let part = killer_assets::pawn::Part::new(&model.mesh, model.texture.iter().cloned().collect());
-                let loaded = killer_assets::characters::load_part(client, &part).map(|mesh| {
-                    let id = renderer.upload_character(&mesh, &mut BankSource { bank: &mut self.arrow_bank, catalog: client.catalog() });
-                    ArrowMesh { id, mesh }
-                });
-                log::info!("flecha item {:#x}: malha {} textura {:?} carregada={}", model.item, model.mesh, model.texture, loaded.is_some());
-                self.arrow_meshes.insert(model.item, loaded);
-            }
+            self.load_arrow_mesh(renderer, client, model);
         }
         let acc_speed = client
             .class_float_defaults(ARROW_CLASS, &["AccSpeed"])

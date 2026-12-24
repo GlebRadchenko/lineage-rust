@@ -158,6 +158,17 @@ impl Channel {
         true
     }
 
+    /// Between an `AttackPreShot` notify and the `AttackShot` that follows it: a bow is being drawn. Of all the sequences
+    /// of the players, only the bow attacks have an `AttackPreShot`.
+    pub fn drawing_bow(&self) -> bool {
+        self.notifies
+            .iter()
+            .filter(|notify| notify.time <= self.frame)
+            .filter(|notify| matches!(notify.kind, NotifyKind::AttackPreShot | NotifyKind::AttackShot))
+            .max_by(|a, b| a.time.total_cmp(&b.time))
+            .is_some_and(|notify| notify.kind == NotifyKind::AttackPreShot)
+    }
+
     fn start(&mut self, name: &str, seq: &SeqInfo, cycles: f32, rate: f32, looping: bool) {
         let frames = seq.frames as f32;
         self.sequence = Some(name.to_string());
@@ -443,6 +454,19 @@ mod tests {
 
     fn marked(frames: u32, rate: f32, times: &[(f32, NotifyKind)]) -> SeqInfo {
         SeqInfo::with_notifies(frames, rate, times.iter().map(|(time, kind)| SeqNotify { time: *time, kind: kind.clone() }).collect())
+    }
+
+    #[test]
+    fn a_bow_is_drawn_from_each_pre_shot_to_the_shot_after_it() {
+        use NotifyKind::{AttackPreShot, AttackShot};
+        let double_shot = marked(100, 30.0, &[(0.7, AttackPreShot), (0.6, AttackShot), (0.1, AttackPreShot), (0.8, AttackShot)]);
+        let mut channel = Channel::default();
+        channel.play("SpAtk02_Bow", &double_shot, 1.0, 0.0, false);
+        let drawn = [0.0, 0.1, 0.5, 0.6, 0.65, 0.7, 0.8, 0.9].map(|frame| {
+            channel.frame = frame;
+            channel.drawing_bow()
+        });
+        assert_eq!(drawn, [false, true, true, false, false, true, false, false]);
     }
 
     #[test]
