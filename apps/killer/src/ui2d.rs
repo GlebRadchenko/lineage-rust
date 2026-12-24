@@ -60,9 +60,9 @@ pub const PLEDGE_INVITE_SYSMSG: u32 = 67;
 pub const DELETE_MACRO_SYSMSG: u32 = 0x33c;
 pub const ALLIANCE_INVITE_SYSMSG: u32 = 527;
 pub const TRADE_REQUEST_SYSMSG: u32 = 100;
-/// systemmsg 516 = "$s1 has invited you as a Friend." — o `ReceiveFriendAddRequest @
-/// 0x10406c20` empilha o nome (`"S"`) e abre o diálogo; o `$s1` é esse nome. Confirmado no
-/// `systemmsg` do cliente.
+/// systemmsg 516 = "$s1 has invited you as a Friend.": `ReceiveFriendAddRequest @ 0x10406c20` pushes
+/// the name (`"S"`) and opens the dialog; `$s1` is that name. Confirmed in the `systemmsg` of the
+/// client.
 pub const FRIEND_INVITE_SYSMSG: u32 = 516;
 pub const DIALOG_TYPE_PARTY: i32 = 10;
 pub const DIALOG_TYPE_PLEDGE: i32 = 14;
@@ -536,11 +536,10 @@ pub fn gauge_views(world: &World, now: Instant) -> Vec<GaugeView> {
 }
 
 pub fn party_view(world: &World, tables: Option<&DatTables>) -> PartyView {
-    // NCPartyWnd::Rearrange (docs/evidence/decompiled/ui/NCPartyWnd::Rearrange_10111320.c,
-    // 0x10111320) itera 8 células fixas: a própria janela é só para os OUTROS membros do
-    // grupo, já que HP/MP/CP do próprio jogador vive no player-status orb. O pacote
-    // PartySmallWindowAll/Add inclui a própria entrada, então sem filtrar por is_me() o
-    // 9º membro real (grupo cheio) ficava de fora das 8 células.
+    // NCPartyWnd::Rearrange (docs/evidence/decompiled/ui/NCPartyWnd::Rearrange_10111320.c, 0x10111320)
+    // walks 8 fixed cells: the window holds only the OTHER members of the party, since the HP/MP/CP of the
+    // player live in the player-status orb. The packet PartySmallWindowAll/Add includes the player's own
+    // entry, so without the is_me() filter the real 9th member (a full party) had no cell.
     let members = world
         .party
         .members
@@ -930,7 +929,7 @@ pub fn shortcut_rows_edits(rows: usize) -> Vec<crate::ui_option_config::ConfigEd
 #[cfg(target_arch = "wasm32")]
 pub fn load_lobby_font(client: &mut Client) -> Result<BitmapFont, Box<dyn std::error::Error + Send + Sync>> {
     let localization = parse_ini(&client.read_system_text(LOCALIZATION_INI)?);
-    let fonts = FontSet::from_localization(&localization).ok_or_else(|| AssetError::NotFound(format!("{LOCALIZATION_INI}: fontes da língua")))?;
+    let fonts = FontSet::from_localization(&localization).ok_or_else(|| AssetError::NotFound(format!("{LOCALIZATION_INI}: fonts of the language")))?;
     Ok(load_font(client, &fonts.small)?)
 }
 
@@ -1026,7 +1025,7 @@ impl GameUi {
     fn load_with(client: &mut Client, size: (i32, i32), place: bool) -> Result<GameUi, Box<dyn std::error::Error + Send + Sync>> {
         let localization = parse_ini(&client.read_system_text(LOCALIZATION_INI)?);
         let fonts = FontSet::from_localization(&localization)
-            .ok_or_else(|| AssetError::NotFound(format!("{LOCALIZATION_INI}: fontes da língua")))?;
+            .ok_or_else(|| AssetError::NotFound(format!("{LOCALIZATION_INI}: fonts of the language")))?;
         let (small, large, gfx_atlases) = if client.chronicle() == l2_dat::Chronicle::HighFive {
             load_gfx_fonts(client, &localization)?
         } else {
@@ -1052,7 +1051,7 @@ impl GameUi {
                 Err(error) => log::warn!("interface.xdat: {error}"),
             }
         }
-        log::debug!("interface: {} registros instalados em {} raízes", ui.window_registry.manager.count, ui.window_registry.manager.roots.len());
+        log::debug!("interface: {} records installed in {} roots", ui.window_registry.manager.count, ui.window_registry.manager.roots.len());
         let font_table = killer_ui::true_font::TrueFontTable::from_ini(&optional_ini(client, TTFONTINFO_INI));
         ui.zone_title_font = TrueTypeFont::zone_title(&optional_ini(client, TTFONTINFO_INI));
         ui.true_fonts = killer_ui::true_font::TrueFonts::load(font_table, |name| client.read_system_file(name).ok());
@@ -1336,7 +1335,7 @@ impl GameUi {
         let viewer = NpcViewer::with_markers(&title, &message.html, &self.small, &|marker, id| html_marker(tables, marker, id));
         let preview: String = message.html.chars().take(HTML_PREVIEW_CHARS).collect();
         log::debug!(
-            "html do NPC {} ({} chars, {} ações, {} linhas): {preview:?}",
+            "html of NPC {} ({} chars, {} actions, {} lines): {preview:?}",
             message.npc_object_id,
             message.html.chars().count(),
             viewer.doc.actions().len(),
@@ -2146,7 +2145,7 @@ impl GameUi {
     pub fn paint_window(&self, list: &mut DrawList, window: &killer_ui::window::Window, world: &World, chat: &[ChatEntry], target: Option<&TargetView>, views: &WorldViews) {
             let (x, y) = (window.rect.x, window.rect.y);
             if std::env::var_os("KILLER_UI_TRACE").is_some() {
-                log::info!("janela {:?} visível em {:?}, pintor {}", window.id, window.rect, if self.interlude.as_ref().is_some_and(|i| i.enabled && i.handles(window.id)) { "xdat" } else { "C4" });
+                log::info!("window {:?} visible at {:?}, painter {}", window.id, window.rect, if self.interlude.as_ref().is_some_and(|i| i.enabled && i.handles(window.id)) { "xdat" } else { "C4" });
             }
             if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.enabled && crate::ui_interlude::InterludeUi::html_window(window.id)) {
                 if let Some(viewer) = self.html_viewer(window.id) {
@@ -2360,7 +2359,7 @@ impl GameUi {
             let reported = self.script_natives_reported;
             if interlude.runtime.host.unhandled_natives.len() > reported {
                 for native in &interlude.runtime.host.unhandled_natives[reported..] {
-                    log::info!("interface.u: nativa sem ponte: {native}");
+                    log::info!("interface.u: native without a bridge: {native}");
                 }
                 self.script_natives_reported = interlude.runtime.host.unhandled_natives.len();
             }
@@ -2655,7 +2654,7 @@ impl GameUi {
                 return;
             }
             other => {
-                log::info!("script: pedido sem ponte no app: {other:?}");
+                log::info!("script: request without a bridge in the app: {other:?}");
                 return;
             }
         };
@@ -2667,8 +2666,8 @@ impl GameUi {
     }
 
     pub fn sync_option_window(&mut self) {
-        // Ao abrir a janela de opções, sincroniza os checkboxes com o option.ini atual uma vez
-        // (na borda de subida), sem sobrescrever os cliques do usuário nos quadros seguintes.
+        // When the options window opens, the checkboxes take the current option.ini once (on the rising edge),
+        // so that the clicks of the user in later frames are not overwritten.
         let open = self.desktop.window(WindowId::OPTION).is_some_and(|w| w.visible);
         if open && !self.option_synced && !self.keys.option_applying {
             if let Some(runtime) = &mut self.option_game_runtime {
@@ -3142,9 +3141,9 @@ impl GameUi {
         }
     }
 
-    /// Os quatro pacotes de henna: os cabeçalhos de lista abrem a lista e as informações abrem a
-    /// janela de informação, cada um esconde a outra janela (`0x10070d70`, `0x10071120`,
-    /// `0x10070fa0` e `0x10071390`).
+    /// The four henna packets: the list headers open the list and the information packets open the
+    /// information window; each hides the other window (`0x10070d70`, `0x10071120`, `0x10070fa0` and
+    /// `0x10071390`).
     pub fn henna_event(&mut self, event: &killer_world::WorldEvent, tables: Option<&DatTables>) {
         use killer_world::WorldEvent::{HennaEquipList, HennaItemInfo, HennaUnequipInfo, HennaUnequipList};
         if matches!(event, HennaEquipList(_) | HennaUnequipList(_) | HennaItemInfo(_) | HennaUnequipInfo(_)) {
@@ -3608,7 +3607,7 @@ impl GameUi {
             if let Some(viewer) = self.html_viewer_slot(id).as_mut() {
                 viewer.pointer = Some((lx, ly));
             }
-            log::debug!("clique na janela do NPC (Interlude) em ({lx}, {ly}): {link:?}");
+            log::debug!("click in the NPC window (Interlude) at ({lx}, {ly}): {link:?}");
             self.link_pressed = link;
             if self.link_pressed.is_none() && on_grip {
                 self.desktop.begin_drag(x, y);
@@ -3994,7 +3993,7 @@ impl GameUi {
             if edit_focused {
                 self.chat.focused = false;
             }
-            log::debug!("clique na janela do NPC em ({lx}, {ly}): {:?}", self.link_pressed);
+            log::debug!("click in the NPC window at ({lx}, {ly}): {:?}", self.link_pressed);
         }
         if id == WindowId::SYSTEM_MSG && self.shortcut.modern.is_none() && let Some(window) = self.desktop.window(id) {
             let (lx, ly) = (x - window.rect.x, y - window.rect.y);
@@ -4029,9 +4028,9 @@ impl GameUi {
         true
     }
 
-    /// O painel de filtro fica acima da janela de chat, fora do retângulo dela, então o clique
-    /// nele é testado antes do resto. As linhas mudam na descida; `OK` e `Cancel` só valem na
-    /// subida, pra arte de pressionado aparecer.
+    /// The filter panel sits above the chat window, outside its rectangle, so a click on it is tested
+    /// before the rest. The rows change on the press; `OK` and `Cancel` only count on the release, so that
+    /// the pressed art shows.
     fn chat_filter_down(&mut self, x: i32, y: i32) -> bool {
         let Some(hit) = self.chat_filter_hit(x, y) else { return false };
         match hit {
@@ -4048,8 +4047,8 @@ impl GameUi {
         self.chat.filter_hit(x - window.rect.x, y - window.rect.y)
     }
 
-    /// Solta `OK` ou `Cancel`. Devolve o texto do `chatfilter.ini` quando o `OK` gravou, pra
-    /// quem tem o cliente salvar o arquivo como o original faz em `0x100555a0`.
+    /// Releases `OK` or `Cancel`. Returns the text of `chatfilter.ini` when `OK` stored it, so that whoever
+    /// holds the client can save the file as the original does in `0x100555a0`.
     pub fn chat_filter_released(&mut self) -> Option<String> {
         let pressed = self.chat.pressed.take()?;
         let released = self.chat_filter_hit(self.cursor.0, self.cursor.1)?;
@@ -4478,11 +4477,11 @@ impl GameUi {
         Some(released)
     }
 
-    /// Soltar um slot da barra de atalhos numa linha da lista de comandos do editor de macro é
-    /// como um comando entra no macro. O `NCShortCutWnd::OnLButtonUp @ 0x100adf60` confere que a
-    /// janela sob o cursor é o editor (`console + 0x154`, em `0x100ae171`), pega o índice da
-    /// linha (`FUN_100a9fc0`, em `0x100ae18d`) e escreve nela o texto montado com o verbo do
-    /// `commandname-e.dat` — o mesmo formato com que a janela mostra os comandos.
+    /// A command enters a macro when a slot of the shortcut bar is dropped on a line of the command list in
+    /// the macro editor. `NCShortCutWnd::OnLButtonUp @ 0x100adf60` checks that the window under the cursor
+    /// is the editor (`console + 0x154`, in `0x100ae171`), takes the index of the line (`FUN_100a9fc0`, in
+    /// `0x100ae18d`) and writes into it the text built with the verb of `commandname-e.dat`, the same
+    /// format in which the window shows the commands.
     fn drop_shortcut_on_macro_line(&mut self, over: Option<(WindowId, i32, i32)>, world: &World) -> bool {
         let Some(slot) = self.shortcut.pressed else { return false };
         let Some((WindowId::MACRO_EDIT, x, y)) = over else { return false };
@@ -4490,14 +4489,14 @@ impl GameUi {
             return false;
         }
         let Some(line) = self.keys.macros.edit.command_line_at(x, y) else {
-            log::info!("macro: atalho {slot} solto no editor em ({x}, {y}), fora da lista de comandos");
+            log::info!("macro: shortcut {slot} dropped on the editor at ({x}, {y}), outside the command list");
             return false;
         };
         let Some(command) = self.keys.macro_command_from_shortcut(world, slot) else {
-            log::info!("macro: atalho {slot} não virou comando (sem nome na tabela, ou texto grande demais)");
+            log::info!("macro: shortcut {slot} did not become a command (no name in the table, or a text too long)");
             return false;
         };
-        log::info!("macro: atalho {slot} virou \"{}\" na linha {line}", command.label);
+        log::info!("macro: shortcut {slot} became \"{}\" on line {line}", command.label);
         self.keys.macros.edit.set_command(line, command)
     }
 
@@ -5078,7 +5077,7 @@ pub fn say_line(tables:&DatTables,message:&l2_net::game::Say2)->Option<ChatLine>
             let sender=u32::try_from(*sys_string_id).ok().and_then(|id|tables.sysstring.get(&id));
             let text=u32::try_from(*sys_msg_id).ok().and_then(|id|tables.systemmsg.get(&id));
             let (Some(sender),Some(text))=(sender,text) else {
-                log::warn!("SayPacket2: tabelas ausentes sysstring={sys_string_id}, systemmsg={sys_msg_id}");
+                log::warn!("SayPacket2: missing tables sysstring={sys_string_id}, systemmsg={sys_msg_id}");
                 return None;
             };
             (sender.clone(),text.text.clone())
@@ -5290,7 +5289,7 @@ fn optional_ini(client: &mut Client, name: &str) -> IniFile {
     match client.read_system_text(name) {
         Ok(text) => parse_ini(&text),
         Err(e) => {
-            log::warn!("{name}: {e}; usando os padrões");
+            log::warn!("{name}: {e}; using the defaults");
             parse_ini("")
         }
     }
@@ -5546,7 +5545,7 @@ pub(crate) mod tests {
         for (index, kind) in [1, 3, 5, 7, 8].into_iter().enumerate() {
             let (id, color, background) = killer_ui::store_sign::style(kind, true, 0).unwrap();
             let prefix = tables.sysstring.get(&id).unwrap();
-            killer_ui::store_sign::StoreSign { text: if kind == 7 { prefix.clone() } else { format!("{prefix}\nLoja de materiais") }, color, background, screen: [750.0, 55.0 + index as f32 * 80.0] }.paint(&mut list, &ui.small);
+            killer_ui::store_sign::StoreSign { text: if kind == 7 { prefix.clone() } else { format!("{prefix}\nMaterial shop") }, color, background, screen: [750.0, 55.0 + index as f32 * 80.0] }.paint(&mut list, &ui.small);
         }
         let mut bank = ui.texture_bank;
         for quad in &list.quads { bank.texture(client.catalog(), &quad.texture); }
@@ -5819,10 +5818,10 @@ pub(crate) mod tests {
         assert_eq!((ui.keys.command_channel.members, ui.keys.command_channel.parties), (9, 1));
         ui.world_event(&WorldEvent::CloseMpcc, &world);
         assert!(!ui.desktop.window(channel::WINDOW_ID).unwrap().visible);
-        ui.world_event(&WorldEvent::Say2(Say2::text(1, channel::SAY_ALL_MEMBERS, "Ana", "oi")), &world);
+        ui.world_event(&WorldEvent::Say2(Say2::text(1, channel::SAY_ALL_MEMBERS, "Alice", "hi")), &world);
         assert!(ui.desktop.window(channel::WINDOW_ID).unwrap().visible);
         assert_eq!(ui.keys.command_channel.chat.lines().len(), 1);
-        assert_eq!(ui.keys.command_channel.chat.lines()[0].text, "Ana: oi");
+        assert_eq!(ui.keys.command_channel.chat.lines()[0].text, "Alice: hi");
     }
 
     #[test]
@@ -5835,7 +5834,7 @@ pub(crate) mod tests {
         let net = |ui: &mut GameUi| ui.take_commands().into_iter().filter_map(|command| match command { UiCommand::Net(net) => Some(net), _ => None }).collect::<Vec<_>>();
         ui.desktop.window_mut(WindowId::PARTY_MATCH).unwrap().visible = true;
         ui.world_event(&WorldEvent::PartyMatchDetail(PartyMatchDetail {
-            id: 7, max_members: 12, min_level: 1, max_level: 78, loot_type: 2, location: 3, title: "Sala".into(),
+            id: 7, max_members: 12, min_level: 1, max_level: 78, loot_type: 2, location: 3, title: "Room".into(),
         }), &world);
         assert!(ui.desktop.window(WindowId::PARTY_ROOM).unwrap().visible);
         assert!(!ui.desktop.window(WindowId::PARTY_MATCH).unwrap().visible);
@@ -5858,8 +5857,8 @@ pub(crate) mod tests {
             NetCommand::OustFromPartyRoom { object_id: 6 },
             NetCommand::JoinParty { name: "m6".into(), item_distribution: 2 },
         ]);
-        ui.world_event(&WorldEvent::Say2(Say2::text(3, room::SAY_PARTY_ROOM, "Ana", "oi")), &world);
-        assert_eq!(ui.keys.party_room.chat.lines()[0].text, "Ana: oi");
+        ui.world_event(&WorldEvent::Say2(Say2::text(3, room::SAY_PARTY_ROOM, "Alice", "hi")), &world);
+        assert_eq!(ui.keys.party_room.chat.lines()[0].text, "Alice: hi");
         let hooked = killer_ui::keys::Hooked { effects: vec![killer_ui::keys::Effect::HideUi], handled: true };
         let mut bar = killer_ui::shortcut::ShortcutView::new(true);
         ui.keys.apply_effects(&hooked, &mut ui.desktop, &mut bar, &world);
@@ -5886,7 +5885,7 @@ pub(crate) mod tests {
         use l2_net::game::{PartyMatchDetail, Say2};
         let mut ui = game_ui((1558, 933));
         let world = world();
-        let detail = WorldEvent::PartyMatchDetail(PartyMatchDetail { id: 7, max_members: 12, min_level: 1, max_level: 78, loot_type: 2, location: 3, title: "Sala".into() });
+        let detail = WorldEvent::PartyMatchDetail(PartyMatchDetail { id: 7, max_members: 12, min_level: 1, max_level: 78, loot_type: 2, location: 3, title: "Room".into() });
         ui.world_event(&detail, &world);
         let rect = ui.desktop.window(WindowId::PARTY_ROOM).unwrap().rect;
         assert!(ui.mouse_down(rect.x + 565, rect.y + 10));
@@ -5898,7 +5897,7 @@ pub(crate) mod tests {
         ui.world_event(&detail, &world);
         assert!(!ui.desktop.window(WindowId::PARTY_ROOM).unwrap().visible);
         assert!(ui.keys.minimized.party_room.blinking);
-        ui.world_event(&WorldEvent::Say2(Say2::text(3, room::SAY_PARTY_ROOM, "Ana", "oi")), &world);
+        ui.world_event(&WorldEvent::Say2(Say2::text(3, room::SAY_PARTY_ROOM, "Alice", "hi")), &world);
         assert_eq!(ui.keys.minimized.party_room.timers.len(), 2);
         ui.keys.minimized.tick(600);
         assert!(!ui.keys.minimized.party_room.blink_phase);
@@ -5914,21 +5913,21 @@ pub(crate) mod tests {
         use killer_world::WorldEvent;
         use l2_net::game::{Say2, Say2Body};
         let mut tables = DatTables::default();
-        tables.sysstring.insert(5, "Ana".into());
+        tables.sysstring.insert(5, "Alice".into());
         let record = |id: u32, text: &str| l2_dat::systemmsg::SystemMessage { id, present: 1, text: text.into(), group: 0, color: [0; 3], alpha: 255, sound: String::new(), second_sound: String::new() };
-        tables.systemmsg.insert(9, record(9, "oi"));
-        tables.systemmsg.insert(971, record(971, "longo demais"));
+        tables.systemmsg.insert(9, record(9, "hi"));
+        tables.systemmsg.insert(971, record(971, "too long"));
         let tabled = |kind: i32| WorldEvent::Say2(Say2 { object_id: 1, kind, body: Say2Body::Tables { sys_string_id: 5, sys_msg_id: 9 } });
         for kind in [14, 15, 16] {
             let resolved = channel_say_text(Some(&tables), &tabled(kind)).unwrap();
-            assert_eq!(resolved, WorldEvent::Say2(Say2::text(1, kind, "Ana", "oi")));
+            assert_eq!(resolved, WorldEvent::Say2(Say2::text(1, kind, "Alice", "hi")));
         }
         assert!(channel_say_text(Some(&tables), &tabled(2)).is_none());
         assert!(channel_say_text(None, &tabled(15)).is_none());
         assert!(channel_say_text(Some(&tables), &WorldEvent::Say2(Say2::text(1, 15, "A", "b"))).is_none());
         let mut ui = game_ui((1558, 933));
         ui.keys.set_sysstrings(&tables);
-        assert_eq!(ui.keys.command_channel.too_long, "longo demais");
+        assert_eq!(ui.keys.command_channel.too_long, "too long");
     }
 
     #[test]
@@ -5941,11 +5940,11 @@ pub(crate) mod tests {
         assert!(ui.mouse_down(rect.x + channel::INPUT_RECT.x + 3, rect.y + channel::INPUT_RECT.y + 3));
         ui.mouse_up();
         assert!(ui.keys.command_channel.edit.focused);
-        ui.keys.command_channel.edit.set_text("oi");
+        ui.keys.command_channel.edit.set_text("hi");
         assert_eq!(ui.key(killer_ui::chat::InputKey::Enter), KeyAction::Consumed);
-        assert!(ui.take_commands().contains(&UiCommand::Net(killer_world::NetCommand::Say { text: "oi".into(), kind: channel::SAY_LEADER, target: String::new() })));
+        assert!(ui.take_commands().contains(&UiCommand::Net(killer_world::NetCommand::Say { text: "hi".into(), kind: channel::SAY_LEADER, target: String::new() })));
         for index in 0..12 {
-            ui.world_event(&killer_world::WorldEvent::Say2(l2_net::game::Say2::text(1, channel::SAY_ALL_MEMBERS, "Ana", &format!("linha {index}"))), &world);
+            ui.world_event(&killer_world::WorldEvent::Say2(l2_net::game::Say2::text(1, channel::SAY_ALL_MEMBERS, "Alice", &format!("line {index}"))), &world);
         }
         assert_eq!(ui.keys.command_channel.chat.lines().len(), 12);
         let first = ui.keys.command_channel.chat.first();
@@ -5989,7 +5988,7 @@ pub(crate) mod tests {
             if direct.quads.is_empty() { continue; }
             let mut routed = DrawList::default();
             ui.paint_window(&mut routed, window, &world, &[], None, &WorldViews::default());
-            assert_eq!(direct.quads, routed.quads, "janela {:?} perdida no dispatcher", window.id);
+            assert_eq!(direct.quads, routed.quads, "window {:?} lost in the dispatcher", window.id);
             checked += 1;
         }
         assert!(checked > 0);
@@ -6009,10 +6008,10 @@ pub(crate) mod tests {
         let world = world();
         ui.world_event(&killer_world::WorldEvent::OpenMpcc, &world);
         let small = ui.small.clone();
-        ui.keys.command_channel.receive_chat(channel::SAY_ALL_MEMBERS, "Ana: Ready.", &small);
+        ui.keys.command_channel.receive_chat(channel::SAY_ALL_MEMBERS, "Alice: Ready.", &small);
         ui.keys.command_channel.set_info(&channel::ChannelInfo {
-            owner: "Chefe".into(), members: 18, parties: 2,
-            rows: vec![("Ana".into(), 9), ("Pedro".into(), 9)],
+            owner: "Leader".into(), members: 18, parties: 2,
+            rows: vec![("Alice".into(), 9), ("Bob".into(), 9)],
         });
         let mut draw = DrawList::default();
         for tab in 0..2 {
@@ -6497,8 +6496,8 @@ pub(crate) mod tests {
             .insert(1510, message(1510, "$s1 is making an attempt at resurrection. Do you want to continue?"));
         tables.sysstring.insert(140, "OK".into());
         tables.sysstring.insert(141, "Cancel".into());
-        tables.sysstring.insert(184, "Sim".into());
-        tables.sysstring.insert(185, "Não".into());
+        tables.sysstring.insert(184, "Yes".into());
+        tables.sysstring.insert(185, "No".into());
         tables
     }
 
@@ -6510,20 +6509,20 @@ pub(crate) mod tests {
         let mut world = world();
         let mut other = me();
         other.object_id = 3;
-        other.name = "Luzal".into();
+        other.name = "Alice".into();
         world.entities.insert(3, other);
         let now = Instant::now();
         assert!(!ui.desktop.window(WindowId::DIALOG).unwrap().visible);
         assert_eq!(ui.desktop.window(WindowId::DIALOG).unwrap().rect, Rect::new(635, 361, 256, 108));
         assert_eq!(ui.desktop.window(WindowId::DIALOG_BOTTOM).unwrap().rect, Rect::new(267, 718, 256, 108));
         world.dialogs.push(Dialog::JoinParty(l2_net::game::packets::AskJoinParty {
-            requestor_name: "Luzal".into(),
+            requestor_name: "Alice".into(),
             item_distribution: 1,
         }));
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now), None);
         let dialog = ui.dialog.as_ref().unwrap();
-        assert_eq!(dialog.view.message, "Do you wish to join Luzal's party? (Item distribution: Random)");
-        assert_eq!(dialog.view.labels, ("Sim".to_string(), "Não".to_string()));
+        assert_eq!(dialog.view.message, "Do you wish to join Alice's party? (Item distribution: Random)");
+        assert_eq!(dialog.view.labels, ("Yes".to_string(), "No".to_string()));
         assert_eq!(
             (dialog.answer.clone(), dialog.window, dialog.view.dialog_type),
             (DialogAnswer::JoinParty, WindowId::DIALOG_BOTTOM, 10)
@@ -6541,9 +6540,9 @@ pub(crate) mod tests {
         world.dialogs.push(Dialog::TradeRequest { requestor_id: 3 });
         world
             .dialogs
-            .push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Luzal".into())] }, 7, 0));
+            .push(Dialog::Confirm(SystemMessage { id: 1510, args: vec![SystemMessageArg::Text("Alice".into())] }, 7, 0));
         ui.tick_dialog(&mut world, Some(&tables), now);
-        assert_eq!(ui.dialog.as_ref().unwrap().view.message, "Luzal requests a trade. Do you want to trade?");
+        assert_eq!(ui.dialog.as_ref().unwrap().view.message, "Alice requests a trade. Do you want to trade?");
         assert_eq!(ui.tick_dialog(&mut world, Some(&tables), now + Duration::from_secs(3)), None);
         let parked = ui.parked_dialog.as_ref().unwrap();
         assert_eq!((parked.answer.clone(), parked.view.timer_elapsed_ms), (DialogAnswer::Trade, Some(3000)));
@@ -6571,7 +6570,7 @@ pub(crate) mod tests {
         assert_eq!(
             (view.message.as_str(), answer, window),
             (
-                "Luzal has invited you to the Killers Clan. Do you want to join?",
+                "Alice has invited you to the Killers Clan. Do you want to join?",
                 DialogAnswer::JoinPledge,
                 WindowId::DIALOG_BOTTOM
             )
@@ -6762,10 +6761,10 @@ pub(crate) mod tests {
     #[test]
     fn rm_invite_opens_the_new_room_popup_around_both_levels_and_remembers_the_invited() {
         let mut ui = game_ui((1280, 720));
-        ui.keys.begin_room_invite(&mut ui.desktop, "Roien".into(), 40, Some(60));
+        ui.keys.begin_room_invite(&mut ui.desktop, "Friend".into(), 40, Some(60));
         let data = ui.keys.party_room_making.data();
         assert_eq!((data.min_level, data.max_level, data.max_members), (35, 65, 12));
-        assert_eq!(ui.keys.pending_room_invite.as_deref(), Some("Roien"));
+        assert_eq!(ui.keys.pending_room_invite.as_deref(), Some("Friend"));
         assert!(ui.desktop.window(WindowId::PARTY_ROOM_MAKING).unwrap().visible);
         // a low and a high character stay inside 1..=80
         ui.keys.begin_room_invite(&mut ui.desktop, "Ab".into(), 2, Some(79));
@@ -7078,7 +7077,7 @@ pub(crate) mod tests {
             class_id: 0,
         };
         world.party.leader_id = 7;
-        world.party.members = vec![member(7, "Luzal"), member(8, "Kain")];
+        world.party.members = vec![member(7, "Alice"), member(8, "Bob")];
         world.party.spelled.insert(8, vec![PartyBuff { skill_id: 1069, level: 1, duration: 10 }]);
         let views = world_views(&world, Some(&tables), Instant::now());
         assert_eq!(views.party.members.len(), 2);
@@ -7095,7 +7094,7 @@ pub(crate) mod tests {
         );
         let list = ui.frame(&world, &[], &[], None, &views);
         let leader = with_texture(&list.quads, killer_ui::party::LEADER_ICON);
-        assert_eq!((leader.len(), leader[0].x, leader[0].y), (1, 12.0 + killer_ui::party::leader_icon_x(160, ui.small.measure("Luzal") as i32) as f32, 149.0));
+        assert_eq!((leader.len(), leader[0].x, leader[0].y), (1, 12.0 + killer_ui::party::leader_icon_x(160, ui.small.measure("Alice") as i32) as f32, 149.0));
         ui.keys.sysstrings.insert(489, "Loot".into());
         ui.keys.sysstrings.insert(487, "Finders".into());
         ui.keys.sysstrings.insert(798, "Random".into());
@@ -7128,7 +7127,7 @@ pub(crate) mod tests {
         ui.keys.ctrl = false;
         assert!(ui.mouse_down(171, 141 + 60));
         ui.mouse_up();
-        assert_eq!(ui.take_status_click(&world), None, "os dez últimos pixels da direita não miram");
+        assert_eq!(ui.take_status_click(&world), None, "the last ten pixels on the right do not target");
         assert!(ui.mouse_down(5, 141 + 60));
         assert_eq!(ui.desktop.dragging(), Some(WindowId::PARTY_STATUS));
         ui.mouse_up();
@@ -7158,7 +7157,7 @@ pub(crate) mod tests {
         world.party.leader_id = 1;
         world.party.members = (1..=9).map(member).collect();
         let view = party_view(&world, None);
-        assert_eq!(view.members.len(), 8, "a janela mostra só os outros 8, o próprio jogador vem do player-status orb");
+        assert_eq!(view.members.len(), 8, "the window shows only the other 8, the player is in the player-status orb");
         assert!(view.members.iter().all(|m| m.object_id != 1));
         assert_eq!(view.members.iter().map(|m| m.object_id).collect::<Vec<_>>(), (2..=9).collect::<Vec<_>>());
     }
@@ -7547,14 +7546,14 @@ pub(crate) mod tests {
         ui.show_pet_window(&world_views(&world, Some(&tables), now));
         let window = ui.desktop.window(WindowId::ABNORMAL_STATUS).unwrap().rect;
         ui.mouse_move(window.x + 20, window.y + 10);
-        let tip = ui.keys.tooltip.clone().expect("hover no primeiro buff devia mostrar o tooltip");
+        let tip = ui.keys.tooltip.clone().expect("hovering the first buff shows the tooltip");
         assert_eq!(tip.name, "Haste");
         assert_eq!(tip.description, "Increases attack speed.");
         ui.mouse_move(window.x + 20 + 26, window.y + 10);
-        let tip = ui.keys.tooltip.clone().expect("hover no segundo buff (debuff, de outra fonte) devia mostrar o tooltip");
+        let tip = ui.keys.tooltip.clone().expect("hovering the second buff (a debuff, from another source) shows the tooltip");
         assert_eq!(tip.name, "Poison");
         ui.mouse_move(window.x + 5, window.y + 5);
-        assert!(ui.keys.tooltip.is_none(), "fora dos ícones não deve haver tooltip");
+        assert!(ui.keys.tooltip.is_none(), "there is no tooltip outside the icons");
     }
 
     const MERCHANT: &str = include_str!("../../../crates/killer-ui/tests/fixtures/npc-7829.htm");
@@ -7748,7 +7747,7 @@ pub(crate) mod tests {
         let camera=killer_render::camera::Camera { eye:glam::vec3(0.0,-300.0,0.0),target:glam::Vec3::ZERO,fov_x_deg:60.0,near:1.0,far:5000.0 };
         let rgba=headless.render(&camera,&killer_render::environment::Environment::default()).unwrap();
         killer_assets::textures::write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-recipe-shop.png"),1024,401,&rgba).unwrap();
-        eprintln!("{} receitas: preço por diálogo GameUi, iniciar loja, lista de compra e fabricação; todas as texturas presentes",seen.len());
+        eprintln!("{} recipes: price through the GameUi dialog, shop start, buy list and crafting; all textures present",seen.len());
     }
 
     #[test]
@@ -7821,7 +7820,7 @@ pub(crate) mod tests {
         let camera = killer_render::camera::Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
         let rgba = headless.render(&camera, &killer_render::environment::Environment::default()).unwrap();
         killer_assets::textures::write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-recipe-tree.png"), 768, 401, &rgba).unwrap();
-        eprintln!("{} árvores, {nodes} nós, todas as texturas e rolagem pela GameUi; maior árvore {} nós", tables.recipes.len(), most.0);
+        eprintln!("{} trees, {nodes} nodes, all textures and scrolling through GameUi; largest tree {} nodes", tables.recipes.len(), most.0);
     }
 
     #[test]
@@ -7887,7 +7886,7 @@ pub(crate) mod tests {
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-recipe-scroll.png"),
             768, 401, &rgba,
         ).unwrap();
-        eprintln!("{} receitas percorridas, pintadas e com hit-test conferido", seen.len());
+        eprintln!("{} recipes walked, painted and hit-tested", seen.len());
     }
 
     const HTML_EDIT_PAGE: &str = "<html><body><edit var=\"a\" width=100 height=15></body></html>";
@@ -8272,7 +8271,7 @@ pub(crate) mod tests {
     }
 
     fn summon_confirm(requester: i32) -> Dialog {
-        Dialog::Confirm(SystemMessage { id: 1842, args: vec![SystemMessageArg::Text("Luzal".into())] }, requester, 30_000)
+        Dialog::Confirm(SystemMessage { id: 1842, args: vec![SystemMessageArg::Text("Alice".into())] }, requester, 30_000)
     }
 
     fn declined(answer: Option<KeyAction>) -> Option<NetCommand> {
@@ -8417,9 +8416,9 @@ pub(crate) mod tests {
         assert!(ui.mouse_down(wx + close.x + 2, wy + close.y + 2));
         ui.mouse_move(wx + 100, wy + 200);
         ui.mouse_up();
-        assert!(ui.desktop.window(WindowId::BOARD).unwrap().visible, "soltar fora do botão não fecha");
+        assert!(ui.desktop.window(WindowId::BOARD).unwrap().visible, "a release outside the button does not close it");
         assert!(ui.mouse_down(wx + close.x + 2, wy + close.y + 2));
-        assert!(ui.desktop.window(WindowId::BOARD).unwrap().visible, "o botão de fechar só age ao soltar");
+        assert!(ui.desktop.window(WindowId::BOARD).unwrap().visible, "the close button acts only on the release");
         ui.mouse_up();
         assert!(!ui.desktop.window(WindowId::BOARD).unwrap().visible);
     }
@@ -8430,9 +8429,9 @@ pub(crate) mod tests {
         let links = vec![String::new(); 8];
         let template = "1001\u{8}<html><body><edit var=\"Title\" width=300 height=15><br><multiedit var=\"Content\" width=400 height=60><br><button value=\"Write\" action=\"Write Notice Set _ Title Content Content\" width=70 height=20></body></html>";
         ui.show_board(Some((&links, template)));
-        let values = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", " ", "Velho", "Corpo"].join("\u{8}");
+        let values = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", " ", "Old", "Body"].join("\u{8}");
         ui.show_board(Some((&links, &format!("1002\u{8}{values}"))));
-        assert_eq!(ui.board.html_form.fields.iter().map(|f| f.text()).collect::<Vec<_>>(), ["Velho", "Corpo"]);
+        assert_eq!(ui.board.html_form.fields.iter().map(|f| f.text()).collect::<Vec<_>>(), ["Old", "Body"]);
         let window = ui.desktop.window(WindowId::BOARD).unwrap().rect;
         let content = killer_ui::board::content_rect();
         let widget = |kind: &dyn Fn(&killer_ui::html::WidgetKind) -> bool| {
@@ -8447,7 +8446,7 @@ pub(crate) mod tests {
         assert!(ui.mouse_down(button.0, button.1));
         assert_eq!(ui.board.html_form.focus, None);
         assert_eq!(ui.mouse_up(), None);
-        let fields = ["Notice", "Set", "_", "Velho!", "Corpo", "Corpo"].map(String::from);
+        let fields = ["Notice", "Set", "_", "Old!", "Body", "Body"].map(String::from);
         assert!(ui.take_commands().contains(&UiCommand::Net(killer_world::NetCommand::BbsWrite { fields: Box::new(fields) })));
         assert!(ui.board.locked);
         ui.board.locked = false;
@@ -8542,7 +8541,7 @@ pub(crate) mod tests {
         ui.set_tab_names(&tables);
         let links = vec![String::new(); 8];
         ui.show_board(Some((&links, "101\u{8}<html><body><br><center>Community Board</center><br><table width=610>")));
-        ui.show_board(Some((&links, "102\u{8}<tr><td><a action=\"bypass _bbsread_1\">Regras do servidor</a></td></tr>")));
+        ui.show_board(Some((&links, "102\u{8}<tr><td><a action=\"bypass _bbsread_1\">Server rules</a></td></tr>")));
         ui.show_board(Some((&links, "103\u{8}</table></body></html>")));
         assert!(ui.board.lines.iter().flat_map(|line| &line.spans).any(|span| span.action.as_deref() == Some("bypass _bbsread_1")));
         let mut draw = DrawList::default();
@@ -8558,7 +8557,7 @@ pub(crate) mod tests {
         let rgba = headless.render(&camera, &Environment::default()).unwrap();
         write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-board.png"), 666, 550, &rgba).unwrap();
         ui.show_board(Some((&links, "1001\u{8}<html><body><table width=610><tr><td>Title</td><td><edit var=\"Title\" width=400 height=13></td></tr><tr><td>Content</td><td><multiedit var=\"Content\" width=400 height=200></td></tr></table><button value=\"Write\" action=\"Write Notice Set _ Title Content Content\" width=70 height=20 back=\"L2UI_CH3.Button.SmallButton2_down\" fore=\"L2UI_CH3.Button.SmallButton2\"></body></html>")));
-        let values = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "GM", "Bem-vindo", "Primeira linha\nSegunda linha"].join("\u{8}");
+        let values = ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "GM", "Welcome", "First line\nSecond line"].join("\u{8}");
         ui.show_board(Some((&links, &format!("1002\u{8}{values}"))));
         ui.board.html_form.focus = Some(0);
         let mut draw = DrawList::default();
@@ -8655,8 +8654,8 @@ pub(crate) mod tests {
         ui.cursor = (px, py);
         assert!(ui.mouse_down(px, py));
         assert_eq!(ui.mouse_up().as_deref(), Some("bypass -h item_1_Read"));
-        assert!(ui.item_viewer.is_none(), "bypass -h fecha a página que o enviou");
-        assert!(ui.npc_viewer.is_some(), "a outra janela de HTML fica aberta");
+        assert!(ui.item_viewer.is_none(), "bypass -h closes the page that sent it");
+        assert!(ui.npc_viewer.is_some(), "the other HTML window stays open");
     }
 
     #[test]
@@ -8681,15 +8680,15 @@ pub(crate) mod tests {
         let (px, py) = spot("bypass -h npc_2_Pay 1");
         ui.cursor = (px, py);
         assert!(ui.mouse_down(px, py));
-        assert_eq!(ui.mouse_up(), None, "com mensagem o clique só abre a caixa");
-        let dialog = ui.dialog.as_ref().expect("a caixa 0x3c");
+        assert_eq!(ui.mouse_up(), None, "with a message the click only opens the box");
+        let dialog = ui.dialog.as_ref().expect("box 0x3c");
         assert_eq!((dialog.view.dialog_type, dialog.view.message.as_str(), dialog.window), (0x3c, "Pay 500 adena?", WindowId::DIALOG));
         assert_eq!(ui.finish_dialog(false), KeyAction::Consumed);
         assert!(ui.npc_viewer.is_some());
         assert!(ui.mouse_down(px, py));
         ui.mouse_up();
         assert_eq!(ui.finish_dialog(true), KeyAction::Bypass("npc_2_Pay 1".into()));
-        assert!(ui.npc_viewer.is_none(), "bypass -h fecha a página (resultado 2)");
+        assert!(ui.npc_viewer.is_none(), "bypass -h closes the page (result 2)");
         ui.open_npc_html(&npc_html("<html><body><a action=\"bypass -h npc_2_Pay 1\" msg=\"1700;500\">pay</a></body></html>", 0));
         let viewer = ui.npc_viewer.as_ref().unwrap();
         assert!(viewer.lines.iter().flat_map(|line| line.widgets.iter()).any(|w| w.message.is_some()));
@@ -8702,36 +8701,36 @@ pub(crate) mod tests {
         ui.mouse_up();
         assert!(ui.dialog.is_some());
         ui.close_npc_html();
-        assert!(ui.dialog.is_none(), "NCHtmlViewer::Clear esconde a caixa 0x3c");
+        assert!(ui.dialog.is_none(), "NCHtmlViewer::Clear hides box 0x3c");
     }
 
     #[test]
     fn the_chat_title_comes_from_sysstring_444() {
         let mut ui = game_ui((1558, 933));
         let mut tables = tables();
-        tables.sysstring.insert(444, "Conversa".into());
+        tables.sysstring.insert(444, "Talk".into());
         ui.set_tab_names(&tables);
         ui.open_npc_html(&npc_html(MERCHANT, 0));
-        assert_eq!(ui.npc_viewer.as_ref().unwrap().title, "Conversa");
+        assert_eq!(ui.npc_viewer.as_ref().unwrap().title, "Talk");
     }
 
-    /// O martelo abre o painel de filtro acima da janela de chat, as caixas mudam no clique e o
-    /// `OK` grava o `chatfilter.ini` inteiro; o `Cancel` não grava nada.
+    /// The hammer opens the filter panel above the chat window, the boxes change on the click and `OK`
+    /// writes the whole `chatfilter.ini`; `Cancel` writes nothing.
     #[test]
     fn the_chat_hammer_opens_the_filter_panel_and_ok_writes_the_ini() {
         let mut ui = game_ui((1558, 933));
         let mut tables = tables();
-        for (id, text) in [(0x164u32, "Sistema"), (0x8c, "Confirmar"), (0x8d, "Cancelar"), (0x381, "Opções do chat")] {
+        for (id, text) in [(0x164u32, "System text"), (0x8c, "Accept"), (0x8d, "Dismiss"), (0x381, "Chat options")] {
             tables.sysstring.insert(id, text.into());
         }
         ui.set_tab_names(&tables);
-        assert_eq!(ui.chat.filter_labels[0], "Sistema");
-        assert_eq!(ui.chat.filter_labels[1], "Damage", "sem sysstring fica o nome do original");
-        assert_eq!((ui.chat.filter_ok.as_str(), ui.chat.filter_cancel.as_str()), ("Confirmar", "Cancelar"));
+        assert_eq!(ui.chat.filter_labels[0], "System text");
+        assert_eq!(ui.chat.filter_labels[1], "Damage", "without a sysstring the name of the original stays");
+        assert_eq!((ui.chat.filter_ok.as_str(), ui.chat.filter_cancel.as_str()), ("Accept", "Dismiss"));
         let chat = ui.desktop.window(WindowId::CHAT).unwrap().rect;
         let (hx, hy) = (chat.x + 5 + 7, chat.y + chat.h - 20 + 7);
         ui.mouse_move(hx, hy);
-        assert_eq!(ui.keys.tooltip.as_ref().map(|t| t.name.as_str()), Some("Opções do chat"));
+        assert_eq!(ui.keys.tooltip.as_ref().map(|t| t.name.as_str()), Some("Chat options"));
         assert!(ui.mouse_down(hx, hy));
         assert!(ui.chat.filter_open);
         assert!(ui.chat.filter_edit.iter().all(|on| *on));
@@ -8745,24 +8744,24 @@ pub(crate) mod tests {
         assert!(!ui.chat.filter_enabled(1));
         let (dx, dy) = row(1);
         assert!(ui.mouse_down(dx, dy));
-        assert!(ui.chat.filter_edit[1], "linha desligada não muda");
+        assert!(ui.chat.filter_edit[1], "a disabled row does not change");
         let cancel = (chat.x + 131 + 10, chat.y - 191 + 160 + 10);
         assert!(ui.mouse_down(cancel.0, cancel.1));
         assert_eq!(ui.chat.pressed, Some(killer_ui::chat::FilterHit::Cancel));
         ui.mouse_move(cancel.0, cancel.1);
-        assert_eq!(ui.chat_filter_released(), None, "cancel não grava");
+        assert_eq!(ui.chat_filter_released(), None, "cancel writes nothing");
         assert!(!ui.chat.filter_open);
-        assert!(ui.chat.filter.tabs[0].shows("system"), "cancel joga fora");
+        assert!(ui.chat.filter.tabs[0].shows("system"), "cancel drops the changes");
         assert!(ui.mouse_down(hx, hy));
         assert!(ui.mouse_down(sx, sy));
         let ok = (chat.x + 51 + 10, chat.y - 191 + 160 + 10);
         assert!(ui.mouse_down(ok.0, ok.1));
         ui.mouse_move(ok.0 + 200, ok.1);
-        assert_eq!(ui.chat_filter_released(), None, "soltar fora do botão não vale");
+        assert_eq!(ui.chat_filter_released(), None, "a release outside the button does not count");
         assert!(ui.chat.filter_open);
         assert!(ui.mouse_down(ok.0, ok.1));
         ui.mouse_move(ok.0, ok.1);
-        let text = ui.chat_filter_released().expect("o ok grava o ini");
+        let text = ui.chat_filter_released().expect("ok writes the ini");
         assert!(!ui.chat.filter_open);
         assert!(!ui.chat.filter.tabs[0].shows("system"));
         assert!(text.starts_with("[entire_tab]\r\nsystem=False\r\ndamage=True"));
@@ -8775,11 +8774,10 @@ pub(crate) mod tests {
         assert_eq!((back.x, back.y), (chat.x as f32, (chat.y - 191) as f32));
     }
 
-    /// O resto do `HennaInfo` (`0xe4`): os seis modificadores aparecem ao lado dos atributos na
-    /// página de estado, no formato do `NCDetailStatusWnd::OnPaint @ 0x10111790` — `"%d (+%d)"`
-    /// quando positivo, `"%d(%d)"` quando negativo e `"%d"` quando zero —, cada um no seu lugar:
-    /// `+0x14c` no `STR`, `+0x164` no `DEX`, `+0x154` no `CON`, `+0x144` no `INT`, `+0x16c` no
-    /// `WIT` e `+0x15c` no `MEN`.
+    /// The rest of `HennaInfo` (`0xe4`): the six modifiers appear beside the attributes on the status page,
+    /// in the format of `NCDetailStatusWnd::OnPaint @ 0x10111790` (`"%d (+%d)"` when positive, `"%d(%d)"`
+    /// when negative and `"%d"` when zero), each in its place: `+0x14c` in `STR`, `+0x164` in `DEX`,
+    /// `+0x154` in `CON`, `+0x144` in `INT`, `+0x16c` in `WIT` and `+0x15c` in `MEN`.
     #[test]
     fn the_status_page_shows_the_symbol_modifiers_of_henna_info() {
         let mut ui = game_ui((1558, 933));
@@ -8815,7 +8813,7 @@ pub(crate) mod tests {
         let mut world = World { me: Some(me()), ..Default::default() };
         let mut target = me();
         target.object_id = 7;
-        target.name = "Luzal".into();
+        target.name = "Alice".into();
         world.entities.insert(7, target);
         world.target = Some(7);
         let event = killer_world::WorldEvent::MyTargetSelected(l2_net::game::MyTargetSelected { object_id: 7, color: 0 });
@@ -8823,7 +8821,7 @@ pub(crate) mod tests {
         assert_eq!(ui.keys.gm.name(), "");
         ui.desktop.window_mut(WindowId::GM).unwrap().visible = true;
         ui.world_event(&event, &world);
-        assert_eq!(ui.keys.gm.name(), "Luzal");
+        assert_eq!(ui.keys.gm.name(), "Alice");
     }
 
     #[test]
@@ -8831,7 +8829,7 @@ pub(crate) mod tests {
         let mut ui = game_ui((1558, 933));
         let mut world = World { me: Some(me()), ..Default::default() };
         let now = Instant::now();
-        ui.open_dialog(&Dialog::JoinParty(l2_net::game::AskJoinParty { requestor_name: "Luzal".into(), item_distribution: 0 }), &world, None, now);
+        ui.open_dialog(&Dialog::JoinParty(l2_net::game::AskJoinParty { requestor_name: "Alice".into(), item_distribution: 0 }), &world, None, now);
         let die = killer_world::WorldEvent::Die(l2_net::game::Die {
             object_id: 1,
             to_village: false,
@@ -8853,16 +8851,16 @@ pub(crate) mod tests {
     #[test]
     fn a_party_invitation_with_an_unknown_distribution_has_an_empty_text() {
         let world = World::default();
-        let ask = |item_distribution| Dialog::JoinParty(l2_net::game::AskJoinParty { requestor_name: "Luzal".into(), item_distribution });
+        let ask = |item_distribution| Dialog::JoinParty(l2_net::game::AskJoinParty { requestor_name: "Alice".into(), item_distribution });
         assert_eq!(dialog_request(&ask(5), &world, None).0.message, "");
         assert_eq!(dialog_request(&ask(-1), &world, None).0.message, "");
         assert_ne!(dialog_request(&ask(4), &world, None).0.message, "");
     }
 
-    /// A janela de encantar pelo caminho real: a grade recebe os itens **listados** na aba aberta
-    /// (o `FUN_10099370` clona as células da grade do inventário, não o inventário inteiro), e a
-    /// escolha sobrevive aos quadros seguintes — o original só preenche a grade no abridor
-    /// (`0x100666c0`), e refazer isso a cada quadro apagava a escolha e a rolagem.
+    /// The enchant window through the real path: the grid takes the items **listed** in the open tab
+    /// (`FUN_10099370` clones the cells of the inventory grid, not the whole inventory), and the choice
+    /// survives the frames that follow. The original fills the grid only when it opens (`0x100666c0`);
+    /// doing it every frame erased the choice and the scroll position.
     #[test]
     fn the_enchant_grid_keeps_the_choice_across_frames_and_lists_only_the_open_tab() {
         let mut ui = game_ui((1558, 933));
@@ -8900,18 +8898,18 @@ pub(crate) mod tests {
         ui.sync_windows(&world, Some(&tables), now);
 
         let listed: Vec<i32> = ui.keys.enchant.entries.iter().map(|e| e.object_id).collect();
-        assert_eq!(listed, [1, 4, 2], "aba de itens (sem quest) e depois os equipados, como os dois laços de FUN_10099370");
+        assert_eq!(listed, [1, 4, 2], "the item tab (without quest items) and then the equipped ones, like the two loops of FUN_10099370");
 
         let rect = ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().rect;
         let grid = killer_ui::enchant_wnd::GRID_RECT;
         assert!(ui.mouse_down(rect.x + grid.x + 2, rect.y + grid.y + 2));
         ui.mouse_up();
         assert_eq!(ui.keys.enchant.grid.selected, Some(0));
-        // vários quadros depois a escolha continua lá
+        // several frames later the choice is still there
         for _ in 0..3 {
             ui.sync_windows(&world, Some(&tables), now);
         }
-        assert_eq!(ui.keys.enchant.grid.selected, Some(0), "o quadro seguinte não apaga a escolha");
+        assert_eq!(ui.keys.enchant.grid.selected, Some(0), "the next frame does not erase the choice");
 
         let ok = killer_ui::enchant_wnd::OK_RECT;
         assert!(ui.mouse_down(rect.x + ok.x + 2, rect.y + ok.y + 2));
@@ -8921,13 +8919,13 @@ pub(crate) mod tests {
             commands
                 .iter()
                 .any(|c| matches!(c, crate::ui_keys::UiCommand::Net(killer_world::NetCommand::EnchantItem { object_id: 1 }))),
-            "o OK manda o id do item escolhido: {commands:?}"
+            "OK sends the id of the chosen item: {commands:?}"
         );
     }
 
-    /// Caminho real da coluna de símbolos no inventário: o `HennaInfo` (`0xe4`) entra no mundo, o
-    /// `sync_windows` monta a lista pelo `hennagrp`, e o `frame` pinta as molduras e os ícones no
-    /// painel de equipamento. Nós não mostrávamos nada aqui — foi o que o usuário viu faltando.
+    /// The real path of the symbol column in the inventory: `HennaInfo` (`0xe4`) enters the world,
+    /// `sync_windows` builds the list from `hennagrp`, and `frame` paints the frames and the icons in the
+    /// equipment panel.
     #[test]
     fn the_inventory_shows_the_character_symbols_through_the_game_ui() {
         let mut ui = game_ui((1558, 933));
@@ -8956,7 +8954,7 @@ pub(crate) mod tests {
             symbols: vec![(145, 4589), (151, 0)],
         };
         let mut world = World::default();
-        // classe 2 (segunda profissão) tem três espaços pela tabela do `0x10074500`
+        // class 2 (second class) has three slots by the table of `0x10074500`
         let mut player = me();
         if let killer_world::EntityKind::Player { class_id, .. } = &mut player.kind {
             *class_id = 2;
@@ -8984,12 +8982,13 @@ pub(crate) mod tests {
             .filter(|q| q.texture == killer_ui::inventory::HENNA_EMPTY)
             .map(|q| (q.x, q.y))
             .collect();
-        assert_eq!(empty, [(px + 217.0, py + 36.0)], "só o símbolo sem corante é tapado");
+        assert_eq!(empty, [(px + 217.0, py + 36.0)], "only the symbol without a dye is covered");
     }
 
-    /// Caminho real das janelas de henna pela `GameUi`: o pacote abre a lista, o clique numa linha
-    /// pede a informação do símbolo, a resposta troca a lista pela janela de informação e o `OK`
-    /// manda o pedido do modo. Os testes do `ui_henna` chamam a janela direto e pulam este trecho.
+    /// The real path of the henna windows through `GameUi`: the packet opens the list, a click on a row
+    /// asks for the information of the symbol, the answer replaces the list with the information window and
+    /// `OK` sends the request of the mode. The tests of `ui_henna` call the window directly and skip this
+    /// part.
     #[test]
     fn the_henna_windows_work_through_the_game_ui() {
         let mut ui = game_ui((1558, 933));
@@ -9028,7 +9027,7 @@ pub(crate) mod tests {
 
         let rect = ui.desktop.window(WindowId::HENNA_LIST).unwrap().rect;
         let quads = ui.frame(&World::default(), &[], &[], None, &WorldViews::default()).quads;
-        assert!(quads.iter().any(|q| q.texture == killer_ui::henna::LIST_BACK), "o fundo da lista é pintado");
+        assert!(quads.iter().any(|q| q.texture == killer_ui::henna::LIST_BACK), "the background of the list is painted");
 
         let cell = (rect.x + killer_ui::henna::LIST_RECT.x + 2, rect.y + killer_ui::henna::LIST_RECT.y + killer_ui::henna::ROW_TOP + 2);
         assert!(ui.mouse_down(cell.0, cell.1));
@@ -9036,7 +9035,7 @@ pub(crate) mod tests {
         let commands = ui.keys.take_commands();
         assert!(
             commands.iter().any(|c| matches!(c, crate::ui_keys::UiCommand::Net(killer_world::NetCommand::HennaItemInfo { symbol_id: 145 }))),
-            "clicar na linha pede a informação do símbolo: {commands:?}"
+            "a click on the row asks for the information of the symbol: {commands:?}"
         );
 
         let info = l2_net::game::HennaItemInfo {
@@ -9058,7 +9057,7 @@ pub(crate) mod tests {
         assert!(ui.desktop.window(WindowId::HENNA_INFO).unwrap().visible);
         let quads = ui.frame(&World::default(), &[], &[], None, &WorldViews::default()).quads;
         assert!(quads.iter().any(|q| q.texture == killer_ui::henna::INFO_BACK));
-        assert!(quads.iter().any(|q| q.texture == "icon.etc_str_symbol_i01"), "o ícone do símbolo é pintado");
+        assert!(quads.iter().any(|q| q.texture == "icon.etc_str_symbol_i01"), "the icon of the symbol is painted");
 
         let rect = ui.desktop.window(WindowId::HENNA_INFO).unwrap().rect;
         let ok = killer_ui::henna::OK_BTN_RECT;
@@ -9068,14 +9067,13 @@ pub(crate) mod tests {
         let commands = ui.keys.take_commands();
         assert!(
             commands.iter().any(|c| matches!(c, crate::ui_keys::UiCommand::Net(killer_world::NetCommand::HennaEquip { symbol_id: 145 }))),
-            "o OK manda RequestHennaEquip: {commands:?}"
+            "OK sends RequestHennaEquip: {commands:?}"
         );
         assert!(!ui.desktop.window(WindowId::HENNA_INFO).unwrap().visible);
     }
 
-    /// Caminho real do arrasto na janela de macro, do jeito que o jogo roda: `mouse_down_at`,
-    /// `mouse_move` e `mouse_up_in` da `GameUi`. Os testes anteriores chamavam a `MacroWindow`
-    /// direto e pulavam justamente esse trecho.
+    /// The real path of a drag in the macro window, the way the game runs it: `mouse_down_at`, `mouse_move`
+    /// and `mouse_up_in` of `GameUi`. The tests of `MacroWindow` itself skip this part.
     #[test]
     fn dragging_a_macro_to_the_edit_icon_through_the_game_ui_opens_the_editor() {
         let mut ui = game_ui((1558, 933));
@@ -9085,7 +9083,7 @@ pub(crate) mod tests {
             total_count: 1,
             macros: vec![l2_net::game::packets::Macro {
                 id: 10,
-                name: "Meu macro".into(),
+                name: "My macro".into(),
                 description: "desc".into(),
                 acronym: "MM".into(),
                 icon: 1,
@@ -9103,19 +9101,19 @@ pub(crate) mod tests {
         let drop = (rect.x + icon.x + 4, rect.y + icon.y + 4);
 
         assert!(ui.mouse_down(cell.0, cell.1));
-        assert_eq!(ui.keys.macros.list.dragging, Some(0), "apertar na célula começa o arrasto");
+        assert_eq!(ui.keys.macros.list.dragging, Some(0), "a press on the cell starts the drag");
         ui.mouse_move(drop.0, drop.1);
         assert_eq!(
             ui.keys.macros.list.hover,
             Some(killer_ui::macros::MacroHit::EditIcon),
-            "passar por cima do ícone acende a arte de arrastar"
+            "passing over the icon lights the drag art"
         );
         ui.mouse_up();
-        assert!(ui.desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "soltar no ícone abre o editor");
-        assert_eq!(ui.keys.macros.edit.name.get_text().as_deref(), Some("Meu macro"));
-        assert_eq!(ui.keys.macros.run, None, "arrastar não executa o macro");
+        assert!(ui.desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "a drop on the icon opens the editor");
+        assert_eq!(ui.keys.macros.edit.name.get_text().as_deref(), Some("My macro"));
+        assert_eq!(ui.keys.macros.run, None, "a drag does not run the macro");
 
-        // e clicar sem arrastar executa (com o editor fechado, que senão fica por cima da célula)
+        // and a click without a drag runs it (with the editor closed, since it would cover the cell)
         if let Some(window) = ui.desktop.window_mut(WindowId::MACRO_EDIT) {
             window.visible = false;
         }
@@ -9125,9 +9123,9 @@ pub(crate) mod tests {
         assert_eq!(ui.keys.macros.run, Some(10));
     }
 
-    /// Como um comando entra num macro: arrastando um slot da barra de atalhos pra uma linha da
-    /// lista de comandos do editor (`NCShortCutWnd::OnLButtonUp @ 0x100adf60`, que confere a
-    /// janela de destino em `0x100ae171` e acha a linha em `0x100ae18d`).
+    /// How a command enters a macro: a slot of the shortcut bar is dragged to a line of the command list of
+    /// the editor (`NCShortCutWnd::OnLButtonUp @ 0x100adf60`, which checks the target window in
+    /// `0x100ae171` and finds the line in `0x100ae18d`).
     #[test]
     fn dropping_a_shortcut_on_an_editor_line_writes_the_command() {
         let mut ui = game_ui((1558, 933));
@@ -9167,18 +9165,18 @@ pub(crate) mod tests {
         let to = (editor.x + rows.x + 20, editor.y + rows.y + 4);
 
         assert!(ui.mouse_down(from.0, from.1));
-        assert_eq!(ui.shortcut.pressed, Some(0), "apertar no slot começa o arrasto");
+        assert_eq!(ui.shortcut.pressed, Some(0), "a press on the slot starts the drag");
         ui.mouse_move(to.0, to.1);
         ui.mouse_up_in(&world);
 
         let commands = &ui.keys.macros.edit.macro_entry.commands;
-        assert_eq!(commands.len(), 1, "a linha em que soltou recebe o comando");
+        assert_eq!(commands.len(), 1, "the line under the drop takes the command");
         assert_eq!(commands[0].label, "/useskill Chant of Victory");
         assert_eq!((commands[0].kind, commands[0].skill_id, commands[0].shortcut_id), (1, 1397, 1));
-        // e o atalho não foi registrado em outro slot nem usado
+        // and the shortcut was neither registered in another slot nor used
         assert_eq!(ui.shortcut.pressed, None);
 
-        // salvar tem que mandar esse comando no pacote, não só mostrá-lo na janela
+        // saving has to send that command in the packet, not only show it in the window
         ui.keys.macros.edit.focus(killer_ui::macros::EditFocus::Name);
         for c in "Buff".chars() {
             ui.macro_key(killer_ui::chat::InputKey::Char(c));
@@ -9194,21 +9192,21 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect();
-        let saved = sent.first().expect("Salvar envia o macro");
-        assert_eq!(saved.commands.len(), 1, "o comando solto entra no pacote");
+        let saved = sent.first().expect("Save sends the macro");
+        assert_eq!(saved.commands.len(), 1, "the dropped command enters the packet");
         assert_eq!((saved.commands[0].kind, saved.commands[0].skill_id), (1, 1397));
     }
 
-    /// No cliente o `WindowsInfo.ini` põe a lista de macro e o editor no mesmo ponto (ids 29 e
-    /// 31, os dois `posX=0 posY=173`), e os dois desenham o fundo em `(0, 20, 256, 381)`
-    /// (`0x100a8e2a` e `0x100aa44a`). Quer dizer que o editor tapa a lista inteira — então o
-    /// fundo dele tem que sair depois de tudo que a lista desenha.
+    /// In the client `WindowsInfo.ini` puts the macro list and the editor at the same point (ids 29 and 31,
+    /// both `posX=0 posY=173`), and both draw their background at `(0, 20, 256, 381)` (`0x100a8e2a` and
+    /// `0x100aa44a`). So the editor covers the whole list, and its background has to come after everything
+    /// the list draws.
     #[test]
     fn the_macro_editor_paints_over_the_list_that_sits_at_the_same_place() {
         let mut ui = game_ui((1558, 933));
         let list = ui.desktop.window(WindowId::MACRO_LIST).unwrap().rect;
         let editor = ui.desktop.window(WindowId::MACRO_EDIT).unwrap().rect;
-        assert_eq!((list.x, list.y), (editor.x, editor.y), "as duas janelas ficam no mesmo ponto");
+        assert_eq!((list.x, list.y), (editor.x, editor.y), "both windows are at the same point");
         ui.desktop.raise_newly_shown();
         show_window(&mut ui, WindowId::MACRO_LIST, true);
         ui.desktop.raise_newly_shown();
@@ -9218,16 +9216,16 @@ pub(crate) mod tests {
         let editor_back = quads
             .iter()
             .position(|q| q.texture == "l2ui_ch3.macrownd.macro1_back")
-            .expect("o editor desenha o fundo dele");
+            .expect("the editor draws its background");
         let last_list = quads
             .iter()
             .rposition(|q| q.texture == killer_ui::macros::LIST_BACK || q.texture == killer_ui::macros::EDIT)
-            .expect("a lista desenha");
-        assert!(last_list < editor_back, "o fundo do editor tem que vir depois do que a lista desenha");
+            .expect("the list draws");
+        assert!(last_list < editor_back, "the background of the editor comes after what the list draws");
     }
 
-    /// O botão de adicionar abre o editor vazio, e os dois campos de texto aceitam digitação —
-    /// nome e sigla, cada um com o seu limite (`FUN_1000b790(0xc)` e `FUN_1000b790(4)`).
+    /// The add button opens the editor empty, and both text fields take typing: name and short name, each
+    /// with its limit (`FUN_1000b790(0xc)` and `FUN_1000b790(4)`).
     #[test]
     fn the_add_button_opens_an_empty_editor_and_both_text_fields_take_typing() {
         let mut ui = game_ui((1558, 933));
@@ -9238,8 +9236,8 @@ pub(crate) mod tests {
         assert!(ui.mouse_down(point.0, point.1));
         ui.mouse_move(point.0, point.1);
         ui.mouse_up();
-        assert!(ui.desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "o botão de adicionar abre o editor");
-        assert!(ui.keys.macros.edit.name.get_text().is_none(), "e ele vem vazio");
+        assert!(ui.desktop.window(WindowId::MACRO_EDIT).unwrap().visible, "the add button opens the editor");
+        assert!(ui.keys.macros.edit.name.get_text().is_none(), "and it is empty");
 
         let editor = ui.desktop.window(WindowId::MACRO_EDIT).unwrap().rect;
         let name = killer_ui::macros::EDIT_NAME_RECT;
@@ -9254,15 +9252,15 @@ pub(crate) mod tests {
         assert_eq!(
             ui.keys.macros.edit.focus,
             killer_ui::macros::EditFocus::Acronym,
-            "clicar na sigla muda o campo com foco"
+            "a click on the short name moves the focus"
         );
         for c in "BF".chars() {
             ui.macro_key(killer_ui::chat::InputKey::Char(c));
         }
         assert_eq!(ui.keys.macros.edit.acronym.get_text().as_deref(), Some("BF"));
-        assert_eq!(ui.keys.macros.edit.name.get_text().as_deref(), Some("Buff"), "e o nome fica intacto");
+        assert_eq!(ui.keys.macros.edit.name.get_text().as_deref(), Some("Buff"), "and the name stays");
 
-        // e as linhas de comando também são caixas de texto: dá pra digitar o comando
+        // and the command lines are text boxes too: a command can be typed
         let rows = killer_ui::macros::EDIT_COMMAND_LIST_RECT;
         assert!(ui.mouse_down(editor.x + rows.x + 30, editor.y + rows.y + 4));
         assert_eq!(ui.keys.macros.edit.focus, killer_ui::macros::EditFocus::Command(0));
@@ -9270,7 +9268,7 @@ pub(crate) mod tests {
             ui.macro_key(killer_ui::chat::InputKey::Char(c));
         }
         assert_eq!(ui.keys.macros.edit.macro_entry.commands[0].label, "/delay 5");
-        // o limite de 32 caracteres da caixa (FUN_1000b790(0x20)) vale
+        // the limit of 32 characters of the box (FUN_1000b790(0x20)) holds
         for _ in 0..40 {
             ui.macro_key(killer_ui::chat::InputKey::Char('x'));
         }
@@ -9310,8 +9308,8 @@ pub(crate) mod tests {
         assert_eq!(ui.keys.macros.edit.command_scroll, 3);
     }
 
-    /// Fluxo da janela de encantar, no caminho real: o `ChooseInventoryItem` abre, o clique
-    /// escolhe o item, o `OK` manda o id e **não** fecha, e o `EnchantResult` é que fecha.
+    /// The enchant window through the real path: `ChooseInventoryItem` opens it, a click picks the item,
+    /// `OK` sends the id and does **not** close it, and `EnchantResult` closes it.
     #[test]
     fn the_enchant_window_opens_on_choose_item_and_sends_the_chosen_object() {
         let mut ui = game_ui((1558, 933));
@@ -9358,11 +9356,11 @@ pub(crate) mod tests {
         let event = killer_world::WorldEvent::ChooseInventoryItem(l2_net::game::packets::ChooseInventoryItem { item_id: 729 });
         world.apply_world(&event);
         ui.world_event(&event, &world);
-        assert!(ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible, "o pacote abre a janela");
+        assert!(ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible, "the packet opens the window");
         ui.sync_windows(&world, Some(&tables), killer_platform::time::Instant::now());
-        assert_eq!(ui.keys.enchant.entries.len(), 1, "arma entra; etcitem e acessório de cabelo (Tiara/Circlet) ficam de fora");
+        assert_eq!(ui.keys.enchant.entries.len(), 1, "the weapon enters; etc items and hair accessories (Tiara/Circlet) stay out");
         assert_eq!(ui.keys.enchant.entries[0].object_id, 501);
-        assert!(ui.keys.enchant.title.ends_with("(Scroll: Enchant Weapon (Grade A))"), "saiu {}", ui.keys.enchant.title);
+        assert!(ui.keys.enchant.title.ends_with("(Scroll: Enchant Weapon (Grade A))"), "sent {}", ui.keys.enchant.title);
 
         let rect = ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().rect;
         let grid = killer_ui::enchant_wnd::GRID_RECT;
@@ -9377,16 +9375,16 @@ pub(crate) mod tests {
         let sent: Vec<_> = ui.take_commands();
         assert!(
             sent.contains(&crate::ui_keys::UiCommand::Net(killer_world::NetCommand::EnchantItem { object_id: 501 })),
-            "saiu {sent:?}"
+            "sent {sent:?}"
         );
-        assert!(ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible, "o OK não fecha a janela");
+        assert!(ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible, "OK does not close the window");
 
-        // o resultado do servidor é que fecha (0x100667f0 só chama Hide)
+        // the result of the server closes it (0x100667f0 only calls Hide)
         let result = killer_world::WorldEvent::EnchantResult(l2_net::game::packets::EnchantResult { result: 1 });
         ui.world_event(&result, &world);
         assert!(!ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible);
 
-        // e o Cancel manda -1 e fecha na hora
+        // and Cancel sends -1 and closes at once
         ui.world_event(&event, &world);
         let cancel = killer_ui::enchant_wnd::CANCEL_RECT;
         assert!(ui.mouse_down(rect.x + cancel.x + 4, rect.y + cancel.y + 4));
@@ -9395,7 +9393,7 @@ pub(crate) mod tests {
         let sent = ui.take_commands();
         assert!(
             sent.contains(&crate::ui_keys::UiCommand::Net(killer_world::NetCommand::EnchantItem { object_id: -1 })),
-            "saiu {sent:?}"
+            "sent {sent:?}"
         );
         assert!(!ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().visible);
 
@@ -9475,7 +9473,7 @@ pub(crate) mod tests {
         world.apply_world(&event);
         ui.world_event(&event, &world);
         ui.sync_windows(&world, Some(&tables), killer_platform::time::Instant::now());
-        assert_eq!(ui.keys.enchant.entries.len(), 1, "a arma equipada (dual) entra na grade de enchant");
+        assert_eq!(ui.keys.enchant.entries.len(), 1, "the equipped weapon (dual) enters the enchant grid");
         assert_eq!(ui.keys.enchant.entries[0].object_id, 900);
     }
 
@@ -9501,7 +9499,7 @@ pub(crate) mod tests {
         let rect = ui.desktop.window(WindowId::ITEM_ENCHANT).unwrap().rect;
         let grid = killer_ui::enchant_wnd::GRID_RECT;
         ui.mouse_move(rect.x + grid.x + 2, rect.y + grid.y + 2);
-        let tip = ui.keys.tooltip.as_ref().expect("passar o mouse no item da grade de enchant mostra o tooltip");
+        let tip = ui.keys.tooltip.as_ref().expect("hovering an item of the enchant grid shows the tooltip");
         assert_eq!(tip.name, "Dual Swords");
         assert_eq!(tip.enchant, 4);
     }
@@ -9638,7 +9636,7 @@ pub(crate) mod tests {
         let ui = game_ui((1558, 933));
         let list = ui.frame(&world(), &[], &[], None, &WorldViews::default());
         let grip = with_texture(&list.quads, SMALLBAR_1);
-        let status = grip.iter().find(|quad| quad.x == 0.0 && quad.y == 0.0).expect("grip do status");
+        let status = grip.iter().find(|quad| quad.x == 0.0 && quad.y == 0.0).expect("grip of the status window");
         assert_eq!(status.color[3], 1.0);
         let level = with_texture(&list.quads, PS_LEVELBACK);
         assert_eq!((level[0].x, level[0].y), (16.0, 6.0));
@@ -9907,14 +9905,14 @@ pub(crate) mod tests {
     fn enter_sends_the_line_keeps_the_focus_without_enter_chatting_and_drops_it_with_enter_chatting() {
         let mut ui = game_ui((1024, 768));
         ui.chat.focused = true;
-        ui.chat.input.text = "oi".into();
+        ui.chat.input.text = "hi".into();
         ui.chat.input.cursor = 2;
         ui.keys.enter_chatting = false;
-        assert_eq!(ui.key(InputKey::Enter), KeyAction::Say("oi".into()));
+        assert_eq!(ui.key(InputKey::Enter), KeyAction::Say("hi".into()));
         assert!(ui.chat.focused);
-        ui.chat.input.text = "oi".into();
+        ui.chat.input.text = "hi".into();
         ui.keys.enter_chatting = true;
-        assert_eq!(ui.key(InputKey::Enter), KeyAction::Say("oi".into()));
+        assert_eq!(ui.key(InputKey::Enter), KeyAction::Say("hi".into()));
         assert!(!ui.chat.focused);
     }
 
@@ -9936,8 +9934,8 @@ pub(crate) mod tests {
         ui.chat.select_tab(2);
         let effects = ui.chat_line(&ui.chat.input.text.clone(), &world);
         assert!(effects.is_empty());
-        let effects = ui.chat_line("#oi", &world);
-        assert_eq!(effects, vec![LineEffect::Chat { kind: 3, text: "oi".into(), target: String::new() }]);
+        let effects = ui.chat_line("#hi", &world);
+        assert_eq!(effects, vec![LineEffect::Chat { kind: 3, text: "hi".into(), target: String::new() }]);
         for _ in 0..10 {
             ui.chat_line(&"x".repeat(150), &world);
         }
@@ -9973,7 +9971,7 @@ pub(crate) mod tests {
         assert_eq!(name, "L2_01_02_03_04.log");
         assert_eq!(ui.chat.active_list().last().unwrap().text, "[ Text Capture Start ][ FileName : L2_01_02_03_04.log ]");
         let mut log = killer_world::chat::ChatLog::default();
-        log.push(ChatLine::new(CHAT_ALL, "a", "oi"));
+        log.push(ChatLine::new(CHAT_ALL, "a", "hi"));
         ui.ingest_chat(&log);
         let (_, bytes) = ui.tick_text_capture(stamp).unwrap();
         assert!(bytes.len() > 20);
@@ -10232,9 +10230,9 @@ pub(crate) mod tests {
         gremlin.ally_crest_id = 6;
         world.entities.insert(2, gremlin);
         world.target = Some(2);
-        world.pledges.insert(33, killer_world::PledgeRecord { pledge_id: 33, name: "Canastra".into(), ally_name: "Baralho".into(), crest_id: 5, ally_id: 44, ally_crest_id: 6, large_crest_id: 0, ..Default::default() });
+        world.pledges.insert(33, killer_world::PledgeRecord { pledge_id: 33, name: "Crusaders".into(), ally_name: "Alliance".into(), crest_id: 5, ally_id: 44, ally_crest_id: 6, large_crest_id: 0, ..Default::default() });
         let view = target_view(&world, world.targeted().unwrap(), "Gremlin".into(), None);
-        assert_eq!((view.clan.as_deref(), view.ally.as_deref(), view.clan_crest.as_deref()), (Some("Canastra"), Some("Baralho"), None));
+        assert_eq!((view.clan.as_deref(), view.ally.as_deref(), view.clan_crest.as_deref()), (Some("Crusaders"), Some("Alliance"), None));
         world.pledge_window.crests.insert(5, vec![1]);
         let view = target_view(&world, world.targeted().unwrap(), "Gremlin".into(), None);
         assert_eq!(view.clan_crest.as_deref(), Some("crest.crest_5"));
@@ -10480,8 +10478,8 @@ pub(crate) mod tests {
     #[test]
     fn say_preserves_plain_text_and_rejects_missing_table_rows() {
         let tables=tables();
-        let plain=l2_net::game::Say2::text(1,0,"Wender","Olá, clã!");
-        assert_eq!(say_line(&tables,&plain),Some(ChatLine::new(0,"Wender","Olá, clã!")));
+        let plain=l2_net::game::Say2::text(1,0,"Alice","Hello, clan!");
+        assert_eq!(say_line(&tables,&plain),Some(ChatLine::new(0,"Alice","Hello, clan!")));
         let missing=l2_net::game::Say2 {object_id:1,kind:11,body:l2_net::game::Say2Body::Tables {sys_string_id:-1,sys_msg_id:1174}};
         assert!(say_line(&tables,&missing).is_none());
     }
@@ -10582,7 +10580,7 @@ pub(crate) mod tests {
         let message = SystemMessage {
             id: 30,
             args: vec![
-                SystemMessageArg::Text("Luzal".into()),
+                SystemMessageArg::Text("Alice".into()),
                 SystemMessageArg::Number(42),
                 SystemMessageArg::ItemName(57),
                 SystemMessageArg::NpcName(NPC_NAME_BASE + 1),
@@ -10593,7 +10591,7 @@ pub(crate) mod tests {
         assert_eq!(line.kind, killer_world::chat::CHAT_SYSTEM);
         assert_eq!(line.sender, "");
         assert_eq!((line.group, line.color), (0, Some(0xFF000000)));
-        assert_eq!(line.text, "Luzal has obtained 42 Adena using Power Strike from Gremlin.");
+        assert_eq!(line.text, "Alice has obtained 42 Adena using Power Strike from Gremlin.");
         let welcome = system_line(&tables, &SystemMessage { id: 7, args: vec![] }).unwrap();
         assert_eq!((welcome.text.as_str(), welcome.group, welcome.color), ("Welcome.", 2, Some(0xFFB09B79)));
         let unknown = system_line(&tables, &SystemMessage { id: 99, args: vec![] }).unwrap();
@@ -10608,9 +10606,9 @@ pub(crate) mod tests {
         tables.npcname.insert(7, NpcName { id: 7, name: "Gremlin".into(), title: String::new(), color: [0; 3] });
         tables.sysstring.insert(ANNOUNCEMENT_SYSSTRING, "Announcements".into());
         let say = |kind: i32, text: &str| l2_net::game::NpcSay { object_id: 1, kind, npc_id: 7, text: text.into() };
-        let line = npc_say_line(&tables, &say(1, "oi")).unwrap();
+        let line = npc_say_line(&tables, &say(1, "hi")).unwrap();
         assert_eq!((line.kind, line.sender.as_str(), line.color), (1, "Gremlin", Some(0xFFFF7200)));
-        let line = npc_say_line(&tables, &say(10, "aviso")).unwrap();
+        let line = npc_say_line(&tables, &say(10, "notice")).unwrap();
         assert_eq!((line.kind, line.sender.as_str(), line.color), (7, "Announcements", Some(0xFF80FFFF)));
         assert_eq!(npc_say_line(&tables, &say(18, "x")).unwrap().color, Some(0xFF7B7DF2));
         let line = npc_say_line(&tables, &say(11, "x")).unwrap();
@@ -10622,7 +10620,7 @@ pub(crate) mod tests {
     fn say2_announcement_takes_its_name_from_sysstring_328() {
         let mut tables = tables();
         tables.sysstring.insert(ANNOUNCEMENT_SYSSTRING, "Announcements".into());
-        let said = l2_net::game::Say2::text(0, 10, "", "texto");
+        let said = l2_net::game::Say2::text(0, 10, "", "text");
         assert_eq!(say_line(&tables, &said).unwrap().sender, "Announcements");
     }
 
