@@ -611,6 +611,8 @@ pub struct KeyWindows {
     pub commandname: HashMap<String, u32>,
     action_social: HashMap<i32, i32>,
     action_commands: HashMap<i32, String>,
+    /// The kind of pet that the action pages were filled for.
+    pet_actions_of: Option<i32>,
     pub party_looting: i32,
     /// Duration of each social animation of the character (index = social id 0..13), used as the delay
     /// between macro commands. `App` fills it from the `AnimSet` of the player (`social_anim_duration`, the
@@ -772,6 +774,7 @@ impl KeyWindows {
             commandname: HashMap::new(),
             action_social: HashMap::new(),
             action_commands: HashMap::new(),
+            pet_actions_of: None,
             party_looting: 0,
             social_durations: Vec::new(),
             macro_run: None,
@@ -937,8 +940,9 @@ impl KeyWindows {
         self.actions.actions = tables
             .actions
             .iter()
-            .map(|a| ActionEntry { id: a.id as i32, category: a.category, icon: a.icon.clone(), name: a.name.clone(), desc: a.desc.clone(), ride: a.category2.first() == Some(&killer_ui::actions::CATEGORY2_RIDE) })
+            .map(|a| ActionEntry { id: a.id as i32, category: a.category, icon: a.icon.clone(), name: a.name.clone(), desc: a.desc.clone(), ride: a.category2.first() == Some(&killer_ui::actions::CATEGORY2_RIDE), npc_ids: a.category2.iter().copied().filter(|id| *id > 0).collect() })
             .collect();
+        self.pet_actions_of = None;
     }
 
     pub fn install(&self, desktop: &mut Desktop, windows_info: &killer_ui::ini::WindowsInfo, viewport: (i32, i32)) {
@@ -2383,11 +2387,13 @@ impl KeyWindows {
         let cursed: Vec<(i32, String)> = self.cursed_weapon_ids.iter().map(|id| (*id, cursed_name(*id).unwrap_or_else(|| format!("item {id}")))).collect();
         self.minimap.set_cursed(cursed);
         self.pet.sync(world, tables);
-        if self.pet.view.actions.is_empty() {
-            self.pet.view.set_actions(&self.actions.actions);
-        }
-        if self.pet.summoned.actions.is_empty() {
-            self.pet.summoned.set_actions(&self.actions.actions);
+        let pet = world.pet.as_ref().map(|pet| pet.info.npc_id);
+        if let Some(npc_id) = pet
+            && self.pet_actions_of != pet
+        {
+            self.pet.view.set_actions(&self.actions.actions, npc_id);
+            self.pet.summoned.set_actions(&self.actions.actions, npc_id);
+            self.pet_actions_of = pet;
         }
         if let Some(id) = self.macros.run.take() {
             self.run_macro(world, id);
@@ -6592,6 +6598,20 @@ mod tests {
         assert_eq!(keys.take_commands(), vec![UiCommand::SystemMessage(MACRO_FORBIDDEN_ACTION_SYSMSG)]);
         assert_eq!(keys.macros.edit.lines[4].get_text().as_deref().unwrap_or(""), "");
         keys.drop_skill_on_macro_line(1177, rect.x - 5, y);
+    }
+
+    #[test]
+    fn a_summon_has_only_the_actions_of_its_kind() {
+        let (mut keys, _desktop, mut bar, mut world) = setup();
+        let action = |id, category, npc_ids: &[i32]| killer_ui::actions::ActionEntry { id, category, npc_ids: npc_ids.to_vec(), ..Default::default() };
+        keys.actions.actions = vec![action(21, 5, &[]), action(41, 5, &[14768]), action(1031, 5, &[14836]), action(16, 4, &[]), action(1003, 4, &[12311])];
+        for (npc_id, summon, pet) in [(14836, vec![21, 1031], vec![16]), (14768, vec![21, 41], vec![16]), (12311, vec![21], vec![16, 1003])] {
+            let info = l2_net::game::packets::PetInfo { npc_id, object_id: 9, ..Default::default() };
+            world.pet = Some(killer_world::Pet { info, max_time: 0, remaining_time: 0 });
+            keys.sync(&world, None, &mut bar, Instant::now());
+            let ids = |actions: &[killer_ui::actions::ActionEntry]| actions.iter().map(|action| action.id).collect::<Vec<_>>();
+            assert_eq!((ids(&keys.pet.summoned.actions), ids(&keys.pet.view.actions)), (summon, pet));
+        }
     }
 
     #[test]
