@@ -450,7 +450,6 @@ impl Catalog {
         let package = path.split_once('.')?.0.to_lowercase();
         for sequence in &mut animation.sequences {
             for notify in &mut sequence.notifies {
-                let Some(index) = notify.export else { continue };
                 let mut properties: Vec<ue2_assets::NotifyProperty> = Vec::new();
                 for class in notify.classes.iter().rev() {
                     let defaults = match class.export {
@@ -467,7 +466,12 @@ impl Catalog {
                     };
                     merge_properties(&mut properties, defaults);
                 }
-                let Some(found) = self.export(&package, index) else { continue };
+                let found = match (notify.export, &notify.import) {
+                    (Some(index), _) => self.export(&package, index),
+                    (None, Some(path)) => self.object(path, &notify.class),
+                    (None, None) => None,
+                };
+                let Some(found) = found else { continue };
                 let Some(export) = found.package.exports().get(found.index) else { continue };
                 merge_properties(
                     &mut properties,
@@ -875,6 +879,24 @@ mod tests {
         catalog.release_files();
         assert_eq!(catalog.cached_bytes(), 0);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn notifies_of_another_package_have_the_properties_of_their_objects() {
+        let mut catalog = Catalog::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").unwrap()));
+        let animation = catalog.mesh_animation("LineageMonsters2.saber_toothed_tigers_anim").unwrap();
+        let notifies: Vec<_> = animation
+            .sequences
+            .iter()
+            .flat_map(|sequence| &sequence.notifies)
+            .filter(|notify| notify.export.is_none())
+            .collect();
+        let count = |class: &str| {
+            notifies.iter().filter(|notify| notify.class == class && !notify.properties.is_empty()).count()
+        };
+        assert_eq!((notifies.len(), count("AnimNotify_Sound"), count("AnimNotify_AttackShot")), (28, 26, 0));
+        assert!(notifies.iter().filter(|notify| notify.class == "AnimNotify_Sound").all(|notify| matches!(notify.property("Sound"), Some(ue2_assets::NotifyValue::Object(sound)) if sound.contains('.'))));
     }
 
     #[test]

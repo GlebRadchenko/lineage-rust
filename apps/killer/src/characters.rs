@@ -5775,6 +5775,7 @@ mod tests {
             time,
             class: "AnimNotify_Sound".into(),
             export: None,
+            import: None,
             classes: vec![NotifyClass { name: "AnimNotify_Sound".into(), path: "Engine.AnimNotify_Sound".into(), export: None }],
             properties: vec![
                 property("Sound", NotifyValue::Object(sound.into())),
@@ -5814,6 +5815,7 @@ mod tests {
             time: 0.05,
             class: "AnimNotify_ViewShake".into(),
             export: None,
+            import: None,
             classes: vec![NotifyClass { name: "AnimNotify_ViewShake".into(), path: "Engine.AnimNotify_ViewShake".into(), export: None }],
             properties: vec![
                 property("ShakeType", NotifyValue::Byte(4)),
@@ -5849,6 +5851,7 @@ mod tests {
             time: 0.05,
             class: "AnimNotify_ScreenFade".into(),
             export: None,
+            import: None,
             classes: vec![NotifyClass { name: "AnimNotify_ScreenFade".into(), path: "Engine.AnimNotify_ScreenFade".into(), export: None }],
             properties: vec![
                 NotifyProperty { name: "FadeOutDuration".into(), index: 0, value: NotifyValue::Float(3000.0) },
@@ -5881,6 +5884,7 @@ mod tests {
             time: 0.05,
             class: "AnimNotify_Effect".into(),
             export: None,
+            import: None,
             classes: vec![NotifyClass { name: "AnimNotify_Effect".into(), path: "Engine.AnimNotify_Effect".into(), export: None }],
             properties: vec![property("EffectClass", NotifyValue::Object("LineageEffect.e_u021_a".into())), property("TrailCamera", NotifyValue::Bool(true))],
         };

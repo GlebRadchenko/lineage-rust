@@ -32,6 +32,8 @@ pub struct Notify {
     pub time: f32,
     pub class: String,
     pub export: Option<usize>,
+    /// Path of a notify that another package holds, as `LineageMonsters2` has them.
+    pub import: Option<String>,
     pub classes: Vec<NotifyClass>,
     pub properties: Vec<NotifyProperty>,
 }
@@ -68,7 +70,7 @@ impl Notify {
     pub fn new(time: f32, class: impl Into<String>) -> Self {
         let class = class.into();
         let classes = vec![NotifyClass { name: class.clone(), path: class.clone(), export: None }];
-        Self { time, class, export: None, classes, properties: Vec::new() }
+        Self { time, class, export: None, import: None, classes, properties: Vec::new() }
     }
 
     pub fn property(&self, name: &str) -> Option<&NotifyValue> {
@@ -247,14 +249,26 @@ fn sequence(package: &Package, reader: &mut Reader<'_>, licensee: u16) -> Result
     let notifies = array(reader, |reader| {
         let time = reader.f32()?;
         reader.compact()?; // function
-        let (class, export, classes) = match package.object_at(reader.compact()?)? {
-            ObjectRef::Export(index) => match package.exports().get(index) {
-                Some(object) => (package.class_name(object).to_owned(), Some(index), class_chain(package, object.class)),
-                None => (String::new(), Some(index), Vec::new()),
-            },
-            object => (package.object_name(object).to_owned(), None, Vec::new()),
-        };
-        Ok(Notify { time, class, export, classes, properties: Vec::new() })
+        let object = package.object_at(reader.compact()?)?;
+        let mut notify = Notify { time, class: "None".into(), export: None, import: None, classes: Vec::new(), properties: Vec::new() };
+        match object {
+            ObjectRef::Export(index) => {
+                let object = &package.exports()[index];
+                notify.class = package.class_name(object).to_owned();
+                notify.export = Some(index);
+                notify.classes = class_chain(package, object.class);
+            }
+            ObjectRef::Import(index) => {
+                let object = &package.imports()[index];
+                let name = package.name(object.class_name).to_owned();
+                let path = format!("{}.{name}", package.name(object.class_package));
+                notify.class.clone_from(&name);
+                notify.import = Some(package.object_path(ObjectRef::Import(index)));
+                notify.classes = vec![NotifyClass { name, path, export: None }];
+            }
+            ObjectRef::Null => {}
+        }
+        Ok(notify)
     })?;
     let rate = reader.f32()?;
     let attack_eff = reader.f32()?;
@@ -296,5 +310,45 @@ mod tests {
         let tracks = motion(&mut Reader::at(&bytes, 0), 4).unwrap();
         assert_eq!(tracks.iter().map(|track| track.bone).collect::<Vec<_>>(), [2, 3]);
         assert!(motion(&mut Reader::at(&bytes, 0), 3).is_err());
+    }
+
+    /// Signature, version 123, licensee 28 and the tables of a package without exports.
+    fn importing_package() -> Package {
+        let names = ["None", "Engine", "AnimNotify_Sound", "Package", "Core", "Sounds", "Step1", "Walk"];
+        let mut names_table = Vec::new();
+        for name in names {
+            names_table.push(u8::try_from(name.len() + 1).unwrap());
+            names_table.extend(name.as_bytes());
+            names_table.extend([0; 5]);
+        }
+        let mut file = Vec::new();
+        let imports = u32::try_from(36 + names_table.len()).unwrap();
+        for value in [0x9E2A_83C1, 123 | 28 << 16, 0, 8, 36, 0, imports, 2, imports] {
+            file.extend(u32::to_le_bytes(value));
+        }
+        file.extend(names_table);
+        file.extend([1, 2, 0xFE, 0xFF, 0xFF, 0xFF, 6]); // Engine.AnimNotify_Sound Step1, inside the second import
+        file.extend([4, 3, 0, 0, 0, 0, 5]); // Core.Package Sounds
+        Package::parse(&file).unwrap()
+    }
+
+    #[test]
+    fn a_notify_of_another_package_keeps_its_class_and_path() {
+        let package = importing_package();
+        let mut bytes = vec![0; 4];
+        bytes.extend([7, 0]); // Walk, no groups
+        bytes.extend([0; 4]);
+        bytes.extend(10i32.to_le_bytes());
+        bytes.push(2);
+        for (time, object) in [(3.0f32, 0x81), (5.0, 0)] {
+            bytes.extend(time.to_le_bytes());
+            bytes.extend([0, object]); // no function, then the first import and no object
+        }
+        bytes.extend([0; 4 * 3 + 4 + 1 + 8 + 4 + 8 + 1]);
+        let (.., notifies) = sequence(&package, &mut Reader::at(&bytes, 0), 28).unwrap();
+        assert_eq!(notifies[0].class, "AnimNotify_Sound");
+        assert_eq!(notifies[0].import.as_deref(), Some("Sounds.Step1"));
+        assert_eq!(notifies[0].classes, [NotifyClass { name: "AnimNotify_Sound".into(), path: "Engine.AnimNotify_Sound".into(), export: None }]);
+        assert_eq!((notifies[1].class.as_str(), notifies[1].classes.len()), ("None", 0));
     }
 }
