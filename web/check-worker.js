@@ -5,4 +5,4 @@ try {
     const files=[['Fixture/System/Fixture.bin',new File([bytes],'Fixture.bin')],['Fixture/System/empty.bin',new File([],'empty.bin')],['Fixture/System/Option.ini',new File(['[Game]\r\nMyName=True\r\n'],'Option.ini')]];
     const platform=check_platform(files);
     postMessage(`${platform}\n${await check_options()}`);
-} catch (error) {postMessage(`Falhou: ${String(error.message || error)}`);}
+} catch (error) {postMessage(`Failed: ${String(error.message || error)}`);}

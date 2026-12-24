@@ -9,14 +9,14 @@ pub struct Frames { bytes: Vec<u8> }
 impl Frames {
     pub fn feed(&mut self, bytes: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         if self.bytes.len().saturating_add(bytes.len()) > 1024 * 1024 {
-            return Err("fila de rede excedeu 1 MiB".into());
+            return Err("the network queue exceeded 1 MiB".into());
         }
         self.bytes.extend_from_slice(bytes);
         let mut offset = 0;
         let mut output = Vec::new();
         while self.bytes.len() - offset >= 2 {
             let length = u16::from_le_bytes([self.bytes[offset],self.bytes[offset+1]]) as usize;
-            if length < 2 {return Err("quadro C4 menor que o cabeçalho".into());}
+            if length < 2 {return Err("C4 frame shorter than its header".into());}
             if self.bytes.len() - offset < length {break;}
             output.push(self.bytes[offset+2..offset+length].to_vec());
             offset += length;
@@ -129,7 +129,7 @@ impl Game {
     }
 
     fn send(&mut self, mut body: Vec<u8>) -> Result<Vec<u8>,String> {
-        if body.len()>65533 {return Err("pacote C4 excede 65533 bytes".into());}
+        if body.len()>65533 {return Err("C4 packet exceeds 65533 bytes".into());}
         if let Some(crypt) = &mut self.crypt {crypt.encrypt(&mut body);}
         Ok(l2_net::transport::frame::encode(&body))
     }
@@ -222,7 +222,7 @@ mod tests {
         let chosen=login.choose(1).unwrap();
         assert_eq!(cipher.open(&chosen[2..]).unwrap()[0],2);
         let auth=login.receive(&frame(&cipher.seal(&[7,3,0,0,0,4,0,0,0]))).unwrap().pop().unwrap();
-        let LoginUpdate::Authorized(auth)=auth else {panic!("autorização")};
+        let LoginUpdate::Authorized(auth)=auth else {panic!("authorization")};
         let mut game=Game::new("test".into(),auth);
         assert_eq!(&game.start().unwrap()[2..],l2_net::game::packets::protocol_version());
         let key=[0,1,1,0,0,0,1,0,0,0,0,0,0,0];
@@ -238,12 +238,12 @@ mod tests {
         for command in [
             NetCommand::MoveTo {target:[100,200,-30],origin:[10,20,-3]},
             NetCommand::Trade {object_id:42},
-            NetCommand::JoinParty {name:"Parceiro".into(),item_distribution:3},
-            NetCommand::OustPartyMember {name:"Parceiro".into()},
-            NetCommand::ChangePartyLeader {name:"Parceiro".into()},
+            NetCommand::JoinParty {name:"Bob".into(),item_distribution:3},
+            NetCommand::OustPartyMember {name:"Bob".into()},
+            NetCommand::ChangePartyLeader {name:"Bob".into()},
             NetCommand::SocialAction {action:2},
             NetCommand::CharacterCreate(Box::new(l2_net::game::packets::NewCharacter {
-                name:"Teste".into(), race:1, sex:1, class_id:25,
+                name:"Test".into(), race:1, sex:1, class_id:25,
                 int_:0, str_:0, con:0, men:0, dex:0, wit:0,
                 hair_style:2, hair_color:1, face:1,
             })),

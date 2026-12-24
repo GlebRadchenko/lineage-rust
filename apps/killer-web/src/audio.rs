@@ -169,7 +169,7 @@ impl Audio {
 
     pub fn configure_spatial(&mut self,config: spatial_state::Config) -> Result<(),AudioError> {
         if !config.doppler.is_finite() || config.doppler<0.0 || !config.rolloff.is_finite() {
-            return Err(std::io::Error::other("configuração espacial inválida").into());
+            return Err(std::io::Error::other("invalid spatial setup").into());
         }
         self.spatial_config=Some(config);
         Ok(())
@@ -197,7 +197,7 @@ impl Audio {
         let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,flags);
         let Some(index)=candidate else{return Ok(0);};
         if let Some(previous)=self.sources[index].take() {self.commands.push(Command::Stop(previous.id));}
-        let config=self.spatial_config.ok_or_else(||std::io::Error::other("backend espacial indisponível"))?;
+        let config=self.spatial_config.ok_or_else(||std::io::Error::other("spatial backend not available"))?;
         let scaled=radius*frame.max_radius_multiplier;
         let distance=Vec3::from(frame.view_actor_location).distance(position);
         let initial=native_clamp((scaled-distance)*gain/scaled,0.0,1.0);
@@ -363,7 +363,7 @@ impl crate::zone_music::MusicOut for WorldMusic<'_> {
     fn voice_finished(&self) -> bool {!self.playing(0x100)}
     fn play_music(&mut self, name: &str, volume: f32) -> i32 {
         let request=music_state::LobbyMusicRequest {name,fade:0.0,looping:0,voice:0,volume,force:0};
-        self.audio.music(self.root,request,self.frame).unwrap_or_else(|error|{log::warn!("áudio: música {name}: {error}");0})
+        self.audio.music(self.root,request,self.frame).unwrap_or_else(|error|{log::warn!("audio: music {name}: {error}");0})
     }
     fn stop_music(&mut self, handle: i32, fade: f32) {
         let Some(slot)=self.voice_slot(handle) else {return;};
@@ -380,7 +380,7 @@ impl crate::zone_music::MusicOut for WorldMusic<'_> {
     fn play_voice(&mut self, name: &str, ogg: bool) -> i32 {
         if !ogg {return 0;}
         let request=music_state::LobbyMusicRequest {name,fade:0.0,looping:0,voice:1,volume:1.0,force:0};
-        self.audio.music(self.root,request,self.frame).unwrap_or_else(|error|{log::warn!("áudio: voz {name}: {error}");0})
+        self.audio.music(self.root,request,self.frame).unwrap_or_else(|error|{log::warn!("audio: voice {name}: {error}");0})
     }
 }
 
@@ -433,7 +433,7 @@ mod tests {
             audio.stop();audio.drain();
             assert!(audio.music(&root,request(name),frame()).unwrap()>0);
             let commands=audio.drain();
-            let [Command::Play {encoded,gain,looping,stream,..}]=commands.as_slice() else {panic!("comando de música ausente")};
+            let [Command::Play {encoded,gain,looping,stream,..}]=commands.as_slice() else {panic!("music command missing")};
             assert_eq!(*gain,0.0);
             assert!(*looping && *stream);
             assert_eq!(&encoded[..4],b"OggS");

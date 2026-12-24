@@ -95,7 +95,7 @@ mod tests {
         input.pointer("up", 320.0, 180.0, 0);
         input.keyboard("A", 65, false, true, false);
         input.keyboard("Tab", 9, false, true, false);
-        input.paste("Teste".into());
+        input.paste("Test".into());
         let frame = input.take((1280, 720), 2.0, 1.0);
         assert_eq!(frame.screen_rect.unwrap().size(), egui::vec2(640.0, 360.0));
         assert!(frame.events.iter().any(
@@ -108,7 +108,7 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, egui::Event::Key { key: egui::Key::Tab, pressed: true, .. }))
         );
-        assert!(frame.events.iter().any(|event| matches!(event,egui::Event::Paste(text) if text=="Teste")));
+        assert!(frame.events.iter().any(|event| matches!(event,egui::Event::Paste(text) if text=="Test")));
         assert!(input.take((1280, 720), 2.0, 2.0).events.is_empty());
         input.keyboard("Control", 0x11, false, true, false);
         input.keyboard("a", 65, false, true, false);
@@ -127,13 +127,13 @@ mod tests {
         for frame in 0..4 {
             if frame == 1 {
                 input.keyboard("W", 87, false, true, false);
-                input.paste("ender".into());
+                input.paste("alter".into());
             }
             if frame == 2 {
                 input.keyboard("Enter", 13, false, true, false);
             }
             context.begin_pass(input.take((1280, 720), 1.0, frame as f64));
-            egui::Window::new("entrada").show(&context, |ui| {
+            egui::Window::new("entry").show(&context, |ui| {
                 let response = ui.text_edit_singleline(&mut text);
                 if frame == 0 {
                     response.request_focus();
@@ -142,7 +142,7 @@ mod tests {
             });
             context.end_pass().textures_delta.clear();
         }
-        assert_eq!(text, "Wender");
+        assert_eq!(text, "Walter");
         assert!(submitted);
     }
 }

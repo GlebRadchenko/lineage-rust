@@ -32,7 +32,7 @@ pub fn check_math() -> Result<u32,JsValue> {
                 for row in 0..4 {
                     let expected=(0..4).map(|k|f64::from(left[k][row])*f64::from(right[column][k])).sum::<f64>();
                     if (f64::from(actual[column][row])-expected).abs()>expected.abs().max(1.0)*1e-5 {
-                        return Err(JsValue::from_str("produto de matrizes divergiu da referência escalar f64"));
+                        return Err(JsValue::from_str("the matrix product differs from the scalar f64 reference"));
                     }
                     checked+=1;
                 }

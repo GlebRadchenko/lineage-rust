@@ -8,7 +8,7 @@ pub fn pitch(listener: [f32;3],position: [f32;3],velocity: [f32;3],factor: f32) 
     let projected=direction.dot(Vec3::from(velocity))/length;
     let projected=projected.min(speed/factor);
     let result=speed/(speed-factor*projected);
-    if result.is_finite() && result>0.0 {Ok(result)} else {Err("frequência Doppler fora do domínio do Web Audio")}
+    if result.is_finite() && result>0.0 {Ok(result)} else {Err("Doppler frequency outside the range of Web Audio")}
 }
 
 #[cfg(test)]

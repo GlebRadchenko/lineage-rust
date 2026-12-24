@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <meta charset="utf-8">
-<title>Killer • Verificação de plataforma</title>
+<title>Killer • Platform check</title>
 <style>body{background:#101216;color:#e3e6eb;font:16px system-ui;margin:40px;max-width:800px}pre{white-space:pre-wrap;line-height:1.6}</style>
-<h1>Verificação da plataforma web</h1>
-<p>Usa apenas três arquivos sintéticos gerados em memória. Verifica também opções com WebGPU. Não acessa a pasta do cliente.</p>
-<pre id="result" role="status">Executando…</pre>
+<h1>Web platform check</h1>
+<p>Uses only three synthetic files made in memory. Also checks the options with WebGPU. Does not read the client folder.</p>
+<pre id="result" role="status">Running…</pre>
 <script type="module">
 const worker=new Worker('./check-worker.js',{type:'module'});
 worker.onmessage=({data})=>{document.querySelector('#result').textContent=data;worker.terminate();};
-worker.onerror=event=>{document.querySelector('#result').textContent=`Falhou: ${event.message}`;worker.terminate();};
+worker.onerror=event=>{document.querySelector('#result').textContent=`Failed: ${event.message}`;worker.terminate();};
 </script>
 </html>

@@ -31,11 +31,11 @@ test('the Rust panic message takes precedence over the follow-up trap',()=>{
 
 test('an ordinary network disconnect still resets the client',()=>{
     const {messages,state,run}=worker();
-    run('disconnected(new Error("Conexão encerrada"));');
+    run('disconnected(new Error("Connection closed"));');
     assert.equal(state.disconnects,1);
     assert.equal(state.closed,1);
     assert.equal(messages[0].type,'disconnected');
-    assert.equal(state.lobbyError,'Conexão encerrada');
+    assert.equal(state.lobbyError,'Connection closed');
 });
 
 test('disconnect cancels preparation and discards queued packets',()=>{

@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Verificar inicialização</title><p id="status">Iniciando teste do motor atual…</p><canvas id="canvas" width="320" height="200"></canvas><script type="module">
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Startup check</title><p id="status">Starting the test of the current engine…</p><canvas id="canvas" width="320" height="200"></canvas><script type="module">
 const worker=new Worker('./boot-check-worker.js',{type:'module'});
 worker.onmessage=({data})=>{document.querySelector('#status').textContent=data;};
 worker.onerror=event=>{document.querySelector('#status').textContent=event.message;};
