@@ -72,8 +72,8 @@ pub fn characters() -> Vec<CharSelectEntry> {
     armed[9] = crate::characters::DEMO_GLOVES;
     vec![
         entry("Canastra", 0, 0, 0, 52, 0, armed),
-        entry("Sombra", 2, 1, 31, 20, 0, [0; PAPERDOLL_SLOTS]),
-        entry("Noite", 1, 1, 25, 7, 3, [0; PAPERDOLL_SLOTS]),
+        entry("Shadow", 2, 1, 31, 20, 0, [0; PAPERDOLL_SLOTS]),
+        entry("Night", 1, 1, 25, 7, 3, [0; PAPERDOLL_SLOTS]),
     ]
 }
 
@@ -119,7 +119,7 @@ mod tests {
         assert_eq!(parse("servidores"), Some(LobbyDemo::Servers));
         assert_eq!(parse("characters"), Some(LobbyDemo::Characters));
         assert_eq!(parse("criação"), Some(LobbyDemo::Create));
-        assert_eq!(parse("mundo"), None);
+        assert_eq!(parse("world"), None);
         assert_eq!(characters().len(), 3);
         assert_eq!(characters()[2].delete_days, 3);
     }

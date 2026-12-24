@@ -52,7 +52,11 @@ impl Playback {
     fn set_volume(&self, volume: f32) {
         match self {
             Self::Stream(sink) => sink.set_volume(volume),
-            Self::Spatial(source) => if let Err(error) = source.borrow_mut().set_gain(volume) { log::warn!("ganho OpenAL: {error}"); },
+            Self::Spatial(source) => {
+                if let Err(error) = source.borrow_mut().set_gain(volume) {
+                    log::warn!("OpenAL gain: {error}");
+                }
+            }
         }
     }
     fn volume(&self) -> f32 {
@@ -126,7 +130,7 @@ impl AudioDevice {
         let stream = OutputStreamBuilder::from_default_device()?.open_stream()?;
         let source_count = channels.clamp(0, 32) as usize;
         if source_count == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "nenhum canal áudio configurado").into());
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "no audio channel configured").into());
         }
         Ok(Self {
             stream,
@@ -335,7 +339,7 @@ impl AudioDevice {
         if identity.actor.is_some() || identity.flags & 0x10 == 0 {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
-                "fonte espacial requer backend de listener/doppler",
+                "spatial source requires listener/doppler backend",
             )
             .into());
         }

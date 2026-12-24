@@ -4,7 +4,9 @@ use std::io::{self, Read, Write};
 
 const MAGIC: &[u8; 8] = b"KLRTRC01";
 
-fn invalid() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, "cache de colisão inválido") }
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid collision cache")
+}
 fn u32_read(input: &mut impl Read) -> io::Result<u32> {
     let mut bytes = [0; 4];
     input.read_exact(&mut bytes)?;
@@ -106,13 +108,13 @@ mod tests {
         let size = std::fs::metadata(&path).unwrap().len();
         let loaded = TraceMesh::read_cache(std::io::BufReader::with_capacity(1 << 20,std::fs::File::open(&path).unwrap()),size).unwrap();
         std::fs::remove_file(path).unwrap();
-        assert!(original.positions == loaded.positions,"posições diferentes");
-        assert!(original.indices == loaded.indices,"índices diferentes");
-        assert!(original.terrain == loaded.terrain,"flags diferentes");
-        assert!(original.nodes == loaded.nodes,"árvore diferente");
+        assert!(original.positions == loaded.positions,"positions differ");
+        assert!(original.indices == loaded.indices,"indices differ");
+        assert!(original.terrain == loaded.terrain,"flags differ");
+        assert!(original.nodes == loaded.nodes,"the tree differs");
         assert_eq!(original.triangles(),8_487_662);
         assert_eq!(original.nodes.len(),2_295_259);
-        eprintln!("Heine inteiro: {} triângulos, {} nós, {size} bytes; cache e serialização consumidora idênticos",original.triangles(),original.nodes.len());
+        eprintln!("whole Heine: {} triangles, {} nodes, {size} bytes; cache and consuming serialization identical",original.triangles(),original.nodes.len());
     }
 
     #[test]

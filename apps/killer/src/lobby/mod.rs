@@ -205,7 +205,7 @@ pub fn load_rotation_defaults(client: &mut Client) -> HashMap<usize, RotationDef
         .filter_map(|(row, name)| match client.pawn_rotation_defaults(&name) {
             Ok(defaults) => Some((row, defaults)),
             Err(error) => {
-                log::warn!("rotação de {name}: {error}");
+                log::warn!("rotation of {name}: {error}");
                 None
             }
         })
@@ -224,7 +224,7 @@ pub fn load_lobby(
     let mut lap = |name: &str| {
         let took = phase.elapsed();
         phase = Instant::now();
-        log::info!("lobby: {name} em {took:.1?}");
+        log::info!("lobby: {name} in {took:.1?}");
     };
     let mut client = match Client::open(root) {
         Ok(client) => client,
@@ -258,7 +258,7 @@ pub fn load_lobby(
         log::warn!("classinfo-e.dat: {e}");
         Vec::new()
     });
-    lap("tabelas do lobby");
+    lap("lobby tables");
     let lobby_name = lobby_map(client.chronicle());
     let path = match client.level_path(lobby_name) {
         Ok(path) => path,
@@ -277,7 +277,7 @@ pub fn load_lobby(
     let stamp = crate::scene_cache::stamp(&mut client, &raw);
     let cache = SceneCache::default_dir();
     let cached = cache.as_ref().and_then(|cache| cache.read(&path, &stamp));
-    lap(&format!("cache da cena ({})", if cached.is_some() { "acertou" } else { "ausente" }));
+    lap(&format!("scene cache ({})", if cached.is_some() { "hit" } else { "miss" }));
     let loaded = match client.parse_level(lobby_name, &path, &raw) {
         Ok(loaded) => loaded,
         Err(e) => {
@@ -286,7 +286,7 @@ pub fn load_lobby(
         }
     };
     drop(raw);
-    lap("leitura do lobby.unr");
+    lap("reading lobby.unr");
     let timeenv = match TimeEnv::load(&mut client, 0) {
         Ok(timeenv) => timeenv,
         Err(e) => {
@@ -307,11 +307,11 @@ pub fn load_lobby(
             let options = killer_assets::options::ClientOptions::load(&mut client).unwrap_or_default();
             let options = killer_assets::options::ClientOptions { shared_sky: false, ..options };
             let scene = build_scene_with(&mut client, &loaded.level, &options, Neighbours::default());
-            lap(&format!("cena ({} draws)", scene.draws.len()));
+            lap(&format!("scene ({} draws)", scene.draws.len()));
             let mut bank = TextureBank::new();
             let textures = prefetch_textures(&mut client, &scene, &mut bank);
             client.catalog().release_files();
-            lap(&format!("texturas ({textures} referências)"));
+            lap(&format!("textures ({textures} references)"));
             (scene, bank, true)
         }
     };
@@ -333,12 +333,12 @@ pub fn load_lobby(
         rotation_defaults: load_rotation_defaults(&mut client),
         elapsed: started.elapsed(),
     };
-    log::info!("lobby: cena pronta com {} cenas em {:.1?}", loaded.level.shots.len(), started.elapsed());
+    log::info!("lobby: scene ready with {} shots in {:.1?}", loaded.level.shots.len(), started.elapsed());
     if !send_part(tx, Ok(LobbyPart::Scene(Box::new(part)))) {
         return;
     }
     let ground = GroundGrid::build(&scene);
-    lap(&format!("chão ({} triângulos)", ground.triangle_count()));
+    lap(&format!("ground ({} triangles)", ground.triangle_count()));
     if !send_part(tx, Ok(LobbyPart::Ground(Box::new(ground)))) {
         return;
     }
@@ -347,16 +347,16 @@ pub fn load_lobby(
         thread::spawn(move || {
             let started = Instant::now();
             match cache.write_parts(&map, &stamp, &scene, &textures, &alpha_maps) {
-                Ok(file) => log::info!("lobby: cache da cena gravado em {} ({:.1?})", file.display(), started.elapsed()),
-                Err(e) => log::warn!("lobby: cache da cena não gravado: {e}"),
+                Ok(file) => log::info!("lobby: scene cache written to {} ({:.1?})", file.display(), started.elapsed()),
+                Err(e) => log::warn!("lobby: scene cache not written: {e}"),
             }
         });
     }
     let tables = want_tables.then(|| client.tables().map_err(|e| e.to_string()));
-    lap("tabelas .dat");
+    lap(".dat tables");
     let ui = ui_size.map(|size| GameUi::load_saved_layout(&mut client, size).map_err(|e| e.to_string()));
     lap("interface");
-    log::info!("lobby: extras prontos em {:.1?}", started.elapsed());
+    log::info!("lobby: extras ready in {:.1?}", started.elapsed());
     send_part(tx, Ok(LobbyPart::Extras(Box::new(LobbyExtras { tables, ui, elapsed: started.elapsed() }))));
 }
 
@@ -556,7 +556,7 @@ impl Lobby {
                 self.pending = None;
                 self.extras_pending = false;
                 if self.view.is_none() {
-                    self.load_error = Some("carga do lobby terminou sem resposta".to_string());
+                    self.load_error = Some("lobby loading finished without a response".to_string());
                 }
                 None
             }
@@ -603,7 +603,7 @@ impl Lobby {
     }
 
     pub fn enter(&mut self, screen: LobbyScreen) {
-        log::debug!("lobby: tela {screen:?}");
+        log::debug!("lobby: screen {screen:?}");
         self.screen = screen;
         self.busy = false;
         self.revision = self.revision.wrapping_add(1);
@@ -761,7 +761,7 @@ impl Lobby {
             return;
         };
         if let Some((tag, reverse)) = event {
-            log::debug!("lobby: cena {tag} (reverso {reverse})");
+            log::debug!("lobby: shot {tag} (reverse {reverse})");
             let played = view.book.play(&tag, reverse);
             self.camera = if fallback { played.or_else(|| next.race.and_then(|race| view.book.play(scene::RACE_TAGS[race], false))) } else { played };
         }
@@ -957,7 +957,7 @@ impl Lobby {
                     if let Some(config) = self.login.config() {
                         let password = std::mem::take(&mut self.login.password);
                         self.login.connecting = true;
-                        self.login.status = "conectando…".to_string();
+                        self.login.status = "Connecting…".to_string();
                         commands.push(LobbyCommand::Connect { config, account: self.login.account.clone(), password });
                     }
                 }
@@ -966,7 +966,7 @@ impl Lobby {
             },
             LobbyScreen::Servers => match panels::servers(ctx, &self.servers, &self.status) {
                 Some(ServersAction::Choose(id)) => {
-                    self.status = "entrando…".to_string();
+                    self.status = "Entering…".to_string();
                     commands.push(LobbyCommand::ChooseServer(id));
                 }
                 Some(ServersAction::Back) => commands.push(LobbyCommand::Back),
@@ -979,7 +979,7 @@ impl Lobby {
                     Some(CharactersAction::Enter) => {
                         if let Some(slot) = self.selected {
                             self.busy = true;
-                            self.status = "entrando…".to_string();
+                            self.status = "Entering…".to_string();
                             commands.push(LobbyCommand::Select(slot));
                         }
                     }
@@ -1005,7 +1005,7 @@ impl Lobby {
                     Some(CreateAction::Create) => {
                         if let Some(class_id) = self.create.class_id() {
                             self.create.sending = true;
-                            self.create.status = "criando…".to_string();
+                            self.create.status = "Creating…".to_string();
                             commands.push(LobbyCommand::Create(Box::new(NewCharacter {
                                 name: self.create.name.trim().to_string(),
                                 race: self.create.race.unwrap_or_default() as i32,
@@ -1093,19 +1093,19 @@ impl Lobby {
 
     pub fn character_created(&mut self) {
         self.voices.push(VOICE_CHAR_LOBBY);
-        self.status = "personagem criado".to_string();
+        self.status = "Character created".to_string();
     }
 
     pub fn create_failed(&mut self, reason: i32) {
         self.create_failure = Some(reason);
         self.revision = self.revision.wrapping_add(1);
         self.create.sending = false;
-        self.create.status = format!("criação recusada ({})", create_failure(reason));
+        self.create.status = format!("Creation failed ({})", create_failure(reason));
     }
 
     pub fn delete_failed(&mut self, reason: i32) {
         self.system_message = usize::try_from(reason - 1).ok().and_then(|index| DELETE_FAIL_SYSMSGS.get(index)).copied();
-        self.status = format!("exclusão recusada ({reason})");
+        self.status = format!("Deletion failed ({reason})");
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -1157,13 +1157,13 @@ fn default_camera() -> Camera {
 
 pub fn create_failure(reason: i32) -> &'static str {
     match reason {
-        0 => "criação falhou",
-        1 => "muitos personagens",
-        2 => "nome já existe",
-        3 => "nome com 16 caracteres ou menos",
-        4 => "nome incorreto",
-        5 => "não pode criar personagem",
-        _ => "recusado",
+        0 => "creation failed",
+        1 => "too many characters",
+        2 => "name already exists",
+        3 => "name must have 16 characters or fewer",
+        4 => "invalid name",
+        5 => "cannot create character",
+        _ => "rejected",
     }
 }
 
@@ -1178,7 +1178,7 @@ mod tests {
         CharSelectEntry {
             name: name.into(),
             char_id: 1,
-            login: "conta".into(),
+            login: "account".into(),
             clan_id: 0,
             sex,
             race,
@@ -1310,8 +1310,8 @@ mod tests {
         let mut lobby = lobby();
         lobby.set_characters(vec![
             entry("Canastra", 0, 0, 0, 0),
-            entry("Sombra", 2, 1, 31, 3),
-            entry("Noite", 1, 1, 25, -1),
+            entry("Shadow", 2, 1, 31, 3),
+            entry("Night", 1, 1, 25, -1),
         ]);
         assert_eq!(lobby.screen, LobbyScreen::Characters);
         assert_eq!(lobby.world.entities.len(), 3);
@@ -1321,15 +1321,15 @@ mod tests {
         assert_eq!(canastra.heading, heading_of(-26624.0));
         assert_eq!((canastra.collision_radius, canastra.collision_height), (9.0, 23.0));
         assert!(!canastra.sitting && !canastra.dead && !canastra.running);
-        let sombra = &lobby.world.entities[&(SELECT_FIRST_ID + 1)];
-        assert!(sombra.sitting && !sombra.dead);
-        assert_eq!(sombra.position.x, -16652.0);
+        let shadow = &lobby.world.entities[&(SELECT_FIRST_ID + 1)];
+        assert!(shadow.sitting && !shadow.dead);
+        assert_eq!(shadow.position.x, -16652.0);
         assert!(matches!(
-            sombra.kind,
+            shadow.kind,
             EntityKind::Player { race: 2, sex: 1, class_id: 31, face: 1, hair_style: 1, hair_color: 2, .. }
         ));
-        let noite = &lobby.world.entities[&(SELECT_FIRST_ID + 2)];
-        assert!(noite.dead);
+        let night = &lobby.world.entities[&(SELECT_FIRST_ID + 2)];
+        assert!(night.dead);
         assert_eq!(lobby.camera().eye, Vec3::new(2.0, 0.0, 0.0));
         lobby.select(0);
         assert_eq!(lobby.selected, Some(0));
@@ -1346,11 +1346,11 @@ mod tests {
         for _ in 0..600 {
             lobby.tick(Duration::from_millis(16));
         }
-        let sombra = &lobby.world.entities[&(SELECT_FIRST_ID + 1)];
-        assert_eq!(sombra.dest, None);
+        let shadow = &lobby.world.entities[&(SELECT_FIRST_ID + 1)];
+        assert_eq!(shadow.dest, None);
         let slot = glam::Vec2::new(-16709.0, 238583.0);
-        assert!(sombra.position.truncate().distance(slot) <= sombra.collision_radius);
-        assert_eq!(sombra.heading, heading_of(-15360.0));
+        assert!(shadow.position.truncate().distance(slot) <= shadow.collision_radius);
+        assert_eq!(shadow.heading, heading_of(-15360.0));
         assert!((lobby.hour() - (12.0 + 9.6 * 6.0 / 3600.0)).abs() < 1e-3);
     }
 
@@ -1465,8 +1465,8 @@ mod tests {
     fn panels_turn_into_commands_and_the_server_list_takes_the_names_of_the_dat() {
         let mut lobby = lobby();
         let ctx = egui::Context::default();
-        lobby.login.account = "conta".into();
-        lobby.login.password = "senha".into();
+        lobby.login.account = "account".into();
+        lobby.login.password = "password".into();
         settle(&ctx, |ctx| lobby.panels(ctx, "x", (1280.0, 720.0), 1.0));
         let rect = rect_of(&ctx, "login");
         let log_in = pos2(
@@ -1479,8 +1479,8 @@ mod tests {
             commands,
             [LobbyCommand::Connect {
                 config: ServerConfig::default(),
-                account: "conta".into(),
-                password: "senha".into()
+                account: "account".into(),
+                password: "password".into()
             }]
         );
         assert!(lobby.login.password.is_empty() && lobby.login.connecting);
@@ -1494,10 +1494,10 @@ mod tests {
         assert_eq!((lobby.servers[0].players, lobby.servers[0].max_players, lobby.servers[0].online), (3, 1000, true));
         assert_eq!((lobby.servers[1].players, lobby.servers[1].max_players, lobby.servers[1].online), (0, 10, false));
         assert_eq!(lobby.camera().eye, Vec3::new(1.0, 0.0, 0.0));
-        lobby.back_to_login("recusado".into());
+        lobby.back_to_login("rejected".into());
         assert_eq!(lobby.screen, LobbyScreen::Login);
         assert!(!lobby.login.connecting && lobby.servers.is_empty());
-        assert_eq!(lobby.login.status, "recusado");
+        assert_eq!(lobby.login.status, "rejected");
     }
 
     #[test]
@@ -1531,11 +1531,11 @@ mod tests {
         lobby_view.server_names = rows.iter().map(|row| (row.id, row.name.clone())).collect();
         lobby.view = Some(lobby_view);
         for row in &rows {
-            let id = u8::try_from(row.id + 1).expect("ID do servidor representável no pacote C4");
+            let id = u8::try_from(row.id + 1).expect("the server ID fits the C4 packet");
             lobby.set_servers(&[GameServer { id, ip: [127, 0, 0, 1], port: 7777, players: 321, max_players: 5000, online: id % 2 == 1, extra: Default::default() }]);
             assert_eq!(lobby.servers[0], ServerRow { id, name: row.name.clone(), players: 321, max_players: 5000, online: id % 2 == 1 });
         }
-        println!("{} nomes originais conferidos", rows.len());
+        println!("{} original names checked", rows.len());
     }
 
     #[test]
@@ -1543,7 +1543,7 @@ mod tests {
         let mut entry = entry("x", 0, 0, 0, 0);
         entry.paperdoll_items = std::array::from_fn(|i| i as i32 * 10);
         assert_eq!(visible_equipment(&entry), [0, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]);
-        assert_eq!(create_failure(2), "nome já existe");
+        assert_eq!(create_failure(2), "name already exists");
     }
 }
 
@@ -1579,13 +1579,13 @@ mod client_tests {
         let written = started.elapsed();
         let size = std::fs::metadata(&file).unwrap().len();
         let started = Instant::now();
-        let back = cache.read(&path, &stamp).expect("cache legível");
+        let back = cache.read(&path, &stamp).expect("readable cache");
         let read = started.elapsed();
         assert_eq!(back.scene.draws.len(), scene.draws.len());
         for (index, (a, b)) in back.scene.draws.iter().zip(&snapshot.scene.draws).enumerate() {
             let same_vertices = a.vertices.len() == b.vertices.len() && a.vertices.iter().zip(&b.vertices).all(|(x, y)| x.position.map(f32::to_bits) == y.position.map(f32::to_bits) && x.normal.map(f32::to_bits) == y.normal.map(f32::to_bits) && x.uv.map(f32::to_bits) == y.uv.map(f32::to_bits) && x.mask_uv.map(f32::to_bits) == y.mask_uv.map(f32::to_bits) && x.color.map(f32::to_bits) == y.color.map(f32::to_bits));
-            assert!(same_vertices, "draw {index}: vértices diferem");
-            assert_eq!(a.indices, b.indices, "draw {index}: índices");
+            assert!(same_vertices, "draw {index}: vertices differ");
+            assert_eq!(a.indices, b.indices, "draw {index}: indices");
             assert_eq!(a.material, b.material, "draw {index}: material");
             assert!(
                 (a.mask == b.mask) && a.kind == b.kind && a.sun_affect == b.sun_affect && a.pass == b.pass && a.zone == b.zone && a.lightmap == b.lightmap && a.modulate_2x == b.modulate_2x && a.sector == b.sector && a.fade == b.fade && a.tint == b.tint && a.actor == b.actor,
@@ -1608,7 +1608,10 @@ mod client_tests {
         assert_eq!(back.alpha_maps.len(), snapshot.alpha_maps.len());
         for ((name, a), (other, b)) in back.textures.iter().chain(&back.alpha_maps).zip(snapshot.textures.iter().chain(&snapshot.alpha_maps)) {
             assert_eq!(name, other);
-            assert!((a.width, a.height, a.format) == (b.width, b.height, b.format) && a.mips == b.mips, "textura {name}");
+            assert!(
+                (a.width, a.height, a.format) == (b.width, b.height, b.format) && a.mips == b.mips,
+                "texture {name}"
+            );
         }
         assert!(back.textures.len() + back.alpha_maps.len() <= referenced);
         assert!(back.textures.iter().all(|(name, _)| bank.has_texture(name)));
@@ -1624,7 +1627,7 @@ mod client_tests {
         }
         let lightmap_bytes: usize = scene.lightmaps.iter().flat_map(|g| g.slices.iter()).flat_map(|s| s.iter()).map(Vec::len).sum();
         eprintln!(
-            "lobby: construir {built:.1?} ({} draws, {referenced} referências de textura), gravar {written:.1?} ({} MB: geometria {} MB, lightmaps {} MB, texturas {:?}), ler {read:.1?}",
+            "lobby: build {built:.1?} ({} draws, {referenced} texture references), write {written:.1?} ({} MB: geometry {} MB, lightmaps {} MB, textures {:?}), read {read:.1?}",
             scene.draws.len(),
             size / (1024 * 1024),
             vertex_bytes / (1024 * 1024),
@@ -1659,13 +1662,18 @@ mod client_tests {
             let LoadResult::Character { animation, .. } =
                 load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale)
             else {
-                panic!("modelo {} não carregou", model.index);
+                panic!("model {} did not load", model.index);
             };
-            let animation = animation.expect("sem animação");
-            assert!(sequence_index(&animation, model.wait_anim).is_some(), "{} sem {}", model.index, model.wait_anim);
+            let animation = animation.expect("no animation");
+            assert!(
+                sequence_index(&animation, model.wait_anim).is_some(),
+                "{} without {}",
+                model.index,
+                model.wait_anim
+            );
             assert!(
                 sequence_index(&animation, model.social_anim).is_some(),
-                "{} sem {}",
+                "{} without {}",
                 model.index,
                 model.social_anim
             );

@@ -48,7 +48,7 @@ impl Spatial {
                 let buffer = match channels {
                     1 => self.context.new_buffer::<Mono<i16>,_>(&samples,frequency)?,
                     2 => self.context.new_buffer::<Stereo<i16>,_>(&samples,frequency)?,
-                    _ => return Err(std::io::Error::new(std::io::ErrorKind::Unsupported,format!("USound {name}: {channels} canais")).into()),
+                    _ => return Err(std::io::Error::new(std::io::ErrorKind::Unsupported,format!("USound {name}: {channels} channels")).into()),
                 };
                 let buffer = Arc::new(buffer);
                 self.buffers.insert(name.into(),Arc::downgrade(&buffer));
@@ -132,7 +132,7 @@ mod tests {
         let positions = (2..=32).map(|actor| (actor,Vec3::new(25.0,50.0,75.0))).collect();
         audio.update_spatial(Some(frame),Mat4::IDENTITY,&positions).unwrap();
         let source = audio.sources[1].as_ref().unwrap();
-        let super::super::Playback::Spatial(voice) = &source.sink else { panic!("voz espacial"); };
+        let super::super::Playback::Spatial(voice) = &source.sink else { panic!("spatial voice"); };
         assert_eq!(voice.borrow().position::<[f32;3]>(),[1.0,2.0,-3.0]);
         assert_eq!(source.attenuation,Some((Vec3::new(25.0,50.0,75.0).length(),2500.0)));
         audio.update_spatial(None,Mat4::IDENTITY,&HashMap::new()).unwrap();

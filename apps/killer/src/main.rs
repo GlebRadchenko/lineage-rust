@@ -96,7 +96,7 @@ use std::path::PathBuf;
 use winit::event_loop::{ControlFlow, EventLoop};
 
 #[derive(Parser, Default)]
-#[command(name = "killer", about = "Cliente Killer")]
+#[command(name = "killer", about = "Killer Client")]
 struct Args {
     #[arg(long, value_parser = ["classic", "modern", "interlude"])]
     hud: Option<String>,
@@ -134,7 +134,7 @@ fn init_logging() {
         builder.target(env_logger::Target::Pipe(Box::new(file)));
     }
     builder.init();
-    std::panic::set_hook(Box::new(|info| log::error!("pânico: {info}")));
+    std::panic::set_hook(Box::new(|info| log::error!("panic: {info}")));
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -158,7 +158,7 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
     let event_loop = match event_loop {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("erro: {e}");
+            eprintln!("error: {e}");
             std::process::exit(1);
         }
     };
@@ -166,7 +166,7 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
     let lobby_demo = match args.lobby.as_deref().map(lobby::demo::parse) {
         Some(Some(demo)) => Some(demo),
         Some(None) => {
-            eprintln!("erro: --lobby aceita login, servers, characters ou create");
+            eprintln!("error: --lobby takes login, servers, characters or create");
             std::process::exit(2);
         }
         None => None,
@@ -180,7 +180,7 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
         args.client_token.or_else(|| option_env!("KILLER_CLIENT_TOKEN").map(str::to_owned)),
     );
     if let Err(e) = event_loop.run_app(&mut app) {
-        eprintln!("erro: {e}");
+        eprintln!("error: {e}");
         std::process::exit(1);
     }
 }

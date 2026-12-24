@@ -26,11 +26,16 @@ impl Gpu {
         log::info!("GPU: {} ({:?}, {:?}, driver {} {})", info.name, info.backend, info.device_type, info.driver, info.driver_info);
         let required_features = adapter.features() & (wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features, ..Default::default() })).map_err(|e| RenderError::Device(e.to_string()))?;
-        // Without these a lost device only shows up later as "superfície inválida" and a panic on an invalid buffer.
-        device.set_device_lost_callback(|reason, message| log::error!("GPU: dispositivo perdido ({reason:?}): {message}"));
+        // Without these a lost device only shows up later as "invalid surface" and a panic on an invalid buffer.
+        device.set_device_lost_callback(|reason, message| log::error!("GPU: device lost ({reason:?}): {message}"));
         device.on_uncaptured_error(Arc::new(|error: wgpu::Error| log::error!("GPU: {error}")));
         let caps = surface.get_capabilities(&adapter);
-        log::info!("GPU: modos de apresentação {:?}, formatos {:?}, alpha {:?}", caps.present_modes, caps.formats, caps.alpha_modes);
+        log::info!(
+            "GPU: present modes {:?}, formats {:?}, alpha {:?}",
+            caps.present_modes,
+            caps.formats,
+            caps.alpha_modes
+        );
         // BGRA is what the Windows compositor scans out; the Adreno Vulkan driver lists RGBA first, and presenting RGBA
         // makes it convert every frame.
         let format = [wgpu::TextureFormat::Bgra8UnormSrgb].into_iter().find(|f| caps.formats.contains(f)).or_else(|| caps.formats.iter().copied().find(|f| f.is_srgb())).unwrap_or(caps.formats[0]);
@@ -76,7 +81,7 @@ impl Gpu {
 
     pub fn read_back(&self, texture: &wgpu::Texture) -> Result<Vec<u8>, RenderError> {
         if !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC) {
-            return Err(RenderError::Readback("superfície sem COPY_SRC".into()));
+            return Err(RenderError::Readback("surface lacks COPY_SRC".into()));
         }
         let (width, height) = self.size();
         let bytes_per_row = (width * 4).div_ceil(256) * 256;
@@ -121,7 +126,7 @@ impl Gpu {
 
 fn depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("profundidade"),
+        label: Some("depth"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,

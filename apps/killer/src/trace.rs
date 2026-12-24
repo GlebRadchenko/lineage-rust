@@ -446,7 +446,13 @@ mod tests {
         assert_eq!(owned.terrain, mesh.terrain);
         assert_eq!(owned.nodes, mesh.nodes);
         assert_eq!(owned.nodes.capacity(), owned.nodes.len());
-        eprintln!("Heine: {} triângulos; {} bytes de geometria CPU consumidos antes da BVH; {} nós, {} bytes exatos", mesh.triangles(), source_bytes, owned.nodes.len(), owned.nodes.capacity() * size_of::<Node>());
+        eprintln!(
+            "Heine: {} triangles; {} bytes of CPU geometry consumed before the BVH; {} nodes, {} exact bytes",
+            mesh.triangles(),
+            source_bytes,
+            owned.nodes.len(),
+            owned.nodes.capacity() * size_of::<Node>()
+        );
     }
 
     #[test]

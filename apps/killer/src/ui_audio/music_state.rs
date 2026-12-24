@@ -36,7 +36,7 @@ pub fn restore_lobby_music<'a>(
         return Ok(());
     }
     let name = names.get(selected_48 as usize).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidData, "índice de música do lobby fora da tabela original")
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "lobby music index out of range")
     })?;
     *handle_40 = play(LobbyMusicRequest { name, fade: 1.5, looping: 1, voice: 0, volume: 1.0, force: 0 })?;
     Ok(())

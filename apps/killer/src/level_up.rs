@@ -53,7 +53,7 @@ impl LevelUpEffects {
                 continue;
             }
             if client.emitter_class(class).is_none() {
-                log::warn!("efeito de social action {class}: classe ausente no cliente");
+                log::warn!("social action effect {class}: class missing in the client");
                 self.missing = true;
                 continue;
             }

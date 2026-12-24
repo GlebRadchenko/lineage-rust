@@ -40,7 +40,7 @@ pub fn pawn_load(client: &mut Client, appearance: &Appearance) -> PawnLoad {
     let defaults = appearance.class_name.as_deref().map_or_else(Default::default, |name| match client.pawn_class_defaults(name) {
         Ok(defaults) => defaults,
         Err(error) => {
-            log::warn!("padrões de pawn {name}: {error}");
+            log::warn!("pawn defaults {name}: {error}");
             Default::default()
         }
     });
@@ -113,14 +113,14 @@ fn serve(root: &Path, inbox: &Receiver<LoadRequest>, outbox: &SyncSender<LoadRes
             None => match Client::open(root) {
                 Ok(opened) => handle(client.insert(opened), &mut shared, request),
                 Err(e) => match request {
-                    LoadRequest::Pick { ticket, .. } => LoadResult::Pick { ticket,selection:Err(format!("cliente: {e}")) },
-                    LoadRequest::Hover { ticket, .. } => LoadResult::Hover { ticket,selection:Err(format!("cliente: {e}")) },
-                    LoadRequest::Item { item_id, .. } => LoadResult::Item { item_id, asset:Err(format!("cliente: {e}")) },
-                    LoadRequest::PlaceItem { ticket, .. } => LoadResult::PlaceItem { ticket, pieces:Err(format!("cliente: {e}")) },
+                    LoadRequest::Pick { ticket, .. } => LoadResult::Pick { ticket,selection:Err(format!("client: {e}")) },
+                    LoadRequest::Hover { ticket, .. } => LoadResult::Hover { ticket,selection:Err(format!("client: {e}")) },
+                    LoadRequest::Item { item_id, .. } => LoadResult::Item { item_id, asset:Err(format!("client: {e}")) },
+                    LoadRequest::PlaceItem { ticket, .. } => LoadResult::PlaceItem { ticket, pieces:Err(format!("client: {e}")) },
                     LoadRequest::Fence { request } => LoadResult::Fence { batch: crate::server_objects::Batch {
-                        pieces: request.pieces.iter().map(|piece| (piece.key, Err(format!("cliente: {e}")))).collect(), bank: TextureBank::new() } },
+                        pieces: request.pieces.iter().map(|piece| (piece.key, Err(format!("client: {e}")))).collect(), bank: TextureBank::new() } },
                     LoadRequest::Vehicle { request } => LoadResult::Vehicle { built: request.failed() },
-                    LoadRequest::Character { key, .. } => LoadResult::Failed { key, reason: format!("cliente: {e}") },
+                    LoadRequest::Character { key, .. } => LoadResult::Failed { key, reason: format!("client: {e}") },
                 },
             },
         };
@@ -213,7 +213,7 @@ pub fn load_character(
         match client.class_render_defaults(name) {
             Ok(defaults) => Some(defaults),
             Err(error) => {
-                log::warn!("defaults de render {name}: {error}; LOD automático indisponível para esta classe");
+                log::warn!("render defaults {name}: {error}; automatic LOD unavailable for this class");
                 None
             }
         }
@@ -348,14 +348,14 @@ fn loaded_parts(
             Some(mesh) => parts.push(mesh),
             None => {
                 if !killer_platform::deferred_io::blocked() && missing.insert(part.mesh.to_lowercase()) {
-                    log::warn!("malha {} não encontrada; peça pulada", part.mesh);
+                    log::warn!("mesh {} not found; skipping part", part.mesh);
                 }
                 skipped.push(part.mesh.as_str());
             }
         }
     }
     if !parts.iter().any(|p| p.is_master()) {
-        return Err(format!("malha mestra (slot 7) não carregou: {}", skipped.join(", ")));
+        return Err(format!("master mesh (slot 7) did not load: {}", skipped.join(", ")));
     }
     Ok(parts)
 }
@@ -411,11 +411,16 @@ mod tests {
                     assert!(shared.animations.values().filter_map(Weak::upgrade).any(|cached| Arc::ptr_eq(&cached, current)));
                 }
                 LoadResult::Failed { reason, .. } => panic!("row {row}: {reason}"),
-                _ => panic!("resultado não relacionado ao personagem"),
+                _ => panic!("the result is not of a character"),
             }
             live.push(result);
         }
-        eprintln!("{} personagens, {} meshes distintos, {} animações compartilhadas", live.len(), meshes.len(), shared.animations.len());
+        eprintln!(
+            "{} characters, {} distinct meshes, {} shared animations",
+            live.len(),
+            meshes.len(),
+            shared.animations.len()
+        );
         assert!(meshes.len() > tables.chargrp.len());
         drop(live);
         assert!(shared.animations.values().all(|animation| animation.upgrade().is_none()));
@@ -439,10 +444,10 @@ mod tests {
         let appearance = Appearance { class_name: Some("LineageNPC.teleport_npc_sm".into()), ..Default::default() };
         let emitter = || (PawnEffect::Class, EmitterAsset::default());
         assert!(bodyless_ok(&appearance, &[emitter()]));
-        assert!(!bodyless_ok(&appearance, &[]), "sem emissor não há corpo nenhum");
+        assert!(!bodyless_ok(&appearance, &[]), "without an emitter there is no body");
         let mut broken = appearance.clone();
         broken.parts.push(Part::new("Fighter.MFighter_m001", Vec::new()));
-        assert!(!bodyless_ok(&broken, &[emitter()]), "partes perdidas continuam falhando");
+        assert!(!bodyless_ok(&broken, &[emitter()]), "lost parts still fail");
     }
     use killer_assets::characters::Placement;
     use l2_dat::Equipped;
@@ -556,13 +561,13 @@ mod tests {
                 assert_eq!(render_defaults, Some(client.class_render_defaults("LineageMonster.gremlin").unwrap()));
             }
             LoadResult::Failed { reason, .. } => panic!("{reason}"),
-            _ => panic!("resultado não relacionado ao personagem"),
+            _ => panic!("the result is not of a character"),
         }
         assert_eq!(shared.missing.len(), 2);
         let none = Appearance { parts: vec![Part::new("Nope.Mesh", Vec::new())], ..Appearance::default() };
         match load_character(&mut client, &mut shared, key, &none, 1.0) {
             LoadResult::Failed { reason, .. } => assert!(reason.contains("Nope.Mesh"), "{reason}"),
-            _ => panic!("personagem sem malha carregou"),
+            _ => panic!("a character without a mesh loaded"),
         }
         assert_eq!(shared.missing.len(), 2);
     }
@@ -579,7 +584,7 @@ mod tests {
                     assert_eq!(key, AppearanceKey::Npc { npc_id: id, equipped: Equipped::default() });
                     assert!(reason.contains("Mesh"), "{reason}");
                 }
-                _ => panic!("malha inexistente carregou"),
+                _ => panic!("a mesh that does not exist loaded"),
             }
             std::thread::sleep(Duration::from_millis(50));
         }
