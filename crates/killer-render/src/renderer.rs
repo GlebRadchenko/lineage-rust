@@ -106,6 +106,15 @@ struct GpuDraw {
     tile: usize,
 }
 
+impl GpuDraw {
+    fn inside(&self, frustum: &Frustum) -> bool {
+        match self.sector {
+            Some(sector) => frustum.contains_box(glam::Vec3::from(sector.min), glam::Vec3::from(sector.max)),
+            None => frustum.contains_sphere(self.center, self.radius),
+        }
+    }
+}
+
 /// `AActor`'s sight and LOD state, with what it decided on the last frame the actor was in a visible leaf.
 struct ActorState {
     view: ActorView,
@@ -852,17 +861,17 @@ impl Renderer {
 
     /// `RenderLevel` and `RenderStaticMesh` for every actor with a draw inside the frustum: the range band and LOD blend decide, per
     /// LOD level, whether the actor draws and with which alpha. The alphas go to the instance buffer the `faded` pipelines read.
-    fn update_actor_views(&mut self, frustum: &Frustum, eye: glam::Vec3) {
+    fn update_actor_views(&mut self, in_view: &[usize], frustum: &Frustum, eye: glam::Vec3) {
         self.frame_stamp += 1;
         self.fade_values.clear();
         self.sway_values.clear();
         let wind = self.wind;
         let mut random = self.corona_random;
         let pawn = self.view_target.unwrap_or(eye);
-        for draw in &self.draws {
+        for draw in in_view.iter().map(|&index| &self.draws[index]) {
             let (Some(index), Some(actor)) = (draw.view, draw.actor) else { continue };
             let Some(tile) = self.tiles.get_mut(draw.tile) else { continue };
-            if !tile.visible || draw.index_count == 0 || !frustum.contains_sphere(draw.center, draw.radius) {
+            if !frustum.contains_sphere(draw.center, draw.radius) {
                 continue;
             }
             let state = &mut tile.views[index];
@@ -893,7 +902,7 @@ impl Renderer {
             }
         }
         self.corona_random = random;
-        for draw in &self.draws {
+        for draw in in_view.iter().map(|&index| &self.draws[index]) {
             let faded = Self::fade_slot(&self.tiles, draw).is_some();
             let swayed = Self::sway_slot(&self.tiles, draw).is_some();
             if !faded && !swayed {
@@ -947,8 +956,18 @@ impl Renderer {
         draw.material.passes.iter().any(|pass| pass.fades) && Self::fade_slot(&self.tiles, draw).is_some()
     }
 
+    /// The draws of the tiles inside the frustum, and all draws of the skies, which have their own cameras. The other
+    /// draws have no part in the frame: a tile has up to 18,000 of them.
+    fn draws_in_view(&self, frustum: &Frustum) -> Vec<usize> {
+        let sky = |draw: &GpuDraw| self.zones.get(draw.zone as usize).is_some_and(|zone| zone.is_sky);
+        let in_view = |draw: &GpuDraw| {
+            draw.index_count != 0 && (draw.inside(frustum) || sky(draw)) && self.tile_visible(draw)
+        };
+        self.draws.iter().enumerate().filter(|(_, draw)| in_view(draw)).map(|(index, _)| index).collect()
+    }
+
     fn sector_visible(&self, draw: &GpuDraw, frustum: &Frustum, eye: glam::Vec3) -> bool {
-        if !self.actor_visible(draw, eye) {
+        if !draw.inside(frustum) || !self.actor_visible(draw, eye) {
             return false;
         }
         if let Some([_, max]) = draw.material.context.fade
@@ -956,15 +975,11 @@ impl Renderer {
         {
             return false;
         }
-        match draw.sector {
-            Some(sector) => {
-                let reference = self.view_target.unwrap_or(eye);
-                let location = glam::Vec3::from(sector.location);
-                let distance = (location.truncate() - reference.truncate()).length();
-                distance <= self.terrain_range && frustum.contains_box(glam::Vec3::from(sector.min), glam::Vec3::from(sector.max))
-            }
-            None => frustum.contains_sphere(draw.center, draw.radius),
-        }
+        draw.sector.is_none_or(|sector| {
+            let reference = self.view_target.unwrap_or(eye);
+            let location = glam::Vec3::from(sector.location);
+            (location.truncate() - reference.truncate()).length() <= self.terrain_range
+        })
     }
 
     pub fn clear(&mut self) {
@@ -1745,7 +1760,8 @@ impl Renderer {
         self.queue.write_buffer(&self.object_buffers.palette, 0, bytemuck::cast_slice(&self.palette_matrices));
     }
 
-    fn animate_materials(&mut self) {
+    /// The state of this frame for the materials of `draws` and of the characters.
+    fn animate_materials(&mut self, draws: &[usize]) {
         let mut upload = std::mem::take(&mut self.material_upload);
         let mut emit = |offset, bytes: &[u8]| self.queue.write_buffer(&self.materials.buffer, offset, bytes);
         let time = self.time;
@@ -1755,8 +1771,8 @@ impl Renderer {
                 upload.push(pass.slot, &gpu, &mut emit);
             }
         };
-        for draw in &self.draws {
-            refresh(&draw.material);
+        for &index in draws {
+            refresh(&self.draws[index].material);
         }
         let mut refreshed=vec![false;self.characters.len()];
         for instance in &self.instances {
@@ -2031,7 +2047,13 @@ impl Renderer {
         }
     }
 
-    fn draw_shadow_projectors(&self, pass: &mut wgpu::RenderPass<'_>, camera: Mat4, size: (u32, u32)) {
+    fn draw_shadow_projectors(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        in_view: &[usize],
+        camera: Mat4,
+        size: (u32, u32),
+    ) {
         if self.shadow_projectors.is_empty() {
             return;
         }
@@ -2043,12 +2065,11 @@ impl Renderer {
         let nothing = (glam::Vec3::MAX, glam::Vec3::MIN);
         let bounds = self.shadow_projectors.iter().map(|projector| projector.volume.bounds());
         let (low, high) = bounds.fold(nothing, |(min, max), (a, b)| (min.min(a), max.max(b)));
-        let view = Frustum::new(camera);
-        // Once per frame instead of once per projector (20 projectors x ~10k draws): the ground in view near any shadow.
-        let candidates: Vec<&GpuDraw> = self.draws.iter()
-            .filter(|draw| draw.index_count != 0 && draw.bounds.0.cmple(high).all() && draw.bounds.1.cmpge(low).all())
+        // Once per frame instead of once per projector: the ground in view near any shadow.
+        let candidates: Vec<&GpuDraw> = in_view.iter()
+            .map(|&index| &self.draws[index])
+            .filter(|draw| draw.bounds.0.cmple(high).all() && draw.bounds.1.cmpge(low).all())
             .filter(ground)
-            .filter(|draw| self.tile_visible(draw) && view.contains_box(draw.bounds.0, draw.bounds.1))
             .collect();
         let mut runs: Vec<std::ops::Range<u32>> = Vec::new();
         for ShadowProjector { material, volume } in &self.shadow_projectors {
@@ -2152,8 +2173,10 @@ impl Renderer {
             }
         }
         self.upload_instances();
-        self.animate_materials();
         let aspect = size.0 as f32 / size.1 as f32;
+        let frustum = camera.frustum(aspect);
+        let in_view = self.draws_in_view(&frustum);
+        self.animate_materials(&in_view);
         let mut env_uniform: EnvironmentUniform = environment.into();
         env_uniform.fog_color = [fog.values.color[0], fog.values.color[1], fog.values.color[2], if fog.enabled { 1.0 } else { 0.0 }];
         env_uniform.fog_range = [fog.values.start, fog.values.end, 0.0, 0.0];
@@ -2161,15 +2184,18 @@ impl Renderer {
         self.queue.write_buffer(&self.env_buffer, 0, bytemuck::bytes_of(&env_uniform));
         self.uniform_slots.get_mut().next = 0;
         if !skipped("shadows") {
-            self.render_shadows(encoder, environment, &camera.frustum(aspect));
+            self.render_shadows(encoder, environment, &frustum);
         }
         let viewer_zone = self.viewer.map_or_else(ZoneLighting::default, |viewer| self.zone(self.zone_base_at(viewer.position) + u32::from(viewer.zone)));
         let clear = match (viewer_zone.clear_to_fog, viewer_zone.fog) {
             (true, Some(zone_fog)) => wgpu::Color { r: f64::from(zone_fog.color[0]), g: f64::from(zone_fog.color[1]), b: f64::from(zone_fog.color[2]), a: 1.0 },
             _ => wgpu::Color { r: f64::from(CLEAR_RGBA[0]) / 255.0, g: f64::from(CLEAR_RGBA[1]) / 255.0, b: f64::from(CLEAR_RGBA[2]) / 255.0, a: 1.0 },
         };
-        self.update_actor_views(&camera.frustum(aspect), camera.eye);
-        let (sky, world): (Vec<&GpuDraw>, Vec<&GpuDraw>) = self.draws.iter().chain(self.particle_actors.iter().flat_map(|a| a.draws.iter().flatten())).filter(|draw| draw.index_count != 0 && self.tile_visible(draw)).partition(|draw| self.zone(draw.zone).is_sky);
+        self.update_actor_views(&in_view, &frustum, camera.eye);
+        let particles = self.particle_actors.iter().flat_map(|actor| actor.draws.iter().flatten());
+        let particles = particles.filter(|draw| draw.index_count != 0 && self.tile_visible(draw));
+        let draws = in_view.iter().map(|&index| &self.draws[index]).chain(particles);
+        let (sky, world): (Vec<&GpuDraw>, Vec<&GpuDraw>) = draws.partition(|draw| self.zone(draw.zone).is_sky);
         let mut color_load = wgpu::LoadOp::Clear(clear);
         let mut sky_zones: Vec<u32> = sky.iter().map(|draw| draw.zone).chain(self.bodies.iter().filter(|body| self.tiles.get(body.tile).is_none_or(|tile| tile.visible)).map(|body| body.zone)).collect();
         sky_zones.sort_unstable();
@@ -2207,14 +2233,13 @@ impl Renderer {
         // cost time on tiled GPUs, and the Adreno X1 has hung between the world and the first of them
         let mut pass = begin_pass(encoder, "mundo", color, depth, color_load).forget_lifetime();
         pass.set_bind_group(0, &group0, &[]);
-        let frustum = camera.frustum(aspect);
         let visible = world.into_iter().filter(|draw| self.sector_visible(draw, &frustum, camera.eye));
         let (solid, translucent) = ordered(visible, camera.eye, |draw| self.fading(draw));
         if !skipped("world") {
             self.draw_all(&mut pass, &solid);
         }
         if !skipped("projectors") {
-            self.draw_shadow_projectors(&mut pass, camera.view_proj(aspect), size);
+            self.draw_shadow_projectors(&mut pass, &in_view, camera.view_proj(aspect), size);
         }
         if !skipped("characters") {
             self.draw_characters(&mut pass, false, camera.eye);
