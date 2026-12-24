@@ -2,7 +2,7 @@ use crate::color::Argb;
 use crate::font::BitmapFont;
 use crate::html_tokens::{
     KIND_A, KIND_B, KIND_BODY, KIND_BR, KIND_BR1, KIND_BUTTON, KIND_CENTER, KIND_COMBOBOX, KIND_EDIT, KIND_HTML, KIND_IMG, KIND_MULTIEDIT,
-    KIND_TABLE, KIND_TD, KIND_TEXT, KIND_TR, Token,
+    KIND_TABLE, KIND_TD, KIND_TEXT, KIND_TITLE, KIND_TR, Token,
 };
 use crate::text_align;
 
@@ -162,6 +162,12 @@ impl<'a> Builder<'a> {
                 break;
             }
             let leaf = match token.kind {
+                // Interlude keeps the text of a title for the window (NWindow 10087d19).
+                KIND_TITLE if self.interlude && token.open => {
+                    let rest = &self.tokens[self.position..];
+                    self.position += 1 + rest.iter().position(|t| t.kind == KIND_TITLE && !t.open).unwrap_or(0);
+                    continue;
+                }
                 KIND_TEXT if token.text.is_empty() => {
                     self.position += 1;
                     continue;
@@ -944,8 +950,12 @@ fn paint_cell(cell: &Container, origin: (i32, i32), table: &Table, font: &Bitmap
     }
 }
 
+pub fn is_interlude() -> bool {
+    l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude)
+}
+
 pub fn layout_tree(tokens: &[Token], width: i32, font: &BitmapFont) -> Option<Tree> {
-    layout_tree_with(tokens, width, font, l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude))
+    layout_tree_with(tokens, width, font, is_interlude())
 }
 
 fn layout_tree_with(tokens: &[Token], width: i32, font: &BitmapFont, interlude: bool) -> Option<Tree> {
@@ -1001,6 +1011,20 @@ mod tests {
 
     fn font() -> BitmapFont {
         BitmapFont::new(String::new(), Glyphs::parse(include_bytes!("../tests/fixtures/smallfont-e.gly")).unwrap())
+    }
+
+    #[test]
+    fn the_title_of_an_interlude_page_is_not_part_of_its_body() {
+        let font = font();
+        let texts = |html: &str, interlude| {
+            let doc = crate::html::parse(html);
+            let tree = layout_tree_with(doc.tokens(), 280, &font, interlude).unwrap();
+            tree.leaves().iter().map(|leaf| leaf.text.clone()).collect::<Vec<_>>()
+        };
+        let page = "<html><head><title>Shop</title></head><body>Welcome</body></html>";
+        assert_eq!(texts(page, true), ["Welcome"]);
+        assert_eq!(texts(page, false), ["Shop", "Welcome"]);
+        assert_eq!(texts("<html><title>Shop<body>Welcome</body></html>", true), ["Shop", "Welcome"]);
     }
 
     #[test]
