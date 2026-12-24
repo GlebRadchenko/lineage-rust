@@ -218,6 +218,7 @@ pub fn load_character(
             }
         }
     });
+    let draw_scale = draw_scale * render_defaults.and_then(|defaults| defaults.draw_scale).unwrap_or(1.0);
     let options = shared.options.get_or_insert_with(|| {
         ClientOptions::parse("", "", &client.read_system_text("env.int").unwrap_or_default())
     });
@@ -474,6 +475,30 @@ mod tests {
         let load = |part: &Part| (part.mesh == "Nope.Hat").then(|| mesh(part));
         let reason = loaded_parts(&no_master, &mut HashSet::new(), load).unwrap_err();
         assert!(reason.contains("slot 7"), "{reason}");
+    }
+
+    #[test]
+    #[ignore]
+    fn a_character_is_loaded_at_the_size_of_its_class() {
+        let Some(root) = client_dir() else { return };
+        let mut client = Client::open(&root).unwrap();
+        let tables = client.tables().unwrap();
+        let mut shared = Shared::default();
+        // The scale, and the collision height that the server gives: the feet of the mesh are about that far below its
+        // origin.
+        for (npc_id, scale, height) in [(20786, 2.0, 50.0), (20001, 1.0, 15.0)] {
+            let key = AppearanceKey::Npc { npc_id, equipped: Equipped::default() };
+            let look = crate::characters::look(key, &tables).unwrap();
+            let LoadResult::Character { parts, draw_scale, .. } =
+                load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale)
+            else {
+                panic!("{npc_id} did not load")
+            };
+            let master = parts.iter().find(|part| part.is_master()).unwrap();
+            assert_eq!(draw_scale, scale, "{npc_id}");
+            let feet = master.origin.z * draw_scale;
+            assert!((feet / height - 1.0).abs() < 0.25, "{npc_id}: {feet}");
+        }
     }
 
     fn request(id: i32) -> LoadRequest {
