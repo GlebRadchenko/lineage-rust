@@ -262,6 +262,8 @@ pub struct FootVolume {
 #[derive(Default)]
 pub struct WalkState {
     falling: std::collections::HashMap<i32, Vec3>,
+    /// The height at which the pawns in the air left the ground.
+    fell_from: std::collections::HashMap<i32, f32>,
     pub foot: std::collections::HashMap<i32, FootVolume>,
     pub swim: std::collections::HashMap<i32, f32>,
     grounded: std::collections::HashSet<i32>,
@@ -275,6 +277,7 @@ pub struct WalkState {
 impl WalkState {
     pub fn forget(&mut self, object_id: i32) {
         self.falling.remove(&object_id);
+        self.fell_from.remove(&object_id);
         self.grounded.remove(&object_id);
         self.swimming.remove(&object_id);
         self.surfaced.remove(&object_id);
@@ -283,6 +286,7 @@ impl WalkState {
     pub fn retain_present(&mut self, world: &killer_world::World) {
         let present = |id: &i32| world.entities.contains_key(id) || world.me.as_ref().is_some_and(|me| me.object_id == *id);
         self.falling.retain(|id, _| present(id));
+        self.fell_from.retain(|id, _| present(id));
         self.foot.retain(|id, _| present(id));
         self.swim.retain(|id, _| present(id));
         self.grounded.retain(|id| present(id));
@@ -317,6 +321,13 @@ impl WalkState {
         let pawns = world.me.iter().chain(world.entities.values().filter(moves));
         pawns.filter(|entity| entity.vehicle.is_none()).map(|entity| (entity.object_id, entity.position)).collect()
     }
+}
+
+/// Down a slope the simulation leaves the ground for a frame at a time, so a pawn shows a fall when it is lower than a
+/// step.
+fn note_fall(state: &mut WalkState, entity: &mut killer_world::Entity, height: f32) {
+    state.fell_from.insert(entity.object_id, height);
+    entity.anim.falling = height - entity.position.z > killer_world::walk::MAX_STEP_HEIGHT;
 }
 
 /// Share of a frame's step below which a swimmer is stalled; a fixed length could exceed the whole step.
@@ -403,6 +414,8 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
         if entity.collision_radius <= 0.0 || entity.collision_height <= 0.0 {
             continue;
         }
+        entity.anim.falling = false;
+        let fell_from = state.fell_from.remove(&object_id).unwrap_or(from.z);
         let velocity = (entity.position - from).with_z(0.0) / dt;
         if velocity.length() > MAX_PLANAR_SPEED {
             state.grounded.remove(&object_id);
@@ -504,6 +517,7 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
                         Landing::Respotted => {
                             state.falling.insert(object_id, walker.velocity);
                             entity.position = walker.location;
+                            note_fall(state, entity, fell_from);
                             handled.push(object_id);
                             continue;
                         }
@@ -538,6 +552,7 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
                     entity.on_water_floor = false;
                     state.falling.insert(object_id, walker.velocity);
                     entity.position = walker.location;
+                    note_fall(state, entity, fell_from);
                     handled.push(object_id);
                     continue;
                 }
@@ -575,6 +590,7 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
                 state.grounded.remove(&object_id);
                 state.falling.insert(object_id, walker.velocity);
                 entity.position = walker.location;
+                note_fall(state, entity, fell_from);
                 handled.push(object_id);
             }
             Outcome::Landed { .. } | Outcome::Surfaced { .. } => {}
@@ -593,6 +609,7 @@ mod tests {
         world.entities.insert(7, crate::characters::demo_entity(7, killer_world::EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true }, Vec3::ZERO, 0, 20.0));
         for id in [7, 8] {
             state.falling.insert(id, Vec3::ZERO);
+            state.fell_from.insert(id, 0.0);
             state.foot.insert(id, FootVolume::default());
             state.swim.insert(id, 0.0);
             state.grounded.insert(id);
@@ -600,6 +617,7 @@ mod tests {
         }
         state.retain_present(&world);
         assert_eq!(state.falling.keys().copied().collect::<Vec<_>>(), [7]);
+        assert_eq!(state.fell_from.keys().copied().collect::<Vec<_>>(), [7]);
         assert_eq!(state.foot.keys().copied().collect::<Vec<_>>(), [7]);
         assert_eq!(state.swim.keys().copied().collect::<Vec<_>>(), [7]);
         assert_eq!(state.grounded.iter().copied().collect::<Vec<_>>(), [7]);
@@ -607,6 +625,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_pawn_shows_a_fall_only_when_it_is_lower_than_a_step() {
+        let kind = killer_world::EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true };
+        let mut state = WalkState::default();
+        let falling = [100.0, 91.0, 89.0].map(|z| {
+            let mut pawn = crate::characters::demo_entity(7, kind.clone(), Vec3::Z * z, 0, 20.0);
+            note_fall(&mut state, &mut pawn, 100.0);
+            pawn.anim.falling
+        });
+        assert_eq!(falling, [false, false, true]);
+        state.forget(7);
+        assert!(state.fell_from.is_empty());
+    }
 
     #[test]
     fn step_sound_name_reads_music_info_ids_one_to_a_thousand_and_rolls_rand_modulo_the_count() {

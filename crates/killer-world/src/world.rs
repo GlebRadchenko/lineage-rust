@@ -263,12 +263,17 @@ impl Entity {
         }
     }
 
+    /// The deck carries a passenger, whose movement is not simulated: a mark from before the boarding does not count.
+    fn falls(&self) -> bool {
+        self.anim.falling && self.vehicle.is_none()
+    }
+
     pub fn tick_anim(&mut self, dt: f32, weapon_type: usize, set: &AnimSet, tables: &dyn Tables) -> Vec<AnimEvent> {
         if let EntityKind::Npc { npc_id, .. } = self.kind {
             self.anim.npc_class_id = npc_id;
         }
         let view = self.pawn_view(weapon_type);
-        let moving = self.dest.is_some() && !self.blocked;
+        let moving = self.falls() || (self.dest.is_some() && !self.blocked);
         let events = self.anim.tick(dt, &view, set, tables, moving, self.heading as f32);
         if events.iter().any(|e| matches!(e, AnimEvent::CastStart { .. } | AnimEvent::MoveStop)) {
             movement::stop(self);
@@ -284,7 +289,13 @@ impl Entity {
             weapon_type,
             npc: matches!(self.kind, EntityKind::Npc { .. }),
             ride_type: self.mount.and_then(|mount| usize::try_from(mount.ride_type).ok()).filter(|ride| *ride > 0),
-            physics: if self.swimming { crate::anim::names::Physics::Swimming } else { crate::anim::names::Physics::Walking },
+            physics: if self.swimming {
+                crate::anim::names::Physics::Swimming
+            } else if self.falls() {
+                crate::anim::names::Physics::Falling
+            } else {
+                crate::anim::names::Physics::Walking
+            },
             hit_ground_in_water: self.on_water_floor,
             wait_type: self.wait_type(),
             move_type: if self.running { MoveType::Fast } else { MoveType::Slow },
@@ -4380,8 +4391,14 @@ mod tests {
         world.apply(&SessionEvent::UserInfo(Box::new(head())));
         let me = world.me.as_mut().unwrap();
         assert_eq!(me.pawn_view(0).physics, crate::anim::names::Physics::Walking);
+        me.anim.falling = true;
+        assert_eq!(me.pawn_view(0).physics, crate::anim::names::Physics::Falling);
         me.swimming = true;
         assert_eq!(me.pawn_view(0).physics, crate::anim::names::Physics::Swimming);
+        me.swimming = false;
+        let object_id = me.object_id;
+        world.apply_world(&WorldEvent::GetOnVehicle(l2_net::game::VehicleBoarding { object_id, vehicle_id: 500, x: 0, y: 0, z: 0 }));
+        assert_eq!(world.me.unwrap().pawn_view(0).physics, crate::anim::names::Physics::Walking, "aboard");
     }
 
     #[test]
@@ -6605,6 +6622,20 @@ mod anim_trigger_tests {
         fn npc_skill_anim(&self, _npc_class_id: i32, _skill_id: i32) -> Option<String> {
             None
         }
+    }
+
+    #[test]
+    fn a_falling_pawn_plays_its_fall_animation_until_it_lands() {
+        let mut world = world();
+        let mut set = gremlin_set();
+        set.names_mut(AnimKind::Fall)[0] = Some("run".into());
+        let pawn = world.entities.get_mut(&1).unwrap();
+        let played = [false, true, true, false].map(|falling| {
+            pawn.anim.falling = falling;
+            pawn.tick_anim(0.05, 0, &set, &Gremlin);
+            pawn.anim.current().map(str::to_owned).unwrap()
+        });
+        assert_eq!(played, ["wait", "run", "run", "wait"]);
     }
 
     #[test]

@@ -5933,6 +5933,32 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn a_pawn_in_the_air_falls_until_it_stands_on_the_ground() {
+        let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let center = Vec3::new(81920.0, 147456.0, -3380.0);
+        let loaded = load_tile(&root, "22_22", Some((center, 0)), false, None).unwrap();
+        let mut client = Client::open(&root).unwrap();
+        let mut resources = killer_assets::collision::resources::Resources::default();
+        let views = vec![killer_assets::collision::world::View { name: "22_22".into(), level: loaded.level.clone(), poses: Default::default() }];
+        let mut world = characters::demo_world(center + Vec3::Z * 200.0, 0, 0);
+        let mut state = crate::walk_world::WalkState::default();
+        let mut falling = Vec::new();
+        for _ in 0..240 {
+            let before = state.snapshot(&world);
+            world.tick(1.0 / 60.0);
+            let frame = crate::walk_world::Frame { before: &before, views: &views, spawned: &[], dt: 1.0 / 60.0, options: &ClientOptions::default() };
+            let (_, error) = crate::walk_world::walk_entities(&mut client, &mut resources, &mut state, &mut world, frame);
+            assert!(error.is_none(), "{error:?}");
+            let me = world.me.as_ref().unwrap();
+            assert!(!me.anim.falling || state.is_falling(me.object_id));
+            falling.push(me.anim.falling);
+        }
+        falling.dedup();
+        assert_eq!(falling, [false, true, false]);
+    }
+
+    #[test]
     #[ignore]
     fn movement_smoothness_probe_in_giran() {
         let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
