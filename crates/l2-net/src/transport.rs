@@ -6,7 +6,7 @@ use crate::login::{
 use l2_dat::Chronicle;
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 
 pub mod frame {
@@ -21,15 +21,50 @@ pub mod frame {
     }
 
     pub fn read(reader: &mut impl Read) -> io::Result<Vec<u8>> {
-        let mut header = [0u8; 2];
-        reader.read_exact(&mut header)?;
-        let len = u16::from_le_bytes(header) as usize;
-        if len < 2 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "quadro menor que o cabeçalho"));
+        let mut incoming = Incoming::default();
+        loop {
+            if let Some(body) = incoming.read_from(reader)? {
+                return Ok(body);
+            }
         }
-        let mut body = vec![0u8; len - 2];
-        reader.read_exact(&mut body)?;
-        Ok(body)
+    }
+
+    const HEADER: usize = 2;
+
+    /// The frame being received, header included. What has arrived stays here when a read times out, so the next one
+    /// goes on from there instead of taking the middle of a frame for a header.
+    #[derive(Default)]
+    pub struct Incoming(Vec<u8>);
+
+    impl Incoming {
+        /// Makes one read, never past the end of the frame, and returns the body once it is whole.
+        pub fn read_from(&mut self, reader: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
+            let have = self.0.len();
+            self.0.resize(self.size()?, 0);
+            let read = reader.read(&mut self.0[have..]);
+            self.0.truncate(have + *read.as_ref().unwrap_or(&0));
+            match read {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+            if self.0.len() < self.size()? {
+                return Ok(None);
+            }
+            let mut body = std::mem::take(&mut self.0);
+            body.drain(..HEADER);
+            Ok(Some(body))
+        }
+
+        /// The bytes the frame takes as far as is known: the header alone until its length has arrived.
+        fn size(&self) -> io::Result<usize> {
+            let &[low, high, ..] = &self.0[..] else { return Ok(HEADER) };
+            let size = u16::from_le_bytes([low, high]) as usize;
+            if size < HEADER {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "frame shorter than header"));
+            }
+            Ok(size)
+        }
     }
 }
 
@@ -190,11 +225,12 @@ fn run_login(
 pub struct GameConnection {
     stream: TcpStream,
     crypt: Option<GameCrypt>,
+    incoming: frame::Incoming,
 }
 
 impl GameConnection {
     pub fn connect(addr: &str, timeout: Duration) -> io::Result<Self> {
-        Ok(Self { stream: connect(addr, timeout)?, crypt: None })
+        Ok(Self { stream: connect(addr, timeout)?, crypt: None, incoming: frame::Incoming::default() })
     }
 
     pub fn enable_crypt(&mut self, crypt: GameCrypt) {
@@ -209,9 +245,17 @@ impl GameConnection {
     }
 
     pub fn receive(&mut self) -> io::Result<Vec<u8>> {
-        let mut body = frame::read(&mut self.stream)?;
-        if let Some(crypt) = &mut self.crypt {
-            crypt.decrypt(&mut body);
+        loop {
+            if let Some(body) = self.read_some()? {
+                return Ok(body);
+            }
+        }
+    }
+
+    fn read_some(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let mut body = self.incoming.read_from(&mut self.stream)?;
+        if let (Some(body), Some(crypt)) = (&mut body, &mut self.crypt) {
+            crypt.decrypt(body);
         }
         Ok(body)
     }
@@ -220,20 +264,32 @@ impl GameConnection {
         self.stream.set_read_timeout(d)
     }
 
+    /// Waits up to `d` for a whole frame. `None` means it is not all here yet; the part that came is kept for the next
+    /// call, so a frame that stalls halfway holds the caller no longer than an idle connection does.
     pub fn receive_timeout(&mut self, d: Duration) -> io::Result<Option<Vec<u8>>> {
-        self.stream.set_read_timeout(Some(d))?;
-        let mut probe = [0u8; 1];
-        let peeked = self.stream.peek(&mut probe);
-        self.stream.set_read_timeout(None)?;
-        match peeked {
-            Ok(_) => Ok(Some(self.receive()?)),
-            Err(e) if no_data_yet(&e) => Ok(None),
-            Err(e) => Err(e),
+        let blocking = self.stream.read_timeout()?;
+        let received = self.receive_until(Instant::now() + d);
+        self.stream.set_read_timeout(blocking)?;
+        received
+    }
+
+    fn receive_until(&mut self, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            self.stream.set_read_timeout(Some(left))?;
+            match self.read_some() {
+                Ok(None) => {}
+                Err(e) if no_data_yet(&e) => return Ok(None),
+                received => return received,
+            }
         }
     }
 }
 
-/// A peek that found nothing within the timeout. Besides the usual kinds, a Windows network driver (a VPN adapter, a
+/// A read that found nothing within the timeout. Besides the usual kinds, a Windows network driver (a VPN adapter, a
 /// filter) can answer the timed-out receive with `ERROR_IO_PENDING` (997, "overlapped I/O operation is in progress"):
 /// the same "nothing yet", not a broken connection.
 fn no_data_yet(error: &io::Error) -> bool {
@@ -247,6 +303,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     use std::net::TcpListener;
+    use std::sync::mpsc;
     use std::thread;
 
     #[test]
@@ -427,21 +484,47 @@ mod tests {
     }
 
     #[test]
-    fn receive_timeout_returns_none_then_the_whole_frame() {
+    fn receive_timeout_returns_none_while_idle_then_the_frame() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
+        let (go, wait) = mpsc::channel();
         let server = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
-            thread::sleep(Duration::from_millis(300));
-            let framed = frame::encode(&[1, 2, 3]);
-            socket.write_all(&framed[..2]).unwrap();
-            thread::sleep(Duration::from_millis(300));
-            socket.write_all(&framed[2..]).unwrap();
+            wait.recv().unwrap();
+            socket.write_all(&frame::encode(&[1, 2, 3])).unwrap();
         });
         let mut conn = GameConnection::connect(&addr.to_string(), Duration::from_secs(2)).unwrap();
-        assert!(conn.receive_timeout(Duration::from_millis(200)).unwrap().is_none());
-        let body = conn.receive_timeout(Duration::from_millis(200)).unwrap().unwrap();
-        assert_eq!(body, [1, 2, 3]);
+        assert!(conn.receive_timeout(Duration::from_millis(20)).unwrap().is_none());
+        go.send(()).unwrap();
+        assert_eq!(conn.receive_timeout(Duration::from_secs(2)).unwrap().unwrap(), [1, 2, 3]);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_frame_that_stalls_halfway_neither_holds_the_caller_nor_shifts_the_stream() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (go, wait) = mpsc::channel();
+        let framed = [frame::encode(&[1, 2, 3]), frame::encode(&[4, 5])].concat();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            // The first part ends inside the header, the second inside the body. If the reader waits for the rest
+            // instead of answering, the socket closes on it.
+            for part in [&framed[..1], &framed[1..4], &framed[4..]] {
+                socket.write_all(part).unwrap();
+                if wait.recv_timeout(Duration::from_secs(1)).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut conn = GameConnection::connect(&addr.to_string(), Duration::from_secs(2)).unwrap();
+        for _ in 0..2 {
+            assert_eq!(conn.receive_timeout(Duration::from_millis(100)).unwrap(), None);
+            go.send(()).unwrap();
+        }
+        assert_eq!(conn.receive_timeout(Duration::from_secs(1)).unwrap().unwrap(), [1, 2, 3]);
+        assert_eq!(conn.receive().unwrap(), [4, 5]);
+        go.send(()).unwrap();
         server.join().unwrap();
     }
 
