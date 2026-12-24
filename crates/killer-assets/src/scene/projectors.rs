@@ -269,6 +269,15 @@ pub fn build_terrain(client: &mut Client, level: &ue2_level::Level, neighbours: 
     build_terrain_with_states(client, level, neighbours).0
 }
 
+/// The clipped polygons of one projector that share a base material and a zone.
+struct BspBatch<'a> {
+    base: Option<&'a str>,
+    zone: u8,
+    material: Material,
+    vertices: Vec<Vertex>,
+    indices: Vec<u32>,
+}
+
 pub fn build_with_states(
     client: &mut Client,
     level: &ue2_level::Level,
@@ -280,6 +289,7 @@ pub fn build_with_states(
         let Some(projected) = client.catalog().material(path) else { continue };
         let Some(texture) = projected.first_texture() else { continue };
         let projection = calc_matrix(p, texture.size.map(|n| n as u32), None);
+        let mut batches: Vec<BspBatch<'_>> = Vec::new();
         for polygon in &level.bsp {
             let Some(section) = level.bsp_render.node_draws.get(polygon.node_index)
                 .and_then(|node| usize::try_from(node.section).ok())
@@ -292,23 +302,34 @@ pub fn build_with_states(
             let points: Vec<_> = polygon.corners.iter().copied().map(Vec3::from).collect();
             let points: Vec<_> = clip_bsp_polygon(&points, &projection.planes, true).into_iter().rev().collect();
             if points.len() < 3 { continue; }
-            let Some(mut material) = client.catalog().bsp_projector_material(path, section.material.as_deref(),
-                p.material_blend, p.frame_blend, projection.matrix.to_cols_array_2d()) else { continue };
-            for stage in &mut material.stages {
-                if matches!(stage.coord_source, CoordSource::Projection { .. }) {
-                    stage.coord_source = CoordSource::ProjectorStream;
+            let base = section.material.as_deref();
+            let batch = match batches.iter().position(|batch| batch.base == base && batch.zone == polygon.zone) {
+                Some(batch) => &mut batches[batch],
+                None => {
+                    let Some(mut material) = client.catalog().bsp_projector_material(path, base,
+                        p.material_blend, p.frame_blend, projection.matrix.to_cols_array_2d()) else { continue };
+                    for stage in &mut material.stages {
+                        if matches!(stage.coord_source, CoordSource::Projection { .. }) {
+                            stage.coord_source = CoordSource::ProjectorStream;
+                        }
+                    }
+                    batches.push(BspBatch { base, zone: polygon.zone, material, vertices: Vec::new(), indices: Vec::new() });
+                    batches.last_mut().unwrap()
                 }
-            }
+            };
+            batch.indices.extend(super::bsp::fan_indices(points.len(), batch.vertices.len() as u32));
             let stream = bsp_vertex_stream(p, &projection, &points, Vec3::from(polygon.normal), true, 0.0, 0.0);
-            let vertices = stream.into_iter().map(|v| Vertex {
+            batch.vertices.extend(stream.into_iter().map(|v| Vertex {
                 position: v.position, normal: v.uvz, uv: [0.0; 2],
                 mask_uv: v.base_uv.unwrap_or_default(), color: v.color.map(|c| f32::from(c) / 255.0),
-            }).collect();
+            }));
+        }
+        for BspBatch { zone, material, vertices, indices, .. } in batches {
             states[index].draws.push(draws.len());
             draws.push(MeshDraw {
-                instances: Vec::new(), vertices, indices: bsp_fan_indices(points.len(), 0).into_iter().map(u32::from).collect(),
+                instances: Vec::new(), vertices, indices,
                 material, mask: None, kind: DrawKind::Projector, sun_affect: false,
-                pass: Pass::Projector, zone: polygon.zone, lightmap: None, modulate_2x: false,
+                pass: Pass::Projector, zone, lightmap: None, modulate_2x: false,
                 sector: None, fade: None, tint: None, actor: None,
             });
         }
