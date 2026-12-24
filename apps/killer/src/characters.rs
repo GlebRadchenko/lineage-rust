@@ -1850,6 +1850,7 @@ impl Tables for AnimTables<'_> {
         Some(SkillData {
             animation: skill.ani_char.clone(),
             cast_style: skill.cast_style as i32,
+            visual_effect: !skill.visual_effect.is_empty(),
             visual_effect_lead: None,
         })
     }
@@ -5795,7 +5796,7 @@ mod tests {
         assert_eq!(AnimTables { animation: None, tables: &tables }.seq("wait"), None);
         assert_eq!(
             anim_tables.skill(1177, 1),
-            Some(SkillData { animation: "B".into(), cast_style: 3, visual_effect_lead: None })
+            Some(SkillData { animation: "B".into(), cast_style: 3, visual_effect: false, visual_effect_lead: None })
         );
         assert_eq!(anim_tables.skill(1177, 2), None);
         assert_eq!(anim_tables.skill(-1, 1), None);

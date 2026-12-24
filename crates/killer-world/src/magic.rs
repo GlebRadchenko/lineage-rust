@@ -108,6 +108,15 @@ pub fn spawn_n_transient_effect(skill_id: i32) -> bool {
     SCANNED.contains(&skill_id) && SPAWNED.binary_search(&skill_id).is_ok()
 }
 
+/// The skills of the attract cubic, which came after the Chronicle 4 engine; the engine knows those of all older cubics.
+const ATTRACT_CUBIC_SKILLS: [i32; 2] = [5115, 5116];
+
+/// The server names the owner as the caster of a cubic's skill, and the pawn as the caster of a potion or a shot. The
+/// effect is all there is to such a skill: the pawn does not stop, turn or end its cast for it.
+pub fn only_spawns_an_effect(skill_id: i32) -> bool {
+    spawn_n_transient_effect(skill_id) || ATTRACT_CUBIC_SKILLS.contains(&skill_id)
+}
+
 pub fn reuse_seconds(reuse_delay_ms: i32) -> i32 {
     (reuse_delay_ms as f32 * REUSE_SECONDS_PER_MS) as i32
 }

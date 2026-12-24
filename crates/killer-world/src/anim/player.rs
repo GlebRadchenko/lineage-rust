@@ -158,6 +158,8 @@ pub enum Trigger {
 pub struct SkillData {
     pub animation: String,
     pub cast_style: i32,
+    /// The skill has an effect in `skill.usk`.
+    pub visual_effect: bool,
     pub visual_effect_lead: Option<f32>,
 }
 
@@ -796,7 +798,7 @@ impl AnimPlayer {
                 let Some(skill) = tables.skill(skill_id, level) else { return };
                 if skill.cast_style == 0 && !on_mover {
                     events.push(AnimEvent::TransientEffect { skill_id, level, target });
-                    if !crate::magic::spawn_n_transient_effect(skill_id) {
+                    if !skill.visual_effect && !crate::magic::only_spawns_an_effect(skill_id) {
                         events.push(AnimEvent::MoveStop);
                         self.naction_replace(view, set, tables, events);
                     }
@@ -904,10 +906,11 @@ mod tests {
     impl Tables for Mock {
         fn skill(&self, skill_id: i32, _level: i32) -> Option<SkillData> {
             match skill_id {
-                1 => Some(SkillData { animation: "A".into(), cast_style: 1, visual_effect_lead: None }),
-                2 => Some(SkillData { animation: "L".into(), cast_style: 0, visual_effect_lead: None }),
-                3 => Some(SkillData { animation: "l".into(), cast_style: 3, visual_effect_lead: None }),
-                2039 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect_lead: None }),
+                1 => Some(SkillData { animation: "A".into(), cast_style: 1, visual_effect: false, visual_effect_lead: None }),
+                2 => Some(SkillData { animation: "L".into(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
+                3 => Some(SkillData { animation: "l".into(), cast_style: 3, visual_effect: false, visual_effect_lead: None }),
+                2039 | 5116 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
+                2166 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect: true, visual_effect_lead: None }),
                 _ => None,
             }
         }
@@ -1422,6 +1425,18 @@ mod tests {
         let mut player = spawned(&view, &set);
         player.push(Trigger::MagicSkillUse { skill_id: 2039, level: 1, hit_time: 0, target: 9 });
         assert_eq!(player.tick(0.0, &view, &set, &Mock, false, 0.0), [AnimEvent::TransientEffect { skill_id: 2039, level: 1, target: 9 }]);
+    }
+
+    #[test]
+    fn an_instant_skill_that_only_shows_an_effect_keeps_the_pawn_moving() {
+        let set = fighter();
+        let view = PawnView::standing(0);
+        let mut player = spawned(&view, &set);
+        for skill_id in [2166, 5116] {
+            player.push(Trigger::MagicSkillUse { skill_id, level: 1, hit_time: 0, target: 9 });
+            let events = player.tick(0.0, &view, &set, &Mock, false, 0.0);
+            assert_eq!(events, [AnimEvent::TransientEffect { skill_id, level: 1, target: 9 }]);
+        }
     }
 
     #[test]
