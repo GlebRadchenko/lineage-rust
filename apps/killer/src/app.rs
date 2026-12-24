@@ -1097,7 +1097,8 @@ impl App {
                 }
                 NetEvent::Session(SessionEvent::World(WorldEvent::NewCharacterFailNoop(_))) => self.lobby.new_character_result(false),
                 NetEvent::Session(SessionEvent::LeftWorld | SessionEvent::GameGuardQuery(_)) => {}
-                NetEvent::Session(SessionEvent::World(event)) => {
+                NetEvent::Session(SessionEvent::World(mut event)) => {
+                    self.name_zones(&mut event);
                     self.log_chat(&event);
                     log_session_lists(&event);
                     let teleported = matches!(&event, WorldEvent::TeleportToLocation(t) if self.world.me.as_ref().is_some_and(|me| me.object_id == t.target_id));
@@ -1263,6 +1264,33 @@ impl App {
         }
         for (id, param) in crate::interlude_script::events::bridge(event, &self.world, self.tables.as_deref()) {
             ui.interlude_event(id, &param);
+        }
+    }
+
+    fn load_zone_textures(&mut self) {
+        let Some(ui) = self.game_ui.as_mut() else { return };
+        let wanted = ui.take_zone_texture_requests();
+        if !wanted.is_empty()
+            && let Ok(client) = open_uploader(&mut self.uploader, &self.client_root)
+        {
+            for cell in wanted {
+                let texture = client.catalog().texture_raw(&killer_ui::zone_title::zone_texture_name(cell)).and_then(|raw| {
+                    let mip = raw.mips.into_iter().next()?;
+                    Some(killer_ui::zone_title::ZoneTexture { width: mip.width as i32, height: mip.height as i32, pixels: mip.data })
+                });
+                ui.set_zone_texture(cell, texture);
+            }
+        }
+    }
+
+    /// The names go in before the message reaches the chat or a dialog.
+    fn name_zones(&mut self, event: &mut WorldEvent) {
+        let (Some(ui), Some(tables)) = (self.game_ui.as_mut(), self.tables.as_ref()) else { return };
+        if !ui.name_zones(tables, event) {
+            self.load_zone_textures();
+            if let (Some(ui), Some(tables)) = (self.game_ui.as_mut(), self.tables.as_ref()) {
+                ui.name_zones(tables, event);
+            }
         }
     }
 
@@ -3871,19 +3899,8 @@ impl App {
                 log::warn!("text capture: failed to write {name}: {error}");
             }
             ui.sync_windows(&self.world, self.tables.as_deref(), Instant::now());
-            let wanted = ui.take_zone_texture_requests();
-            if !wanted.is_empty()
-                && let Ok(client) = open_uploader(&mut self.uploader, &self.client_root)
-            {
-                for cell in wanted {
-                    let texture = client.catalog().texture_raw(&killer_ui::zone_title::zone_texture_name(cell)).and_then(|raw| {
-                        let mip = raw.mips.into_iter().next()?;
-                        Some(killer_ui::zone_title::ZoneTexture { width: mip.width as i32, height: mip.height as i32, pixels: mip.data })
-                    });
-                    ui.set_zone_texture(cell, texture);
-                }
-            }
         }
+        self.load_zone_textures();
         self.run_ui_commands();
         let Some(stage) = self.stage.as_mut() else {
             return;

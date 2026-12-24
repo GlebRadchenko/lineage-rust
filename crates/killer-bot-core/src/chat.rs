@@ -80,6 +80,7 @@ pub fn system_text(id: i32, args: &[l2_net::game::SystemMessageArg], names: &dyn
             SystemMessageArg::ItemName(id) => names.item(*id),
             SystemMessageArg::SkillName { id, level } => names.skill(*id, *level),
             SystemMessageArg::CastleName(id) => format!("castle {id}"),
+            SystemMessageArg::ZoneName([x, y, _]) => format!("({x}, {y})"),
             SystemMessageArg::Unknown { kind } => format!("?{kind}"),
         };
         for marker in ['s', 'c'] {
