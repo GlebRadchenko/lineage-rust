@@ -16,10 +16,8 @@ pub mod table_cache;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/camera.rs"]
 pub mod camera;
-#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/trace.rs"]
 pub mod trace;
-#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ground.rs"]
 pub mod ground;
 #[cfg(target_arch = "wasm32")]
@@ -69,25 +67,30 @@ pub mod fishing_host;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/water_rings.rs"]
 pub mod water_rings;
-#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/zone_music.rs"]
 pub mod zone_music;
 
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_manor_setting.rs"]
 pub mod ui_manor_setting;
 
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_hero_tower.rs"]
 pub mod ui_hero_tower;
 
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_broadcast.rs"]
 pub mod ui_broadcast;
 
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_messenger.rs"]
 pub mod ui_messenger;
 
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_petition.rs"]
 pub mod ui_petition;
 
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_shop.rs"]
 pub mod ui_shop;
 #[cfg(target_arch = "wasm32")]
@@ -142,6 +145,7 @@ pub mod characters;
 #[path = "../../killer/src/loader.rs"]
 pub mod loader;
 
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/notifies.rs"]
 pub mod notifies;
 
@@ -180,13 +184,13 @@ pub mod ui_initialize_run;
 #[cfg(all(target_arch = "wasm32", feature = "platform-check"))]
 mod checks;
 
-#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/tiles.rs"]
 pub mod tiles;
 
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/items.rs"]
 pub mod items;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/server_objects.rs"]
 pub mod server_objects;
 #[cfg(target_arch = "wasm32")]
@@ -217,6 +221,7 @@ pub mod quest_arrow;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/pawn_effects.rs"]
 pub mod pawn_effects;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/abnormal_host.rs"]
 pub mod abnormal_host;
 

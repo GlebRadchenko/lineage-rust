@@ -337,14 +337,12 @@ struct MusicBackend<'a> {
     frame: AudioFrame,
 }
 
-#[cfg(target_arch = "wasm32")]
 pub struct WorldMusic<'a> {
     pub audio: &'a mut Audio,
     pub root: &'a std::path::Path,
     pub frame: AudioFrame,
 }
 
-#[cfg(target_arch = "wasm32")]
 impl WorldMusic<'_> {
     fn playing(&self, mask: u32) -> bool {
         self.audio.sources.iter().flatten().any(|voice|voice.identity.flags&mask!=0)
@@ -355,7 +353,6 @@ impl WorldMusic<'_> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 impl crate::zone_music::MusicOut for WorldMusic<'_> {
     fn music_playing(&self) -> bool {self.playing(8)}
     fn ogg_voice_playing(&self) -> bool {self.playing(0x100)}
