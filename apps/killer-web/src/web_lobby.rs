@@ -37,6 +37,7 @@ impl WebLobby {
         let system=killer_ui::ini::parse_ini(&client.read_system_text("l2.ini").map_err(|e|e.to_string())?);
         let mut audio=crate::audio::Audio::new(crate::audio::InitConfig::read(&crate::audio::config::AudioIni {option:&option,alaudio:&alaudio}),system.int("ALAudio.ALAudioSubsystem","Channels").unwrap_or(0));
         audio.configure_lobby(&alaudio);
+        audio.set_muted(option.bool("Audio","AudioMuteOn").unwrap_or(false));
         if let Err(error)=crate::audio::spatial_state::Config::read(&system).and_then(|config|audio.configure_spatial(config)) {log::warn!("spatial audio: {error}");}
         let open_ms=started.elapsed().as_secs_f64()*1000.0;
         report("open",open_ms);
@@ -176,6 +177,7 @@ impl WebLobby {
         }
         if let Some(options)=&mut self.options {
             options.resize(ui_size);
+            options.ui.audio_volumes=self.audio.available().then(||self.audio.config.volumes.ui_values());
             options.sync();
             options.run_commands(&mut self.client,&mut self.audio,renderer,adapter);
             if let Some(native)=options.native_language.take() {

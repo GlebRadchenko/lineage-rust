@@ -106,6 +106,14 @@ impl VideoApplyBackend for VideoBackend<'_> {
     }
 }
 
+fn apply_mute(ui: &mut crate::ui2d::GameUi,audio: &mut crate::audio::Audio,edits: &mut Vec<ConfigEdit>) {
+    let page=&ui.keys.option.audio_page;
+    if !page.sliders {return;}
+    ui.audio_mute=page.mute.checked;
+    audio.set_muted(ui.audio_mute);
+    edits.push(ConfigEdit::new("Audio","AudioMuteOn",if ui.audio_mute {"True"} else {"False"}));
+}
+
 struct AudioBackend<'a> {
     audio: &'a mut crate::audio::Audio,
     controller_present: bool,
@@ -194,6 +202,7 @@ impl Runtime {
         let mut edits=applied?;
         if let Some(close)=close {
             self.ui.keys.option.audio_page.apply(&mut AudioBackend {audio:&mut self.audio,controller_present:self.world.me.is_some(),edits:&mut edits});
+            apply_mute(&mut self.ui,&mut self.audio,&mut edits);
             let mut effects=crate::ui_option_apply::GameApplyEffects::default();
             let mut native=None;
             if let Some(runtime)=&mut self.ui.option_game_runtime {
@@ -386,6 +395,7 @@ impl LobbyOptions {
         client.catalog().release_files();
         let mut edits=applied?;
         self.ui.keys.option.audio_page.apply(&mut AudioBackend {audio,controller_present:false,edits:&mut edits});
+        apply_mute(&mut self.ui,audio,&mut edits);
         let mut effects=crate::ui_option_apply::GameApplyEffects::default();
         if let Some(runtime)=&mut self.ui.option_game_runtime {
             let mut state=runtime.state.clone();

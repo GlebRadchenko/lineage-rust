@@ -54,6 +54,8 @@ pub struct Audio {
     commands: Vec<Command>,
     next: u32,
     available: bool,
+    /// `AudioMuteOn`: everything plays on at zero, the volumes of `config` stay as the player set them.
+    muted: bool,
     previous_time: f64,
     listener: Vec3,
     spatial_config: Option<spatial_state::Config>,
@@ -62,7 +64,7 @@ pub struct Audio {
 
 impl Audio {
     pub fn new(config: InitConfig, channels: i32) -> Self {
-        Self {console:None,intro_started:false,config,sources:(0..channels.clamp(0,32)).map(|_|None).collect(),commands:Vec::new(),next:0,available:false,previous_time:0.0,listener:Vec3::ZERO,spatial_config:None,controller:music_state::MusicController::Lineage {field_a34:0,flags_a38:0}}
+        Self {console:None,intro_started:false,config,sources:(0..channels.clamp(0,32)).map(|_|None).collect(),commands:Vec::new(),next:0,available:false,muted:false,previous_time:0.0,listener:Vec3::ZERO,spatial_config:None,controller:music_state::MusicController::Lineage {field_a34:0,flags_a38:0}}
     }
 
     pub fn inherit(&mut self, mut previous: Self, reset_lobby: bool) {
@@ -149,7 +151,22 @@ impl Audio {
         }
     }
 
-    pub fn drain(&mut self) -> Vec<Command> {std::mem::take(&mut self.commands)}
+    pub fn drain(&mut self) -> Vec<Command> {
+        let mut commands=std::mem::take(&mut self.commands);
+        if self.muted {
+            for command in &mut commands {
+                if let Command::Play {gain:value,..} | Command::Gain {value,..}=command {*value=0.0;}
+            }
+        }
+        commands
+    }
+
+    /// The "Mute All Sounds" option.
+    pub fn set_muted(&mut self,muted: bool) {
+        if self.muted==muted {return;}
+        self.muted=muted;
+        self.commands.extend(self.sources.iter().flatten().map(|voice|Command::Gain {id:voice.id,value:voice.output}));
+    }
 
     pub fn interface(&mut self,encoded: Vec<u8>,frame: Option<AudioFrame>) -> i32 {
         if !self.available || self.config.volumes.sound<=0.0 {return 0;}
@@ -497,6 +514,17 @@ mod tests {
             assert_eq!(audio.interface(vec![1],Some(frame())),0);
             assert!(audio.drain().is_empty());
         }
+    }
+    #[test]
+    fn muted_sounds_play_on_at_zero_and_come_back() {
+        let mut audio=audio(2);
+        assert_eq!(audio.interface(vec![1],Some(frame())),1);
+        audio.set_muted(true);
+        assert_eq!(audio.interface(vec![2],Some(frame())),2);
+        assert!(matches!(&audio.drain()[..],[Command::Play {gain:0.0,..},Command::Gain {id:1,value:0.0},Command::Play {gain:0.0,..}]));
+        audio.set_muted(false);
+        assert!(matches!(&audio.drain()[..],[Command::Gain {id:1,value:0.25},Command::Gain {id:2,value:0.25}]));
+        assert_eq!(audio.config.volumes.sound,0.5);
     }
     #[test]
     fn pickups_share_all_channels_follow_actors_and_release_without_stopping_interface() {
