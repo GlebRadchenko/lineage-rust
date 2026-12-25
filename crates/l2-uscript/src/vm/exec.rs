@@ -136,11 +136,21 @@ fn step(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) -> Res
             Flow::Next
         }
         Expr::Case { target, value: Some(value) } => {
+            // the switch has found its case: the code runs on through the labels that follow, up to the break
+            let Some(current) = frame.switch.clone() else { return Ok(Flow::Next) };
             let candidate = eval(vm, host, frame, value)?;
-            let current = frame.switch.clone().unwrap_or_default();
-            if values_equal(&current, &candidate) { Flow::Next } else { Flow::Jump(usize::from(*target)) }
+            if values_equal(&current, &candidate) {
+                frame.switch = None;
+                Flow::Next
+            } else {
+                Flow::Jump(usize::from(*target))
+            }
         }
-        Expr::Case { value: None, .. } | Expr::Nothing | Expr::EndFunctionParms => Flow::Next,
+        Expr::Case { value: None, .. } => {
+            frame.switch = None;
+            Flow::Next
+        }
+        Expr::Nothing | Expr::EndFunctionParms => Flow::Next,
         Expr::LabelTable(_) => Flow::Next,
         Expr::GotoLabel(_) | Expr::Iterator { .. } | Expr::IteratorPop | Expr::IteratorNext => {
             return Err(fail(frame, vm, "unsupported token (labels/iterator)"));
