@@ -4,7 +4,7 @@ import {prefetch,discardStale,openCache,learnPaths,wantedFiles} from './prefetch
 import {upgrade} from './upgrade.mjs';
 import {config} from './config.mjs';
 import {BrowserAudio} from './audio.mjs';
-import {PointerDelta,CursorBank,TouchGestures} from './pointer.mjs';
+import {PointerDelta,CursorBank,TouchGestures,copyShortcut} from './pointer.mjs';
 import {readStyle,withStyle} from './hud-style.mjs';
 import {LoadingModel,LoadingView,LOBBY_STAGES,WORLD_STAGES} from './loading.mjs';
 const canvas = document.querySelector('#game');
@@ -155,6 +155,8 @@ worker.addEventListener('message', ({ data }) => {
             const floor=ground.floor===null?'not found':ground.floor.toFixed(1);
             panel.querySelector('pre').textContent+=`\nMap: ${ground.tile} · ${ground.loaded?'loaded':'waiting to load'}\nPosition: ${ground.position.map(value=>value.toFixed(1)).join(', ')}\nFeet: ${ground.feet.toFixed(1)} · floor: ${floor}\nFloor triangles: ${ground.triangles}`;
         }
+    } else if (data.type === 'copied') {
+        navigator.clipboard?.writeText(data.text).catch(()=>warn('The browser did not allow the copy.'));
     } else if (data.type === 'gameCursors') {
         canvas.style.cursor=cursors.load(data.resources);
     } else if (data.type === 'cursorRequest') {
@@ -306,7 +308,17 @@ const keyboard = (event, pressed) => {
     if (event.altKey || /^F\d+$/.test(event.key) || ['Tab','Backspace',' ','ArrowUp','ArrowDown'].includes(event.key)) event.preventDefault();
     worker.postMessage({type:'keyboard',values:[event.key,event.keyCode,event.altKey,pressed,event.repeat]});
 };
-addEventListener('keydown', event => { keyboard(event,true); if (ready && document.activeElement === canvas) { keys.add(event.code); movement(); } });
+addEventListener('keydown', event => {
+    if (ready && document.activeElement === canvas && copyShortcut(event)) worker.postMessage({type:'copy'});
+    if (event.metaKey) {
+        // Cmd belongs to the browser, and macOS sends no keyup for a key that goes up while it is down.
+        keys.clear();
+        if (ready) movement();
+        return;
+    }
+    keyboard(event,true);
+    if (ready && document.activeElement === canvas) { keys.add(event.code); movement(); }
+});
 addEventListener('keyup', event => { keyboard(event,false); keys.delete(event.code); if (ready) movement(); });
 addEventListener('blur', () => { keys.clear(); if (ready) {movement();worker.postMessage({type:'focus',focused:false});} });
 addEventListener('focus', () => {if (ready) worker.postMessage({type:'focus',focused:true});});

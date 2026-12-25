@@ -391,7 +391,21 @@ impl WebClient {
     pub fn focus(&mut self, focused: bool) { self.lobby_ui.input.focus(focused); }
 
     pub fn paste(&mut self, text: String) {
-        if self.runtime.is_none() { self.lobby_ui.input.paste(text); }
+        let Some(runtime) = &mut self.runtime else {
+            self.lobby_ui.input.paste(text);
+            return;
+        };
+        if runtime.ui.wants_text() {
+            for c in killer_ui::text_edit::pasted_chars(&text) {
+                runtime.ui.key(killer_ui::chat::InputKey::Char(c));
+            }
+        }
+    }
+
+    /// What the field that has the keyboard gives to the clipboard.
+    pub fn copy(&mut self) -> Option<String> {
+        self.runtime.as_mut()?.ui.key(killer_ui::chat::InputKey::Copy);
+        killer_ui::text_edit::take_copied()
     }
 
     fn show_loading_art(&mut self) {
@@ -792,8 +806,11 @@ impl WebClient {
             return;
         }
         if alt {runtime.key_bind(vk,true);return;}
+        // The browser sends a copy and a paste as events of their own.
+        if runtime.ui.keys.ctrl && text.chars().count()==1 && runtime.ui.wants_text() {return;}
         use killer_ui::chat::InputKey;
         let key = match text {
+            "Backspace" if runtime.ui.keys.ctrl=>Some(InputKey::WordBackspace),"Delete" if runtime.ui.keys.ctrl=>Some(InputKey::WordDelete),
             "Enter"=>Some(InputKey::Enter),"Escape"=>Some(InputKey::Escape),"Backspace"=>Some(InputKey::Backspace),
             "ArrowLeft"=>Some(InputKey::Left),"ArrowRight"=>Some(InputKey::Right),
             "Home"=>Some(InputKey::Home),"End"=>Some(InputKey::End),"Delete"=>Some(InputKey::Delete),

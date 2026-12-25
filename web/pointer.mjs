@@ -1,3 +1,6 @@
+// The place of the key, as on the desktop: a layout without Latin letters has another letter there.
+export const copyShortcut=event=>event.code==='KeyC' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+
 export class PointerDelta {
     last=null;
     update(kind,x,y) {

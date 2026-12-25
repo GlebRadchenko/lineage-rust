@@ -18,6 +18,20 @@ pub fn take_copied() -> Option<String> {
     COPIED.with(|copied| copied.borrow_mut().take())
 }
 
+/// Above the longest field limit, the messenger line's 0x12c0 (4800). Each typed character is inserted into a
+/// text that is scanned again, so a huge clipboard would freeze the interface.
+const MAX_PASTE_CHARS: usize = 0x2000;
+
+/// The characters that a paste types into a one-line field.
+pub fn pasted_chars(text: &str) -> impl Iterator<Item = char> {
+    let next = text.chars().skip(1).map(Some).chain([None]);
+    text.chars()
+        .zip(next)
+        .filter(|pair| *pair != ('\r', Some('\n')))
+        .map(|(c, _)| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c })
+        .take(MAX_PASTE_CHARS)
+}
+
 /// The host marks the press it is about to dispatch as the second of a double click.
 pub fn set_double_click(double: bool) {
     DOUBLE_CLICK.with(|flag| flag.set(double));
@@ -140,6 +154,14 @@ mod tests {
         assert_eq!(word_at(&text, 14), (11, 14));
         assert_eq!(word_at(&chars("\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{43c}\u{438}\u{440}"), 2), (0, 6));
         assert_eq!(word_at(&[], 0), (0, 0));
+    }
+
+    #[test]
+    fn a_paste_types_at_most_the_paste_limit_and_turns_line_breaks_into_spaces() {
+        const { assert!(MAX_PASTE_CHARS >= 0x12c0, "the messenger line takes 4800 characters") };
+        assert_eq!(pasted_chars(&"x".repeat(MAX_PASTE_CHARS * 3)).count(), MAX_PASTE_CHARS);
+        assert_eq!(pasted_chars("a\r\nb\tc").collect::<String>(), "a b c");
+        assert_eq!(pasted_chars("a\rb\nc\r\r\nd").collect::<String>(), "a b c  d");
     }
 
     #[test]
