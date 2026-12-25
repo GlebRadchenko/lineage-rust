@@ -1,5 +1,5 @@
-//! The level-up of a character: the server broadcasts `SocialAction` 15 and the engine shows the particle class
-//! `LineageEffect.e_u544_levelup_ca` on it (`e_u540_levelup` is a flame, the one of a cursed weapon) and plays `SkillSound.levelup`.
+//! The level-up of a character: the server broadcasts `SocialAction` 15 and the engine shows a particle class on it
+//! (`e_u540_levelup` is a flame, the one of a cursed weapon) and plays `SkillSound.levelup`.
 
 use crate::characters::{self, CharacterCache};
 use crate::interlude_script::minimap_wnd::ZARICHE_ID;
@@ -8,7 +8,9 @@ use killer_assets::client::Client;
 use killer_world::world::{SOCIAL_CURSED_WEAPON, SOCIAL_HERO};
 use killer_world::{EntityKind, World};
 
-pub const EFFECT_CLASS: &str = "LineageEffect.e_u544_levelup_ca";
+/// NOT PROVEN for the level-up of a character. The source of this class has the comment "level up";
+/// `e_u544_levelup_ca` has none, and skill.usk uses it for a class transfer (`skill.deco.5103`).
+pub const EFFECT_CLASS: &str = "LineageEffect.e_u004_a";
 /// `SocialAction` 17, sent when a character takes up a cursed weapon. The `e_u540` family is the one of Akamanah:
 /// `e_u540_aka_*` and `e_u540_manaf_*`, like the meshes `aka_m00_wp` and `manaf_m00_wp` of the sword in weapongrp.dat.
 pub const AKAMANAH_CLASS: &str = "LineageEffect.e_u540_levelup";
@@ -34,7 +36,7 @@ fn effect_of(action: i32, kind: &EntityKind) -> (&'static str, Option<&'static s
 }
 
 /// The height of the effect over the middle of the pawn, measured as in `skill_visual::place`: the offset (0, 0, -1) with
-/// which `skill.deco.5103`, the effect of a class transfer, trails `e_u544_levelup_ca`. INFERRED for the other classes.
+/// which `skill.item.2291` trails `e_u004_a`. INFERRED for the other classes.
 fn feet(scaled_mesh_origin_z: Option<f32>, collision_height: f32) -> f32 {
     -scaled_mesh_origin_z.unwrap_or(collision_height)
 }
@@ -87,7 +89,7 @@ mod tests {
         let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
         let mut client = Client::open(&root).unwrap();
         let tables = client.tables().unwrap();
-        let visual = tables.skill_visual.get("skill.deco.5103").unwrap();
+        let visual = tables.skill_visual.get("skill.item.2291").unwrap();
         let [action] = &visual.casting[..] else { panic!("one action") };
         assert_eq!(action.locate_effect.effect_class, EFFECT_CLASS);
 
