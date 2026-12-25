@@ -5000,6 +5000,10 @@ impl KeyWindows {
         }
     }
 
+    fn inventory_item_tooltip(&self, object_id: i32) -> Option<Tooltip> {
+        self.inventory.items.iter().find(|item| item.object_id == object_id).map(|item| self.item_tooltip(item))
+    }
+
     fn item_set_lines(&self, item: &InventoryItemView, set: &killer_ui::item_tip::ItemSet) -> Vec<killer_ui::tooltip::SetLine> {
         let worn = self.inventory.equipped().any(|other| other.object_id == item.object_id);
         set.lines(item.item_id, worn, |id| self.inventory.equipped().find(|other| other.item_id == id).map(|other| other.enchant))
@@ -5200,7 +5204,7 @@ impl KeyWindows {
                 }),
                 _ => None,
             },
-            Some((id @ (WindowId::SHOP | WindowId::SHOP_PREVIEW | WindowId::PRIVATE_SHOP | WindowId::WAREHOUSE | WindowId::DELIVERY | WindowId::MANOR_SHOP), x, y)) => {
+            Some((id @ (WindowId::SHOP | WindowId::SHOP_PREVIEW | WindowId::PRIVATE_SHOP | WindowId::WAREHOUSE | WindowId::DELIVERY | WindowId::MANOR_SHOP | WindowId::GM_STORE), x, y)) => {
                 let shop = if id == WindowId::SHOP { &self.shop } else if id == WindowId::SHOP_PREVIEW { &self.shop_preview } else if id == WindowId::PRIVATE_SHOP { &self.private_shop } else if id == WindowId::DELIVERY { &self.delivery } else if id == WindowId::MANOR_SHOP { &self.manor_shop } else if id == WindowId::GM_STORE { &self.gm_store } else { &self.warehouse };
                 match shop.view.hit(x, y) {
                 Some(killer_ui::shop::ShopHit::Slot(side, index)) => shop.view.entries(side).get(index).map(|entry| {
@@ -5213,6 +5217,7 @@ impl KeyWindows {
                         count: entry.quantity as i32,
                         weight: item.weight,
                         description: item.description.clone(),
+                        tip: entry.tip.clone(),
                         ..Default::default()
                     });
                     let price = killer_ui::shop::price_tip_lines(entry.tip_flags, entry.price, &|id| self.sysstrings.get(&id).cloned());
@@ -5228,8 +5233,9 @@ impl KeyWindows {
                 _ => None,
                 }
             },
-            Some((WindowId::ITEM_ENCHANT, x, y)) => match self.enchant.hit(x, y) {
-                Some(killer_ui::enchant_wnd::EnchantHit::Slot(index)) => self.enchant.entries.get(index).map(|item| {
+            Some((WindowId::PET_WINDOW, x, y)) => match self.pet.view.hit(x, y) {
+                Some(killer_ui::pet_wnd::PetHit::Item(index)) => self.pet.view.items.get(index).map(|entry| {
+                    let item = &entry.grid;
                     self.item_tooltip(&InventoryItemView {
                         item_id: item.item_id,
                         enchant: item.enchant,
@@ -5238,9 +5244,14 @@ impl KeyWindows {
                         count: item.count,
                         weight: item.weight,
                         description: item.description.clone(),
+                        tip: entry.tip.clone(),
                         ..Default::default()
                     })
                 }),
+                _ => None,
+            },
+            Some((WindowId::ITEM_ENCHANT, x, y)) => match self.enchant.hit(x, y) {
+                Some(killer_ui::enchant_wnd::EnchantHit::Slot(index)) => self.enchant.entries.get(index).and_then(|item| self.inventory_item_tooltip(item.object_id)),
                 _ => None,
             },
             Some((WindowId::INVENTORY, x, y)) => match self.inventory.hit(x, y) {
@@ -6067,7 +6078,7 @@ pub(crate) fn item_tip_data(tables: &DatTables, item_id: i32, type2: i32, body_p
     data
 }
 
-fn item_augmentation(tables: &DatTables, augmentation: i32) -> Option<killer_ui::item_tip::Augmentation> {
+pub(crate) fn item_augmentation(tables: &DatTables, augmentation: i32) -> Option<killer_ui::item_tip::Augmentation> {
     let options = tables.weapon_variations.options(augmentation);
     options.iter().any(Option::is_some).then(|| killer_ui::item_tip::Augmentation {
         name_prefix: tables.weapon_variations.name_prefix(augmentation).to_owned(),
@@ -9054,6 +9065,42 @@ mod tests {
         assert_eq!(keys.debug.list.items[0].text, "[Net]hello");
         keys.debug_command(true, &mut desktop);
         assert!(!visible(&desktop));
+    }
+
+    #[test]
+    fn the_tooltip_of_an_item_in_the_warehouse_lists_its_values() {
+        let (mut keys, mut desktop, bar, _) = setup();
+        let mut tables = crate::ui_shop::tests::tables();
+        tables.weapon_variations = killer_assets::weapon_effects::WeaponVariations::new(
+            vec![l2_dat::optiondata::OptionData { id: 7, level: 1, level_slot: 1, lines: ["P. Def. +1".into(), String::new(), String::new()] }],
+            Vec::new(),
+        );
+        tables.armorgrp.insert(57, l2_dat::Armor {
+            id: 57,
+            drop_sound: String::new(),
+            equip_sound: String::new(),
+            boots_sounds: vec![],
+            body_part: 10,
+            rows: vec![],
+            npc_meshes: vec![],
+            npc_textures: vec![],
+            damage_effect: String::new(),
+            attributes_58c: [0, 0, 0, 30, 0, 0],
+            crystallizable: false,
+            durability: -1,
+        });
+        let item = l2_net::game::TradeItem { type1: 1, object_id: 9, item_id: 57, count: 1, type2: 1, custom_type1: 0, body_part: 0x400, enchant: 0, custom_type2: 0 };
+        let list = l2_net::game::WarehouseList {
+            warehouse_type: 1,
+            adena: 500,
+            items: vec![l2_net::game::WarehouseItem { item, warehouse_id: 9, augmentation: 7 }],
+        };
+        keys.sysstrings.insert(killer_ui::item_tip::SYS_PDEF, "P. Def.".into());
+        keys.warehouse.world_event(&WorldEvent::WarehouseWithdrawList(list), Some(&tables), &mut desktop);
+        keys.hover(Some((WindowId::WAREHOUSE, 12, 52)), &bar);
+        let tip = keys.tooltip.as_ref().unwrap();
+        assert!(tip.lines.iter().any(|line| (line.label.as_str(), line.value.as_str()) == ("P. Def.", "30")));
+        assert!(tip.option_lines.iter().any(|line| line.value == "P. Def. +1"));
     }
 
     #[test]

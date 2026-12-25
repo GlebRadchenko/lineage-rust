@@ -728,11 +728,18 @@ pub fn read_warehouse_list(body: &[u8]) -> Result<c4::WarehouseList> {
     s.keep(1 + 2 + 4)?;
     let items = s.peek_h()?;
     s.keep(2)?;
+    let mut augmentations = Vec::new();
     for _ in 0..items {
         s.keep(32)?;
+        // two ints, the low and the high half of the value in the item lists
+        augmentations.push(s.peek_d_at(s.at)? & 0xFFFF | s.peek_d_at(s.at + 4)? << 16);
         s.skip(ITEM_AUGMENTATION)?;
     }
-    c4::read_warehouse_deposit_list(&s.out)
+    let mut list = c4::read_warehouse_deposit_list(&s.out)?;
+    for (item, augmentation) in list.items.iter_mut().zip(augmentations) {
+        item.augmentation = augmentation;
+    }
+    Ok(list)
 }
 
 pub fn read_gm_view_warehouse_withdraw_list(body: &[u8]) -> Result<c4::GmViewWarehouseWithdrawList> {
@@ -1394,6 +1401,7 @@ mod tests {
         assert_eq!((list.warehouse_type, list.adena, list.items.len()), (1, 50_000, 2));
         assert_eq!((list.items[0].item.item_id, list.items[0].warehouse_id), (57, 1001));
         assert_eq!((list.items[1].item.item_id, list.items[1].warehouse_id, list.items[1].item.enchant), (6364, 1002, 3));
+        assert_eq!([list.items[0].augmentation, list.items[1].augmentation], [0, 0x5678_1234]);
         assert!(read_warehouse_list(&body[..body.len() - 1]).is_err());
     }
 
