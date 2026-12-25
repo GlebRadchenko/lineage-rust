@@ -241,16 +241,8 @@ fn deco_fade(dist: f32) -> f32 {
     return 1.0 - (dist - material.fade.x) / (material.fade.y - material.fade.x);
 }
 
-fn shade_material(input: VertexOutput) -> vec4<f32> {
-    if (material.kind == 6u && ((material.stages[0].flags >> 4u) & 7u) == 5u) {
-        let projected = material.projection[0] * vec4<f32>(input.world_pos, 1.0);
-        let uv = projected.xy / projected.z;
-        // `w` is the depth behind a shadow's actor, and 1 where the geometry is clipped instead.
-        let outside = projected.w < 0.0 || projected.w > 1.0;
-        if (outside || projected.z <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-            discard;
-        }
-    }
+// The colour of a pass before its fog, for every pixel of the triangle.
+fn material_color(input: VertexOutput) -> vec4<f32> {
     let diffuse = vec4<f32>(light_factor(input.normal, input.color, input.mask_uv) * 0.5, input.color.a);
     var current = diffuse;
     var premodulate = false;
@@ -297,6 +289,20 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
             current.a = select(modifier, current.a * modifier, (material.padding.y & 4u) != 0u);
         }
     }
+    return current;
+}
+
+fn shade_material(input: VertexOutput) -> vec4<f32> {
+    if (material.kind == 6u && ((material.stages[0].flags >> 4u) & 7u) == 5u) {
+        let projected = material.projection[0] * vec4<f32>(input.world_pos, 1.0);
+        let uv = projected.xy / projected.z;
+        // `w` is the depth behind a shadow's actor, and 1 where the geometry is clipped instead.
+        let outside = projected.w < 0.0 || projected.w > 1.0;
+        if (outside || projected.z <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            discard;
+        }
+    }
+    let current = material_color(input);
     let visibility = object_visibility();
     if (visibility < 1.0) {
         // screen-door transparency of a stealthed character: an ordered 4x4 pattern keeps that share of the pixels
@@ -319,6 +325,14 @@ fn shade_material(input: VertexOutput) -> vec4<f32> {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     begin_fragment(input);
     return shade_material(input);
+}
+
+// A pass that keeps every pixel. `discard` in a shader stops the GPU from skipping the pixels behind a nearer surface.
+@fragment
+fn fs_whole(input: VertexOutput) -> @location(0) vec4<f32> {
+    begin_fragment(input);
+    let current = material_color(input);
+    return vec4<f32>(distance_fog(current.rgb, input.world_pos), current.a);
 }
 
 // The shadow of a pawn on the ground: what `shade_material` gives for `shadow_material`, a black silhouette as opaque

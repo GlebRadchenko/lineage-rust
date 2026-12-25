@@ -266,6 +266,8 @@ pub struct PipelineKey {
     pub faded: bool,
     /// A `bSwayObject` actor: the vertices turn about the actor by the rotation of the sway instance.
     pub swayed: bool,
+    /// The pass can drop pixels: by its alpha test, outside a projector, or as a stealthed character's screen door.
+    pub discards: bool,
 }
 
 impl PipelineKey {
@@ -275,7 +277,20 @@ impl PipelineKey {
             (false, DrawKind::Bsp) => CullMode::Front,
             (false, _) => CullMode::Back,
         };
-        Self { src: pass.src, dst: pass.dst, alpha_blend: pass.alpha_blend, z_write: pass.z_write, z_test: pass.z_test, cull, bsp_projector: false, pawn_shadow: false, instanced: false, faded: false, swayed: false }
+        Self {
+            src: pass.src,
+            dst: pass.dst,
+            alpha_blend: pass.alpha_blend,
+            z_write: pass.z_write,
+            z_test: pass.z_test,
+            cull,
+            bsp_projector: false,
+            pawn_shadow: false,
+            instanced: false,
+            faded: false,
+            swayed: false,
+            discards: pass.alpha_test.is_some() || kind == DrawKind::Projector,
+        }
     }
 
     /// The pipeline of a pass under `UL2ColorModifier`'s alpha: `ONE/ZERO` is promoted to `SRCALPHA/INVSRCALPHA` and the alpha comes from the instance.
@@ -409,7 +424,12 @@ impl Variant {
                 }), buffers: &buffers, compilation_options: Default::default() },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
-                    entry_point: Some(if key.bsp_projector { "fs_bsp_projector" } else if key.pawn_shadow { "fs_pawn_shadow" } else { "fs_main" }),
+                    entry_point: Some(match key {
+                        PipelineKey { bsp_projector: true, .. } => "fs_bsp_projector",
+                        PipelineKey { pawn_shadow: true, .. } => "fs_pawn_shadow",
+                        PipelineKey { discards: true, .. } => "fs_main",
+                        _ => "fs_whole",
+                    }),
                     targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: blend_state(&key), write_mask: wgpu::ColorWrites::ALL })],
                     compilation_options: Default::default(),
                 }),
@@ -653,10 +673,20 @@ mod tests {
     }
 
     #[test]
+    fn only_a_pass_that_can_drop_pixels_has_a_shader_with_discard() {
+        let whole = texture_material("Pack.Tex").passes.remove(0);
+        let mut cut_out = whole.clone();
+        cut_out.alpha_test = Some(127);
+        assert!(!PipelineKey::of(&whole, DrawKind::StaticMesh).discards);
+        assert!(PipelineKey::of(&cut_out, DrawKind::StaticMesh).discards);
+        assert!(PipelineKey::of(&whole, DrawKind::Projector).discards);
+    }
+
+    #[test]
     fn the_pipeline_key_carries_blend_depth_and_cull_from_the_pass() {
         let material = texture_material("Pack.Tex");
         let key = PipelineKey::of(&material.passes[0], DrawKind::Bsp);
-        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, pawn_shadow: false, instanced: false, faded: false, swayed: false });
+        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, pawn_shadow: false, instanced: false, faded: false, swayed: false, discards: false });
         let mut bsp_two_sided = material.passes[0].clone();
         bsp_two_sided.two_sided = true;
         assert_eq!(PipelineKey::of(&bsp_two_sided, DrawKind::Bsp).cull, CullMode::None);
