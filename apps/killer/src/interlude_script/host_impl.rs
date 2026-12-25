@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use killer_ui::color::Argb;
+use l2_net::game::interlude::VariationRequest;
 
 use super::host::{EventRegistry, Glide, Overlay};
 use super::*;
@@ -104,8 +105,7 @@ pub enum ScriptRequest {
     RecipeShopMessageSet { message: String },
     RecipeShopListSet { items: Vec<(i32, i32)> },
     RecipeShopManageQuit,
-    Refine { target_item: i32, refiner_item: i32, gem_stone: i32, gem_stone_count: i32 },
-    RefineCancel { cancel_item: i32 },
+    Variation(VariationRequest),
     SsqStatus { status_id: i32 },
     CastleSiegeAttackerList { castle_id: i32 },
     CastleSiegeDefenderList { castle_id: i32 },
@@ -210,6 +210,12 @@ pub struct ScriptHost {
     pub game_tips: Vec<super::vm_host_data::GameTipData>,
     pub macros: Vec<super::vm_host_data::MacroData>,
     pub inventory_limit: i32,
+    pub adena: i32,
+    /// How many there are of each item in the inventory, by its object id.
+    pub carried: HashMap<i32, i32>,
+    /// The controls of the script windows without a native one: how a script may name one, in lower case, and its name in
+    /// the overlay (window, innermost window that holds it, control).
+    pub control_names: HashMap<String, String>,
     pub crystallize_ability: bool,
     pub recipe_shop_msg: String,
     pub player_move_type: i32,
@@ -226,6 +232,15 @@ pub struct ScriptHost {
 }
 
 impl ScriptHost {
+    /// The one name of a control that a script names from its top window, by the whole path or, in its own window, alone.
+    pub fn control_name(&self, name: &str) -> Option<&String> {
+        if self.control_names.is_empty() {
+            return None;
+        }
+        let name = name.to_ascii_lowercase();
+        self.control_names.get(&name).or_else(|| self.control_names.get(&format!("{}.{name}", self.current.to_ascii_lowercase())))
+    }
+
     fn skip(&mut self, native: &'static str) {
         if !self.unhandled.contains(&native) {
             self.unhandled.push(native);
@@ -239,8 +254,11 @@ impl UiApi for ScriptHost {
     }
     fn show_window(&mut self, name: &str) {
         log::debug!("script {}: ShowWindow({name})", self.current);
-        self.overlay.shown.insert(name.to_string(), true);
-        self.queue.push(HostEvent::ShowWindow(name.to_string()));
+        let shown = self.overlay.shown.insert(name.to_string(), true) == Some(true);
+        // a script may show its window again in `OnShow`
+        if !shown || self.control_name(name).is_none() {
+            self.queue.push(HostEvent::ShowWindow(name.to_string()));
+        }
     }
     fn hide_window(&mut self, name: &str) {
         log::debug!("script {}: HideWindow({name})", self.current);
@@ -957,7 +975,7 @@ impl UiApi for ScriptHost {
         0
     }
     fn get_adena(&self) -> i32 {
-        0
+        self.adena
     }
     fn is_key_down(&self, _key: i32) -> bool {
         false

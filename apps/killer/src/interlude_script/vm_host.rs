@@ -374,6 +374,12 @@ impl Host for ScriptHost {
             owned.push(Value::Str(handle.clone()));
         }
         owned.extend(args.iter().cloned());
+        if (handle.is_some() || class.starts_with("UIAPI_") || function == "GetHandle")
+            && let Some(Value::Str(name)) = owned.first_mut()
+            && let Some(known) = self.control_name(name)
+        {
+            name.clone_from(known);
+        }
         let result = self.dispatch(class, function, &mut owned);
         let shift = usize::from(handle.is_some());
         for (index, value) in owned.into_iter().enumerate().skip(shift) {
@@ -1988,6 +1994,11 @@ impl ScriptHost {
                 let s0 = a0.as_str();
                 Value::Str(self.make_cost_string(&s0))
             }
+            (_, "Int64SubtractBfromA") => {
+                let value = |index: usize| args.get(index).map_or(0, int64);
+                int64_value(value(0).wrapping_sub(value(1)))
+            }
+            (_, "GetNumericColor") => color_value(killer_ui::recipe_sell::price_color(&args.first().map_or_else(String::new, Value::as_str))),
             (_, "MakeCostStringInt64") => Value::Str(self.make_cost_string(&int64(&args.first().cloned().unwrap_or_default()).to_string())),
             (_, "ConvertNumToText") => {
                 let a0 = args.first().cloned().unwrap_or_default();

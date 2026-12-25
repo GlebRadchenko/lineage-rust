@@ -177,6 +177,13 @@ impl Runtime {
         self.call_script(window, "OnDefaultPosition", Vec::new(), |script, api| script.on_default_position(api))
     }
 
+    /// The value of a text variable of the script of a window.
+    pub fn script_text(&self, window: &str, variable: &str) -> Option<String> {
+        let (_, backend) = self.scripts.iter().find(|(name, _)| name == window)?;
+        let Backend::Vm(object) = backend else { return None };
+        self.vm.as_ref()?.get_prop(*object, variable).map(Value::as_str)
+    }
+
     pub fn click(&mut self, window: &str, button: &str) -> bool {
         self.call_script(window, "OnClickButton", vec![Value::Str(button.to_string())], |script, api| script.on_click_button(api, button))
     }
@@ -194,6 +201,20 @@ impl Runtime {
     /// `UIScript::OnLButtonDown(a_WindowHandle, X, Y)`: a press at (`x`, `y`) of the screen that no control took.
     pub fn press(&mut self, window: &str, x: i32, y: i32) -> bool {
         self.call_script(window, "OnLButtonDown", vec![Value::Handle(window.to_string()), Value::Int(x), Value::Int(y)], |_, _| {})
+    }
+
+    /// `UIScript::OnDropItem(a_WindowID, a_ItemInfo, X, Y)`: an item was let go over an item window.
+    pub fn drop_item(&mut self, window: &str, control: &str, item: &super::ItemInfo, x: i32, y: i32) -> bool {
+        let args = vec![Value::Str(control.to_string()), super::vm_host_controls::item_info_value(item), Value::Int(x), Value::Int(y)];
+        self.call_script(window, "OnDropItem", args, |_, _| {})
+    }
+
+    pub fn progress_time_up(&mut self, window: &str, control: &str) -> bool {
+        self.call_script(window, "OnProgressTimeUp", vec![Value::Str(control.to_string())], |_, _| {})
+    }
+
+    pub fn texture_anim_end(&mut self, window: &str, handle: &str) -> bool {
+        self.call_script(window, "OnTextureAnimEnd", vec![Value::Handle(handle.to_string())], |_, _| {})
     }
 
     pub fn timer(&mut self, window: &str, timer_id: i32) -> bool {

@@ -1,6 +1,6 @@
 use killer_assets::client::DatTables;
 use killer_world::{World, WorldEvent};
-use l2_net::game::interlude::DuelEvent;
+use l2_net::game::interlude::{DuelEvent, VariationEvent};
 use l2_net::game::{self, PartyMember, PledgeMember};
 
 use super::param_add;
@@ -117,6 +117,14 @@ pub const EVENT_DUEL_READY: i32 = 2710;
 pub const EVENT_DUEL_START: i32 = 2720;
 pub const EVENT_DUEL_END: i32 = 2730;
 pub const EVENT_DUEL_USER_INFO: i32 = 2740;
+pub const EVENT_VARIATION_MAKE_WINDOW: i32 = 2760;
+pub const EVENT_VARIATION_TARGET: i32 = 2770;
+pub const EVENT_VARIATION_REFINER: i32 = 2780;
+pub const EVENT_VARIATION_GEMSTONE: i32 = 2790;
+pub const EVENT_VARIATION_MADE: i32 = 2800;
+pub const EVENT_VARIATION_CANCEL_WINDOW: i32 = 2810;
+pub const EVENT_VARIATION_CANCEL_ITEM: i32 = 2820;
+pub const EVENT_VARIATION_CANCELLED: i32 = 2830;
 
 pub fn spec(id: i32) -> Option<&'static EventSpec> {
     SPECS.iter().find(|spec| spec.id == id)
@@ -674,6 +682,36 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
                 out.push((EVENT_SYSTEM_MESSAGE, param));
             }
         }
+        WorldEvent::Variation(event) => out.push(match *event {
+            VariationEvent::MakeWindow => (EVENT_VARIATION_MAKE_WINDOW, String::new()),
+            VariationEvent::CancelWindow => (EVENT_VARIATION_CANCEL_WINDOW, String::new()),
+            VariationEvent::Target { object_id, item_id, result } => {
+                (EVENT_VARIATION_TARGET, format!("TargetItemServerID={object_id} TargetItemClassID={item_id} Result={result}"))
+            }
+            VariationEvent::Refiner { object_id, item_id, gemstone_item_id, gemstone_count, result } => (
+                EVENT_VARIATION_REFINER,
+                format!(
+                    "RefinerItemServerID={object_id} RefinerItemClassID={item_id} GemStoneClassID={gemstone_item_id} GemStoneCount={gemstone_count} \
+                     Result={result}"
+                ),
+            ),
+            VariationEvent::Gemstone { object_id, item_id, count, missing, result } => (
+                EVENT_VARIATION_GEMSTONE,
+                format!(
+                    "GemStoneServerID={object_id} GemStoneClassID={item_id} GemStoneCount={count} NecessaryGemStoneCount={missing} Result={result}"
+                ),
+            ),
+            VariationEvent::Made { options: [first, second], result } => {
+                (EVENT_VARIATION_MADE, format!("Option1={first} Option2={second} Result={result}"))
+            }
+            VariationEvent::CancelItem { object_id, item_id, options: [first, second], price, result } => (
+                EVENT_VARIATION_CANCEL_ITEM,
+                format!(
+                    "CancelItemServerID={object_id} CancelItemClassID={item_id} Option1={first} Option2={second} Adena={price} Result={result}"
+                ),
+            ),
+            VariationEvent::Cancelled { result } => (EVENT_VARIATION_CANCELLED, format!("Result={result}")),
+        }),
         // the native dialog asks
         WorldEvent::Duel(DuelEvent::Ask { .. }) => {}
         WorldEvent::Duel(DuelEvent::Ready { party }) => out.push((EVENT_DUEL_READY, format!("type={}", flag(*party)))),

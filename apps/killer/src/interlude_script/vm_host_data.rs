@@ -751,6 +751,10 @@ impl ScriptHost {
             ("UIDATA_RAID", "GetRaidLoc") => self.raids.get(&int(0)).map_or(Value::vector(0.0, 0.0, 0.0), |raid| vector_of(raid.loc)),
             ("UIDATA_RAID", "GetRaidDescription") => Value::Str(self.raids.get(&int(0)).map(|raid| raid.description.clone()).unwrap_or_default()),
             ("UIDATA_RAID" | "UIDATA_HUNTINGZONE", _) => return None,
+            ("UIDATA_REFINERYOPTION", "GetQuality") => {
+                let option = u32::try_from(int(0)).ok().and_then(|id| self.tables()?.weapon_variations.option(id));
+                Value::Int(option.map_or(-1, |option| option.level as i32))
+            }
             ("UIDATA_REFINERYOPTION", _) => return None,
             ("UIScript", "GetSystemMsgInfo") => {
                 let id = u32::try_from(int(0)).unwrap_or(u32::MAX);

@@ -34,6 +34,10 @@ impl WeaponVariations {
             .filter(|class| !class.is_empty())
     }
 
+    pub fn option(&self, id: u32) -> Option<&OptionData> {
+        self.options.get(&id)
+    }
+
     pub fn options(&self, augmentation: i32) -> [Option<&OptionData>; 2] {
         optiondata::options(augmentation).map(|id| self.options.get(&id))
     }
