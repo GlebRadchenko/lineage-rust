@@ -184,6 +184,10 @@ impl Runtime {
         self.vm.as_ref()?.get_prop(*object, variable).map(Value::as_str)
     }
 
+    pub fn expand_frame(&mut self, window: &str, expand: bool) -> bool {
+        self.call_script(window, "OnFrameExpandClick", vec![Value::Bool(expand)], |script, api| script.on_frame_expand_click(api, expand))
+    }
+
     pub fn click(&mut self, window: &str, button: &str) -> bool {
         self.call_script(window, "OnClickButton", vec![Value::Str(button.to_string())], |script, api| script.on_click_button(api, button))
     }

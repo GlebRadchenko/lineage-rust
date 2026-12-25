@@ -97,6 +97,10 @@ pub trait Data {
     fn offset(&self, _ctrl: &str) -> (i32, i32) {
         (0, 0)
     }
+    /// Where in the window a script put the control.
+    fn position(&self, _ctrl: &str) -> Option<(i32, i32)> {
+        None
+    }
     fn chat_scroll_bar(&self, _ctrl: &str) -> (i32, i32, i32) {
         CHAT_SCROLL_BAR_DEFAULT
     }
@@ -242,6 +246,8 @@ pub const FRAME_CLOSE_ON_BTN: &str = "L2UI_CH3.FrameCtrl.FrameCloseOnBtn";
 pub const FRAME_MINI_BTN: &str = "L2UI_CH3.FrameCtrl.FrameMiniBtn";
 pub const FRAME_MINI_ON_BTN: &str = "L2UI_CH3.FrameCtrl.FrameMiniOnBtn";
 pub const FRAME_BUTTON_SIZE: i32 = 15;
+pub const FRAME_EXPAND_BTN: &str = "L2UI_CH3.TargetWnd.Target_InfoButton";
+pub const FRAME_EXPAND_ON_BTN: &str = "L2UI_CH3.TargetWnd.Target_InfoButton_Down";
 
 pub fn frame_close_button(window: &Window, size: (i32, i32)) -> Option<Rect> {
     (window.frame != 0 && window.frame_exit_button != 0).then(|| frame_close_button_rect(size))
@@ -253,6 +259,15 @@ pub fn frame_mini_button(window: &Window, size: (i32, i32)) -> Option<Rect> {
         let right = if window.frame_exit_button != 0 { 25 } else { 8 };
         Rect::new(size.0 - right - FRAME_BUTTON_SIZE, 3, FRAME_BUTTON_SIZE, FRAME_BUTTON_SIZE)
     })
+}
+
+/// The button that switches a window between its two heights, in the bar at the left edge.
+pub fn frame_expand_button(window: &Window) -> Option<Rect> {
+    (window.frame != 0 && window.expand_button != 0).then_some(Rect::new(1, 6, 11, 13))
+}
+
+pub fn frame_expanded(window: &Window, size: (i32, i32)) -> bool {
+    window.expand_button != 0 && size.1 == window.expand_exp_height
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -274,6 +289,13 @@ fn paint_frame_ctrl(
         if let Some(button) = button {
             paint_frame_button(list, &has_texture, button.offset(x, y), texture, alpha);
         }
+    }
+    let texture = if frame_expanded(window, size) { FRAME_EXPAND_ON_BTN } else { FRAME_EXPAND_BTN };
+    if let Some(button) = frame_expand_button(window)
+        && data.has_texture(texture)
+    {
+        let button = button.offset(x, y);
+        list.draw_texture(button.x, button.y, button.w, button.h, 0, 0, button.w, button.h, texture, alpha);
     }
 }
 
@@ -1010,7 +1032,8 @@ pub fn paint(
         let holders = moved.iter().filter(|(path, _)| path.len() < placed.path.len() && placed.path.starts_with(path));
         let (x, y) = holders.fold((x, y), |at, (_, offset)| (at.0 + offset.0, at.1 + offset.1));
         let (dx, dy) = data.offset(&key);
-        let rect = placed.rect.offset(x + dx, y + dy);
+        let (left, top) = data.position(&key).unwrap_or((placed.rect.x, placed.rect.y));
+        let rect = Rect { x: x + dx + left, y: y + dy + top, ..placed.rect };
         let hovered = state.cursor.is_some_and(|(cx, cy)| placed.rect.contains(cx, cy));
         let pressed = state.pressed.as_deref() == Some(placed.name.as_str());
         match &node.kind {

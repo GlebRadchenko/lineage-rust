@@ -3780,6 +3780,18 @@ impl GameUi {
                         self.apply_script_events(pending);
                     }
                 }
+                Some(crate::ui_interlude::Action::Expand) => {
+                    if let Some(interlude) = self.interlude.as_mut()
+                        && let Some((height, grip)) = interlude.expand(id)
+                    {
+                        let pending = interlude.runtime.drain();
+                        if let Some(window) = self.desktop.window_mut(id) {
+                            window.rect.h = height;
+                            window.grip = grip;
+                        }
+                        self.apply_script_events(pending);
+                    }
+                }
                 Some(crate::ui_interlude::Action::Minimize) => {
                     let title = self.keys.sysstrings.get(&killer_ui::minimized::INVENTORY_TIP_SYSSTRING).cloned().unwrap_or_default();
                     self.keys.minimized.minimize_frame(&mut self.desktop, id, &title);
@@ -11307,5 +11319,65 @@ pub(crate) mod tests {
         ui.mouse_up_in(&world);
         ui.sync_windows(&world, Some(&tables), Instant::now());
         assert!(ui.keys.quest.quests[0].expanded);
+    }
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_button_in_the_frame_of_the_target_window_unfolds_the_clan_and_folds_it_again() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = client.tables().unwrap();
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.enable_interlude_hud(true);
+        let mut world = world();
+        let clan = |name: &str| killer_world::PledgeRecord { name: name.into(), ally_name: "Alliance".into(), ..Default::default() };
+        world.pledges.extend([(7, clan("Vanguard")), (8, clan("Rearguard"))]);
+        for (id, name, clan_id) in [(20, "Alice", 7), (30, "Bob", 8)] {
+            world.entities.insert(id, Entity { object_id: id, name: name.into(), clan_id, ..me() });
+        }
+        let select = |ui: &mut GameUi, world: &mut World, id| {
+            world.target = Some(id);
+            ui.sync_windows(world, Some(&tables), Instant::now());
+            ui.interlude_event(crate::interlude_script::events::EVENT_TARGET_SELECTED, "");
+        };
+        let click = |ui: &mut GameUi, world: &World| {
+            let rect = ui.desktop.window(WindowId::TARGET).unwrap().rect;
+            ui.mouse_down_at(rect.x + 6, rect.y + 12, Instant::now(), world);
+            ui.mouse_up_in(world);
+        };
+        let seen = |ui: &GameUi| {
+            let overlay = &ui.interlude.as_ref().unwrap().runtime.host.overlay;
+            let clan = overlay.shown["TargetStatusWnd.txtPledgeName"].then(|| overlay.texts["TargetStatusWnd.txtPledgeName"].clone());
+            let window = ui.desktop.window(WindowId::TARGET).unwrap();
+            (window.rect.h, window.grip.h, clan)
+        };
+        select(&mut ui, &mut world, 20);
+        assert_eq!(seen(&ui), (46, 46, None));
+        click(&mut ui, &world);
+        assert_eq!(seen(&ui), (76, 76, Some("Vanguard".into())));
+        // without a crest the script moves the name to its place, 45 pixels from the edge
+        let place = |ui: &GameUi| ui.interlude.as_ref().unwrap().runtime.host.overlay.moves["TargetStatusWnd.txtPledgeName"];
+        assert_eq!(place(&ui), (45, 43));
+        if let Some(folder) = std::env::var_os("KILLER_CAPTURE_DIR") {
+            use killer_assets::textures::{BankSource, write_png};
+            use killer_render::{camera::Camera, environment::Environment, headless::Headless};
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            let mut headless = Headless::new(1024, 768).unwrap();
+            headless.renderer_mut().set_ui(&list, &mut BankSource { bank: &mut ui.texture_bank, catalog: client.catalog() });
+            let camera = Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
+            let rgba = headless.render(&camera, &Environment::default()).unwrap();
+            write_png(&std::path::Path::new(&folder).join("target.png"), 1024, 768, &rgba).unwrap();
+        }
+        ui.desktop.window_mut(WindowId::TARGET).unwrap().rect.y += 100;
+        select(&mut ui, &mut world, 30);
+        assert_eq!((seen(&ui), place(&ui)), ((76, 76, Some("Rearguard".into())), (45, 43)));
+        world.target = None;
+        ui.sync_windows(&world, Some(&tables), Instant::now());
+        ui.interlude_event(crate::interlude_script::events::EVENT_TARGET_SELECTED, "");
+        assert!(!ui.desktop.window(WindowId::TARGET).unwrap().visible);
+        select(&mut ui, &mut world, 20);
+        assert_eq!(seen(&ui), (76, 76, Some("Vanguard".into())));
+        click(&mut ui, &world);
+        assert_eq!(seen(&ui), (46, 46, None));
     }
 }
