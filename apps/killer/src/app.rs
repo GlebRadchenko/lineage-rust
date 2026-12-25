@@ -1,6 +1,6 @@
 use crate::ui2d::dialog_command;
 use crate::camera::{CameraSettings, FreeCamera, Movement, OrbitCamera, UE_UNITS_PER_TURN};
-use crate::characters::{self, CharacterCache, DisplaySettings, Frame, Label, LoadedCharacter};
+use crate::characters::{self, CharacterCache, DisplaySettings, Frame, Label};
 use crate::gpu::Gpu;
 use crate::ground::GroundGrid;
 use crate::ignored::{HUD_TOP, IgnoredOpcodes};
@@ -2390,35 +2390,17 @@ impl App {
                 log::warn!("character {key:?}: {reason}");
                 self.cache.fail(key);
             }
-            LoadResult::Character { key, render_defaults, pawn, parts, animation, draw_scale, weapon_type, mut bank, effects } => {
+            LoadResult::Character { key, .. } => {
                 if !self.cache.is_pending(key) {
                     return;
                 }
-                let client = match open_uploader(&mut self.uploader, &self.client_root) {
-                    Ok(client) => client,
+                match open_uploader(&mut self.uploader, &self.client_root) {
+                    Ok(client) => {
+                        self.cache.install(result, &mut stage.renderer, client.catalog());
+                        client.catalog().release_files();
+                    }
                     Err(e) => {
                         log::error!("client: {e}");
-                        self.cache.fail(key);
-                        return;
-                    }
-                };
-                let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
-                let uploaded = parts
-                    .into_iter()
-                    .map(|mesh| {
-                        let id = stage.renderer.upload_character(&mesh, &mut source);
-                        (id, Arc::new(mesh))
-                    })
-                    .collect();
-                client.catalog().release_files();
-                match LoadedCharacter::new(uploaded, animation, draw_scale, weapon_type) {
-                    Some(mut character) => {
-                        character.render_defaults = render_defaults;
-                        log::info!("character {key:?} loaded");
-                        self.cache.insert(key, character.with_effects(effects.effects, effects.bank).with_pawn(&pawn));
-                    }
-                    None => {
-                        log::warn!("character {key:?} without a master mesh (slot 7); not drawn");
                         self.cache.fail(key);
                     }
                 }
@@ -6569,7 +6551,7 @@ mod tests {
                 LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } => {
                     let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
                     let parts = parts.into_iter().map(|mesh| (headless.renderer_mut().upload_character(&mesh, &mut source), Arc::new(mesh))).collect();
-                    cache.insert(key, LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
+                    cache.insert(key, characters::LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
                 }
                 LoadResult::Failed { reason, .. } => {
                     eprintln!("{key:?}: {reason}");
@@ -6745,7 +6727,7 @@ mod tests {
                         LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } => {
                             let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
                             let parts = parts.into_iter().map(|mesh| (headless.renderer_mut().upload_character(&mesh, &mut source), Arc::new(mesh))).collect();
-                            cache.insert(key, LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
+                            cache.insert(key, characters::LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
                         }
                         LoadResult::Failed { .. } => cache.fail(key),
                         _ => panic!("the result is not of a character"),

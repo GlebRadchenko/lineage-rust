@@ -1,6 +1,6 @@
 #[path = "options.rs"]
 pub(crate) mod options;
-use crate::characters::{self, CharacterCache, DisplaySettings, Frame, LoadedCharacter};
+use crate::characters::{self, CharacterCache, DisplaySettings, Frame};
 use crate::loader::{LoadResult, Shared};
 use crate::ui2d::{self, GameUi};
 use crate::ui_modern::ModernHud;
@@ -927,6 +927,7 @@ impl Runtime {
         let queued=std::mem::take(&mut self.inflight);
         let fresh=self.cache.take_wanted(CHARACTER_INFLIGHT.saturating_sub(queued.len()));
         for (key,ticket) in queued.into_iter().chain(fresh.into_iter().map(|key|(key,Default::default()))) {
+            if !self.cache.is_pending(key) {continue;}
             if loading_started.elapsed().as_secs_f64()*1000.0>=CHARACTER_BUDGET_MS || !killer_platform::deferred_io::ready(&ticket) {waiting.push((key,ticket));continue;}
             let load_started=Instant::now();
             let Some(look) = characters::look(key,&self.tables) else { self.cache.fail(key); continue };
@@ -936,16 +937,7 @@ impl Runtime {
                     self.load_total+=load_started.elapsed().as_secs_f64()*1000.0;
                     continue;
                 }
-                Ok(LoadResult::Character {parts,animation,draw_scale,weapon_type,mut bank,render_defaults,effects,..}) => {
-                    let parts = parts.into_iter().map(|mesh| {
-                        let id = renderer.upload_character(&mesh,&mut BankSource {bank:&mut bank,catalog:self.client.catalog()});
-                        (id,Arc::new(mesh))
-                    }).collect();
-                    if let Some(mut character) = LoadedCharacter::new(parts,animation,draw_scale,weapon_type) {
-                        character.render_defaults = render_defaults;
-                        self.cache.insert(key,character.with_effects(effects.effects,effects.bank));
-                    } else { self.cache.fail(key); }
-                }
+                Ok(loaded @ LoadResult::Character {..}) => self.cache.install(loaded,renderer,self.client.catalog()),
                 Ok(_) => self.cache.fail(key),
             }
             let spent=load_started.elapsed().as_secs_f64()*1000.0;

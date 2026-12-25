@@ -1,3 +1,4 @@
+use crate::loader::LoadResult;
 use glam::{Mat3, Mat4, Vec3};
 use killer_assets::animation::{
     LocalPose, bind_local_pose, bone_tracks, compose_pose, local_pose, sequence_index, sequence_timing, tween_pose,
@@ -13,8 +14,9 @@ use killer_assets::scene::actor_lighting::{Bounds, Query, Sample};
 use killer_assets::scene::emitters::EmitterAsset;
 use killer_assets::scene::transform::{ortho_rotation, rotator_matrix, vector_rotation};
 use killer_assets::shots::{SoulShotData, activation_effects, shot_skill};
-use killer_assets::textures::TextureBank;
+use killer_assets::textures::{BankSource, TextureBank};
 use killer_render::camera::Camera;
+use killer_render::renderer::Renderer;
 use killer_render::skinned::{CharacterId, CharacterInstance};
 use killer_ui::font::BitmapFont;
 use killer_ui::ini::IniFile;
@@ -27,6 +29,7 @@ use killer_world::{
 use l2_dat::animnames::{AnimKind, AnimSet, HideWeapons};
 use l2_dat::chargrp::{index_for, index_for_high_five};
 use l2_dat::{Equipped, Npc, NpcName};
+use l2_catalog::Catalog;
 use l2_net::game::packets::{
     Buff, EQUIP_CHEST, EQUIP_FEET, EQUIP_GLOVES, EQUIP_LEGS, EQUIP_LHAND, EQUIP_RHAND, PartyMember,
     ShortBuffStatusUpdate, VISIBLE_EQUIP_SLOTS,
@@ -2414,6 +2417,28 @@ impl CharacterCache {
 
     pub fn take_wanted(&mut self, limit: usize) -> Vec<AppearanceKey> {
         self.wanted.drain(..self.wanted.len().min(limit)).collect()
+    }
+
+    /// Uploads a loaded character and keeps it.
+    pub fn install(&mut self, loaded: LoadResult, renderer: &mut Renderer, catalog: &mut Catalog) {
+        let LoadResult::Character { key, render_defaults, pawn, parts, animation, draw_scale, weapon_type, mut bank, effects } = loaded else {
+            return;
+        };
+        let mut source = BankSource { bank: &mut bank, catalog };
+        let parts: Vec<_> = parts.into_iter().map(|mesh| (renderer.upload_character(&mesh, &mut source), Arc::new(mesh))).collect();
+        let ids: Vec<_> = parts.iter().map(|(id, _)| *id).collect();
+        match LoadedCharacter::new(parts, animation, draw_scale, weapon_type) {
+            Some(mut character) => {
+                character.render_defaults = render_defaults;
+                log::info!("character {key:?} loaded");
+                self.insert(key, character.with_effects(effects.effects, effects.bank).with_pawn(&pawn));
+            }
+            None => {
+                log::warn!("character {key:?} without a master mesh (slot 7); not drawn");
+                ids.into_iter().for_each(|id| renderer.remove_character(id));
+                self.fail(key);
+            }
+        }
     }
 
     pub fn insert(&mut self, key: AppearanceKey, character: LoadedCharacter) {
@@ -5988,6 +6013,33 @@ mod tests {
         let mut mesh = CharacterMesh::empty();
         mesh.placement = Placement::Skinned;
         assert!(LoadedCharacter::new(vec![(CharacterId(0), Arc::new(mesh))], None, 1.0, 0).is_none());
+    }
+
+    #[test]
+    fn an_installed_character_keeps_its_pawn_load_and_a_refused_one_frees_its_meshes() {
+        let Ok(mut headless) = killer_render::headless::Headless::new(16, 16) else { return };
+        let load = |key, placement| {
+            let mut mesh = CharacterMesh::empty();
+            mesh.placement = placement;
+            LoadResult::Character {
+                key,
+                render_defaults: None,
+                pawn: Box::new(crate::loader::PawnLoad { damage_effect: Some("LineageEffect.p_u002_a".into()), ..Default::default() }),
+                parts: vec![mesh],
+                animation: None,
+                draw_scale: 1.0,
+                weapon_type: 0,
+                bank: Box::default(),
+                effects: Box::new(crate::loader::EffectLoad { effects: Vec::new(), bank: TextureBank::new() }),
+            }
+        };
+        let (mut cache, mut catalog) = (CharacterCache::default(), Catalog::default());
+        cache.install(load(npc_key(1), Placement::Attached { bone: "Bip01_Spine" }), headless.renderer_mut(), &mut catalog);
+        assert!(cache.get(npc_key(1)).is_none());
+        cache.install(load(npc_key(2), Placement::Master), headless.renderer_mut(), &mut catalog);
+        let character = cache.get(npc_key(2)).unwrap();
+        assert_eq!(character.damage_effect.as_deref(), Some("LineageEffect.p_u002_a"));
+        assert_eq!(character.parts[0].0, CharacterId(0));
     }
 
     fn synthetic_bones() -> Vec<Bone> {
