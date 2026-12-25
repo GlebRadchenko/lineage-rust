@@ -173,6 +173,7 @@ pub const NESTED: [(WindowId, &str, &str, &str); 1] =
 pub const SHORTCUT_SLOT: &str = "Shortcut";
 pub const PAGE_TEXT: &str = "PageNumTextBox";
 pub const CHAT_INPUT: &str = "ChatEditBox";
+pub const PARTY_MATCH_BUTTON: &str = "PartyMatchingBtn";
 pub const CHAT_TABS: &str = "ChatTabCtrl";
 pub const CHAT_WINDOWS: [&str; 5] = ["NormalChat", "TradeChat", "PartyChat", "ClanChat", "AllyChat"];
 pub const SYSTEM_MSG_LIST: &str = "SystemMsgList";
@@ -194,6 +195,29 @@ const SCRIPT_WINDOW_IDS: u32 = 0x1_0000;
 /// frame, tabs and place for a page and takes the presses.
 pub const MAIN_TARGETS: [&str; 5] = ["DetailStatusWnd", "MagicSkillWnd", "ActionWnd", "ClanWnd", "QuestTreeWnd"];
 const STATUS_PAGE: &str = MAIN_TARGETS[0];
+/// Script windows that stay shut, because a native window answers the same packet and does more: it paints the items in its
+/// cells, follows links, and sends what a press on a flashing button asks for.
+const NATIVE_WINDOWS: [&str; 17] = [
+    "RecipeBookWnd",
+    "RecipeManufactureWnd",
+    "RecipeTreeWnd",
+    "RecipeShopWnd",
+    "RecipeBuyListWnd",
+    "RecipeBuyManufactureWnd",
+    "TradeWnd",
+    "TutorialViewerWnd",
+    "TutorialBtnWnd",
+    "QuestBtnWnd",
+    "MailBtnWnd",
+    "TownMapWnd",
+    "PartyMatchWnd",
+    "PartyMatchMakeRoomWnd",
+    "PartyMatchRoomWnd",
+    "UnionWnd",
+    "UnionDetailWnd",
+];
+/// The list of dyes or drawn symbols and the card of one: with the Interlude HUD the script windows stand in for the native ones.
+pub const HENNA_WINDOWS: [&str; 2] = ["HennaListWnd", "HennaInfoWnd"];
 /// `EMoveType` and `EEnvType` of the scripts.
 const MOVE_SLOW: i32 = 1;
 const MOVE_FAST: i32 = 2;
@@ -641,7 +665,13 @@ impl InterludeUi {
             }
         }
         let mut generic = Vec::new();
-        let reserved: Vec<&str> = WINDOWS.iter().map(|(_, name)| *name).chain(MAIN_TARGETS.into_iter().filter(|name| *name != CLAN_WINDOW)).chain(NESTED.iter().map(|(_, top, _, _)| *top)).collect();
+        let reserved: Vec<&str> = WINDOWS
+            .iter()
+            .map(|(_, name)| *name)
+            .chain(MAIN_TARGETS.into_iter().filter(|name| *name != CLAN_WINDOW))
+            .chain(NATIVE_WINDOWS)
+            .chain(NESTED.iter().map(|(_, top, _, _)| *top))
+            .collect();
         for window in &xdat.windows {
             let name = window.base.name.as_str();
             if reserved.contains(&name) || window.base.size.as_ref().is_none_or(|size| size.width <= 0 || size.height <= 0) {
@@ -1386,6 +1416,11 @@ impl InterludeUi {
 
     pub fn has_clan_page(&self) -> bool {
         self.runtime.is_vm() && self.generic.iter().any(|entry| entry.name == CLAN_WINDOW)
+    }
+
+    pub fn has_henna_windows(&self) -> bool {
+        let known = |name: &&str| self.generic.iter().any(|entry| entry.name == *name);
+        self.enabled && self.runtime.is_vm() && HENNA_WINDOWS.iter().all(known)
     }
 
     pub fn generic_shown(&self, index: usize) -> bool {
