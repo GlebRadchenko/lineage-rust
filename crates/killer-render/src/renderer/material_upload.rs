@@ -1,3 +1,4 @@
+use super::material_place;
 use crate::pipeline::{MATERIAL_STRIDE, MaterialGpu};
 
 const BATCH_BYTES: usize = 64 * 1024;
@@ -5,18 +6,19 @@ const BATCH_BYTES: usize = 64 * 1024;
 #[derive(Default)]
 pub(super) struct MaterialUpload {
     bytes: Vec<u8>,
-    offset: u64,
+    first: u32,
     next: u32,
 }
 
 impl MaterialUpload {
-    pub fn push(&mut self, slot: u32, material: &MaterialGpu, emit: &mut impl FnMut(u64, &[u8])) {
+    pub fn push(&mut self, slot: u32, material: &MaterialGpu, emit: &mut impl FnMut(u32, &[u8])) {
         let bytes = bytemuck::bytes_of(material);
-        if !self.bytes.is_empty() && (slot != self.next || self.bytes.len() + MATERIAL_STRIDE as usize > BATCH_BYTES) {
+        let full = self.bytes.len() + MATERIAL_STRIDE as usize > BATCH_BYTES;
+        if !self.bytes.is_empty() && (slot != self.next || full || material_place(slot).1 == 0) {
             self.flush(emit);
         }
         if self.bytes.is_empty() {
-            self.offset = u64::from(slot) * MATERIAL_STRIDE;
+            self.first = slot;
         } else {
             self.bytes.resize(self.bytes.len().next_multiple_of(MATERIAL_STRIDE as usize), 0);
         }
@@ -24,9 +26,9 @@ impl MaterialUpload {
         self.next = slot + 1;
     }
 
-    pub fn flush(&mut self, emit: &mut impl FnMut(u64, &[u8])) {
+    pub fn flush(&mut self, emit: &mut impl FnMut(u32, &[u8])) {
         if !self.bytes.is_empty() {
-            emit(self.offset, &self.bytes);
+            emit(self.first, &self.bytes);
             self.bytes.clear();
         }
     }
@@ -35,6 +37,7 @@ impl MaterialUpload {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::MATERIAL_SLOTS;
     use bytemuck::Zeroable;
 
     #[test]
@@ -44,9 +47,10 @@ mod tests {
         let mut batch = MaterialUpload::default();
         let slots: Vec<u32> = (0..130).chain([150, 160, 159, 160, 198, 0, 1]).collect();
         let mut calls = 0;
-        let mut emit = |offset: u64, bytes: &[u8]| {
+        let mut emit = |first: u32, bytes: &[u8]| {
             assert!(bytes.len() <= BATCH_BYTES);
-            actual[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
+            let offset = first as usize * MATERIAL_STRIDE as usize;
+            actual[offset..offset + bytes.len()].copy_from_slice(bytes);
             calls += 1;
         };
         for (index, slot) in slots.iter().copied().enumerate() {
@@ -65,6 +69,17 @@ mod tests {
         let capacity = batch.bytes.capacity();
         batch.flush(&mut |_, _| panic!("empty batch"));
         assert_eq!(batch.bytes.capacity(), capacity);
+    }
+
+    #[test]
+    fn a_batch_ends_with_its_buffer() {
+        let mut batch = MaterialUpload::default();
+        let mut starts = Vec::new();
+        for slot in MATERIAL_SLOTS - 2..MATERIAL_SLOTS + 2 {
+            batch.push(slot, &MaterialGpu::zeroed(), &mut |first, _| starts.push(first));
+        }
+        batch.flush(&mut |first, _| starts.push(first));
+        assert_eq!(starts, [MATERIAL_SLOTS - 2, MATERIAL_SLOTS]);
     }
 
     #[test]
@@ -92,13 +107,13 @@ mod tests {
                     let start = std::time::Instant::now();
                     let mut calls = 0;
                     for _ in 0..20 {
-                        let mut emit = |offset, bytes: &[u8]| {
-                            queue.write_buffer(&buffer, offset, bytes);
+                        let mut emit = |first: u32, bytes: &[u8]| {
+                            queue.write_buffer(&buffer, u64::from(first) * MATERIAL_STRIDE, bytes);
                             calls += 1;
                         };
                         for (slot, material) in &updates {
                             if mode == 0 {
-                                emit(u64::from(*slot) * MATERIAL_STRIDE, bytemuck::bytes_of(material));
+                                emit(*slot, bytemuck::bytes_of(material));
                             } else {
                                 batch.push(*slot, material, &mut emit);
                             }
@@ -151,10 +166,10 @@ mod tests {
         let mut actual = std::collections::BTreeMap::new();
         let mut batch = MaterialUpload::default();
         let mut calls = 0;
-        let mut emit = |offset: u64, bytes: &[u8]| {
+        let mut emit = |first: u32, bytes: &[u8]| {
             calls += 1;
             for (index, uniform) in bytes.chunks(MATERIAL_STRIDE as usize).enumerate() {
-                actual.insert(offset / MATERIAL_STRIDE + index as u64, uniform[..size_of::<MaterialGpu>()].to_vec());
+                actual.insert(first + index as u32, uniform[..size_of::<MaterialGpu>()].to_vec());
             }
         };
         let mut slot = 0;
@@ -167,7 +182,7 @@ mod tests {
             for pass in &draw.material.passes {
                 if pass.animated() || context.tint.is_some() || context.ambient.glow == 255 || draw.material.pass_stages(pass).iter().any(|stage| stage.animated()) {
                     let uniform = MaterialGpu::new(&draw.material, pass, &context, 12.5);
-                    expected.insert(u64::from(slot), bytemuck::bytes_of(&uniform).to_vec());
+                    expected.insert(slot, bytemuck::bytes_of(&uniform).to_vec());
                     batch.push(slot, &uniform, &mut emit);
                 }
                 slot += 1;

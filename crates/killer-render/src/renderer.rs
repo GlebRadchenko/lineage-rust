@@ -47,7 +47,8 @@ struct GpuCorona {
     tile: usize,
 }
 const PALETTE_MATRICES: u64 = 256;
-const MATERIAL_SLOTS: u64 = 1024;
+/// The slots of the first material buffer. Every other one has as many as all before it.
+const MATERIAL_SLOTS: u32 = 1024;
 
 #[derive(Clone)]
 struct PassViews {
@@ -226,8 +227,8 @@ struct GpuTile {
     name: String,
     zone_base: u32,
     zone_count: usize,
-    lightmap_base: usize,
-    lightmap_count: usize,
+    /// The arrays of the light map groups with their slices.
+    lightmaps: Vec<(SharedView, u32)>,
     visible: bool,
     fog_infos: Vec<L2FogInfo>,
     views: Vec<ActorState>,
@@ -387,8 +388,7 @@ struct ShadowBinding {
     key: PipelineKey,
     bind_group: wgpu::BindGroup,
     views: PassViews,
-    /// The bind group points at these; a grown material buffer or a new target view means building it again.
-    materials: wgpu::Buffer,
+    /// The bind group points at it; a new target view means building it again.
     target: wgpu::TextureView,
 }
 
@@ -399,25 +399,43 @@ struct ObjectBuffers {
     bind_group: wgpu::BindGroup,
 }
 
+/// The uniform blocks of the material passes. A slot keeps its place in its buffer: more slots mean one more buffer.
 struct MaterialSlots {
-    buffer: wgpu::Buffer,
+    buffers: Vec<wgpu::Buffer>,
     /// How many passes use each slot that was ever taken.
     users: Vec<u32>,
     free: Vec<u32>,
 }
 
 impl MaterialSlots {
-    fn new(device: &wgpu::Device, slots: u64) -> Self {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("materials"), size: MATERIAL_STRIDE * slots, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Self { buffer, users: Vec::new(), free: Vec::new() }
+    fn new(device: &wgpu::Device) -> Self {
+        let mut slots = Self { buffers: Vec::new(), users: Vec::new(), free: Vec::new() };
+        slots.reserve(device, 1);
+        slots
     }
 
     fn capacity(&self) -> u32 {
-        (self.buffer.size() / MATERIAL_STRIDE) as u32
+        self.buffers.len().checked_sub(1).map_or(0, |doublings| MATERIAL_SLOTS << doublings)
     }
 
     fn available(&self) -> u32 {
         self.capacity() - self.users.len() as u32 + self.free.len() as u32
+    }
+
+    fn reserve(&mut self, device: &wgpu::Device, wanted: u32) {
+        while self.available() < wanted {
+            let size = MATERIAL_STRIDE * u64::from(self.capacity().max(MATERIAL_SLOTS));
+            let usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+            let label = Some("materials");
+            let descriptor = wgpu::BufferDescriptor { label, size, usage, mapped_at_creation: false };
+            self.buffers.push(device.create_buffer(&descriptor));
+        }
+    }
+
+    /// The buffer of a slot and the offset in it.
+    fn place(&self, slot: u32) -> (&wgpu::Buffer, u64) {
+        let (buffer, slot) = material_place(slot);
+        (&self.buffers[buffer], u64::from(slot) * MATERIAL_STRIDE)
     }
 
     fn take(&mut self) -> Option<u32> {
@@ -447,13 +465,22 @@ impl MaterialSlots {
         last
     }
 
-    fn grow(&mut self, device: &wgpu::Device, wanted: u32) {
-        let slots = u64::from((self.capacity() + wanted).next_power_of_two());
-        self.buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("materials"), size: MATERIAL_STRIDE * slots, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    fn write(&self, queue: &wgpu::Queue, slot: u32, material: &MaterialGpu) {
+        self.write_batch(queue, slot, bytemuck::bytes_of(material));
     }
 
-    fn write(&self, queue: &wgpu::Queue, slot: u32, material: &MaterialGpu) {
-        queue.write_buffer(&self.buffer, u64::from(slot) * MATERIAL_STRIDE, bytemuck::bytes_of(material));
+    /// Writes the blocks of consecutive slots of one buffer.
+    fn write_batch(&self, queue: &wgpu::Queue, first: u32, blocks: &[u8]) {
+        let (buffer, offset) = self.place(first);
+        queue.write_buffer(buffer, offset, blocks);
+    }
+}
+
+/// The number of the buffer of a material slot and its place in it.
+fn material_place(slot: u32) -> (usize, u32) {
+    match (slot / MATERIAL_SLOTS).checked_ilog2() {
+        None => (0, slot),
+        Some(doublings) => (doublings as usize + 1, slot - (MATERIAL_SLOTS << doublings)),
     }
 }
 
@@ -549,7 +576,6 @@ pub struct Renderer {
     sway_capacity: usize,
     wind: Option<killer_assets::scene::sway::Wind>,
     frame_stamp: u64,
-    lightmaps: Vec<(SharedView, u32)>,
     lightmap_revision: u32,
     zones: Vec<ZoneLighting>,
     zone_buffer: wgpu::Buffer,
@@ -596,7 +622,7 @@ impl Renderer {
         let env_buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("environment"), size: size_of::<EnvironmentUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let stride = size_of::<ObjectUniform>() as u64;
         let object_buffers = object_buffers(&device, &pipelines.object_layout, stride, OBJECT_SLOTS, PALETTE_MATRICES);
-        let materials = MaterialSlots::new(&device, MATERIAL_SLOTS);
+        let materials = MaterialSlots::new(&device);
         let particle_geometry = particles::ParticleGeometry::new(&device);
         let shadow_blur = crate::shadow_blur::ShadowBlur::new(&device, &queue, COLOR_FORMAT, crate::shadow::SHADOW_SIZE);
         let shadow_targets = ShadowTargets::new(&device, &shadow_blur);
@@ -658,7 +684,6 @@ impl Renderer {
             sway_capacity: FADE_CAPACITY,
             wind: None,
             frame_stamp: 0,
-            lightmaps: Vec::new(),
             lightmap_revision: 0,
             zones: Vec::new(),
             zone_buffer,
@@ -1030,7 +1055,6 @@ impl Renderer {
         }
         self.tiles.clear();
         self.zones.clear();
-        self.lightmaps.clear();
         self.textures.collect_unused();
     }
 
@@ -1132,14 +1156,10 @@ impl Renderer {
         let Some(index) = self.tiles.iter().position(|tile| tile.name == name) else { return };
         self.remove_particle_tile(index);
         let mut coronas = Vec::new();
-        for mut corona in self.coronas.drain(..) {
+        for corona in self.coronas.drain(..) {
             if corona.tile == index {
                 for pass in corona.material.passes { release_slot(&mut self.materials, &mut self.textures, pass.slot); }
             } else {
-                if corona.tile > index {
-                    corona.tile -= 1;
-                    corona.material.context.zone -= self.tiles[index].zone_count as u32;
-                }
                 coronas.push(corona);
             }
         }
@@ -1177,57 +1197,32 @@ impl Renderer {
             }
         }
         self.flares = flares;
-        let removed = self.tiles.remove(index);
-        let zone_range = removed.zone_base as usize..removed.zone_base as usize + removed.zone_count;
-        let lightmap_range = removed.lightmap_base..removed.lightmap_base + removed.lightmap_count;
-        self.zones.drain(zone_range);
-        self.lightmaps.drain(lightmap_range);
-        for tile in self.tiles.iter_mut().skip(index) {
-            tile.zone_base -= removed.zone_count as u32;
-            tile.lightmap_base -= removed.lightmap_count;
+        self.tiles.remove(index);
+        let draws = self.draws.iter_mut().map(|draw| &mut draw.tile);
+        let bodies = self.bodies.iter_mut().map(|body| &mut body.tile);
+        let flares = self.flares.iter_mut().map(|flare| &mut flare.tile);
+        let coronas = self.coronas.iter_mut().map(|corona| &mut corona.tile);
+        for tile in draws.chain(bodies).chain(flares).chain(coronas).filter(|tile| **tile > index) {
+            *tile -= 1;
         }
-        for draw in &mut self.draws {
-            if draw.tile > index {
-                draw.tile -= 1;
-                draw.zone -= removed.zone_count as u32;
-                draw.material.context.zone = draw.zone;
-            }
-        }
-        for body in &mut self.bodies {
-            if body.tile > index {
-                body.tile -= 1;
-                body.zone -= removed.zone_count as u32;
-                body.material.context.zone = body.zone;
-            }
-        }
-        for flare in &mut self.flares {
-            if flare.tile > index {
-                flare.tile -= 1;
-                flare.material.context.zone -= removed.zone_count as u32;
-            }
-        }
-        self.zone_buffer = zone_buffer(&self.device, &self.zones, 0);
-        self.uniform_slots.get_mut().groups.clear();
-        self.refresh_materials();
     }
 
     /// Replaces the lightmap array of one group of a loaded tile (the slices `FLightMap::GetTextureData` regenerated) and rebinds the draws that sample it.
     pub fn replace_lightmap_group(&mut self, name: &str, group: usize, data: &killer_assets::scene::LightmapGroup) {
         let Some(tile) = self.tiles.iter().position(|tile| tile.name == name) else { return };
-        if group >= self.tiles[tile].lightmap_count {
+        if group >= self.tiles[tile].lightmaps.len() {
             return;
         }
-        let slot = self.tiles[tile].lightmap_base + group;
         let layers: Vec<Arc<TextureData>> = data.slices.iter().map(|mips| Arc::new(TextureData { width: data.width, height: data.height, format: data.format, mips: mips.clone() })).collect();
         self.lightmap_revision += 1;
         let key = format!("{name}#lightmap{group}#revision{}", self.lightmap_revision);
         let view = self.textures.data_array_view(&self.device, &self.queue, &key, &layers);
-        let previous = std::mem::replace(&mut self.lightmaps[slot], (view.clone(), layers.len() as u32)).0;
+        let previous = std::mem::replace(&mut self.tiles[tile].lightmaps[group], (view.clone(), layers.len() as u32)).0;
         for draw in self.draws.iter_mut().filter(|draw| draw.tile == tile) {
             for pass in &mut draw.material.passes {
                 if Arc::ptr_eq(&pass.views.lightmap, &previous) {
                     pass.views.lightmap = view.clone();
-                    pass.bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials.buffer, pass.slot, &pass.views);
+                    pass.bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials, pass.slot, &pass.views);
                 }
             }
         }
@@ -1288,7 +1283,7 @@ impl Renderer {
                 }
                 let gpu = MaterialGpu::new(&material.material, &material.material.passes[pass.pass], &material.context, time);
                 materials.write(queue, pass.slot, &gpu);
-                pass.bind_group = bind_material(device, layout, samplers, &materials.buffer, pass.slot, &pass.views);
+                pass.bind_group = bind_material(device, layout, samplers, materials, pass.slot, &pass.views);
                 done.insert(pass.slot, pass.bind_group.clone());
             }
         };
@@ -1319,11 +1314,7 @@ impl Renderer {
     }
 
     fn reserve_materials(&mut self, wanted: u32) {
-        if self.materials.available() >= wanted {
-            return;
-        }
-        self.materials.grow(&self.device, wanted);
-        self.refresh_materials();
+        self.materials.reserve(&self.device, wanted);
     }
 
     pub fn upload(&mut self, scene: &Scene, textures: &mut dyn TextureSource) {
@@ -1348,11 +1339,15 @@ impl Renderer {
         self.reserve_materials(scene.draws.iter().map(|draw| draw.material.passes.len() as u32).sum());
         let highest_zone = scene.draws.iter().map(|draw| usize::from(draw.zone)).max().unwrap_or(0);
         let zone_count = scene.zones.len().max(highest_zone + 1);
-        let zone_base = self.zones.len() as u32;
-        self.zones.extend((0..zone_count).map(|id| scene.zones.get(id).copied().unwrap_or_default()));
+        let zone_base = self.free_zones(zone_count);
+        let places = zone_base as usize..zone_base as usize + zone_count;
+        self.zones.resize(self.zones.len().max(places.end), ZoneLighting::default());
+        for (id, zone) in self.zones[places].iter_mut().enumerate() {
+            *zone = scene.zones.get(id).copied().unwrap_or_default();
+        }
         self.zone_buffer = zone_buffer(&self.device, &self.zones, 0);
         self.uniform_slots.get_mut().groups.clear();
-        let lightmap_base = self.lightmaps.len();
+        let mut lightmaps = Vec::with_capacity(scene.lightmaps.len());
         for (index, group) in scene.lightmaps.iter().enumerate() {
             let layers: Vec<Arc<TextureData>> = group
                 .slices
@@ -1360,7 +1355,7 @@ impl Renderer {
                 .map(|mips| Arc::new(TextureData { width: group.width, height: group.height, format: group.format, mips: mips.clone() }))
                 .collect();
             let view = self.textures.data_array_view(&self.device, &self.queue, &format!("{name}#lightmap{index}"), &layers);
-            self.lightmaps.push((view, layers.len() as u32));
+            lightmaps.push((view, layers.len() as u32));
         }
         let mut projectors = vec![None; scene.draws.len()];
         for (projector, state) in scene.projectors.iter().enumerate() {
@@ -1375,8 +1370,7 @@ impl Renderer {
             name: name.to_owned(),
             zone_base,
             zone_count,
-            lightmap_base,
-            lightmap_count: scene.lightmaps.len(),
+            lightmaps,
             visible: false,
             fog_infos: scene.fog_infos.clone(),
             views: Vec::new(),
@@ -1529,7 +1523,7 @@ impl Renderer {
         self.world_text.clear();
     }
 
-    fn gpu_material(&mut self, material: &Material, context: DrawContext, mask: Option<&str>, lightmap: Option<usize>, textures: &mut dyn TextureSource, skinned: bool) -> Option<GpuMaterial> {
+    fn gpu_material(&mut self, material: &Material, context: DrawContext, mask: Option<&str>, lightmap: Option<SharedView>, textures: &mut dyn TextureSource, skinned: bool) -> Option<GpuMaterial> {
         self.reserve_materials(material.passes.len() as u32);
         let mut passes = Vec::with_capacity(material.passes.len());
         for (index, pass) in material.passes.iter().enumerate() {
@@ -1540,7 +1534,7 @@ impl Renderer {
             key.bsp_projector = material.root_class == "projectormaterial";
             key.discards |= skinned;
             self.pipelines.prepare(&self.device, key, skinned);
-            let views = self.pass_views(material, index, slot, mask, lightmap, textures);
+            let views = self.pass_views(material, index, slot, mask, lightmap.clone(), textures);
             let animated = pass.animated() || context.tint.is_some() || context.ambient.glow == 255 || material.pass_stages(pass).iter().any(|stage| stage.animated());
             let fades = crate::pipeline::modifier_class(pass) & 3 != 0;
             let shared = self.static_passes.as_mut().filter(|_| !animated);
@@ -1553,7 +1547,7 @@ impl Renderer {
                 continue;
             }
             self.materials.write(&self.queue, slot, &gpu);
-            let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials.buffer, slot, &views);
+            let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials, slot, &views);
             if let Some(Entry::Vacant(vacant)) = shared {
                 vacant.insert((slot, bind_group.clone()));
             }
@@ -1563,7 +1557,7 @@ impl Renderer {
     }
 
     fn gpu_draw_geometry(&mut self, draw: &MeshDraw, textures: &mut dyn TextureSource, tile: usize, geometry: Geometry) -> Option<GpuDraw> {
-        let lightmap = draw.lightmap.map(|group| self.tiles[tile].lightmap_base + group);
+        let lightmap = draw.lightmap.and_then(|group| self.tiles[tile].lightmaps.get(group)).cloned();
         let zone = self.tiles[tile].zone_base + u32::from(draw.zone);
         self.gpu_draw_with(draw, textures, tile, zone, lightmap, geometry)
     }
@@ -1602,11 +1596,11 @@ impl Renderer {
         SharedGeometry { vertices, indices, draws: count, next_vertex: 0, next_index: 0 }
     }
 
-    fn gpu_draw_with(&mut self, draw: &MeshDraw, textures: &mut dyn TextureSource, tile: usize, zone: u32, lightmap: Option<usize>, geometry: Geometry) -> Option<GpuDraw> {
+    fn gpu_draw_with(&mut self, draw: &MeshDraw, textures: &mut dyn TextureSource, tile: usize, zone: u32, lightmap: Option<(SharedView, u32)>, geometry: Geometry) -> Option<GpuDraw> {
         let Geometry { vertices, indices, base_vertex, first_index } = geometry;
-        let lightmap_slices = lightmap.and_then(|group| self.lightmaps.get(group)).map_or(0, |(_, slices)| *slices);
+        let lightmap_slices = lightmap.as_ref().map_or(0, |(_, slices)| *slices);
         let context = DrawContext { ambient: draw.actor.map(|a| a.ambient).unwrap_or_default(), kind: draw.kind, sun_affect: draw.sun_affect, zone, has_mask: draw.mask.is_some(), lightmap_slices, modulate_2x: draw.modulate_2x, fade: draw.fade, tint: draw.tint };
-        let mut material = self.gpu_material(&draw.material, context, draw.mask.as_deref(), lightmap, textures, false)?;
+        let mut material = self.gpu_material(&draw.material, context, draw.mask.as_deref(), lightmap.map(|(view, _)| view), textures, false)?;
         let instances = (!draw.instances.is_empty()).then(|| {
             for pass in &mut material.passes {
                 pass.key.instanced = true;
@@ -1782,7 +1776,7 @@ impl Renderer {
     /// The state of this frame for the materials of `draws` and of the characters.
     fn animate_materials(&mut self, draws: &[usize]) {
         let mut upload = std::mem::take(&mut self.material_upload);
-        let mut emit = |offset, bytes: &[u8]| self.queue.write_buffer(&self.materials.buffer, offset, bytes);
+        let mut emit = |first, blocks: &[u8]| self.materials.write_batch(&self.queue, first, blocks);
         let time = self.time;
         let mut refresh = |material: &GpuMaterial| {
             for pass in material.passes.iter().filter(|pass| pass.animated) {
@@ -1807,7 +1801,7 @@ impl Renderer {
         self.material_upload = upload;
     }
 
-    fn pass_views(&mut self, material: &Material, pass: usize, slot: u32, mask: Option<&str>, lightmap: Option<usize>, textures: &mut dyn TextureSource) -> PassViews {
+    fn pass_views(&mut self, material: &Material, pass: usize, slot: u32, mask: Option<&str>, lightmap: Option<SharedView>, textures: &mut dyn TextureSource) -> PassViews {
         let stages = material.pass_stages(&material.passes[pass]);
         let mut views = Vec::with_capacity(MAX_STAGES);
         let mut clamps = Vec::with_capacity(MAX_STAGES);
@@ -1844,12 +1838,26 @@ impl Renderer {
             views.push(self.textures.white_array());
             clamps.push([false; 2]);
         }
-        let lightmap = lightmap.and_then(|group| self.lightmaps.get(group)).map_or_else(|| self.textures.white_array(), |(view, _)| view.clone());
+        let lightmap = lightmap.unwrap_or_else(|| self.textures.white_array());
         PassViews { textures: views, clamps, cube: cube.unwrap_or_else(|| self.textures.white_cube()), mask: mask.unwrap_or_else(|| self.textures.white()), lightmap }
     }
 
     fn zone(&self, id: u32) -> ZoneLighting {
         self.zones.get(id as usize).copied().unwrap_or_default()
+    }
+
+    /// The first gap of `count` places between the zones of the tiles, which stay where they are while a tile lives.
+    fn free_zones(&self, count: usize) -> u32 {
+        let mut taken: Vec<_> = self.tiles.iter().map(|tile| (tile.zone_base, tile.zone_count as u32)).collect();
+        taken.sort_unstable();
+        let mut free = 0;
+        for (base, zones) in taken {
+            if (base - free) as usize >= count {
+                break;
+            }
+            free = base + zones;
+        }
+        free
     }
 
     /// `GetCurrentSWLevel`: the tile that contains the point when it is loaded, else the main one.
@@ -1924,7 +1932,7 @@ impl Renderer {
             self.shadow_bindings.resize_with(target + 1, || None);
         }
         let current = self.shadow_bindings[target].as_ref().is_some_and(|binding| {
-            binding.key == key && binding.materials == self.materials.buffer && binding.target == self.shadow_targets.blurred_array_view
+            binding.key == key && binding.target == self.shadow_targets.blurred_array_view
         });
         if !current {
             let slot = match self.shadow_bindings[target].as_ref() {
@@ -1949,8 +1957,8 @@ impl Renderer {
                 mask: self.textures.white(),
                 lightmap: self.textures.white_array(),
             };
-            let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials.buffer, slot, &views);
-            self.shadow_bindings[target] = Some(ShadowBinding { slot, key, bind_group, views, materials: self.materials.buffer.clone(), target: target_view });
+            let bind_group = bind_material(&self.device, &self.pipelines.material_layout, &self.samplers, &self.materials, slot, &views);
+            self.shadow_bindings[target] = Some(ShadowBinding { slot, key, bind_group, views, target: target_view });
         }
         let binding = self.shadow_bindings[target].as_ref()?;
         self.materials.write(&self.queue, binding.slot, &gpu);
@@ -2488,8 +2496,9 @@ fn stage_samplers(device: &wgpu::Device, filtering: crate::video::TextureFilteri
     })
 }
 
-fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers: &[wgpu::Sampler; 4], buffer: &wgpu::Buffer, slot: u32, views: &PassViews) -> wgpu::BindGroup {
+fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers: &[wgpu::Sampler; 4], materials: &MaterialSlots, slot: u32, views: &PassViews) -> wgpu::BindGroup {
     let sampler = |[u, v]: [bool; 2]| &samplers[usize::from(u) | usize::from(v) << 1];
+    let (buffer, offset) = materials.place(slot);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout,
@@ -2518,7 +2527,7 @@ fn bind_material(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, samplers
             wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::Sampler(sampler(views.clamps[7])) },
             wgpu::BindGroupEntry {
                 binding: 10,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer, offset: u64::from(slot) * MATERIAL_STRIDE, size: NonZeroU64::new(size_of::<MaterialGpu>() as u64) }),
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer, offset, size: NonZeroU64::new(size_of::<MaterialGpu>() as u64) }),
             },
         ],
     })
@@ -2782,15 +2791,57 @@ mod shared_material_tests {
         let distinct = std::collections::HashSet::from([first, second, other_zone, animated, animated_too]);
         assert_eq!((distinct.len(), used(renderer)), (5, 12));
         let kept = slots(renderer)[6..].to_vec();
+        let groups = |renderer: &Renderer| -> Vec<_> {
+            renderer.draws.iter().map(|draw| (draw.zone, draw.material.passes[0].bind_group.clone())).collect()
+        };
+        let places = groups(renderer)[6..].to_vec();
         assert!(kept.iter().all(|slot| !distinct.contains(slot)));
 
         renderer.remove_tile("20_18");
         assert_eq!((slots(renderer), used(renderer)), (kept.clone(), 6));
+        assert!(groups(renderer) == places, "a dropped tile leaves the bind groups and the zones of the others");
         assert_eq!(renderer.draws[0].material.passes[0].bind_group, renderer.draws[2].material.passes[0].bind_group);
         assert!(distinct.iter().all(|slot| renderer.materials.free.contains(slot)));
 
         renderer.remove_tile("21_18");
         assert_eq!(used(renderer), 0);
         assert_eq!(renderer.materials.free.len(), renderer.materials.users.len());
+    }
+
+    #[test]
+    fn a_material_buffer_holds_as_many_slots_as_all_before_it() {
+        let slots = [0, 1, 2, 4].map(|starts| starts * MATERIAL_SLOTS);
+        assert_eq!(slots.map(material_place), [(0, 0), (1, 0), (2, 0), (3, 0)]);
+        let last = MATERIAL_SLOTS - 1;
+        assert_eq!([last, last + MATERIAL_SLOTS].map(material_place), [(0, last), (1, last)]);
+        assert_eq!(material_place(4 * MATERIAL_SLOTS - 1), (2, 2 * MATERIAL_SLOTS - 1));
+    }
+
+    #[test]
+    fn more_materials_than_a_buffer_holds_leave_the_bound_ones_alone() {
+        let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
+        let renderer = &mut headless.renderer;
+        let tinted = || MeshDraw { tint: Some(SkyTint::SkyBox), ..draw("a", 0) };
+        let scene = |draws| Scene { draws: vec![tinted(); draws], ..Scene::default() };
+        renderer.add_tile("20_18", &scene(3), &mut White);
+        let first = renderer.draws[0].material.passes[0].bind_group.clone();
+        renderer.add_tile("21_18", &scene(MATERIAL_SLOTS as usize), &mut White);
+        assert_eq!(renderer.materials.buffers.len(), 2);
+        assert_eq!(renderer.draws[0].material.passes[0].bind_group, first);
+    }
+
+    #[test]
+    fn a_tile_takes_the_zones_of_a_dropped_one_when_they_fit() {
+        let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
+        let renderer = &mut headless.renderer;
+        let add = |renderer: &mut Renderer, name: &str, zones| {
+            renderer.add_tile(name, &Scene { zones: vec![Default::default(); zones], ..Scene::default() }, &mut White);
+            renderer.tiles.iter().find(|tile| tile.name == name).map(|tile| tile.zone_base)
+        };
+        assert_eq!(["a", "b", "c"].map(|name| add(renderer, name, 3)), [Some(0), Some(3), Some(6)]);
+        renderer.remove_tile("b");
+        assert_eq!(add(renderer, "large", 4), Some(9));
+        assert_eq!(add(renderer, "small", 2), Some(3));
+        assert_eq!(renderer.tiles[1].zone_base, 6);
     }
 }
