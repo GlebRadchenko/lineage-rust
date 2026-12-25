@@ -4588,10 +4588,12 @@ impl GameUi {
         self.desktop.end_drag();
         self.merge_dragged_tab(dragged);
         self.chat.size_release();
-        for viewer in [self.npc_viewer.as_mut(), self.item_viewer.as_mut()].into_iter().flatten() {
+        let viewers = [(WindowId::NPC_HTML, &mut self.npc_viewer), (WindowId::ITEM_HTML, &mut self.item_viewer)];
+        for (id, viewer) in viewers {
+            let Some(viewer) = viewer else { continue };
             viewer.scroll_release();
             viewer.pressed = None;
-            if let Some(window) = self.desktop.window(WindowId::NPC_HTML) {
+            if let Some(window) = self.desktop.window(id) {
                 let (x, y) = self.cursor;
                 viewer.combo_release(x - window.rect.x, y - window.rect.y);
             }
@@ -9484,6 +9486,25 @@ pub(crate) mod tests {
         assert!(!ui.desktop.window(WindowId::ITEM_HTML).unwrap().visible);
         assert!(ui.npc_viewer.is_some());
         assert!(ui.desktop.window(WindowId::NPC_HTML).unwrap().visible);
+    }
+
+    #[test]
+    fn the_combo_box_of_an_item_page_opens_beside_the_npc_page() {
+        let mut ui = game_ui((1558, 933));
+        let page = "<html><body><combobox var=\"kind\" list=\"Sword;Bow\" sel=\"Bow\" width=80></body></html>";
+        ui.open_npc_html(&npc_html(page, 0));
+        ui.open_npc_html_with(&npc_html(page, 57), Some(&tables()));
+        for id in [WindowId::NPC_HTML, WindowId::ITEM_HTML] {
+            let window = ui.desktop.window(id).unwrap().rect;
+            let viewer = ui.html_viewer(id).unwrap();
+            let content = killer_ui::npc_viewer::content_rect();
+            let combo = viewer.form.combo_rects(&viewer.lines, 0)[0];
+            let arrow = (window.x + content.x + combo.x + combo.w - 8, window.y + content.y + combo.y + 8);
+            ui.cursor = arrow;
+            assert!(ui.mouse_down(arrow.0, arrow.1));
+            assert!(ui.mouse_up().is_none());
+            assert!(ui.html_viewer(id).unwrap().form.combos[0].open, "{id:?}");
+        }
     }
 
     #[test]
