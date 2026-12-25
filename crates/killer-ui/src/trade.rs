@@ -211,7 +211,8 @@ impl TradeView {
             return;
         }
         if let Some(existing) = entries.iter_mut().find(|e| e.grid.object_id == entry.grid.object_id && e.stackable()) {
-            existing.quantity = existing.quantity.wrapping_add(entry.quantity);
+            existing.quantity = existing.quantity.saturating_add(entry.quantity);
+            existing.grid.count = i32::try_from(existing.quantity).unwrap_or(i32::MAX);
         } else {
             entries.push(entry);
         }
@@ -223,7 +224,11 @@ impl TradeView {
         let index = self.mine.iter().position(|e| e.grid.object_id == entry.grid.object_id);
         match (update_type, index) {
             (UPDATE_ADD, _) => self.receive_add(TradeGrid::Mine, entry),
-            (UPDATE_REMOVE, Some(index)) => { self.mine.remove(index); }
+            (UPDATE_REMOVE, Some(index)) => {
+                self.mine.remove(index);
+                let selected = self.mine_grid.selected.filter(|selected| *selected != index);
+                self.mine_grid.selected = selected.map(|selected| if selected > index { selected - 1 } else { selected });
+            }
             (UPDATE_COUNT, Some(index)) => self.mine[index] = entry,
             _ => {}
         }
@@ -465,7 +470,7 @@ mod tests {
             view.receive_add(grid, entry(7, 10, 1, "a"));
             view.receive_add(grid, entry(7, 5, 1, "a"));
             assert_eq!(view.entries(grid).len(), 1);
-            assert_eq!(view.entries(grid)[0].quantity, 15);
+            assert_eq!((view.entries(grid)[0].quantity, view.grid_entries(grid)[0].count), (15, 15));
             for id in 0..159 {
                 view.receive_add(grid, entry(id + 100, 1, 0, "b"));
             }
@@ -490,6 +495,17 @@ mod tests {
         assert_eq!(view.mine[0].quantity, 1);
         view.receive_update(4, entry(9, 2, 0, ""));
         assert_eq!(view.mine.len(), 1);
+    }
+
+    #[test]
+    fn the_selection_stays_on_its_item_when_another_one_leaves_the_list() {
+        let mut view = TradeView::with_sysstrings(|_| None);
+        view.set_lists((1..=3).map(|id| entry(id, 1, 0, "a")).collect(), Vec::new(), Vec::new());
+        view.select(TradeGrid::Mine, 2);
+        view.receive_update(UPDATE_REMOVE, entry(1, 0, 0, ""));
+        assert_eq!(view.mine_grid.selected, Some(1));
+        view.receive_update(UPDATE_REMOVE, entry(3, 0, 0, ""));
+        assert_eq!(view.mine_grid.selected, None);
     }
 
     #[test]
