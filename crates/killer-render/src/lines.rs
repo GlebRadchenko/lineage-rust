@@ -69,7 +69,7 @@ impl LineRenderer {
         Self { pipeline, layout, shader, view_buffer, view_group, vertices, count: 0 }
     }
 
-    pub fn set_sample_count(&mut self, device: &wgpu::Device, color_format: wgpu::TextureFormat, sample_count: u32) {
+    pub fn set_target(&mut self, device: &wgpu::Device, color_format: wgpu::TextureFormat, sample_count: u32) {
         self.pipeline = pipeline(device, &self.layout, &self.shader, color_format, sample_count);
     }
 
