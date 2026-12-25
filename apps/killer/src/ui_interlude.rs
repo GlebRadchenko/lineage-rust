@@ -5,7 +5,7 @@ use killer_assets::textures::TextureBank;
 use killer_ui::abnormal::{AbnormalHit, AbnormalView, BuffIcon};
 use killer_ui::chat::ChatEntry;
 use killer_ui::color::Argb;
-use killer_ui::draw::DrawList;
+use killer_ui::draw::{ButtonRegion, DrawList};
 use killer_ui::font::BitmapFont;
 use killer_ui::interface_sound;
 use killer_ui::inventory::{InventoryView, body_part_to_slot, thousands};
@@ -188,6 +188,8 @@ pub const CHAT_TRANSPARENT_CTRLS: [&str; 7] = [
     "SystemMsgWnd.ChatWndHeadTex",
     "SystemMsgWnd.ChatWndBottomTex2",
 ];
+/// Above the ids of the windows of the desktop.
+const SCRIPT_WINDOW_IDS: u32 = 0x1_0000;
 /// The pages of the character window. The status page is painted here, the others by the native window, which has the same
 /// frame, tabs and place for a page and takes the presses.
 pub const MAIN_TARGETS: [&str; 5] = ["DetailStatusWnd", "MagicSkillWnd", "ActionWnd", "ClanWnd", "QuestTreeWnd"];
@@ -1774,8 +1776,14 @@ impl InterludeUi {
         self.generic.iter().filter(move |entry| entry.placed && kept(&entry.name)).map(|entry| (entry.name.as_str(), entry.rect))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// The id under which `GameUi::button_map` keeps the buttons of a script window.
+    pub fn button_owner(index: usize) -> WindowId {
+        WindowId(SCRIPT_WINDOW_IDS + index as u32)
+    }
+
+    /// Paints the script windows and returns the buttons that they show.
     /// `page`: the clan page, painted with the main window, or all the other script windows.
+    #[allow(clippy::too_many_arguments)]
     pub fn paint_generic(
         &self,
         page: bool,
@@ -1794,7 +1802,8 @@ impl InterludeUi {
         sysstrings: Option<&HashMap<u32, String>>,
         font: &BitmapFont,
         alpha: f32,
-    ) {
+    ) -> Vec<(WindowId, ButtonRegion)> {
+        let mut buttons = Vec::new();
         let status = world.me.as_ref().map(|me| StatusView { regen: world.regen_fill.amount, ..crate::ui2d::status_view(me) });
         let mut data = WindowData {
             edit_focus: self.edit_focus.as_deref(),
@@ -1836,7 +1845,7 @@ impl InterludeUi {
                 log::info!("generic window {} visible at {:?}", entry.name, entry.rect);
             }
             let state = State { cursor: Some((cursor.0 - entry.rect.x, cursor.1 - entry.rect.y)), ..self.state.clone() };
-            let start = list.quads.len();
+            let (start, first_button) = (list.quads.len(), list.buttons.len());
             data.window = &entry.name;
             let alpha = if window.always_full_alpha == 1 { 1.0 } else { alpha };
             xdat_view::paint(list, window, &entry.layout, entry.rect.x, entry.rect.y, &state, &data, font, alpha);
@@ -1848,6 +1857,7 @@ impl InterludeUi {
                 let visible = (entry.rect.x + entry.rect.w - drawer.edge).max(0);
                 list.clip_from(start, Rect::new(drawer.edge, entry.rect.y, visible, entry.rect.h));
             }
+            buttons.extend(list.buttons[first_button..].iter().map(|button| (Self::button_owner(index), *button)));
         }
         if !page
             && let Some((_, place, lines)) = self.open_combo()
@@ -1865,6 +1875,7 @@ impl InterludeUi {
                 alpha,
             );
         }
+        buttons
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2017,18 +2028,18 @@ impl InterludeUi {
     }
 
     /// The text of the custom tooltip a script set (`SetTooltipCustomType`) on the control under a point of a window.
-    pub fn tooltip_at(&self, id: WindowId, x: i32, y: i32) -> Option<String> {
+    pub fn tooltip_at(&self, id: WindowId, x: i32, y: i32, font: &BitmapFont) -> Option<String> {
         let (window, layout) = entry(&self.xdat, &self.nested, &self.layouts, id)?;
-        self.tooltip_in(window, layout, x, y)
+        self.tooltip_in(window, layout, x, y, font)
     }
 
     /// The same for a script window without a native one, at a point of the screen.
-    pub fn generic_tooltip_at(&self, desktop: &Desktop, x: i32, y: i32) -> Option<String> {
+    pub fn generic_tooltip_at(&self, desktop: &Desktop, x: i32, y: i32, font: &BitmapFont) -> Option<String> {
         let entry = &self.generic[self.generic_at(desktop, x, y)?];
-        self.tooltip_in(self.xdat.window(&entry.name)?, &entry.layout, x - entry.rect.x, y - entry.rect.y)
+        self.tooltip_in(self.xdat.window(&entry.name)?, &entry.layout, x - entry.rect.x, y - entry.rect.y, font)
     }
 
-    fn tooltip_in(&self, window: &Window, layout: &xdat_view::Layout, x: i32, y: i32) -> Option<String> {
+    fn tooltip_in(&self, window: &Window, layout: &xdat_view::Layout, x: i32, y: i32, font: &BitmapFont) -> Option<String> {
         let host = &self.runtime.host;
         layout.placed.iter().rev().filter(|placed| placed.rect.contains(x, y)).find_map(|placed| {
             let mut relative = String::new();
@@ -2045,7 +2056,12 @@ impl InterludeUi {
             if host.overlay.texture(&relative).is_some_and(str::is_empty) {
                 return None;
             }
-            let tooltip = host.controls.custom_tooltips.get(&format!("{}.{relative}", layout.window))?;
+            let of_node = || {
+                let names = script_list_names(&layout.window, &xdat_view::key_of(window, &placed.path, &placed.name));
+                let tree = names.iter().find_map(|name| host.controls.tree(name))?;
+                tree.tooltip_at((placed.rect.w, placed.rect.h), x - placed.rect.x, y - placed.rect.y, font)
+            };
+            let tooltip = host.controls.custom_tooltips.get(&format!("{}.{relative}", layout.window)).or_else(of_node)?;
             let lines: Vec<String> = tooltip
                 .draw_list
                 .iter()

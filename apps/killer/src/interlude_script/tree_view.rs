@@ -8,6 +8,7 @@ use killer_ui::xdat_paint_tree::{self, Item, ItemKind, Node, Tree, TreeLayout};
 /// The colour of a text for which the script sets none.
 const WHITE: Argb = Argb(0xFFFF_FFFF);
 
+use super::CustomTooltip;
 use super::vm_host_controls::{TREE_ITEM_TEXT, TREE_ITEM_TEXTURE, TreeItemState, TreeNodeState, TreeState};
 
 /// Pixels of one press on an arrow of the scroll bar; the wheel goes three times as far.
@@ -94,6 +95,15 @@ impl TreeState {
         let (name, expand) = (node.name.clone(), !node.expanded);
         self.set_expanded(&name, expand);
         Some(TreePress::Node(name))
+    }
+
+    /// The tooltip of the node at (`x`, `y`) of a control of the size `size`.
+    pub fn tooltip_at(&self, size: (i32, i32), x: i32, y: i32, font: &BitmapFont) -> Option<&CustomTooltip> {
+        if self.scroll_bar != Some(false) && x >= size.0 - SCROLL_BAR_WIDTH {
+            return None;
+        }
+        let node = self.layout(size.0, font).node_at(x, y + self.scroll)?;
+        Some(&self.nodes[node].info.tooltip)
     }
 
     pub fn wheel(&mut self, size: (i32, i32), ticks: i32, font: &BitmapFont) {

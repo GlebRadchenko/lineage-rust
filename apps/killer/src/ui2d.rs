@@ -5,11 +5,12 @@ use killer_assets::client::{AssetError, Client, DatTables};
 use killer_ui::abnormal::{
     ABNORMAL_DEFAULT_POS, ABNORMAL_SIZE, AbnormalView, BuffIcon, GRIP_SIZE as ABNORMAL_GRIP, paint_abnormal,
 };
+use killer_ui::button_over::button_at;
 use killer_ui::chat::{self, CHAT_HEADER, ChatEntry, ChatView, FilterHit, InputKey, TAB_SYSSTRING_IDS};
 use killer_ui::color::Argb as ChatColor;
 use killer_ui::color::Argb;
 use killer_ui::dialog::{self, DIALOG_SIZE, DialogButton, DialogKind, DialogView, paint_dialog};
-use killer_ui::draw::DrawList;
+use killer_ui::draw::{ButtonRegion, DrawList};
 use killer_ui::font::{BitmapFont, FontSet, Glyphs};
 use killer_ui::frame::{FrameCtrl, FrameMode};
 use killer_ui::gauge::{GaugeView, paint_gauges};
@@ -2120,9 +2121,8 @@ impl GameUi {
         let style = |id: WindowId| killer_ui::window_owner::original_registration(id).map(|registration| registration.flags_argument);
         let front = self.desktop.windows.iter().rev().find(|w| w.visible && style(w.id).is_some_and(|flags| flags & 0x800000 != 0)).or_else(|| self.desktop.windows.iter().rev().find(|w| w.visible)).map(|w| w.id);
         let scripts = |list: &mut DrawList, page: bool| {
-            if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()) {
-                interlude.paint_generic(page, list, self.cursor, world, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha);
-            }
+            let interlude = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen())?;
+            Some(interlude.paint_generic(page, list, self.cursor, world, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha))
         };
         for window in &self.desktop.windows {
             if window.id == WindowId::PARTY_MATCH && self.shortcut.modern.is_none() {
@@ -2137,13 +2137,12 @@ impl GameUi {
                 buttons.paint_buttons(&mut list, window.rect.x, window.rect.y, window.rect.w, self.alpha);
             }
             list.transparent = false;
-            if window.id == WindowId::MAIN {
-                scripts(&mut list, true);
-            }
+            let page = if window.id == WindowId::MAIN { scripts(&mut list, true) } else { None };
             button_map.extend(list.buttons[first..].iter().map(|button| (window.id, *button)));
+            button_map.extend(page.into_iter().flatten());
         }
+        button_map.extend(scripts(&mut list, false).into_iter().flatten());
         drop(button_map);
-        scripts(&mut list, false);
         if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()) {
             interlude.paint_icons(&mut list, &self.small, self.desktop.size.0);
         }
@@ -2178,7 +2177,8 @@ impl GameUi {
             }
         } else {
             let (cx, cy) = self.cursor;
-            let hovered = self.window_under(cx, cy).and_then(|(under, _, _)| killer_ui::button_over::hovered_quad(&self.button_map.borrow(), under, cx, cy));
+            let under = self.script_window_under(cx, cy).or_else(|| self.window_under(cx, cy).map(|(under, _, _)| under));
+            let hovered = under.and_then(|under| killer_ui::button_over::hovered_quad(&self.button_map.borrow(), under, cx, cy));
             if let Some(quad) = hovered
                 && let Some(face) = list.quads.get(quad).and_then(|q| killer_ui::button_over::over_face(q.texture.as_str()))
             {
@@ -3661,6 +3661,12 @@ impl GameUi {
         self.mouse_down_at(x, y, Instant::now(), &World::default())
     }
 
+    /// The id in `button_map` of the script window at a point of the screen.
+    fn script_window_under(&self, x: i32, y: i32) -> Option<WindowId> {
+        let interlude = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen())?;
+        interlude.generic_at(&self.desktop, x, y).map(crate::ui_interlude::InterludeUi::button_owner)
+    }
+
     fn take_double_click(&mut self, x: i32, y: i32, now: Instant) -> bool {
         let double = self.last_left_press.is_some_and(|(at, (px, py))| {
             now.saturating_duration_since(at).as_millis() <= DOUBLE_CLICK_TIME_MS
@@ -3699,6 +3705,9 @@ impl GameUi {
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
             && let Some(index) = over_script_window
         {
+            // the open lines of a combo box lie over the buttons of their window
+            let owner = crate::ui_interlude::InterludeUi::button_owner(index);
+            let button = interlude.combo.is_none().then(|| button_at(&self.button_map.borrow(), owner, x, y)).flatten();
             interlude.mouse_down_generic(index, x, y, double, &self.small);
             if interlude.generic[index].name == crate::ui_interlude::CLAN_WINDOW {
                 self.desktop.focus_window(WindowId::MAIN);
@@ -3710,6 +3719,11 @@ impl GameUi {
                 self.chat.focused = false;
             }
             self.apply_script_events(pending);
+            self.close_pressed = None;
+            self.button_held = button.map(|_| (x, y));
+            if let Some(button) = button {
+                self.keys.sound(if button.enabled { killer_ui::interface_sound::CLICK } else { killer_ui::interface_sound::CLICK_FAILED });
+            }
             return true;
         }
         self.cursor = (x, y);
@@ -3741,7 +3755,7 @@ impl GameUi {
             return true;
         }
         if let Some((under, _, _)) = self.window_under(x, y)
-            && let Some((enabled, close, silent)) = self.button_map.borrow().iter().rev().find(|(id, button)| *id == under && button.contains(x, y)).map(|(_, button)| (button.enabled, button.close, button.silent))
+            && let Some(ButtonRegion { enabled, close, silent, .. }) = button_at(&self.button_map.borrow(), under, x, y)
         {
             if !self.replaying_close && !silent {
                 self.keys.sound(if enabled { killer_ui::interface_sound::CLICK } else { killer_ui::interface_sound::CLICK_FAILED });
@@ -4450,13 +4464,13 @@ impl GameUi {
         if !dragging && let Some(interlude) = &self.interlude && let Some(class) = interlude.clan_member_class_at(&self.desktop, x, y) {
             self.keys.tooltip = Some(self.keys.pledge.class_tooltip(class));
         }
-        if !dragging && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(&self.desktop, x, y)) {
+        if !dragging && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(&self.desktop, x, y, &self.small)) {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
         }
         let interlude_hud = self.interlude.as_ref().is_some_and(|interlude| interlude.enabled);
         if let Some((id, lx, ly)) = over
             && interlude_hud
-            && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.tooltip_at(id, lx, ly))
+            && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.tooltip_at(id, lx, ly, &self.small))
         {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
         }
@@ -6252,7 +6266,7 @@ pub(crate) mod tests {
                 left -= step;
                 assert!(left > -0.1, "the number stays");
             }
-            let tip = ui.interlude.as_ref().unwrap().generic_tooltip_at(&ui.desktop, rect.x + 10, rect.y + 28).unwrap();
+            let tip = ui.interlude.as_ref().unwrap().generic_tooltip_at(&ui.desktop, rect.x + 10, rect.y + 28, &ui.small).unwrap();
             assert!(tip.contains("42"), "{tip}");
         }
         send(&mut ui, -1500, 2);
@@ -12104,11 +12118,22 @@ pub(crate) mod tests {
             list.quads.iter().filter(|quad| quad.texture.to_lowercase().starts_with("icon.skill")).count()
         };
         assert_eq!(icons(&mut ui, "tree-npc.png"), 10);
+        let quad = |ui: &GameUi, texture: &str| {
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            list.quads.iter().rev().find(|quad| quad.texture.to_lowercase().starts_with(texture)).map(|quad| (quad.x as i32 + 4, quad.y as i32 + 4))
+        };
+        let (x, y) = quad(&ui, "icon.skill").unwrap();
+        ui.mouse_move(x, y);
+        assert!(ui.keys.tooltip.as_ref().is_some_and(|tip| !tip.name.is_empty()), "the skill under the pointer has its name");
 
         // the list of dyes: a window that a script shows
         ui.interlude_event(crate::interlude_script::events::EVENT_HENNA_EQUIP_LIST, "Adena=1000");
         for id in 1..=12 {
             ui.interlude_event(1650, &format!("Name=Dye{id} Description=Dye IconName=icon.skill0001 HennaID={id} ClassID={id} NumOfItem=10 Fee=100"));
+        }
+        // beside the window of the monster
+        for window in ui.interlude.as_mut().unwrap().generic.iter_mut().filter(|window| window.name == "HennaListWnd") {
+            (window.rect.x, window.rect.y) = (600, 100);
         }
         let window = |ui: &GameUi| ui.interlude.as_ref().unwrap().generic.iter().find(|window| window.name == "HennaListWnd").unwrap().rect;
         let shown = icons(&mut ui, "tree-dyes.png") - 10;
@@ -12123,6 +12148,17 @@ pub(crate) mod tests {
         let commands = ui.keys.take_commands();
         let asked = commands.iter().any(|command| matches!(command, crate::ui_keys::UiCommand::Net(NetCommand::HennaItemInfo { .. })));
         assert!(asked, "a press on a dye asks for its card: {commands:?}");
+
+        // a button of a script window looks pressed while it is held, and clicks
+        let (x, y) = quad(&ui, "l2ui_ch3.scrollbar.scrollbardownbtn").unwrap();
+        ui.mouse_move(x, y);
+        assert_eq!(quad(&ui, "l2ui_ch3.scrollbar.scrollbardownbtn_over"), Some((x, y)));
+        ui.mouse_down_at(x, y, Instant::now(), &world);
+        assert_eq!(quad(&ui, "l2ui_ch3.scrollbar.scrollbardownonbtn"), Some((x, y)));
+        let clicks = |command: &crate::ui_keys::UiCommand| *command == crate::ui_keys::UiCommand::InterfaceSound(killer_ui::interface_sound::TABLE[killer_ui::interface_sound::CLICK]);
+        assert_eq!(ui.keys.take_commands().iter().filter(|command| clicks(command)).count(), 1);
+        ui.mouse_up_in(&world);
+        assert_eq!(quad(&ui, "l2ui_ch3.scrollbar.scrollbardownonbtn"), None);
     }
 
     #[test]
