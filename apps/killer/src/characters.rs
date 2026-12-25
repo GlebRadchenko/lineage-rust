@@ -449,7 +449,6 @@ impl OwnerFollow {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OwnerSpawn {
     pub object_id: i32,
-    pub relative: bool,
     pub pre_pivot: Vec3,
     /// `pre_pivot` turns with the owner (`RelativeTrailOffset`).
     pub turned: bool,
@@ -1027,7 +1026,7 @@ fn run_skill_effects<'a>(
             rotation: planned.rotation,
             zone: zone_of(planned.location),
             modifiers: EffectModifiers::of(&planned),
-            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot, turned: false }),
+            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, pre_pivot: planned.pre_pivot, turned: false }),
             projectile: (phase == Phase::Shot && planned.projectile && !own_target).then(|| ProjectileSpawn {
                 target: target_id,
                 caster: object_id,
@@ -1209,7 +1208,7 @@ fn spawn_visual_placement(
             let trailing = match (&placement.attach, host) {
                 (Attach::Trail { same_rotation }, Some((object_id, _))) if projectile.is_none() => {
                     let pre_pivot = if *same_rotation { placement.relative } else { placement.pre_pivot };
-                    let owner = OwnerSpawn { object_id, relative: false, pre_pivot, turned: *same_rotation };
+                    let owner = OwnerSpawn { object_id, pre_pivot, turned: *same_rotation };
                     Some((owner, (killer_assets::client::PHYS_TRAILER, true, *same_rotation)))
                 }
                 _ => None,
@@ -1410,7 +1409,7 @@ pub fn route_explosion(
             rotation: planned.rotation,
             zone: zone_of(planned.location),
             modifiers: EffectModifiers::of(planned),
-            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot, turned: false }),
+            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, pre_pivot: planned.pre_pivot, turned: false }),
             projectile: None,
             trailer_physics: planned.trailer_physics,
             cast: None,
@@ -2457,7 +2456,7 @@ impl CharacterCache {
             rotation: spawn.rotation,
             zone,
             modifiers,
-            owner: Some(OwnerSpawn { object_id, relative: false, pre_pivot: Vec3::ZERO, turned: false }),
+            owner: Some(OwnerSpawn { object_id, pre_pivot: Vec3::ZERO, turned: false }),
             projectile: None,
             trailer_physics: None,
             cast: None,

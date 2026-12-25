@@ -637,7 +637,7 @@ impl Effects {
                     rotation: [0; 3],
                     zone,
                     modifiers: characters::EffectModifiers::default(),
-                    owner: Some(characters::OwnerSpawn { object_id: owner, relative: false, pre_pivot, turned: false }),
+                    owner: Some(characters::OwnerSpawn { object_id: owner, pre_pivot, turned: false }),
                     projectile: None,
                     trailer_physics: Some((ARRIVAL_PHYSICS, true, same_rotation)),
                     cast: None,
@@ -871,7 +871,6 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
                 let follow = owner_follow(&spawn.class, trailer, owner.pre_pivot, spawn.rotation);
                 Some((owner, characters::OwnerFollow { turned: owner.turned, ..follow }))
             }
-            Some(owner) if owner.relative => continue,
             _ => None,
         };
         spawn.modifiers.apply(&mut asset.definition);
