@@ -769,6 +769,7 @@ impl InterludeUi {
             cur_mp: entity.mp.map_or(0, |mp| mp.0),
             max_mp: entity.mp.map_or(0, |mp| mp.1),
             clan_id: entity.clan_id,
+            user_rank: entity.pledge_class,
             npc: !matches!(entity.kind, killer_world::EntityKind::Player { .. }),
             class_id: match entity.kind {
                 killer_world::EntityKind::Player { class_id, .. } => class_id,
@@ -809,6 +810,7 @@ impl InterludeUi {
                 cur_cp: status.cp.0,
                 max_cp: status.cp.1,
                 cur_exp: status.exp,
+                user_rank: me.pledge_class,
                 clan_id: me.clan_id,
                 hero: world.social.hero,
                 nobless: world.social.noble,

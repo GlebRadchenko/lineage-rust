@@ -511,6 +511,7 @@ mod tests {
             name: String::new(),
             title: String::new(),
             title_color: WHITE_NAME_COLOR,
+            pledge_class: 0,
             position,
             heading: 0,
             dest: None,

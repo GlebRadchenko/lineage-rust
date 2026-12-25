@@ -22,6 +22,7 @@ const USER_WEAPON_SLOTS: [usize; 2] = [7, 14];
 const CHAR_WEAPON_SLOTS: [usize; 2] = [c4::EQUIP_RHAND, c4::EQUIP_LRHAND];
 /// `UserInfo` and `CharInfo` end with the title colour and the level of the cursed weapon.
 const TITLE_COLOR_FROM_END: usize = 2 * 4;
+const PLEDGE_CLASS_FROM_END: usize = 4 * 4;
 const ITEM_SIZE: usize = 36;
 /// Follows an item in the lists that show its augmentation.
 const ITEM_AUGMENTATION: usize = 8;
@@ -233,7 +234,8 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     s.out.extend(powers_of_privileges(privileges as u32));
     s.keep_rest();
     let title_color = s.peek_d_at(body.len() - TITLE_COLOR_FROM_END)?;
-    let mut head = UserInfoHead { exp, weapon_augmentation, title_color, ..c4::read_user_info_head(&s.out)? };
+    let pledge_class = s.peek_d_at(body.len() - PLEDGE_CLASS_FROM_END)?;
+    let mut head = UserInfoHead { exp, weapon_augmentation, title_color, pledge_class, ..c4::read_user_info_head(&s.out)? };
     head.paperdoll[c4::PAPERDOLL_HAIR2] = c4::PaperdollSlot { object_id: hair2[0], item_id: hair2[1] };
     Ok(head)
 }
@@ -530,6 +532,7 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     if body.len() >= tail {
         info.heading = s.peek_d_at(body.len() - tail)?;
         info.title_color = s.peek_d_at(body.len() - TITLE_COLOR_FROM_END)?;
+        info.pledge_class = s.peek_d_at(body.len() - PLEDGE_CLASS_FROM_END)?;
     }
     // the three ints are class id, max CP and CP here; C4 reads the first as the mount
     info.active_class_id = info.mount_npc_id;
@@ -1606,7 +1609,7 @@ mod tests {
         for v in [0, 0, 0, 0x00ff_ffff] {
             w.write_d(v);
         }
-        for v in [4096, 0, 0, 0x00ff_ff77, 0] {
+        for v in [4096, 5, 0, 0x00ff_ff77, 0] {
             w.write_d(v);
         }
         let info = read_char_info(&w.into_bytes()).unwrap();
@@ -1616,7 +1619,7 @@ mod tests {
         assert_eq!((info.title.as_str(), info.clan_id, info.heading), ("Title", 5, 4096));
         assert_eq!(info.vehicle_id, 268);
         assert_eq!((info.active_class_id, info.mount_npc_id, info.enchant_effect), (12, 0, 3));
-        assert_eq!((info.name_color, info.title_color), (0x00ff_ffff, 0x00ff_ff77));
+        assert_eq!((info.name_color, info.title_color, info.pledge_class), (0x00ff_ffff, 0x00ff_ff77, 5));
         assert_eq!(info.weapon_augmentation, 0x38f1_0bb8);
     }
 
@@ -1639,7 +1642,7 @@ mod tests {
             w.write_d(v);
         }
         let head = read_user_info(&w.into_bytes()).unwrap();
-        assert_eq!((head.title.as_str(), head.name_color, head.title_color), ("Title", 0x00ff_ffff, 0x00ec_f9a2));
+        assert_eq!((head.title.as_str(), head.name_color, head.title_color, head.pledge_class), ("Title", 0x00ff_ffff, 0x00ec_f9a2, 2));
         assert_eq!(head.paperdoll[c4::PAPERDOLL_HAIR], c4::PaperdollSlot { object_id: 115, item_id: 215 });
         assert_eq!(head.paperdoll[c4::PAPERDOLL_HAIR2], c4::PaperdollSlot { object_id: 116, item_id: 216 });
     }

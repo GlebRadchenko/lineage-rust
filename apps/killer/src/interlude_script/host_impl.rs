@@ -237,6 +237,8 @@ pub struct ScriptHost {
     pub controls: super::vm_host_controls::ControlState,
 }
 
+/// The social ranks 0 to 8, as `NWindow.dll` lists them. 1387 is the academy's.
+const USER_RANK_SYSSTRINGS: [u32; 9] = [1385, 1386, 1388, 1389, 1390, 1391, 1392, 1393, 1394];
 const ADENA_SYSSTRING: u32 = 469;
 /// "Thousand, Million, Billion"
 const THOUSANDS_SYSSTRING: u32 = 1281;
@@ -791,8 +793,9 @@ impl UiApi for ScriptHost {
     fn get_class_icon_name(&self, class_id: i32) -> String {
         killer_ui::class_icon::texture(class_id).unwrap_or_default().to_string()
     }
-    fn get_user_rank_string(&self, _rank: i32) -> String {
-        String::new()
+    fn get_user_rank_string(&self, rank: i32) -> String {
+        let sysstring = usize::try_from(rank).ok().and_then(|rank| USER_RANK_SYSSTRINGS.get(rank));
+        sysstring.and_then(|id| self.sysstrings.get(id)).cloned().unwrap_or_default()
     }
     fn get_routing_string(&self, routing_type: i32) -> String {
         let text = |id: u32| self.sysstrings.get(&id).cloned().unwrap_or_default();

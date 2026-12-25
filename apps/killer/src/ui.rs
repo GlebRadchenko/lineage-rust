@@ -173,6 +173,7 @@ mod tests {
             name: name.into(),
             title: String::new(),
             title_color: WHITE_NAME_COLOR,
+            pledge_class: 0,
             position: Vec3::ZERO,
             heading: 0,
             dest: None,

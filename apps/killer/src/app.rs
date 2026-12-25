@@ -5634,6 +5634,7 @@ mod tests {
             builder_level: 0,
             title: "Title".into(),
             title_color: 0xffffff,
+            pledge_class: 0,
             max_cp: 500,
             cp: 450,
             stats: UserStats::default(),
