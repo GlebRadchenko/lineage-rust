@@ -9,6 +9,7 @@ use crate::textures::TextureSource;
 use glam::{Mat3, Vec3};
 use killer_assets::scene::emitters::EmitterAsset;
 use killer_assets::scene::{Pass, Vertex};
+use std::sync::Arc;
 
 const L2_EVENT_SMOKE: &str = "antarascave_smoke";
 
@@ -189,7 +190,7 @@ impl Renderer {
     pub fn attach_trailer(&mut self, id: EffectId, trailer: &Trailer, bone_name: &str) {
         let Some(actor) = self.particle_actors.iter_mut().find(|a| a.effect.is_some_and(|e| e.id == id)) else { return };
         let Some(index) = actor.ribbons.iter().position(Option::is_some) else { return };
-        if let Some(shape) = actor.system.actor.sprites[index].ribbon.as_mut() {
+        if let Some(shape) = Arc::make_mut(&mut actor.system.sprites[index]).ribbon.as_mut() {
             shape.bone_offsets = [trailer.start_offset, trailer.end_offset];
             shape.width = trailer.width;
             if let Some(points) = trailer.num_points {
@@ -376,7 +377,7 @@ impl Renderer {
             actor.system.age(dt);
             actor.system.tick(dt * actor.effect.map_or(1.0, |effect| effect.speed_rate), visible, &actor.asset, &mut EmptyWorld);
             for (i, draws) in actor.draws.iter_mut().enumerate() {
-                let definition = &actor.system.actor.sprites[i];
+                let definition = &actor.system.sprites[i];
                 let own_blend = definition.mesh.as_ref().or(definition.vertex_mesh.as_ref()).is_some_and(|m| m.own_blend);
                 let copies = copies(definition) as usize;
                 let bounds = actor.asset.parts[i].mesh_bounds.and_then(|mesh| crate::particles::mesh_bounds(definition, &actor.system.actor, &actor.system.states[i].particles[..actor.system.states[i].active], mesh));
@@ -544,7 +545,6 @@ mod tests {
     use killer_assets::scene::{DrawKind, MeshDraw, Scene, ZoneLighting, texture_material};
     use killer_assets::textures::{TextureData, TextureFormatKind, checker_image};
     use killer_assets::tiles::TILE_SIZE;
-    use std::sync::Arc;
     use ue2_level::{Emitter, L2Event, LEC_PLAY, LEC_SHOW, SpriteEmitter};
 
     struct Checker;
@@ -587,7 +587,7 @@ mod tests {
     }
 
     fn disabled(renderer: &Renderer) -> Vec<bool> {
-        renderer.particle_actors.iter().map(|actor| actor.system.actor.sprites[0].disabled).collect()
+        renderer.particle_actors.iter().map(|actor| actor.system.sprites[0].disabled).collect()
     }
 
     #[test]

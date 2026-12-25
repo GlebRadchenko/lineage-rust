@@ -4,7 +4,8 @@ use killer_assets::scene::emitters::EmitterAsset;
 
 impl ParticleSystem {
     pub(super) fn spawn_beam(&mut self, emitter: usize, slot: usize, age: f32, asset: &EmitterAsset, world: &mut impl ParticleWorld) {
-        let Some(b) = self.actor.sprites[emitter].beam.clone() else { return; };
+        let definition = self.sprites[emitter].clone();
+        let Some(b) = &definition.beam else { return; };
         let p = self.states[emitter].particles[slot].clone();
         let mut endpoint = None;
         if (2..=5).contains(&b.endpoint_by) && !b.endpoints.is_empty() {

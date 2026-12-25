@@ -14,15 +14,15 @@ fn emitter_l2_event_show_105d42c0_sets_disabled_of_every_sub_emitter_to_not_on()
     let null = SpriteEmitter { class: String::new(), disabled: true, ..Default::default() };
     let mut system = system(vec![sprite(false), sprite(true), null]);
     system.l2_event(LEC_SHOW, 0);
-    assert_eq!(system.actor.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [true, true, true]);
+    assert_eq!(system.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [true, true, true]);
     system.l2_event(LEC_SHOW, 1);
-    assert_eq!(system.actor.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, false, true]);
+    assert_eq!(system.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, false, true]);
     system.l2_event(LEC_SHOW, 0);
     system.l2_event(LEC_SHOW, -1);
-    assert_eq!(system.actor.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, false, true]);
+    assert_eq!(system.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, false, true]);
     system.l2_event(LEC_PLAY, 0);
     system.l2_event(3, 0);
-    assert_eq!(system.actor.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, false, true]);
+    assert_eq!(system.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, false, true]);
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn particle_emitter_exec_trigger_105cddd0_only_acts_on_a_disabled_sub_emitter() 
         state.inactive = true;
     }
     system.trigger();
-    assert_eq!(system.actor.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, true, false, false, true]);
+    assert_eq!(system.sprites.iter().map(|e| e.disabled).collect::<Vec<_>>(), [false, true, false, false, true]);
     assert_eq!(system.states.iter().map(|s| s.trigger_count).collect::<Vec<_>>(), [3, 2, 0, 0, 0]);
     assert_eq!(system.states.iter().map(|s| (s.all_dead, s.inactive)).collect::<Vec<_>>(), [(false, false), (false, false), (true, true), (true, true), (true, true)]);
     system.trigger();
