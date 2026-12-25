@@ -801,6 +801,7 @@ impl App {
             ui.unfocus_chat();
             ui.mouse_up();
             ui.end_script_session();
+            ui.keys.quest.clear_target();
         }
         self.ui_captured = false;
         self.world_view = None;
@@ -2722,6 +2723,7 @@ impl App {
             self.effects.firecrackers(&mut stage.renderer,&mut self.cache,client,&mut self.world,&view.options,dt);
             self.effects.enter_events(&mut stage.renderer,client,&mut self.world,&view.options);
             let arrow_option = self.game_ui.as_ref().is_some_and(|ui| ui.keys.option.checked(crate::quest_arrow::ARROW_CHECK));
+            self.world.windows.radar.set_quest(self.game_ui.as_ref().and_then(|ui| ui.keys.quest.radar_target()));
             let zone = self.world.me.as_ref().map_or(0, |me| view.zone_at(me.position));
             self.effects.quest_arrow(&mut stage.renderer,&mut self.cache,client,&mut self.world,&view.options,arrow_option,zone);
         }

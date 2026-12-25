@@ -647,9 +647,10 @@ impl Effects {
             }
             return;
         };
-        let radar = &world.windows.radar;
-        let target = glam::Vec3::from(radar.target.unwrap_or_default());
-        let step = frame(radar.enabled && arrow_option, self.quest_arrow.is_some(), me.position, me.collision_height, target);
+        let target = world.windows.radar.arrow();
+        let active = target.is_some() && arrow_option;
+        let target = glam::Vec3::from(target.unwrap_or_default());
+        let step = frame(active, self.quest_arrow.is_some(), me.position, me.collision_height, target);
         let owner = me.object_id;
         match step {
             Frame::Idle => {}
@@ -665,7 +666,7 @@ impl Effects {
                     renderer.place_effect(id, EffectPlacement { location, rotation, zone, visible: true });
                 }
                 if arrived {
-                    world.windows.radar.apply_control(2, 0, [0; 3]);
+                    world.windows.radar.arrived();
                 }
             }
             Frame::Despawn { burst, pre_pivot } => {
@@ -1196,6 +1197,33 @@ mod tests {
         effects.quest_arrow(gpu.renderer_mut(), &mut cache, &mut client, &mut world, &options, true, 0);
         assert_eq!(gpu.renderer_mut().effect_count(), 0);
         assert!(cache.take_world_spawns().is_empty(), "the target was not reached");
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_arrow_of_a_quest_ends_at_its_target_and_comes_back_for_the_next_one() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let options = ClientOptions::load(&mut client).unwrap();
+        let mut gpu = killer_render::headless::Headless::new(16, 16).unwrap();
+        let mut world = characters::demo_world(glam::Vec3::ZERO, 0, 0);
+        let near = world.me.as_ref().unwrap().position + glam::Vec3::X * 50.0;
+        let mut cache = CharacterCache::default();
+        let mut effects = Effects::default();
+        for (target, arrows, bursts) in [
+            (Some([5000.0, 0.0, 0.0]), [1, 1, 1], 0),
+            (Some(near.to_array()), [1, 0, 0], 1),
+            (Some([5000.0, 0.0, 0.0]), [1, 1, 1], 0),
+            (None, [0, 0, 0], 1),
+        ] {
+            world.windows.radar.set_quest(target);
+            for count in arrows {
+                effects.quest_arrow(gpu.renderer_mut(), &mut cache, &mut client, &mut world, &options, true, 0);
+                assert_eq!(gpu.renderer_mut().effect_count(), count, "{target:?}");
+            }
+            assert_eq!(cache.take_world_spawns().len(), bursts, "{target:?}");
+            assert_eq!(world.windows.radar.quest(), target);
+        }
     }
 
     #[test]
