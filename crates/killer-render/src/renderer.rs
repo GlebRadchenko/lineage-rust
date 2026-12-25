@@ -109,7 +109,36 @@ struct GpuDraw {
     tile: usize,
 }
 
+/// Draws of one tile that follow each other in [`Renderer::draws`].
+struct DrawRun {
+    draws: std::ops::Range<usize>,
+    /// The box around them, `None` for draws that move or belong to a sky, which has its own camera.
+    bounds: Option<(glam::Vec3, glam::Vec3)>,
+}
+
+impl DrawRun {
+    fn all(draws: &[GpuDraw], sky: impl Fn(&GpuDraw) -> bool) -> Vec<Self> {
+        let stays = |draw: &GpuDraw| draw.moving.is_none() && !sky(draw);
+        let mut start = 0;
+        let run = |draws: &[GpuDraw]| {
+            let own = start..start + draws.len();
+            start = own.end;
+            let bounds = draws.iter().map(GpuDraw::reach).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+            Self { draws: own, bounds: bounds.filter(|_| draws.first().is_some_and(stays)) }
+        };
+        draws.chunk_by(|a, b| a.tile == b.tile && stays(a) == stays(b)).map(run).collect()
+    }
+}
+
 impl GpuDraw {
+    /// A box around what [`Self::inside`] looks at.
+    fn reach(&self) -> (glam::Vec3, glam::Vec3) {
+        match self.sector {
+            Some(sector) => (glam::Vec3::from(sector.min), glam::Vec3::from(sector.max)),
+            None => (self.center - self.radius, self.center + self.radius),
+        }
+    }
+
     fn inside(&self, frustum: &Frustum) -> bool {
         match self.sector {
             Some(sector) => frustum.contains_box(glam::Vec3::from(sector.min), glam::Vec3::from(sector.max)),
@@ -537,6 +566,7 @@ pub struct Renderer {
     /// low-resolution Z wrong for the next pass, and whole screen tiles of the world went missing for a frame.
     sky_depth: Option<((u32, u32), u32, wgpu::TextureView)>,
     draws: Vec<GpuDraw>,
+    draw_runs: Vec<DrawRun>,
     bodies: Vec<GpuBody>,
     flares: Vec<GpuFlare>,
     coronas: Vec<GpuCorona>,
@@ -645,6 +675,7 @@ impl Renderer {
             multisample_frame: None,
             sky_depth: None,
             draws: Vec::new(),
+            draw_runs: Vec::new(),
             bodies: Vec::new(),
             flares: Vec::new(),
             coronas: Vec::new(),
@@ -996,12 +1027,18 @@ impl Renderer {
 
     /// The draws of the tiles inside the frustum, and all draws of the skies, which have their own cameras. The other
     /// draws have no part in the frame: a tile has up to 18,000 of them.
-    fn draws_in_view(&self, frustum: &Frustum) -> Vec<usize> {
+    fn draws_in_view(&mut self, frustum: &Frustum) -> Vec<usize> {
         let sky = |draw: &GpuDraw| self.zones.get(draw.zone as usize).is_some_and(|zone| zone.is_sky);
+        // New draws come after the others; what takes draws away clears the runs.
+        if self.draw_runs.last().map_or(0, |run| run.draws.end) != self.draws.len() {
+            self.draw_runs = DrawRun::all(&self.draws, sky);
+        }
         let in_view = |draw: &GpuDraw| {
             draw.index_count != 0 && (draw.inside(frustum) || sky(draw)) && self.tile_visible(draw)
         };
-        self.draws.iter().enumerate().filter(|(_, draw)| in_view(draw)).map(|(index, _)| index).collect()
+        let near = |run: &&DrawRun| run.bounds.is_none_or(|(min, max)| frustum.contains_box(min, max));
+        let near = self.draw_runs.iter().filter(near).flat_map(|run| run.draws.clone());
+        near.filter(|&index| in_view(&self.draws[index])).collect()
     }
 
     fn sector_visible(&self, draw: &GpuDraw, frustum: &Frustum, eye: glam::Vec3) -> bool {
@@ -1038,6 +1075,7 @@ impl Renderer {
         for corona in self.coronas.drain(..) {
             for pass in corona.material.passes { release_slot(&mut self.materials, &mut self.textures, pass.slot); }
         }
+        self.draw_runs.clear();
         for draw in self.draws.drain(..) {
             for pass in draw.material.passes {
                 release_slot(&mut self.materials, &mut self.textures, pass.slot);
@@ -1175,6 +1213,7 @@ impl Renderer {
             }
         }
         self.draws = kept;
+        self.draw_runs.clear();
         let mut bodies = Vec::new();
         for body in self.bodies.drain(..) {
             if body.tile == index {
@@ -1262,6 +1301,7 @@ impl Renderer {
             }
         }
         self.draws = kept;
+        self.draw_runs.clear();
         self.reserve_materials(draws.iter().map(|draw| draw.material.passes.len() as u32).sum());
         for draw in draws.iter().filter(|draw| matches(draw.kind, draw.fade.is_some(), draw.sector)) {
             if let Some(gpu) = self.gpu_draw(draw, textures, index) {
@@ -2843,5 +2883,29 @@ mod shared_material_tests {
         assert_eq!(add(renderer, "large", 4), Some(9));
         assert_eq!(add(renderer, "small", 2), Some(3));
         assert_eq!(renderer.tiles[1].zone_base, 6);
+    }
+
+    #[test]
+    fn a_tile_that_takes_the_place_of_another_is_looked_for_where_it_is() {
+        let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
+        let renderer = headless.renderer_mut();
+        let scene = |x: f32| {
+            let mut draw = draw("a", 0);
+            draw.vertices.iter_mut().for_each(|vertex| vertex.position = [x, 0.0, 0.0]);
+            Scene { draws: vec![draw; 2], ..Scene::default() }
+        };
+        let ahead = |x: f32| {
+            let (eye, target) = (glam::Vec3::ZERO, glam::Vec3::X * x);
+            crate::camera::Camera { eye, target, fov_x_deg: 60.0, near: 1.0, far: 1000.0 }.frustum(1.0)
+        };
+        renderer.add_tile("20_18", &scene(500.0), &mut White);
+        renderer.add_tile("21_18", &scene(-500.0), &mut White);
+        assert_eq!(renderer.draws_in_view(&ahead(1.0)), [0, 1]);
+        assert_eq!(renderer.draws_in_view(&ahead(-1.0)), [2, 3]);
+
+        renderer.remove_tile("20_18");
+        renderer.add_tile("22_18", &scene(500.0), &mut White);
+        assert_eq!(renderer.draws_in_view(&ahead(1.0)), [2, 3]);
+        assert_eq!(renderer.draws_in_view(&ahead(-1.0)), [0, 1]);
     }
 }
