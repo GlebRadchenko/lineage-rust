@@ -56,3 +56,24 @@ fn the_interlude_client_skill_usk_loads_with_the_expected_shape() {
     assert_eq!(judgement.shot.len(), 1);
     assert_eq!(judgement.casting[0].locate_effect.effect_class, "LineageEffect.at_sting_ca");
 }
+
+/// The engine spawns the first class of each pair without a place; the second is the same effect in skill.usk.
+#[test]
+#[ignore]
+fn the_casting_circles_without_a_place_have_twins_at_the_feet() {
+    let root = interlude_client();
+    let mut client = killer_assets::client::Client::open(&root).unwrap();
+    let table = skill_visual::SkillVisualTable::load(&root).unwrap();
+    for (class, twin) in [("LineageEffect.e_u011_a", "LineageEffect.su_summon_a_ca"), ("LineageEffect.m_u030_a", "LineageEffect.wh_heal_ca")] {
+        let sprites = [class, twin].map(|class| client.emitter_class(class).unwrap().sprites);
+        assert_eq!(sprites[0], sprites[1], "{class}");
+        let places: Vec<_> = table
+            .effects()
+            .flat_map(|(_, effect)| &effect.casting)
+            .map(|action| &action.locate_effect)
+            .filter(|effect| effect.effect_class.eq_ignore_ascii_case(twin))
+            .collect();
+        assert!(!places.is_empty(), "{twin}");
+        assert!(places.iter().all(|effect| effect.relative_to_cylinder && effect.offset == [0.0, 0.0, -1.0]), "{twin}");
+    }
+}
