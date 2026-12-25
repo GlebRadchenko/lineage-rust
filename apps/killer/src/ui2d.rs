@@ -1381,6 +1381,7 @@ impl GameUi {
                 if let Some(window) = self.desktop.window_mut(WindowId::BOARD) {
                     window.visible = event == BoardWindowEvent::Show;
                 }
+                self.keys.minimized.hide(WindowId::BOARD);
             }
             BoardWindowEvent::Focus => {
                 if let Some(index) = self.desktop.windows.iter().position(|w| w.id == WindowId::BOARD) {
@@ -2123,6 +2124,9 @@ impl GameUi {
             let first = list.buttons.len();
             list.transparent = self.options.transparency && front != Some(window.id) && style(window.id).is_some_and(|flags| flags & 0x80000 == 0);
             self.paint_window(&mut list,window,world,chat,target,views);
+            if let Some(buttons) = self.keys.interlude_buttons(window.id).filter(|_| self.shortcut.modern.is_none()) {
+                buttons.paint_buttons(&mut list, window.rect.x, window.rect.y, window.rect.w, self.alpha);
+            }
             list.transparent = false;
             if window.id == WindowId::MAIN {
                 scripts(&mut list, true);
@@ -3937,6 +3941,9 @@ impl GameUi {
                 None => {}
             }
             self.chat.focused = keyboard;
+            return true;
+        }
+        if self.shortcut.modern.is_none() && self.keys.press_minimize(id, x, y, &mut self.desktop) {
             return true;
         }
         if id == WindowId::GM
@@ -6645,6 +6652,41 @@ pub(crate) mod tests {
         assert!(ui.keys.party_room.chat.lines().is_empty());
         ui.keys.apply_effects(&hooked, &mut ui.desktop, &mut bar, &world);
         assert!(net(&mut ui).is_empty());
+    }
+
+    #[test]
+    fn the_minimise_button_puts_a_window_behind_the_icon_of_its_file_and_the_icon_opens_it() {
+        let world = World { me: Some(me()), ..Default::default() };
+        let mut ui = game_ui((1558, 933));
+        let click = |ui: &mut GameUi, x: i32, y: i32| {
+            ui.mouse_down_at(x, y, Instant::now(), &world);
+            ui.mouse_up_in(&world);
+        };
+        let painted = |ui: &GameUi| {
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            list.quads.iter().filter(|quad| quad.texture.to_lowercase().starts_with("l2ui_ch3.framectrl.frameminibtn")).count()
+        };
+        ui.keys.main.tab = killer_ui::keys::MainTab::Skills;
+        for (id, texture, _) in crate::ui_minimized::FRAMES {
+            for window in &mut ui.desktop.windows {
+                window.visible = window.id == id;
+            }
+            let rect = ui.desktop.window(id).unwrap().rect;
+            ui.keys.minimap.interlude = false;
+            assert_eq!(painted(&ui), 0, "{texture}: an older client");
+            assert!(!ui.keys.press_minimize(id, rect.x + rect.w - 33, rect.y + 10, &mut ui.desktop));
+            ui.keys.minimap.interlude = true;
+            assert_eq!(painted(&ui), 1, "{texture}");
+            // left of the close button
+            click(&mut ui, rect.x + rect.w - 33, rect.y + 10);
+            assert!(!ui.desktop.window(id).unwrap().visible, "{texture}");
+            let icon = ui.keys.minimized.icon(id);
+            assert_eq!((icon.visible, icon.rect.x, icon.rect.y), (true, rect.x.max(0), rect.y));
+            assert_eq!(icon.texture, if id == WindowId::MAIN { "L2UI_CH3.TABBUTTON.MainWndTabIcon2" } else { texture });
+            let (x, y) = (icon.rect.x, icon.rect.y);
+            click(&mut ui, x + 5, y + 5);
+            assert!(ui.desktop.window(id).unwrap().visible && !ui.keys.minimized.icon(id).visible, "{texture}");
+        }
     }
 
     #[test]
@@ -11998,6 +12040,21 @@ pub(crate) mod tests {
         assert_eq!(icon(&sync(&mut ui), "Menuicon2"), Some((rect.x, rect.y)));
         ui.desktop.window_mut(WindowId::INVENTORY).unwrap().visible = true;
         assert_eq!(icon(&sync(&mut ui), "Menuicon2"), None);
+        // the character window, whose page is painted for the script
+        ui.keys.minimap.interlude = true;
+        let main = ui.desktop.window_mut(WindowId::MAIN).unwrap();
+        (main.visible, main.rect.x, main.rect.y) = (true, 500, 100);
+        ui.desktop.bring_to_front(WindowId::MAIN);
+        ui.keys.main.tab = killer_ui::keys::MainTab::Status;
+        let list = sync(&mut ui);
+        let rect = ui.desktop.window(WindowId::MAIN).unwrap().rect;
+        let button = (rect.x + rect.w - 33, rect.y + 10);
+        let covers = |quad: &&killer_ui::draw::Quad| Rect::new(quad.x as i32, quad.y as i32, quad.w as i32, quad.h as i32).contains(button.0, button.1);
+        let top = list.quads.iter().rfind(covers).unwrap();
+        assert!(top.texture.starts_with("L2UI_CH3.FrameCtrl.FrameMini"), "{}", top.texture);
+        click(&mut ui, button.0, button.1);
+        assert!(!ui.desktop.window(WindowId::MAIN).unwrap().visible);
+        assert_eq!(icon(&sync(&mut ui), "MainWndTabIcon1"), Some((rect.x, rect.y)));
     }
 
     #[test]

@@ -4,6 +4,7 @@ use killer_ui::actions::{self, ActionEntry, ActionsView};
 use killer_ui::detail_status::{DetailStatusView, Sysstrings};
 use killer_ui::draw::DrawList;
 use killer_ui::font::BitmapFont;
+use killer_ui::frame::{BUTTON_SIZE, BUTTON_Y, FrameCtrl, MINI_INSET};
 use killer_ui::interface_sound;
 use killer_ui::inventory::{
     self, InventoryHit, InventoryItemView, InventoryView, PaperdollIds, QUEST_TYPE2, item_wnd_wheel, unequip_mask,
@@ -2298,6 +2299,10 @@ impl KeyWindows {
         self.shortcut_item_refresh(event);
         self.recipes.world_event(event);
         self.pet.world_event(event, desktop);
+        if matches!(event, WorldEvent::PetDelete(_)) {
+            self.minimized.hide(WindowId::PET_WINDOW);
+            self.minimized.hide(WindowId::SUMMONED_WINDOW);
+        }
         // `ChooseInventoryItem` opens the enchant window; `EnchantResult` only closes it
         // (`NConsoleWnd::OnEnchantResult @ 0x100667f0` calls `Hide` and nothing else).
         match event {
@@ -4075,8 +4080,7 @@ impl KeyWindows {
                     None
                 }
                 Some(MinimapHit::Minimize) => {
-                    let title = self.sysstrings.get(&killer_ui::minimized::MAP_TIP_SYSSTRING).cloned().unwrap_or_default();
-                    self.minimized.minimize_frame(desktop, WindowId::MAP_COVER, &title);
+                    self.minimize_frame(WindowId::MAP_COVER, desktop);
                     None
                 }
                 Some(MinimapHit::Button(button)) => {
@@ -4105,6 +4109,10 @@ impl KeyWindows {
                 self.recipes.book_mouse_down(x, y, false, desktop).map(|id| DragSource::Recipe { id })
             }
             SYSMENU_WINDOW => {
+                if self.interlude_buttons(SYSMENU_WINDOW).is_some() && sysmenu::close_button().contains(x, y) {
+                    set_visible(desktop, SYSMENU_WINDOW, false);
+                    return true;
+                }
                 let button = sysmenu::button_at(x, y);
                 self.sysmenu.pressed = button;
                 button.map(DragSource::SysMenu)
@@ -4115,6 +4123,29 @@ impl KeyWindows {
             self.sound(interface_sound::PICKUP);
         }
         self.press = Some(Press { window: id, source });
+        true
+    }
+
+    /// The buttons that Interlude has in the frames of `FRAMES`; the map paints its own. The icons of an older client are
+    /// not known, and its windows stay as they are.
+    pub fn interlude_buttons(&self, id: WindowId) -> Option<FrameCtrl> {
+        let framed = id != WindowId::MAP_COVER && crate::ui_minimized::FRAMES.iter().any(|(owner, ..)| *owner == id);
+        (framed && self.minimap.interlude).then(|| FrameCtrl { minimize_button: true, ..FrameCtrl::titled("", id == SYSMENU_WINDOW) })
+    }
+
+    /// A press on the minimise button in the frame of a window.
+    pub fn press_minimize(&mut self, id: WindowId, x: i32, y: i32, desktop: &mut Desktop) -> bool {
+        let Some(frame) = desktop.window(id).map(|window| window.rect).filter(|_| self.interlude_buttons(id).is_some()) else { return false };
+        let button = Rect::new(frame.x + frame.w - MINI_INSET, frame.y + BUTTON_Y, BUTTON_SIZE, BUTTON_SIZE);
+        button.contains(x, y) && self.minimize_frame(id, desktop)
+    }
+
+    fn minimize_frame(&mut self, id: WindowId, desktop: &mut Desktop) -> bool {
+        let Some(&(_, texture, tooltip)) = crate::ui_minimized::FRAMES.iter().find(|(owner, ..)| *owner == id) else { return false };
+        let (texture, tooltip) = if id == WindowId::MAIN { mainwnd::minimized_icon(self.main.tab) } else { (texture.to_string(), tooltip) };
+        let title = self.sysstrings.get(&tooltip).cloned().unwrap_or_default();
+        self.sound(interface_sound::WINDOW_CLOSE);
+        self.minimized.minimize_frame(desktop, id, &texture, &title);
         true
     }
 
