@@ -1,7 +1,9 @@
 use super::{GpuDraw, MaterialGpu, Renderer};
 use crate::camera::Camera;
 use crate::particles::ribbon::{RibbonPoint, RibbonState};
-use crate::particles::{EmptyWorld, ParticleSystem, beam_vertices, mesh_matrix, rotator_matrix, sprite_vertices};
+use crate::particles::{
+    EmptyWorld, ParticleSystem, SpriteView, beam_vertices, mesh_matrix, rotator_matrix, sprite_vertices,
+};
 use killer_assets::ribbon_point::{self, Bone, Trailer};
 use crate::textures::TextureSource;
 use glam::{Mat3, Vec3};
@@ -364,6 +366,7 @@ impl Renderer {
         let dt = self.particle_delta.unwrap_or_else(|| self.viewer.map_or((self.time - self.particle_time).max(0.0), |v| v.dt));
         self.particle_time = self.time;
         let target = self.view_target.unwrap_or(camera.eye);
+        let sprite_view = SpriteView::new(camera, aspect);
         let mut materials = Vec::new();
         for actor in &mut self.particle_actors {
             let visible = emitter_visible(&self.tiles, actor, target);
@@ -446,7 +449,7 @@ impl Renderer {
                             vertices.extend(v);
                             indices.extend(ix.into_iter().map(|v| v + base));
                         } else {
-                            vertices.extend(sprite_vertices(definition, &actor.system.actor, p, camera, aspect));
+                            vertices.extend(sprite_vertices(definition, &actor.system.actor, p, &sprite_view));
                             indices.extend([base, base + 1, base + 2, base + 1, base + 3, base + 2]);
                         }
                     }

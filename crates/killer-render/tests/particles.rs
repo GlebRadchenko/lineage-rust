@@ -73,13 +73,14 @@ fn frange_1010fb20_vector_101101e0_preserve_random_order() {
 
 #[test]
 fn sprite_106aa500_all_eight_axes_spin_and_column_major_atlas() {
-    use killer_render::{camera::Camera, particles::{Particle, sprite_vertices}};
+    use killer_render::{camera::Camera, particles::{Particle, SpriteView, sprite_vertices}};
     let camera = Camera { eye: Vec3::new(0.0, -1000.0, 0.0), target: Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 10000.0 };
+    let view = SpriteView::new(&camera, 1.0);
     let p = Particle { location: Vec3::ZERO, old_location: -Vec3::X, size: Vec3::new(50.0, 20.0, 1.0), lifetime: 8.0, time: 3.5, subdivision: -1, color: [255; 4], ..Default::default() };
     for direction in 0..8 {
         let e = SpriteEmitter { coordinate_system: 0, direction, projection_normal: [0.0, 1.0, 0.0], subdivisions: [2, 4], blend_subdivisions: true, ..Default::default() };
         let actor = Emitter::default();
-        let vertices = sprite_vertices(&e, &actor, &p, &camera, 1.0);
+        let vertices = sprite_vertices(&e, &actor, &p, &view);
         let a = (Vec3::from(vertices[2].position) - Vec3::from(vertices[0].position)) * 0.5;
         let b = (Vec3::from(vertices[1].position) - Vec3::from(vertices[0].position)) * 0.5;
         assert!((a.length() - if direction == 0 { 50.0 } else { 20.0 }).abs() < 1e-3, "direction={direction}: {a:?}");
@@ -88,11 +89,27 @@ fn sprite_106aa500_all_eight_axes_spin_and_column_major_atlas() {
         assert_eq!(vertices[2].uv, [0.0, 0.75]);
         assert_eq!(vertices[2].mask_uv, [0.5, 0.0]);
         assert_eq!(vertices[2].color[3], 127.0 / 255.0);
-        let spun = sprite_vertices(&SpriteEmitter { spin_particles: true, ..e }, &actor, &Particle { start_spin: Vec3::new(16384.0, 123.0, 456.0), ..p.clone() }, &camera, 1.0);
+        let spun = sprite_vertices(&SpriteEmitter { spin_particles: true, ..e }, &actor, &Particle { start_spin: Vec3::new(16384.0, 123.0, 456.0), ..p.clone() }, &view);
         let before = Vec3::from(vertices[0].position).length();
         let after = Vec3::from(spun[0].position).length();
         assert!((before - after).abs() < 1e-3);
     }
+}
+
+#[test]
+fn a_sprite_keeps_its_shape_while_the_camera_moves_far_from_the_origin() {
+    use killer_render::{camera::Camera, particles::{Particle, SpriteView, sprite_vertices}};
+    let e = SpriteEmitter { coordinate_system: 0, direction: 0, ..Default::default() };
+    let p = Particle { size: Vec3::splat(50.0), lifetime: 1.0, ..Default::default() };
+    let corners = |step: f32| {
+        // Whole units, so the camera looks in exactly the same direction in every step.
+        let eye = Vec3::new(180_000.0 + 3.0 * step, 245_000.0 + step, -3000.0);
+        let target = eye + Vec3::new(200.0, 210.0, -80.0);
+        let camera = Camera { eye, target, fov_x_deg: 60.0, near: 4.0, far: 20000.0 };
+        sprite_vertices(&e, &Emitter::default(), &p, &SpriteView::new(&camera, 1.6)).map(|vertex| vertex.position)
+    };
+    let first = corners(0.0);
+    assert!((1..120).all(|step| corners(step as f32) == first));
 }
 
 #[test]

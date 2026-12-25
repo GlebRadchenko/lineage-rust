@@ -2326,7 +2326,7 @@ impl Renderer {
     }
 
     fn draw_bodies(&self, pass: &mut wgpu::RenderPass<'_>, zone: u32, sky_view: &Camera, aspect: f32) {
-        let view = sky_view.view_proj(aspect);
+        let view = sky_view.relative_view_proj(aspect);
         for body in self.bodies.iter().filter(|body| body.zone == zone && self.tiles.get(body.tile).is_none_or(|tile| tile.visible)) {
             let Some(placement) = place_body(&body.body, &self.sky) else { continue };
             let quad = body_quad(placement.center, placement.half, view, placement.color);

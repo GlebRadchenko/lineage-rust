@@ -48,7 +48,8 @@ pub fn color(hue: u8, saturation: u8, fade: f32) -> [f32; 4] {
 }
 
 pub fn quad(light: &CoronaLight, camera: &Camera, aspect: f32, fade: f32) -> [Vertex; 4] {
-    body_quad(light.position, half_size(light, camera.eye), camera.view_proj(aspect), color(light.hue, light.saturation, fade))
+    let half = half_size(light, camera.eye);
+    body_quad(light.position, half, camera.relative_view_proj(aspect), color(light.hue, light.saturation, fade))
 }
 
 pub fn scene_clear(scene: &killer_assets::scene::Scene, from: Vec3, to: Vec3) -> bool {
