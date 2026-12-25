@@ -1004,6 +1004,15 @@ pub fn text_x(align: TextAlign, width: i32, text_width: i32) -> i32 {
     }
 }
 
+/// The left edge of a box that takes the width of its text: a centred one keeps its centre, a right one its right edge.
+fn sized_text_x(align: TextAlign, width: i32, text_width: i32) -> i32 {
+    match align {
+        TextAlign::Center => (width - text_width) / 2,
+        TextAlign::Right => width - text_width,
+        _ => 0,
+    }
+}
+
 pub fn name_with_dots(text: &str, width: i32, font: &BitmapFont) -> String {
     let full = font.measure(text) as i32;
     let over = (full as f32 - width as f32) as i32;
@@ -1176,7 +1185,8 @@ pub fn paint(
                         lines = lines.iter().flat_map(|line| crate::xdat_paint_html::wrap_text(line, rect.w, font)).collect();
                     }
                     for (row, line) in lines.iter().enumerate() {
-                        let tx = text_x(text_box.align, rect.w, font.measure(line) as i32 + 1);
+                        let width = font.measure(line) as i32 + 1;
+                        let tx = if text_box.autosize == 1 { sized_text_x(text_box.align, rect.w, width) } else { text_x(text_box.align, rect.w, width) };
                         let ty = rect.y + if lines.len() > 1 { line_height * row as i32 } else { 0 };
                         match text_box.font_type {
                             10 => list.draw_digits(rect.x + tx, rect.y + text_box.offset_y, line, color),
@@ -1190,9 +1200,10 @@ pub fn paint(
                         }
                     }
                 }
+                // `NCTextBox::RefreshTextCoords` (Interlude nwindow.dll 0x10051af0) gives a box with `autosize` the size of its text;
                 // a text box a few pixels wide (the page counter of the waiting list is 10) only anchors its text, which
                 // runs past the box; a real box clips
-                if rect.w >= MIN_CLIPPING_TEXT_BOX {
+                if text_box.autosize != 1 && rect.w >= MIN_CLIPPING_TEXT_BOX {
                     clip(list, start, rect);
                 }
                 if let Some(faded) = data.alpha_override(&key) {
@@ -2211,6 +2222,25 @@ mod tests {
         assert_eq!(runs[5], ("tavern", 10.0, 65.0));
         assert!(runs[6..].len() > 1 && runs[6..].iter().enumerate().all(|(row, run)| run.2 == 100.0 + (row * font.line_height as usize) as f32), "{runs:?}");
         assert_eq!(list.text_runs[0].color, Argb(0xFF112233).rgba());
+    }
+
+    #[test]
+    fn a_text_box_with_autosize_shows_the_whole_text() {
+        let font = glyph_font(&[('a', 10)]);
+        let paint_box = |align, autosize| {
+            let mut node = text_box("Text", (30, 17), (100, 10), align, "aaaaaaaa");
+            let Kind::TextBox(text_box) = &mut node.kind else { unreachable!() };
+            text_box.autosize = autosize;
+            let wnd = window("W", (300, 80), vec![node]);
+            let mut list = DrawList { capture_text: true, ..Default::default() };
+            paint(&mut list, &wnd, &layout(&wnd), 0, 0, &State::default(), &TextData, &font, 1.0);
+            (list.text_runs[0].rect[0], list.quads.iter().map(|quad| quad.w).sum::<f32>())
+        };
+        let whole = paint_box(TextAlign::Left, 1);
+        assert_eq!(whole.0, 100.0);
+        assert!(paint_box(TextAlign::Left, -1).1 < whole.1);
+        assert_eq!(paint_box(TextAlign::Center, 1), (75.0, whole.1));
+        assert_eq!(paint_box(TextAlign::Right, 1), (49.0, whole.1));
     }
 
     #[test]
