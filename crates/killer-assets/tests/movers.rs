@@ -90,6 +90,27 @@ fn phys_l2_movement_10603bf0_matches_original_x86_including_random_cycles() {
     }
 }
 
+/// The ivory tower of 22_18 has a rate too, but it is `bStatic`.
+#[test]
+#[ignore]
+fn windmills_and_lighthouses_turn_and_leave_the_static_meshes() {
+    let mut client = Client::open(&PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("client"))).unwrap();
+    let options = ClientOptions::load(&mut client).unwrap();
+    for (tile, count) in [("17_22", 7), ("20_23", 7), ("22_14", 12), ("22_18", 0), ("23_24", 4)] {
+        let loaded = client.load_level(tile).unwrap();
+        let actors: Vec<_> = loaded.level.actors.iter().filter(|actor| actor.spin.is_some()).collect();
+        assert_eq!(actors.len(), count, "{tile}");
+        let moving = movers::build(&mut client, &loaded.level, &options.clipping);
+        for actor in actors {
+            let asset = moving.iter().find(|asset| asset.name == actor.name).unwrap();
+            assert_eq!(asset.spin, actor.spin);
+            let vertices: usize = asset.draws.iter().map(|draw| draw.vertices.len()).sum();
+            assert!((1..20_000).contains(&vertices), "{tile} {}: {vertices}", actor.name);
+            eprintln!("{tile} {} {:?}: {vertices} vertices", actor.name, asset.spin);
+        }
+    }
+}
+
 #[test]
 #[ignore]
 fn phys_l2_movement_and_mover_parity_across_all_143_tiles() {

@@ -5561,6 +5561,7 @@ mod tests {
             movement_tags: Vec::new(),
             movement_event: None,
             mover: None,
+            spin: None,
             server_id: None,
             hidden: false,
             is_static: true,

@@ -3,7 +3,7 @@ use glam::{Mat3, Mat4, Vec3};
 use killer_assets::scene::{Vertex, movers::MovingAsset, transform::placement_matrix};
 use ue2_level::{
     Placement,
-    movers::{MovementState, MoverSound, MoverState},
+    movers::{MovementState, MoverSound, MoverState, spun},
 };
 
 #[derive(Clone, Copy)]
@@ -23,6 +23,8 @@ pub struct DoorSound {
 pub(super) struct MovingState {
     asset: MovingAsset,
     movement: MovementState,
+    /// The seconds that a `spin` has turned.
+    spinning: f64,
     door: Option<MoverState>,
     /// The door turns because its status changed, not because it was loaded or seen for the first time.
     sounding: bool,
@@ -104,6 +106,7 @@ impl Renderer {
             self.tiles[tile].moving.push(MovingState {
                 asset: asset.clone(),
                 movement: MovementState::default(),
+                spinning: 0.0,
                 door: asset.mover.as_ref().map(MoverState::new),
                 sounding: false,
                 pose: asset.mover.as_ref().map_or(asset.origin, |m| m.key(0)),
@@ -183,6 +186,10 @@ impl Renderer {
                         self.corona_random = self.corona_random.wrapping_mul(0x343fd).wrapping_add(0x269ec3);
                         ((self.corona_random >> 16) & 0x7fff) as i32
                     });
+                }
+                if let Some(rate) = state.asset.spin {
+                    state.spinning += f64::from(dt);
+                    state.pose = spun(state.asset.origin, rate, state.spinning);
                 }
                 if let (Some(def), Some(door)) = (&state.asset.mover, &mut state.door) {
                     state.pose = door.phys_moving_brush(def, dt);
@@ -317,6 +324,7 @@ mod tests {
         };
         let asset = MovingAsset {
             billboard: false,
+            spin: Some([0, 0, 800]),
             name: "parent".into(),
             mesh: None,
             origin,
@@ -335,6 +343,7 @@ mod tests {
         let cached = killer_assets::cache::CachedScene::from_bank(scene, &Default::default());
         let bytes = killer_assets::cache::encode_to_vec(&stamp, &cached);
         let mut scene = killer_assets::cache::decode(bytes.as_slice(), &stamp).unwrap().scene;
+        assert_eq!(scene.moving[0].spin, Some([0, 0, 800]));
         scene.emitters.push(emitter);
         struct Empty;
         impl TextureSource for Empty {

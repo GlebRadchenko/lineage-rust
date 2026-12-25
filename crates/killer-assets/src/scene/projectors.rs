@@ -359,7 +359,7 @@ pub(super) async fn build_static_mesh(
             Some((projection, parameters))
         };
         let Some((projection, parameters)) = pace.read(client, read).await else { continue };
-        for actor in level.actors.iter().filter(|actor| actor.l2_movement.is_none() && actor.mover.is_none() && !actor.hidden) {
+        for actor in level.actors.iter().filter(|actor| !actor.moves() && !actor.hidden) {
             let Some(mesh_path) = actor.static_mesh.as_deref() else { continue };
             let Some(mesh) = meshes.mesh(client, mesh_path) else { continue };
             let world = placement_matrix(actor.placement.location, actor.placement.rotation, actor.scale);

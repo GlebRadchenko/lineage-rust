@@ -12,6 +12,8 @@ pub struct MovingAsset {
     pub origin: Placement,
     pub movement: Option<L2Movement>,
     pub mover: Option<Mover>,
+    /// Rotator units per second of an actor that turns without end.
+    pub spin: Option<[i32; 3]>,
     pub draws: Vec<MeshDraw>,
     pub grades: [Vec<MeshDraw>; 7],
     pub attached: Vec<AttachedActor>,
@@ -71,8 +73,8 @@ pub(super) async fn paced(
         .actors
         .iter()
         .filter_map(|a| {
-            let billboard = a.l2_movement.is_none() && a.mover.is_none() && builder.billboard(client, a);
-            (a.l2_movement.is_some() || a.mover.is_some() || billboard).then_some((a, billboard))
+            let billboard = !a.moves() && builder.billboard(client, a);
+            (a.moves() || billboard).then_some((a, billboard))
         })
         .collect();
     let mut moving = Vec::with_capacity(actors.len());
@@ -93,6 +95,7 @@ pub(super) async fn paced(
             origin: actor.placement,
             movement: actor.l2_movement.clone(),
             mover: actor.mover.clone(),
+            spin: actor.spin,
             draws,
             grades,
             attached: attached_actors(level, actor),

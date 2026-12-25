@@ -697,7 +697,7 @@ mod tests {
         def.meshes[3] = Some("damaged".into());
         let mut grades = std::array::from_fn(|_| Vec::new());
         grades[3] = quad([0.2, 0.8, 0.2, 1.0]).draws;
-        scene.moving.push(MovingAsset { billboard: false, attached: Vec::new(), name: "Mover33".into(), mesh: Some("door".into()), origin, mover: Some(def), movement: None, draws: std::mem::take(&mut scene.draws), grades });
+        scene.moving.push(MovingAsset { billboard: false, spin: None, attached: Vec::new(), name: "Mover33".into(), mesh: Some("door".into()), origin, mover: Some(def), movement: None, draws: std::mem::take(&mut scene.draws), grades });
         let stamp = killer_assets::cache::SourceStamp::of(b"gpu-door");
         let cached = killer_assets::cache::CachedScene::from_bank(scene, &Default::default());
         let encoded = killer_assets::cache::encode_to_vec(&stamp, &cached);

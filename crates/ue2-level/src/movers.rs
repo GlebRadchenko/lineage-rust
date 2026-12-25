@@ -74,6 +74,34 @@ pub(crate) fn read_movement(
     })
 }
 
+/// `PHYS_Rotating` of `EPhysics`.
+const PHYS_ROTATING: u8 = 5;
+
+/// `RotationRate` of an actor that turns without end, like the wings of a windmill, in rotator units per second. The engine
+/// ticks no `bStatic` actor, and `AActor::physicsRotation` (Interlude engine.dll 0x106348e0) turns nothing without
+/// `bFixedRotationDir`; with `bRotateToDesired` it stops at a rotation.
+pub(crate) fn read_spin(class: &str, properties: &[Property<'_>]) -> Option<[i32; 3]> {
+    let get = |name| find(properties, name);
+    let flag = |name, default| get(name).and_then(Property::bool).unwrap_or(default);
+    if !class.eq_ignore_ascii_case("StaticMeshActor")
+        || get("Physics").and_then(Property::byte) != Some(PHYS_ROTATING)
+        || flag("bStatic", true)
+        || !flag("bFixedRotationDir", false)
+        || flag("bRotateToDesired", false)
+    {
+        return None;
+    }
+    get("RotationRate").and_then(Property::rotator).filter(|rate| *rate != [0; 3])
+}
+
+/// Where such an actor stands `seconds` after the level put it at `origin`. The engine cuts the step of every frame to whole
+/// units, so its slowest actors lose speed at a high frame rate; here the rate holds.
+#[expect(clippy::cast_possible_truncation, reason = "less than one turn")]
+pub fn spun(origin: Placement, rate: [i32; 3], seconds: f64) -> Placement {
+    let turned = |axis: usize| (f64::from(rate[axis]) * seconds).rem_euclid(65536.0) as i32;
+    Placement { rotation: std::array::from_fn(|axis| origin.rotation[axis].wrapping_add(turned(axis))), ..origin }
+}
+
 pub(crate) fn read_mover(
     package: &Package,
     class: &str,
@@ -297,6 +325,18 @@ mod tests {
         assert_eq!(state.pose, def.key(1));
         state.on_door_status_update(&def, true, 0, false);
         assert_eq!(state.phys_moving_brush(&def, 2.0), def.key(0));
+    }
+
+    #[test]
+    fn a_turning_actor_keeps_its_rate_and_its_place() {
+        let origin = Placement { location: [1.0, 2.0, 3.0], rotation: [100, -45056, 0] };
+        assert_eq!(spun(origin, [-1800, 0, 0], 0.0), origin);
+        let second = (0..144).fold(0.0, |time, _| time + 1.0 / 144.0);
+        let turned = spun(origin, [-1800, 0, 100], second);
+        assert_eq!(turned.location, origin.location);
+        assert!((turned.rotation[0] - (100 - 1800 + 65536)).abs() <= 1 && (turned.rotation[2] - 100).abs() <= 1);
+        assert_eq!(turned.rotation[1], -45056);
+        assert_eq!(spun(origin, [0, 16384, 0], 4.0), origin, "a whole turn");
     }
 
     #[test]

@@ -191,7 +191,7 @@ pub(super) async fn paced(
 ) -> Vec<MeshDraw> {
     builder.next_actor = 0;
     let mut draws = Vec::new();
-    for actor in level.actors.iter().filter(|a| a.l2_movement.is_none() && a.mover.is_none()) {
+    for actor in level.actors.iter().filter(|a| !a.moves()) {
         if !builder.billboard(client, actor) {
             draws.extend(builder.build(client, level, clipping, std::iter::once(actor)));
         }
@@ -232,6 +232,7 @@ pub fn spawnable_static_mesh_actor(mesh: &str, placement: ue2_level::Placement) 
         movement_tags: Vec::new(),
         movement_event: None,
         mover: None,
+        spin: None,
         server_id: None,
         hidden: false,
         is_static: false,

@@ -74,6 +74,8 @@ pub struct Actor {
     pub movement_tags: Vec<String>,
     pub movement_event: Option<String>,
     pub mover: Option<movers::Mover>,
+    /// Rotator units per second of an actor that turns without end.
+    pub spin: Option<[i32; 3]>,
     pub server_id: Option<i32>,
     /// `bHidden`: `FilterActor` drops it.
     pub hidden: bool,
@@ -188,6 +190,13 @@ pub struct Level {
     /// Local fogs, in actor order (the order their `Tick` registers them).
     pub fog_infos: Vec<L2FogInfo>,
     pub ambient_sounds: Vec<AmbientSound>,
+}
+
+impl Actor {
+    /// Whether the actor leaves the pose the level gives it.
+    pub fn moves(&self) -> bool {
+        self.l2_movement.is_some() || self.mover.is_some() || self.spin.is_some()
+    }
 }
 
 const WORLD_LIGHT_RADIUS_STEP: f32 = 25.0;
@@ -357,6 +366,7 @@ fn actor(package: &Package, file: &[u8], export: usize, properties: &[Property<'
         movement_tags: movers::read_tags(package, properties),
         movement_event: get("L2MoveEvent").and_then(|p| p.name_value(package)).filter(|n| !n.eq_ignore_ascii_case("None")).map(str::to_owned),
         mover: movers::read_mover(package, &class, properties, placement(properties)),
+        spin: movers::read_spin(&class, properties),
         server_id: get("L2ServerObjectRealID").and_then(Property::int),
         class,
         name: package.object_name(ObjectRef::Export(export)).to_owned(),
