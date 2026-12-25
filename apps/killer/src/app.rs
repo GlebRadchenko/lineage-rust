@@ -351,6 +351,7 @@ pub struct App {
     fishing_target: Option<killer_render::viewport::ViewportTarget>,
     replay_logo: killer_ui::replay_menu::ReplayLogoWnd,
     fishing_host: crate::fishing_host::FishingHost,
+    water_rings: crate::water_rings::WaterRings,
     radar_toggle: bool,
     binds: killer_world::engine_input::KeyBinds,
     modern_hud: crate::ui_modern::ModernHud,
@@ -532,6 +533,7 @@ impl App {
             fishing_target: None,
             replay_logo: killer_ui::replay_menu::ReplayLogoWnd::new((0, 0), crate::lobby_c4::REPLAY_LOGO_TEXTURE, killer_ui::lobby_login::MINI_LOGO),
             fishing_host: Default::default(),
+            water_rings: Default::default(),
             radar_toggle: false,
             binds: killer_world::engine_input::KeyBinds::default(),
             modern_hud: crate::ui_modern::ModernHud::default(),
@@ -2698,6 +2700,7 @@ impl App {
             lines.extend(fishing.lines);
             stage.renderer.set_lines(&lines);
         }
+        self.water_rings.update(&mut self.cache, &self.world, self.walk.foot_volumes(), |at| view.zone_at(at), dt);
         stage.renderer.set_instances(&instances);
         if let Ok(client)=open_uploader(&mut self.uploader,&self.client_root) {
             let shaken = view.current();

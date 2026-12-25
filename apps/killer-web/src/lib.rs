@@ -67,6 +67,9 @@ pub mod appendix_effects;
 #[path = "../../killer/src/fishing_host.rs"]
 pub mod fishing_host;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../killer/src/water_rings.rs"]
+pub mod water_rings;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/zone_music.rs"]
 pub mod zone_music;
 

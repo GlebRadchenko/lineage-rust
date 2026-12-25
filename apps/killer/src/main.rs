@@ -31,6 +31,7 @@ mod ping_cache;
 mod server_ping;
 mod items;
 mod fishing_host;
+mod water_rings;
 mod server_objects;
 mod vehicles;
 mod landmark;
