@@ -37,14 +37,30 @@ pub fn atlas(e: &SpriteEmitter, p: &Particle) -> ([f32; 4], [f32; 4], [u8; 4]) {
     (current, next, color)
 }
 
-pub fn sprite_vertices(e: &SpriteEmitter, actor: &Emitter, p: &Particle, camera: &Camera, aspect: f32) -> [Vertex; 4] {
-    let inverse = camera.view_proj(aspect).inverse();
-    let origin = (inverse * Vec3::ZERO.extend(1.0)).truncate();
-    let mut up = safe_normal((inverse * Vec3::new(0.0, -1000.0, 0.0).extend(1.0)).truncate() - origin);
-    let mut right = safe_normal((inverse * Vec3::new(1000.0, 0.0, 0.0).extend(1.0)).truncate() - origin);
-    let mut front = safe_normal(right.cross(up));
+/// The eye and the axes of the screen that the sprites of one frame are turned to.
+#[derive(Clone, Copy, Debug)]
+pub struct SpriteView {
+    eye: Vec3,
+    up: Vec3,
+    right: Vec3,
+    front: Vec3,
+}
+
+impl SpriteView {
+    /// The axes come from the view with the eye at the origin. The inverse of a view at world coordinates loses so many
+    /// digits that the axes change from frame to frame while the camera only moves.
+    pub fn new(camera: &Camera, aspect: f32) -> SpriteView {
+        let inverse = camera.relative_view_proj(aspect).inverse();
+        let origin = (inverse * Vec3::ZERO.extend(1.0)).truncate();
+        let up = safe_normal((inverse * Vec3::new(0.0, -1000.0, 0.0).extend(1.0)).truncate() - origin);
+        let right = safe_normal((inverse * Vec3::new(1000.0, 0.0, 0.0).extend(1.0)).truncate() - origin);
+        SpriteView { eye: camera.eye, up, right, front: safe_normal(right.cross(up)) }
+    }
+}
+
+pub fn sprite_vertices(e: &SpriteEmitter, actor: &Emitter, p: &Particle, view: &SpriteView) -> [Vertex; 4] {
+    let SpriteView { mut eye, mut up, mut right, mut front } = *view;
     let rotation = rotator_matrix(actor.rotation);
-    let mut eye = camera.eye;
     if e.coordinate_system == 1 {
         eye = rotation.transpose() * (eye - Vec3::from(actor.location));
         up = rotation.transpose() * up;

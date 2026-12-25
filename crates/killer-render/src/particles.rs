@@ -6,7 +6,7 @@ use glam::{Mat3, Vec3};
 use killer_assets::scene::emitters::EmitterAsset;
 use ue2_level::{DrawStyle, Emitter, Range, SpriteEmitter};
 
-pub use geometry::{beam_vertices, mesh_bounds, mesh_matrix, sprite_vertices};
+pub use geometry::{SpriteView, beam_vertices, mesh_bounds, mesh_matrix, sprite_vertices};
 
 #[derive(Clone, Debug, Default)]
 pub struct Particle {

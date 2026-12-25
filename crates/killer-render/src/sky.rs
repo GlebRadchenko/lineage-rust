@@ -19,6 +19,7 @@ pub fn sky_camera(camera: &Camera, sky_location: Vec3) -> Camera {
 }
 
 /// `CameraX`/`CameraY` of the scene node: the world directions along which screen x grows and screen y (downwards) grows.
+/// `view_proj` has the eye at the origin: the inverse of a view at world coordinates is not exact enough.
 pub fn screen_axes(view_proj: Mat4) -> (Vec3, Vec3) {
     let inverse = view_proj.inverse();
     let unproject = |x: f32, y: f32| {
