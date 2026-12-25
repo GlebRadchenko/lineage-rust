@@ -11183,6 +11183,8 @@ pub(crate) mod tests {
         ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
         ui.html_tables = Some(tables.clone());
         ui.enable_interlude_hud(true);
+        // the options of the client may hide it
+        ui.desktop.window_mut(WindowId::SYSTEM_MSG).unwrap().visible = true;
         let world = world();
         let line = |index: usize| ChatEntry { kind: 0, name: "Alice".into(), text: format!("line {index}"), group: 0, color: None };
         ui.chat.lists[0] = (0..60).map(line).collect();
