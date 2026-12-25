@@ -149,6 +149,7 @@ pub mod notifies;
 pub mod ambient_sound;
 #[path = "../../killer/src/world_sound.rs"]
 pub mod world_sound;
+pub mod sound_loads;
 #[path = "../../killer/src/skill_sound.rs"]
 pub mod skill_sound;
 #[cfg(target_arch = "wasm32")]
