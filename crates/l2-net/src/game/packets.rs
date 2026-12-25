@@ -155,6 +155,8 @@ pub struct UserInfoHead {
     pub title: String,
     /// White where the chronicle does not send it.
     pub title_color: i32,
+    /// The social rank, 0 where the chronicle does not send it.
+    pub pledge_class: i32,
     pub max_cp: i32,
     pub cp: i32,
     pub stats: UserStats,
@@ -474,6 +476,7 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
         builder_level,
         title,
         title_color: 0xffffff,
+        pledge_class: 0,
         max_cp,
         cp,
         stats,
@@ -871,6 +874,8 @@ pub struct CharInfo {
     pub title: String,
     /// White where the chronicle does not send it.
     pub title_color: i32,
+    /// The social rank, 0 where the chronicle does not send it.
+    pub pledge_class: i32,
     pub clan_id: i32,
     pub clan_crest_id: i32,
     pub ally_id: i32,
@@ -1008,6 +1013,7 @@ pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
         face,
         title,
         title_color: 0xffffff,
+        pledge_class: 0,
         clan_id,
         clan_crest_id,
         ally_id,

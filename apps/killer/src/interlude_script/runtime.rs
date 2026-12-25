@@ -317,13 +317,14 @@ mod tests {
 
     #[test]
     #[ignore = "reads the client's scripts (KILLER_USCRIPT_DIR)"]
-    fn the_character_and_the_target_window_show_the_crests_of_the_clan_and_its_alliance() {
+    fn the_character_and_the_target_window_show_the_rank_and_the_crests_of_the_clan_and_its_alliance() {
         let dir = packages_dir().expect("KILLER_USCRIPT_DIR");
         let windows = ["DetailStatusWnd", "TargetStatusWnd"].map(|name| (name.to_string(), name.to_string()));
         let mut runtime = Runtime::from_vm(Runtime::load_packages(&dir).unwrap(), &windows);
         runtime.load();
         assert!(runtime.run("TargetStatusWnd", "OnFrameExpandClick", vec![Value::Bool(true)]), "only the expanded window shows the clan");
-        let member = |id, name: &str| Some(UserInfo { id, name: name.into(), clan_id: 7, ..Default::default() });
+        let member = |id, name: &str| Some(UserInfo { id, name: name.into(), clan_id: 7, user_rank: 3, ..Default::default() });
+        runtime.host.sysstrings.insert(1389, "Knight".into());
         runtime.host.player = member(10, "Bob");
         runtime.host.target = member(20, "Alice");
         let clan = |crest: Option<&str>, alliance: Option<&str>| crate::interlude_script::vm_host_data::ClanData {
@@ -339,6 +340,8 @@ mod tests {
         runtime.host.clans.insert(7, clan(Some("crest.crest_5"), Some("crest.ally_6")));
         runtime.event(crate::interlude_script::events::EVENT_TARGET_SELECTED, "");
         runtime.event(crate::interlude_script::events::EVENT_USER_INFO, "");
+        assert_eq!(runtime.host.overlay.texts.get("DetailStatusWnd.txtRank").map(String::as_str), Some("Knight"));
+        assert_eq!(runtime.host.overlay.names.get("TargetStatusWnd.RankName").map(|name| name.0.as_str()), Some("Knight"));
         assert_eq!(seen(&runtime, "DetailStatusWnd.texPledgeCrest").1, Some("crest.crest_5".into()));
         assert_eq!(seen(&runtime, "TargetStatusWnd.texPledgeCrest"), (Some(true), Some("crest.crest_5".into())));
         assert_eq!(seen(&runtime, "TargetStatusWnd.texPledgeAllianceCrest"), (Some(true), Some("crest.ally_6".into())));

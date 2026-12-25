@@ -275,6 +275,7 @@ mod tests {
             name: String::new(),
             title: String::new(),
             title_color: WHITE_NAME_COLOR,
+            pledge_class: 0,
             position: Vec3::new(x, y, 0.0),
             heading: 0,
             dest: None,

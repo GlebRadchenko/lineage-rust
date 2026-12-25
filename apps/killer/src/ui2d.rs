@@ -6998,6 +6998,7 @@ pub(crate) mod tests {
             name: "Killer".into(),
             title: String::new(),
             title_color: WHITE_NAME_COLOR,
+            pledge_class: 0,
             position: glam::Vec3::ZERO,
             heading: 0,
             dest: None,

@@ -135,6 +135,8 @@ pub struct Entity {
     pub title: String,
     /// Blue, green, red from the high byte down, like the name colour.
     pub title_color: i32,
+    /// The social rank of a player, 0 to 8.
+    pub pledge_class: i32,
     pub position: Vec3,
     pub heading: i32,
     pub dest: Option<Vec3>,
@@ -342,6 +344,7 @@ impl Entity {
             name: head.name.clone(),
             title: head.title.clone(),
             title_color: head.title_color,
+            pledge_class: head.pledge_class,
             position: Vec3::new(head.x as f32, head.y as f32, head.z as f32),
             heading: head.heading,
             dest: None,
@@ -423,6 +426,7 @@ impl Entity {
             name: c.name.clone(),
             title: c.title.clone(),
             title_color: c.title_color,
+            pledge_class: c.pledge_class,
             position: Vec3::new(c.x as f32, c.y as f32, c.z as f32),
             heading: c.heading,
             dest: None,
@@ -500,6 +504,7 @@ impl Entity {
             name: n.name.clone(),
             title: n.title.clone(),
             title_color: WHITE_NAME_COLOR,
+            pledge_class: 0,
             position: Vec3::new(n.x as f32, n.y as f32, n.z as f32),
             heading: n.heading,
             dest: None,
@@ -631,6 +636,7 @@ impl Entity {
             name: String::new(),
             title: String::new(),
             title_color: WHITE_NAME_COLOR,
+            pledge_class: 0,
             position,
             heading: 0,
             dest: None,
@@ -710,6 +716,7 @@ impl Entity {
         self.name = fresh.name;
         self.title = fresh.title;
         self.title_color = fresh.title_color;
+        self.pledge_class = fresh.pledge_class;
         self.kind = fresh.kind;
         self.weapon_augmentation = fresh.weapon_augmentation;
         self.collision_radius = fresh.collision_radius;
@@ -3029,6 +3036,7 @@ mod tests {
             builder_level: 0,
             title: "Legend".into(),
             title_color: 0xffffff,
+            pledge_class: 0,
             max_cp: 500,
             cp: 450,
             stats: UserStats::default(),
@@ -3299,6 +3307,7 @@ mod tests {
             face: 3,
             title: "Legend".into(),
             title_color: 0xffffff,
+            pledge_class: 0,
             clan_id: 0,
             clan_crest_id: 0,
             ally_id: 0,
@@ -5086,6 +5095,7 @@ mod inventory_and_skill_tests {
             builder_level: 0,
             title: "Legend".into(),
             title_color: 0xffffff,
+            pledge_class: 0,
             max_cp: 500,
             cp: 450,
             stats: UserStats {
