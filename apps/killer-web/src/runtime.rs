@@ -259,6 +259,9 @@ impl Runtime {
                 else { ground.place_spawned(entity); }
                 self.world.enter_placed(object_id);
             }
+            for object_id in std::mem::take(&mut self.world.arrived) {
+                if let Some(entity)=self.world.entity_mut(object_id) {self.neighbours.ground_at(entity.position,&self.ground).place_spawned(entity);}
+            }
             let resolved=ui2d::channel_say_text(Some(&self.tables),event);
             self.ui.html_tables=Some(self.tables.clone());
             self.ui.world_event(resolved.as_ref().unwrap_or(event),&self.world);

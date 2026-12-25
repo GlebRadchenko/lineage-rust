@@ -1157,6 +1157,9 @@ impl App {
                         }
                         self.world.enter_placed(object_id);
                     }
+                    for object_id in std::mem::take(&mut self.world.arrived) {
+                        self.place_spawned(object_id);
+                    }
                     if teleported && !deferred {
                         if let Some(stage) = self.stage.as_mut() {
                             self.effects.left_the_place(&mut stage.renderer, &mut self.cache);

@@ -598,6 +598,18 @@ impl Entity {
         entity
     }
 
+    /// A race monster has no `NpcInfo`: the server sends it only in `MonRaceInfo`.
+    fn from_race_monster(m: &l2_net::game::RaceMonster) -> Entity {
+        let origin = Vec3::from(m.origin.map(|v| v as f32));
+        let mut entity = Entity::item(m.object_id, 0, 0, false, origin);
+        entity.kind = EntityKind::Npc { npc_id: m.npc_id, rhand: 0, chest: 0, lhand: 0, attackable: false };
+        entity.running = true;
+        entity.collision_radius = m.collision_radius as f32;
+        entity.collision_height = m.collision_height as f32;
+        entity.base_collision = [entity.collision_radius, entity.collision_height];
+        entity
+    }
+
     fn from_pet_info(p: &PetInfo) -> Entity {
         let mut entity = Entity::item(p.object_id, 0, 0, false, Vec3::new(p.x as f32, p.y as f32, p.z as f32));
         entity.kind = EntityKind::Npc {
@@ -1175,6 +1187,11 @@ pub fn event_trigger(trigger: &EventTrigger) -> (i32, i32) {
     (trigger.event_id, i32::from(trigger.on as i8))
 }
 
+/// The first value of `MonRaceInfo`, as `MonRaceInfo.java` of the Interlude server describes it. Any other value comes
+/// in the middle of a race, without the speeds.
+const RACE_PREPARES: i32 = -1;
+const RACE_STARTS: i32 = 0;
+
 pub const CLIENT_ACTION_RADIUS: f32 = 200.0;
 pub const VEHICLE_REPOSITION_HEIGHT: f32 = 100.0;
 pub const VEHICLE_SNAP_DISTANCE: f32 = 15.0;
@@ -1311,6 +1328,8 @@ pub struct World {
     pub siege: Siege,
     pub recipes: Recipes,
     pub rare: Rare,
+    /// Pawns that a packet has put at the height of their feet and that the floor of the map has not placed yet.
+    pub arrived: HashSet<i32>,
     pub server_objects: crate::server_objects::ServerObjects,
 }
 
@@ -2326,7 +2345,7 @@ impl World {
                 self.recipes.shop_messages.insert(msg.object_id, msg.message.clone());
             }
             WorldEvent::ShowCalculator(calc) => self.rare.calculator = Some(calc.calculator_id),
-            WorldEvent::MonRaceInfo(race) => self.rare.race = Some(race.clone()),
+            WorldEvent::MonRaceInfo(race) => self.apply_race(race),
             WorldEvent::ShowXMasSeal(seal) => self.rare.xmas_seal = Some(seal.item_id),
             WorldEvent::SsqStatus(status) => self.rare.ssq_status = Some(status.clone()),
             WorldEvent::AgitDecoInfo(deco) => self.rare.agit_deco = Some(deco.agit_id),
@@ -2532,6 +2551,7 @@ impl World {
         }
         self.fishing_window.tick(dt);
         self.tick_rising(dt);
+        self.tick_race(dt);
         let now = Instant::now();
         for pawn in self.me.iter_mut().chain(self.entities.values_mut()) {
             pawn.casting = pawn.casting.filter(|cast| !cast.over(now));
@@ -2799,6 +2819,7 @@ impl World {
         self.store_matches.remove(&object_id);
         self.rising.remove(&object_id);
         self.entering.remove(&object_id);
+        self.arrived.remove(&object_id);
         self.combat.auto_attacking.remove(&object_id);
         self.doors.remove(&object_id);
         self.static_objects.remove(&object_id);
@@ -2817,6 +2838,47 @@ impl World {
         }
         if self.combat.auto_attack_target == Some(object_id) {
             self.combat.auto_attack_target = None;
+        }
+    }
+
+    fn apply_race(&mut self, race: &MonRaceInfo) {
+        let starts = race.state == RACE_STARTS;
+        for monster in &race.monsters {
+            let id = monster.object_id;
+            if race.state != RACE_PREPARES && !starts && self.entities.contains_key(&id) {
+                continue;
+            }
+            self.see(Entity::from_race_monster(monster));
+            let [origin, end] = [monster.origin, monster.end].map(|place| Vec3::from(place.map(|v| v as f32)));
+            self.update(id, |entity| {
+                entity.position = origin;
+                entity.dest = starts.then_some(end);
+                entity.set_heading(movement::heading_of(end - origin));
+            });
+            self.arrived.insert(id);
+        }
+        if starts {
+            self.rare.race = Some(crate::state::MonsterRace { elapsed: 0.0, runners: race.monsters.clone() });
+        } else if race.state == RACE_PREPARES {
+            self.rare.race = None;
+        }
+    }
+
+    /// The packet gives a speed for each of 20 steps. A step is taken for one second: the speeds of the server add up
+    /// to about the length of the track, and it names the lane with the greatest sum the winner.
+    fn tick_race(&mut self, dt: f32) {
+        let Some(race) = &mut self.rare.race else { return };
+        let step = (race.elapsed as usize).min(l2_net::game::RACE_SPEED_STEPS - 1);
+        race.elapsed += dt;
+        let mut running = false;
+        for runner in &race.runners {
+            if let Some(entity) = self.entities.get_mut(&runner.object_id).filter(|entity| entity.dest.is_some()) {
+                entity.run_speed = i32::from(runner.speeds[step]);
+                running = true;
+            }
+        }
+        if !running {
+            self.rare.race = None;
         }
     }
 
@@ -4209,6 +4271,66 @@ mod tests {
         world.apply_world(&WorldEvent::DeleteObject(DeleteObject { object_id: 1 }));
         assert!(world.entities.is_empty());
         world.apply_world(&WorldEvent::DeleteObject(DeleteObject { object_id: 1 }));
+    }
+
+    fn race(state: i32, speeds: [[u8; 20]; 2]) -> WorldEvent {
+        let monsters = speeds.iter().enumerate().map(|(lane, &speeds)| l2_net::game::RaceMonster {
+            object_id: 900 + lane as i32,
+            npc_id: 31003 + lane as i32,
+            origin: [14_107, 181_875 + 58 * lane as i32, -3566],
+            end: [12_080, 181_875 + 58 * lane as i32, -3566],
+            collision_height: 22.0,
+            collision_radius: 12.0,
+            unknown: 120,
+            speeds,
+            tail: 0,
+        });
+        WorldEvent::MonRaceInfo(MonRaceInfo { state, second: 0, monsters: monsters.collect() })
+    }
+
+    #[test]
+    fn the_monsters_of_a_race_stand_at_the_start_and_run_with_the_speeds_of_the_packet() {
+        let mut world = World::default();
+        let x = |world: &World, id: i32| world.entities[&id].position.x;
+        world.apply_world(&race(-1, [[0; 20]; 2]));
+        assert_eq!(world.arrived, HashSet::from([900, 901]));
+        assert!(matches!(world.entities[&901].kind, EntityKind::Npc { npc_id: 31004, .. }));
+        assert_eq!(world.entities[&900].heading, movement::heading_of(Vec3::NEG_X));
+        world.tick(1.0);
+        assert_eq!(x(&world, 900), 14_107.0);
+
+        let mut second = [50; 20];
+        second[1] = 200;
+        world.apply_world(&race(0, [[100; 20], second]));
+        for _ in 0..4 {
+            world.tick(0.25);
+        }
+        assert_eq!([x(&world, 900), x(&world, 901)], [14_007.0, 14_057.0]);
+        for _ in 0..4 {
+            world.tick(0.25);
+        }
+        assert_eq!([x(&world, 900), x(&world, 901)], [13_907.0, 13_857.0]);
+
+        // In the middle of the race the packet has no speeds and moves nobody.
+        world.arrived.clear();
+        world.apply_world(&race(13_765, [[0; 20]; 2]));
+        assert!(world.arrived.is_empty());
+        world.tick(1.0);
+        assert_eq!(x(&world, 900), 13_807.0);
+
+        world.apply_world(&WorldEvent::DeleteObject(DeleteObject { object_id: 900 }));
+        for _ in 0..60 {
+            world.tick(1.0);
+        }
+        assert!(world.entities[&901].dest.is_none() && world.rare.race.is_none());
+        assert!((x(&world, 901) - 12_080.0).abs() <= 12.0);
+
+        // Without a floor nobody takes the pawns: an id stays no longer than its pawn.
+        world.apply_world(&race(-1, [[0; 20]; 2]));
+        world.apply_world(&WorldEvent::DeleteObject(DeleteObject { object_id: 900 }));
+        assert_eq!(world.arrived, HashSet::from([901]));
+        world.forget_surroundings();
+        assert!(world.arrived.is_empty());
     }
 
     #[test]
