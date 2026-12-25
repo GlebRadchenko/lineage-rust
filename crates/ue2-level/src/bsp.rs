@@ -448,7 +448,12 @@ fn array<'a, T>(
     if len > reader.remaining().len() {
         return Err(Error::BadMesh);
     }
-    (0..len).map(|_| item(reader)).collect()
+    // Collected through a `Result`, the vector would grow by doubling and keep what it has too much.
+    let mut items = Vec::with_capacity(len);
+    for _ in 0..len {
+        items.push(item(reader)?);
+    }
+    Ok(items)
 }
 
 #[cfg(test)]

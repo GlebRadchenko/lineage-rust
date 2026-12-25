@@ -100,3 +100,4 @@ Local changes (kept minimal; describe each one here):
   `LevelObject` without a `Level` reference, so it is recognised by its class.
 - `l2-catalog`: a package whose read was given up because of the network is not remembered as missing.
 - `l2-catalog`: a test empties its folder first, as an earlier run with the same process id can have left files in it.
+- `ue2-assets`, `ue2-level`: the vectors of a counted array are as large as the count, they do not grow by doubling.
