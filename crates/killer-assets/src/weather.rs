@@ -3,6 +3,9 @@ use crate::timeenv::TimeEnv;
 
 pub const ENV_TYPES: usize = 3;
 const DAY_HOURS: f32 = 24.0;
+const SSQ_ENV_END: f32 = 0.02;
+const SSQ_ENV_RAMP: f32 = 0.02;
+const SSQ_ENV_TARGET: f32 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeEnvError {
@@ -146,11 +149,12 @@ impl EnvState {
 pub struct Weather {
     envs: Vec<TimeEnv>,
     pub state: EnvState,
+    followed: bool,
 }
 
 impl Weather {
     pub fn new(base: TimeEnv) -> Weather {
-        Weather { envs: vec![base], state: EnvState::default() }
+        Weather::with_types(vec![base])
     }
 
     pub fn load(client: &mut Client) -> Result<Weather, AssetError> {
@@ -158,11 +162,11 @@ impl Weather {
         for env_type in 0..ENV_TYPES as u8 {
             envs.push(TimeEnv::load(client, env_type)?);
         }
-        Ok(Weather { envs, state: EnvState::default() })
+        Ok(Weather::with_types(envs))
     }
 
     pub fn with_types(envs: Vec<TimeEnv>) -> Weather {
-        Weather { envs, state: EnvState::default() }
+        Weather { envs, state: EnvState::default(), followed: false }
     }
 
     pub fn base(&self) -> &TimeEnv {
@@ -182,6 +186,15 @@ impl Weather {
             return Ok(());
         }
         self.state.change(env, immediate, end_after, ramp_after, target, now)
+    }
+
+    /// Changes to the type of the last `SSQInfo`, given as its type and whether the change is immediate. For every
+    /// frame: a type that is known on the first one came before the map was loaded, so the map starts with it.
+    pub fn follow(&mut self, last: Option<(u8, bool)>, now: f32) -> Result<(), ChangeEnvError> {
+        let first = !std::mem::replace(&mut self.followed, true);
+        let Some((env, immediate)) = last.filter(|(env, _)| *env != self.state.current()) else { return Ok(()) };
+        let immediate = immediate || first && self.has(env);
+        self.change_env(env, immediate, SSQ_ENV_END, SSQ_ENV_RAMP, SSQ_ENV_TARGET, now)
     }
 
     pub fn mix3(&self, hour: f32, get: impl Fn(&TimeEnv) -> [f32; 3]) -> [f32; 3] {
@@ -259,6 +272,27 @@ mod tests {
         assert_eq!(weather.state.previous(), 0);
         let middle = weather.scale(10.5, get).unwrap();
         assert!((middle - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_last_ssq_info_is_followed_once() {
+        let mut weather = Weather::with_types(vec![TimeEnv::parse(""); 3]);
+        weather.follow(None, 5.99).unwrap();
+        weather.follow(Some((1, false)), 6.0).unwrap();
+        weather.follow(Some((1, false)), 6.01).unwrap();
+        assert_eq!((weather.state.current(), weather.state.previous(), weather.state.start()), (1, 0, 6.0));
+        weather.follow(Some((2, true)), 7.0).unwrap();
+        assert_eq!((weather.state.current(), weather.state.previous()), (2, 2));
+    }
+
+    #[test]
+    fn a_new_map_starts_with_the_type_that_is_already_known() {
+        let mut weather = Weather::with_types(vec![TimeEnv::parse(""); 3]);
+        weather.follow(Some((1, false)), 6.0).unwrap();
+        assert_eq!((weather.state.current(), weather.state.previous()), (1, 1));
+        let mut weather = Weather::with_types(vec![TimeEnv::parse(""); 3]);
+        weather.follow(Some((9, false)), 6.0).unwrap();
+        assert_eq!(weather.state.current(), 0);
     }
 
     #[test]
