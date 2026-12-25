@@ -148,10 +148,15 @@ impl Items {
             .flat_map(|(_,instance)| instance.pieces.iter().map(|piece| (instance.ticket.wrapping_mul(3).wrapping_add(piece.slot as u64),piece.plan.placement.position))).collect()
     }
 
-    pub fn clear(&mut self) {
+    /// Forgets all items and gives their meshes and effects back: the renderer keeps both when a place is left.
+    pub fn clear(&mut self, renderer: &mut Renderer) {
         self.sounds.clear();
-        self.assets.clear();
-        self.instances.clear();
+        for (_, instance) in self.instances.drain() {
+            for effect in instance.pieces.iter().filter_map(|piece| piece.effect) { renderer.remove_effect(effect); }
+        }
+        for (_, asset) in self.assets.drain() {
+            for mesh in &asset.meshes { renderer.remove_character(mesh.id); }
+        }
     }
 
     pub fn sync(&mut self, world: &World, renderer: &mut Renderer) {
@@ -374,5 +379,37 @@ mod tests {
     fn label_text_shows_the_count_only_for_stackable_items() {
         assert_eq!(label_text("Adena",true,1500),"Adena(1,500)");
         assert_eq!(label_text("Short Sword",false,1),"Short Sword");
+    }
+
+    struct NoTextures;
+
+    impl killer_render::textures::TextureSource for NoTextures {
+        fn texture(&mut self, path: &str) -> Arc<killer_assets::textures::TextureData> { unreachable!("{path}") }
+    }
+
+    #[test]
+    fn clearing_the_items_gives_their_meshes_and_effects_back() {
+        let Ok(mut gpu) = killer_render::headless::Headless::new(16, 16) else { return };
+        let renderer = gpu.renderer_mut();
+        let shape = Shape { radius: 5.0, height: 5.0 };
+        let mesh = CharacterMesh::empty();
+        let id = renderer.upload_character(&mesh, &mut NoTextures);
+        let effect = renderer.add_effect(&Default::default(), &mut NoTextures);
+        let placement = killer_assets::pickup::Placement { position: Vec3::ZERO, rotation: [0; 3], shape };
+        let spin = killer_assets::pickup::Spin { rotation: [0; 3], target: [0; 3], rate: [0; 3] };
+        let plan = Plan { placement, spin, effect_position: Vec3::ZERO, trajectory: None, kind: 0 };
+        let signature = Signature { spawned: 1, item_id: 57, position: Vec3::ZERO, heading: 0, origin: ItemOrigin::Spawn };
+        let piece = Piece {
+            slot: 0, plan, motion: None, effect: Some(effect), effect_started: true, hidden_for: 0.0,
+            throw_started: true, sound_started: true,
+        };
+        let mut items = Items::default();
+        items.assets.insert(57, Loaded { meshes: vec![Mesh { id, mesh: mesh.clone(), shape }], ..Default::default() });
+        items.instances.insert(7, Instance { signature, ticket: 1, pending: false, failed: false, pieces: vec![piece] });
+        renderer.clear();
+        assert_eq!(renderer.effect_count(), 1, "the renderer keeps effects, their owner removes them");
+        items.clear(renderer);
+        assert_eq!(renderer.effect_count(), 0);
+        assert_eq!(renderer.upload_character(&mesh, &mut NoTextures), id, "the place of the mesh is free again");
     }
 }

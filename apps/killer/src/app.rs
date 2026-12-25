@@ -789,7 +789,6 @@ impl App {
             log::info!("on leaving the world, {report}");
         }
         self.world = World { rotation_rates: std::mem::take(&mut self.world.rotation_rates), enter_events: std::mem::take(&mut self.world.enter_events), walk_anim_frames: std::mem::take(&mut self.world.walk_anim_frames), ..World::default() };
-        self.items.clear();
         self.fences.clear();
         self.vehicles.clear();
         self.pending_pick = None;
@@ -813,6 +812,7 @@ impl App {
         self.abnormal.clear();
         self.appendix.clear();
         if let Some(stage) = self.stage.as_mut() {
+            self.items.clear(&mut stage.renderer);
             self.effects.clear(&mut stage.renderer);
             stage.renderer.clear();
             stage.renderer.clear_ui();
