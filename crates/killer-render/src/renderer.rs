@@ -99,6 +99,8 @@ struct GpuDraw {
     bounds: (glam::Vec3, glam::Vec3),
     /// The world boxes of each `CHUNK_INDICES` of a ground draw, empty when it has instances or moves.
     chunks: Vec<(glam::Vec3, glam::Vec3)>,
+    /// Belongs to an emitter: its place and size are those of this frame's particles.
+    emitted: bool,
     zone: u32,
     sector: Option<SectorBounds>,
     actor: Option<ActorCull>,
@@ -1621,7 +1623,7 @@ impl Renderer {
                 views.len() - 1
             })
         });
-        Some(GpuDraw { instances, instance_count: draw.instances.len().max(1) as u32, projector: None, source: 0, moving: None, spawned: None, vertices, indices, base_vertex, first_index, index_count: draw.indices.len() as u32, material, pass: draw.pass, sort_level: draw.material.sorting_level, center, radius, bounds, chunks, zone, sector: draw.sector, actor: draw.actor, view, tile })
+        Some(GpuDraw { instances, instance_count: draw.instances.len().max(1) as u32, projector: None, source: 0, moving: None, spawned: None, vertices, indices, base_vertex, first_index, index_count: draw.indices.len() as u32, material, pass: draw.pass, sort_level: draw.material.sorting_level, center, radius, bounds, chunks, emitted: false, zone, sector: draw.sector, actor: draw.actor, view, tile })
     }
 
     pub fn upload_character(&mut self, mesh: &CharacterMesh, textures: &mut dyn TextureSource) -> CharacterId {
@@ -2633,7 +2635,32 @@ fn ordered<'a>(
         let db = (b.center - eye).length_squared();
         db.total_cmp(&da).then(a.sort_level.cmp(&b.sort_level))
     });
+    effects_after_what_they_stand_on(&mut translucent, eye);
     (opaque.into_iter().chain(layers).chain(projectors).collect(), translucent)
+}
+
+/// The middle of a wide surface can be nearer than an effect that stands on it: the effect goes after such a surface.
+fn effects_after_what_they_stand_on(sorted: &mut [&GpuDraw], eye: glam::Vec3) {
+    for index in (0..sorted.len()).rev() {
+        let effect = sorted[index];
+        if !effect.emitted {
+            continue;
+        }
+        let middle = (effect.bounds.0 + effect.bounds.1) / 2.0;
+        let stands_on = |surface: &&GpuDraw| {
+            !surface.emitted
+                && middle.distance_squared(surface.center) < (surface.radius + effect.radius).powi(2)
+                && beyond_one_face(surface.bounds, eye, middle)
+        };
+        if let Some(last) = sorted[index + 1..].iter().rposition(stands_on) {
+            sorted[index..=index + 1 + last].rotate_left(1);
+        }
+    }
+}
+
+/// Whether both points are outside the same face of the box, so that nothing in it is between them.
+fn beyond_one_face((min, max): (glam::Vec3, glam::Vec3), a: glam::Vec3, b: glam::Vec3) -> bool {
+    (a.cmpgt(max) & b.cmpgt(max)).any() || (a.cmplt(min) & b.cmplt(min)).any()
 }
 
 #[cfg(test)]

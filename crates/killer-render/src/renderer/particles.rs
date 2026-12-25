@@ -141,6 +141,7 @@ impl Renderer {
                     let geometry = self.particle_geometry.geometry();
                     if let Some(mut gpu) = self.gpu_draw_with(source, textures, usize::MAX, u32::from(source.zone), None, geometry) {
                         gpu.source = source_index;
+                        gpu.emitted = true;
                         output.push(gpu);
                     }
                 }
@@ -290,6 +291,7 @@ impl Renderer {
                     for _ in 0..copies(e) {
                         if let Some(mut gpu) = self.gpu_draw(source, textures, tile) {
                             gpu.source = source_index;
+                            gpu.emitted = true;
                             output.push(gpu);
                         }
                         for (projector, material) in part.projector_materials.get(source_index).into_iter().flatten() {
@@ -466,6 +468,10 @@ impl Renderer {
                     draw.first_index = self.particle_geometry.indices.len() as u32;
                     draw.index_count = indices.len() as u32;
                     draw.center = Vec3::from(actor.system.actor.location);
+                    draw.bounds = vertices
+                        .iter()
+                        .map(|v| Vec3::from(v.position))
+                        .fold((Vec3::MAX, Vec3::MIN), |(min, max), v| (min.min(v), max.max(v)));
                     draw.radius = vertices.iter().map(|v| Vec3::from(v.position).distance(draw.center)).fold(0.0, f32::max);
                     self.particle_geometry.vertices.append(&mut vertices);
                     self.particle_geometry.indices.append(&mut indices);
