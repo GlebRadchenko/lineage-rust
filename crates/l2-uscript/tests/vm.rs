@@ -253,6 +253,27 @@ fn status_wnd_events_parse_the_server_values_and_drive_the_bars() {
 
 #[test]
 #[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
+fn every_label_of_a_case_with_several_labels_runs_its_code_once() {
+    let Some(mut vm) = load_vm() else { return };
+    let mut host = RecordingHost::default();
+    let dialog = vm.instantiate("DialogBox").expect("DialogBox");
+    vm.call(&mut host, dialog, "OnLoad", Vec::new()).expect("OnLoad");
+    // `OnClickButton` has one body for the thirteen keys of the number pad and one for the two OK buttons
+    for digit in 0..10 {
+        host.calls.clear();
+        vm.call(&mut host, dialog, "OnClickButton", vec![Value::Str(format!("num{digit}"))]).expect("OnClickButton");
+        let typed: Vec<String> = host.calls_named("AddString").iter().map(|call| call.args[0].as_str()).collect();
+        assert_eq!(typed, [digit.to_string()]);
+    }
+    for button in ["OKButton", "CenterOKButton", "CancelButton"] {
+        host.calls.clear();
+        vm.call(&mut host, dialog, "OnClickButton", vec![Value::Str(button.into())]).expect("OnClickButton");
+        assert_eq!(host.calls_named("ExecuteEvent").len(), 1, "{button}: {:?}", host.names());
+    }
+}
+
+#[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn inventory_wnd_loads_and_reacts_to_its_events_without_vm_errors() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();
