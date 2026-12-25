@@ -3150,9 +3150,8 @@ pub fn instances_drawn(
         cache.stop_cast_effects(object_id);
     }
     for (object_id, key, skill_id) in shots {
-        let spawned = cache.transient_spawns.len();
         cache.spawn_shot_effects(object_id, key, skill_id, &tables.soulshot);
-        if cache.transient_spawns.len() > spawned
+        if killer_world::magic::only_spawns_an_effect(skill_id)
             && let Some(entity) = world.me.iter().chain(world.entities.values()).find(|entity| entity.object_id == object_id)
         {
             cache.sound_plans.extend(crate::skill_sound::transient_plans(entity, tables, skill_id));
@@ -4352,6 +4351,41 @@ mod tests {
             assert_eq!(spawns[0].cast, None, "no cast ends it");
             assert_eq!(spawns[0].modifiers.life, None);
             assert_eq!(sound_names(&mut cache), ["SkillSound.cast"]);
+        }
+
+        #[test]
+        fn a_potion_and_a_cubic_skill_are_heard_once() {
+            use l2_dat::skillsoundgrp::{EffectSlot, SkillSound, Sound};
+            let named = |name: &str| Sound { name: name.into(), volume: 250.0, radius: 40.0 };
+            let slot = |spell: &str| EffectSlot { spell: named(spell), shot: named(""), explosion: named("") };
+            let mut tables = visual_tables(named_visual("LineageEffect.a", "", "", false, None));
+            // a potion with a visual effect; one without; the skill of a cubic; a toggle, which is no such effect
+            let skills = [(2031, "skill.half.2", 1), (2037, "", 1), (4049, "", 1), (288, "", 0)];
+            for (id, visual, _) in skills {
+                let record = SkillSound {
+                    id,
+                    level: 1,
+                    slots: [slot("SkillSound.spell"), slot(""), slot("")],
+                    cast: vec![String::new(); 15],
+                    magic: vec![String::new(); 15],
+                    cast_volume: 250.0,
+                    cast_radius: 50.0,
+                };
+                tables.skillsound.push(record);
+                let mut skill = tables.skillgrp[&(2, 1)].clone();
+                (skill.id, skill.cast_style, skill.visual_effect) = (id as u32, 0, visual.to_owned());
+                tables.skillgrp.insert((skill.id, 1), skill);
+            }
+            for (skill_id, _, heard) in skills {
+                let mut cache = cache_with(&[npc_key(1)]);
+                let mut world = World::default();
+                let mut pawn = demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0);
+                pawn.anim.push(Trigger::MagicSkillUse { skill_id, level: 1, hit_time: 0, target: 7 });
+                world.entities.insert(7, pawn);
+                let frame = Frame { display: DisplaySettings::default(), viewer: Vec3::ZERO, dt: 0.0 };
+                instances(&mut world, &mut cache, &tables, &frame, |_| 0, |_| Sample::default(), |_, _| true);
+                assert_eq!(sound_names(&mut cache), vec!["SkillSound.spell"; heard], "{skill_id}");
+            }
         }
 
         #[test]
