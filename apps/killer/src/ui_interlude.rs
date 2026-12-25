@@ -235,6 +235,8 @@ pub struct GenericWindow {
     pub rect: Rect,
     pub grip: Rect,
     pub placed: bool,
+    /// `killer_ui::window::Window::rearrange_scale`.
+    rearrange_scale: (u32, u32),
     /// Where on the screen its script put it.
     anchor: Option<Anchor>,
 }
@@ -609,7 +611,7 @@ impl InterludeUi {
             let saved = info.saved(name);
             let xdat_size = window.base.size.as_ref().map_or((0, 0), |size| (size.width, size.height));
             let layout = xdat_view::layout_sized(window, xdat_view::saved_size(window, xdat_size, saved.size));
-            if let Some(position) = saved.position.filter(|_| window.save_position != 0) {
+            if let Some(position) = saved.position.filter(|_| window.save_position == 1) {
                 positions.push((id, position));
             }
             if !layout.unsupported.is_empty() {
@@ -655,13 +657,13 @@ impl InterludeUi {
             let xdat_size = window.base.size.as_ref().map_or((0, 0), |size| (size.width, size.height));
             let layout = xdat_view::layout_sized(window, xdat_view::saved_size(window, xdat_size, saved.size));
             let (w, h) = layout.size;
-            let rect = match saved.position.filter(|_| window.save_position != 0) {
+            let rect = match saved.position.filter(|_| window.save_position == 1) {
                 Some((x, y)) => Rect::new(x, y, w, h),
                 None => Rect::new(-1, -1, w, h),
             };
             let placed = rect.x >= 0;
             let grip = grip_of(window, &layout);
-            generic.push(GenericWindow { name: name.to_string(), layout, rect, grip, placed, anchor: None });
+            generic.push(GenericWindow { name: name.to_string(), layout, rect, grip, placed, rearrange_scale: (0, 0), anchor: None });
         }
         log::info!("interface.xdat: {} generic windows ready for scripts", generic.len());
         // the sorts keep the order of the file; the page of the main window lies below the windows
@@ -1288,6 +1290,13 @@ impl InterludeUi {
         self.runtime.drain()
     }
 
+    /// Script windows keep their place in the free space of a new screen size, as the windows of the desktop do.
+    pub fn rearrange_generic(&mut self, old: (i32, i32), new: (i32, i32)) {
+        for entry in self.generic.iter_mut().filter(|entry| entry.placed) {
+            killer_ui::window::rearrange_alone(&mut entry.rect, &mut entry.rearrange_scale, old, new);
+        }
+    }
+
     pub fn place_generic(&mut self, viewport: (i32, i32)) {
         let screen = Rect::new(0, 0, viewport.0, viewport.1);
         for index in 0..self.generic.len() {
@@ -1752,6 +1761,17 @@ impl InterludeUi {
         self.list_drag = None;
         self.tree_drag = None;
         self.generic_drag = None;
+    }
+
+    /// Whether `interface.xdat` wants the width of a window kept.
+    pub fn keeps_width(&self, name: &str) -> bool {
+        self.xdat.window(name).is_some_and(|window| window.save_size == 1)
+    }
+
+    /// The places of the script windows that `interface.xdat` wants kept (`save_position`).
+    pub fn saved_places(&self) -> impl Iterator<Item = (&str, Rect)> {
+        let kept = |name: &str| self.xdat.window(name).is_some_and(|window| window.save_position == 1);
+        self.generic.iter().filter(move |entry| entry.placed && kept(&entry.name)).map(|entry| (entry.name.as_str(), entry.rect))
     }
 
     #[allow(clippy::too_many_arguments)]

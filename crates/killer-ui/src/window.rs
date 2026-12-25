@@ -414,6 +414,14 @@ fn union(a: Rect, b: Rect) -> Rect {
     Rect::new(x, y, (a.x + a.w).max(b.x + b.w) - x, (a.y + a.h).max(b.y + b.h) - y)
 }
 
+/// `Desktop::rearrange` for a window that the desktop does not hold; `scale` is its `rearrange_scale`.
+pub fn rearrange_alone(rect: &mut Rect, scale: &mut (u32, u32), old: (i32, i32), new: (i32, i32)) {
+    let (dx, scale_x) = rearranged(rect.x, rect.w, old.0, new.0, f32::from_bits(scale.0));
+    let (dy, scale_y) = rearranged(rect.y, rect.h, old.1, new.1, f32::from_bits(scale.1));
+    *scale = (scale_x.to_bits(), scale_y.to_bits());
+    *rect = clamp_to_screen(rect.offset(dx, dy), new);
+}
+
 fn rearranged(pos: i32, extent: i32, old: i32, new: i32, mut scale: f32) -> (i32, f32) {
     let extent_f = extent as f32;
     if f64::from(extent_f) + 200.0 < f64::from(old as f32) {

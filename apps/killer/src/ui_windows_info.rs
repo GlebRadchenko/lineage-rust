@@ -16,11 +16,13 @@ pub fn edits(ui: &GameUi) -> Vec<ConfigEdit> {
         edits.push(ConfigEdit::new(&section, "posY", window.rect.y.to_string()));
     }
     // The Interlude interface reads its windows' positions by xdat name, so a moved window is also saved under it.
-    if ui.interlude.is_some() {
-        for (id, name) in crate::ui_interlude::WINDOWS {
-            if let Some(window) = ui.desktop.window(id) {
-                edits.push(ConfigEdit::new(name, "posX", window.rect.x.to_string()));
-                edits.push(ConfigEdit::new(name, "posY", window.rect.y.to_string()));
+    if let Some(interlude) = &ui.interlude {
+        let desktop = crate::ui_interlude::WINDOWS.iter().filter_map(|&(id, name)| Some((name, ui.desktop.window(id)?.rect)));
+        for (name, rect) in desktop.chain(interlude.saved_places()) {
+            edits.push(ConfigEdit::new(name, "posX", rect.x.to_string()));
+            edits.push(ConfigEdit::new(name, "posY", rect.y.to_string()));
+            if interlude.enabled && interlude.keeps_width(name) {
+                edits.push(ConfigEdit::new(name, "width", rect.w.to_string()));
             }
         }
     }
@@ -74,6 +76,45 @@ mod tests {
         assert_eq!(info.shortcut_rotate, Some(false));
         assert_eq!(info.screen, Some(ui.desktop.size));
         assert!(info.positions.keys().all(|id| *id < SAVED_ID_LIMIT));
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn a_script_window_is_back_where_it_was_left_also_on_a_smaller_screen() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.desktop.size = (1024, 768);
+        let mut load = |ui: &mut GameUi, info: &WindowsInfo| {
+            let interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, info, &ui.small).unwrap();
+            ui.set_interlude(interlude);
+        };
+        let rect = |ui: &GameUi, name: &str| ui.interlude.as_ref().unwrap().generic.iter().find(|entry| entry.name == name).unwrap().rect;
+        ui.options.viewport = Some((1024, 768));
+        load(&mut ui, &WindowsInfo::default());
+        let interlude = ui.interlude.as_mut().unwrap();
+        interlude.place_generic((1024, 768));
+        for entry in interlude.generic.iter_mut().filter(|entry| ["HennaListWnd", "SystemMenuWnd"].contains(&entry.name.as_str())) {
+            (entry.rect.x, entry.rect.y) = (1024 - entry.rect.w, 30);
+        }
+        let left = rect(&ui, "HennaListWnd");
+        ui.desktop.window_mut(WindowId::MAIN).unwrap().rect.x = 321;
+
+        let info = WindowsInfo::from_ini(&parse_ini(&crate::ui_option_config::edit_ini("", &edits(&ui))));
+        assert_eq!(info.saved("SystemMenuWnd").position, None, "the file does not ask for its place");
+        load(&mut ui, &info);
+        assert_eq!(rect(&ui, "HennaListWnd"), left);
+        ui.resized((800, 600));
+        assert_eq!(rect(&ui, "HennaListWnd").x, 800 - left.w);
+        ui.resized((1024, 768));
+        assert_eq!(rect(&ui, "HennaListWnd").x, left.x);
+        ui.enable_interlude_hud(true);
+        assert_eq!(ui.desktop.window(WindowId::MAIN).unwrap().rect.x, 321, "a window of the HUD");
+
+        // the screen is smaller than it was when the place was saved
+        ui.desktop.size = (800, 600);
+        load(&mut ui, &info);
+        assert_eq!(rect(&ui, "HennaListWnd").x, 800 - left.w);
     }
 
     #[test]
