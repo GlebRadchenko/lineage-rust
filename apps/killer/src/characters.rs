@@ -454,9 +454,6 @@ pub struct EffectModifiers {
     pub life: Option<f32>,
     pub size_scale: Option<f32>,
     pub delay: Option<(f32, bool, i32)>,
-    /// An emitter that `life` would leave without particles keeps the times and the count of its class. The effects of
-    /// `skill.usk` ask for it (INFERRED); the hard-coded ones lose the emitter, as in the engine.
-    pub spare_emptied: bool,
     /// Where the beams that end at an actor go to.
     pub beam_end: Option<Vec3>,
 }
@@ -468,17 +465,11 @@ const BEAM_ENDS_AT_POINT: u8 = 5;
 impl EffectModifiers {
     pub fn apply(&self, definition: &mut ue2_level::Emitter) {
         if let Some(life) = self.life {
-            let class = if self.spare_emptied { definition.sprites.clone() } else { Vec::new() };
             killer_assets::weapon_effects::adjust_particle_life(definition, life);
             // A wrapped negative count (the engine's, see the parity test of `adjust_particle_life`) would allocate billions.
             for sprite in definition.sprites.iter_mut().filter(|sprite| sprite.forced_max_particles) {
                 if (sprite.max_particles as i32) < 0 {
                     sprite.max_particles = 0;
-                }
-            }
-            for (sprite, class) in definition.sprites.iter_mut().zip(class) {
-                if sprite.max_particles == 0 && class.max_particles > 0 {
-                    *sprite = class;
                 }
             }
         }
@@ -1034,15 +1025,20 @@ fn run_visual_skill_effects<'a>(
     };
     match phase {
         Phase::Cast => {
-            // The hard-coded effects of a cast live one second longer than it (`SpawnSkillEffect`), and `skill.usk` names
-            // the same kind of classes, with `ForcedLifeTime` and `ForcedMaxParticles` (INFERRED). An instant skill has
-            // no length to follow.
-            let life = (shot_time > 0.0).then_some(shot_time + 1.0);
-            for placement in killer_assets::skill_visual::cast(visual, &cast) {
-                // The beam of a channelled skill stands on the target and ends at an actor that the engine names at run
-                // time: the caster (INFERRED, the tag of the class names no actor of the game).
-                let modifiers = EffectModifiers { life, spare_emptied: true, beam_end: Some(caster.position), ..visual_modifiers(&placement) };
-                spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, modifiers, None);
+            let cast_style = u32::try_from(skill_id)
+                .ok()
+                .zip(u32::try_from(level).ok())
+                .and_then(|(skill_id, level)| tables.skillgrp.lookup(skill_id, level))
+                .map_or(0, |skill| skill.cast_style);
+            for (actions, channeling) in [(&visual.casting, false), (&visual.channeling, true)] {
+                for placement in actions.iter().filter_map(|action| place(&action.locate_effect, &cast)) {
+                    // The beam of a channelled skill stands on the target and ends at an actor that the engine names at
+                    // run time: the caster (INFERRED, the tag of the class names no actor of the game).
+                    let (life, start) = cast_effect_times(shot_time, placement.delay, cast_style, channeling);
+                    let delay = start.map(|start| (start, true, 0));
+                    let modifiers = EffectModifiers { life, delay, beam_end: Some(caster.position), ..visual_modifiers(&placement) };
+                    spawn_visual_placement(cache, zone_of, hosts(placement.on_target, None), &placement, modifiers, None);
+                }
             }
         }
         Phase::PreShot => {
@@ -1092,8 +1088,39 @@ fn run_visual_skill_effects<'a>(
     }
 }
 
-/// A positive `SpawnDelay` delays the emitter's own timeline (INFERRED). A negative one counts back from the end of
-/// the cast, which the host cannot hand the emitter (see `Phase::Cast`), so it plays undelayed.
+/// The life and the start delay of a casting effect of `skill.usk`, from the time between the start of the cast and its
+/// shot (`APawn` +0x514, set by `InitSkillProcess`). Interlude `Engine.dll`: `SkillAction_LocateEffect::Notify`
+/// (0x104ec6f0) and `SkillVisualEffect::TriggerCasting` (0x104ed030). A positive `SpawnDelay` starts the emitter later
+/// and ends it at the shot, a negative one starts it that long before the shot, and without one it outlives the shot by
+/// 0.2 s (cast style 13: ends 14/30 s before it). The hard-coded effects of `SpawnSkillEffect` live one second past the
+/// shot instead. A cast without a shot time keeps the times of the class.
+///
+/// `TriggerChanneling` (0x104ed1b0) ends a channelling effect 14/30 s past the shot. The engine starts it with the
+/// channel; the host starts it with the cast, so its life counts from there.
+fn cast_effect_times(shot_time: f32, spawn_delay: f32, cast_style: u32, channeling: bool) -> (Option<f32>, Option<f32>) {
+    let delayed = (spawn_delay > 0.0).then_some(spawn_delay);
+    if shot_time <= 0.0 {
+        return (None, delayed);
+    }
+    let (life, start) = if spawn_delay > 0.0 {
+        (shot_time - spawn_delay, delayed)
+    } else if spawn_delay < 0.0 && shot_time + spawn_delay > 0.0 {
+        (-spawn_delay, Some(shot_time + spawn_delay))
+    } else if spawn_delay < 0.0 {
+        (shot_time, None)
+    } else {
+        (0.0, None)
+    };
+    let life = match life {
+        0.0 if channeling => shot_time + 14.0 / 30.0,
+        0.0 if cast_style == 13 => shot_time - 14.0 / 30.0,
+        0.0 => shot_time + 0.2,
+        life => life,
+    };
+    (Some(life), start)
+}
+
+/// A positive `SpawnDelay` delays the emitter's own timeline, in every phase (`Notify`, `AEmitter::SetDelayed`).
 fn visual_modifiers(placement: &killer_assets::skill_visual::Placement) -> EffectModifiers {
     let delay = (placement.delay > 0.0).then_some((placement.delay, true, 0));
     EffectModifiers { size_scale: placement.size, delay, ..EffectModifiers::default() }
@@ -2028,6 +2055,10 @@ pub struct CharacterCache {
     transient_spawns: Vec<TransientSpawn>,
     transient_frames: Vec<TransientFrame>,
     world_spawns: Vec<WorldSpawn>,
+    /// The transients that a cast has put on a bone, by the handle and with their caster: they go when it is broken off.
+    cast_attached: Vec<(i32, u64)>,
+    /// The casters whose cast was broken off since the effects were last brought up to date.
+    stopped_casts: Vec<i32>,
     effect_targets: HashMap<i32, Vec3>,
     hand_positions: HashMap<i32, Vec3>,
     rod_points: HashMap<i32, Vec3>,
@@ -2342,6 +2373,23 @@ impl CharacterCache {
 
     pub fn take_transient_spawns(&mut self) -> Vec<TransientSpawn> {
         std::mem::take(&mut self.transient_spawns)
+    }
+
+    /// `APawn::MagicStop` (0x10512160) and `MagicCancel` (0x10512760) destroy every casting emitter of the caster. A cast
+    /// that comes to its end leaves them to their own life.
+    fn stop_cast_effects(&mut self, caster: i32) {
+        let transients = &mut self.transients;
+        self.cast_attached.retain(|&(owner, handle)| {
+            if owner == caster {
+                transients.retain(|transient| transient.handle != handle);
+            }
+            owner != caster
+        });
+        self.stopped_casts.push(caster);
+    }
+
+    pub fn take_stopped_casts(&mut self) -> Vec<i32> {
+        std::mem::take(&mut self.stopped_casts)
     }
 
     pub fn take_world_spawns(&mut self) -> Vec<WorldSpawn> {
@@ -3006,6 +3054,7 @@ pub fn instances_drawn(
         if let Some(lights) = cache.pawn_lights.get_mut(&object_id) {
             killer_assets::pawn_light::remove_kind(lights, killer_assets::pawn_light::KIND_SKILL);
         }
+        cache.stop_cast_effects(object_id);
     }
     for (object_id, key, skill_id) in shots {
         let spawned = cache.transient_spawns.len();
@@ -3126,11 +3175,14 @@ pub fn instances_drawn(
         run_skill_effects(cache, &find, phase, object_id, key, skill_id, level, target, 0.0, &[], &zone_of, tables, flies);
     }
     for (object_id, key, skill_id, level, target, shot_time) in casts {
-        let before = cache.world_spawns.len();
+        let (before, first) = (cache.world_spawns.len(), cache.next_transient);
         run_skill_effects(cache, &find, killer_assets::skill_effects::Phase::Cast, object_id, key, skill_id, level, target, shot_time, &[], &zone_of, tables, flies);
         for spawn in cache.world_spawns.iter_mut().skip(before) {
             spawn.cast = Some((object_id, skill_id));
         }
+        let transients = &cache.transients;
+        cache.cast_attached.retain(|(_, handle)| transients.iter().any(|transient| transient.handle == *handle));
+        cache.cast_attached.extend(transients.iter().filter(|transient| transient.handle >= first).map(|transient| (object_id, transient.handle)));
     }
     for (object_id, key, skill_id, level, target, shot_time) in pre_shots {
         run_skill_effects(cache, &find, killer_assets::skill_effects::Phase::PreShot, object_id, key, skill_id, level, target, shot_time, &[], &zone_of, tables, flies);
@@ -3882,7 +3934,7 @@ pub fn labels_drawn(
 mod tests {
     mod visual {
         use super::super::*;
-        use super::{empty_tables, npc_key, synthetic_character};
+        use super::{empty_tables, frame, npc_key, synthetic_character, synthetic_tables};
         use killer_assets::skill_effects::Phase;
         use killer_assets::skill_visual::{AttachOn, LocateEffect, SkillActionRef, SkillVisualEffect, SkillVisualTable};
 
@@ -3966,6 +4018,37 @@ mod tests {
         }
 
         #[test]
+        fn a_cast_that_is_broken_off_takes_its_effects_on_the_bones_with_it() {
+            let mut visual = named_visual("LineageEffect.u_cast", "", "", false, None);
+            visual.casting[0].locate_effect.attach_on = AttachOn::EAM_BoneSpecified;
+            visual.casting[0].locate_effect.attach_bone_name = Some("Bip01_Spine".into());
+            let mut tables = visual_tables(visual);
+            let pawns = synthetic_tables();
+            tables.anim_names = pawns.anim_names;
+            tables.npcgrp = pawns.npcgrp;
+            let mut cache = cache_with(&[npc_key(1)]);
+            let mut world = World::default();
+            world.entities.insert(7, demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0));
+            world.entities.insert(8, demo_entity(8, gremlin_kind(), Vec3::new(0.0, 50.0, 0.0), 0, 24.0));
+            let mut run = |world: &mut World, cache: &mut CharacterCache, triggers: &[(i32, Trigger)]| {
+                for (id, trigger) in triggers {
+                    world.entities.get_mut(id).unwrap().anim.push(trigger.clone());
+                }
+                instances(world, cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
+                cache.take_transient_spawns().into_iter().map(|spawn| spawn.handle).collect::<Vec<_>>()
+            };
+            let cast = || Trigger::MagicSkillUse { skill_id: 2, level: 1, hit_time: 3000, target: 7 };
+            let spawned = run(&mut world, &mut cache, &[(7, cast()), (8, cast())]);
+            let [own, other] = spawned[..] else { panic!("{spawned:?}") };
+            let owner = |cache: &CharacterCache, handle| cache.transients.iter().find(|t| t.handle == handle).map(|t| t.object_id);
+            let (own, other) = if owner(&cache, own) == Some(7) { (own, other) } else { (other, own) };
+            assert!(cache.take_stopped_casts().is_empty());
+            assert!(run(&mut world, &mut cache, &[(7, Trigger::MagicCancel)]).is_empty());
+            assert_eq!((owner(&cache, own), owner(&cache, other)), (None, Some(8)));
+            assert_eq!(cache.take_stopped_casts(), [7]);
+        }
+
+        #[test]
         fn a_skill_with_a_visual_effect_runs_its_actions_and_skips_the_chronicle_steps() {
             let kind = gremlin_kind();
             let caster = demo_entity(7, kind.clone(), Vec3::ZERO, 0, 24.0);
@@ -3989,7 +4072,7 @@ mod tests {
             let spawn = &spawns[0];
             assert_eq!(spawn.location, caster.position);
             assert!(spawn.projectile.is_none());
-            assert_eq!(spawn.modifiers.life, Some(2.0), "one second longer than the cast");
+            assert_eq!(spawn.modifiers.life, Some(1.2), "0.2 s past the shot");
             assert_eq!(spawn.modifiers.beam_end, Some(caster.position));
             run_skill_effects(&mut cache, &find, Phase::Shot, 7, key, 2, 1, 8, 1.0, &[], &zone_of, &tables, &no_flies);
             let spawns = cache.take_world_spawns();
@@ -4404,19 +4487,15 @@ mod tests {
     }
 
     #[test]
-    fn an_emitter_that_the_cast_would_empty_keeps_its_class() {
-        let stretched = ue2_level::SpriteEmitter { forced_life_time: true, lifetime: [1.0; 2], ..Default::default() };
-        let slow = ue2_level::SpriteEmitter {
-            forced_max_particles: true,
-            initial_particles_per_second: 10.0,
-            max_particles: 7,
-            lifetime: [4.0, 6.0],
-            ..Default::default()
-        };
-        let mut emitter = ue2_level::Emitter { sprites: vec![stretched, slow.clone()], ..Default::default() };
-        EffectModifiers { life: Some(3.0), spare_emptied: true, ..Default::default() }.apply(&mut emitter);
-        assert_eq!(emitter.sprites[0].lifetime, [3.0; 2], "the rule holds for the others");
-        assert_eq!(emitter.sprites[1], slow);
+    fn a_casting_effect_ends_just_after_the_shot() {
+        assert_eq!(cast_effect_times(3.5, 0.0, 1, false), (Some(3.7), None));
+        assert_eq!(cast_effect_times(3.5, 1.0, 1, false), (Some(2.5), Some(1.0)), "a delayed one ends at the shot");
+        assert_eq!(cast_effect_times(3.5, -1.0, 1, false), (Some(1.0), Some(2.5)));
+        assert_eq!(cast_effect_times(0.5, -1.0, 1, false), (Some(0.5), None));
+        assert_eq!(cast_effect_times(3.5, 0.0, 13, false), (Some(3.5 - 14.0 / 30.0), None));
+        assert_eq!(cast_effect_times(0.0, 0.0, 1, false), (None, None), "no shot to follow");
+        assert_eq!(cast_effect_times(0.0, 1.0, 1, false), (None, Some(1.0)));
+        assert_eq!(cast_effect_times(3.5, 0.0, 13, true), (Some(3.5 + 14.0 / 30.0), None));
     }
 
     #[test]

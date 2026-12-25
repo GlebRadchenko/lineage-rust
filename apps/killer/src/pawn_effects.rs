@@ -570,6 +570,21 @@ impl Effects {
         self.assets.clear();
         self.bank=TextureBank::new();
     }
+
+    fn stop_cast(&mut self, renderer: &mut Renderer, cache: &mut CharacterCache, stopped: i32) {
+        self.cast_trailing.retain(|&(caster, _, handle)| {
+            if caster == stopped {
+                cache.forget_transient(handle);
+            }
+            caster != stopped
+        });
+        self.cast_loose.retain(|&(caster, _, id)| {
+            if caster == stopped {
+                renderer.remove_effect(id);
+            }
+            caster != stopped
+        });
+    }
 }
 
 fn sync_weapon_effects(renderer: &mut Renderer, cache: &mut CharacterCache, active: &mut HashMap<(i32, usize), (AppearanceKey, EffectId)>, client: &mut Client, world: &World) {
@@ -629,6 +644,10 @@ fn plays_on(definition: &ue2_level::Emitter) -> bool {
 
 fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transients: &mut Effects, client: &mut Client, world: &World, options: &ClientOptions) {
     let exists = |object_id: i32| world.me.iter().any(|me| me.object_id == object_id) || world.entities.contains_key(&object_id);
+    // before the new ones: the same skill may have been cast again at once
+    for stopped in cache.take_stopped_casts() {
+        transients.stop_cast(renderer, cache, stopped);
+    }
     let respawn: Vec<TransientSpawn> = transients.respawn.drain(..).filter(|spawn| cache.transient_alive(spawn.handle, exists)).collect();
     let respawn = respawn.into_iter().map(|spawn| (spawn, true));
     for (spawn, again) in respawn.chain(cache.take_transient_spawns().into_iter().map(|spawn| (spawn, false))) {
@@ -857,6 +876,19 @@ mod tests {
         effects.cast_trailing.push((7, 1204, 3));
         effects.clear(gpu.renderer_mut());
         assert_eq!(effects.cast_trailing, [(7, 1204, 3)]);
+    }
+
+    #[test]
+    fn a_cast_that_is_broken_off_ends_only_the_effects_of_its_caster() {
+        let Ok(mut gpu) = killer_render::headless::Headless::new(16, 16) else { return };
+        let mut cache = CharacterCache::default();
+        let mut effects = Effects::default();
+        let own = cache.spawn_owner_effect(7, "LineageEffect.a");
+        let other = cache.spawn_owner_effect(8, "LineageEffect.a");
+        effects.cast_trailing.extend([(7, 1204, own), (8, 1204, other)]);
+        effects.stop_cast(gpu.renderer_mut(), &mut cache, 7);
+        assert_eq!(effects.cast_trailing, [(8, 1204, other)]);
+        assert!(!cache.transient_alive(own, |_| true) && cache.transient_alive(other, |_| true));
     }
 
     #[test]
