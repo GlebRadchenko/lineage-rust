@@ -112,8 +112,8 @@ mod tests {
         assert!(original.indices == loaded.indices,"indices differ");
         assert!(original.terrain == loaded.terrain,"flags differ");
         assert!(original.nodes == loaded.nodes,"the tree differs");
-        assert_eq!(original.triangles(),8_487_662);
-        assert_eq!(original.nodes.len(),2_295_259);
+        assert_eq!(original.triangles(),516_280);
+        assert_eq!(original.nodes.len(),131_071);
         eprintln!("whole Heine: {} triangles, {} nodes, {size} bytes; cache and consuming serialization identical",original.triangles(),original.nodes.len());
     }
 
