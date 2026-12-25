@@ -348,6 +348,9 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
     let owner = if by_spawn_skill_effect { *instigator } else { *parent };
     let pivot = match (relative, context.actor(*parent), context.actor(owner)) {
         (true, Some(actor), _) => pre_pivot(*mode, values.vector, actor),
+        // Only `m_u006_d` of 9, 84, 1171 and 4139: the call has no parent and gives the height itself, one collision
+        // height down.
+        (true, None, Some(owner)) => pre_pivot(*mode, Vec3::ZERO, owner),
         // Direct calls, as those of `m_u037_a` below, so the origin of the mesh counts without the scale of the pawn.
         (false, _, Some(owner)) if CIRCLES_WITHOUT_A_PLACE.contains(&class) => {
             Vec3::new(0.0, 0.0, -owner.mesh_origin_z.unwrap_or(owner.height))
@@ -708,6 +711,17 @@ mod tests {
             let planned = plan(phase, steps(phase, skill, 0), &context);
             let effect = planned.iter().find(|planned| planned.class == class).unwrap();
             assert_eq!(effect.location, caster.position + Vec3::new(0.0, 0.0, z), "{skill}");
+        }
+    }
+
+    #[test]
+    fn the_ring_of_a_shot_without_a_parent_lies_at_the_feet_of_its_owner() {
+        let context = context(9.0);
+        let feet = pre_pivot(1, Vec3::ZERO, context.caster.as_ref().unwrap());
+        for skill in [9, 84, 1171, 4139] {
+            let planned = plan(Phase::Shot, steps(Phase::Shot, skill, SHOT_STAGE_TWO), &context);
+            let ring = planned.iter().find(|planned| planned.class == "LineageEffect.m_u006_d").unwrap();
+            assert_eq!((ring.owner, ring.pre_pivot), (Party::Caster, feet), "{skill}");
         }
     }
 
