@@ -2899,6 +2899,9 @@ impl GameUi {
             self.close_item_dialogs();
             self.close_npc_html();
             self.keys.teleported(&mut self.desktop);
+            if let Some(interlude) = self.interlude.as_mut() {
+                crate::ui_interlude::HENNA_WINDOWS.iter().for_each(|name| interlude.hide_extra(name));
+            }
         }
         self.tutorial.world_event(event, &mut self.desktop, &self.small, self.html_tables.as_deref());
         self.keys.world_event(event, &mut self.desktop, world);
@@ -3325,6 +3328,9 @@ impl GameUi {
     /// `0x10071390`).
     pub fn henna_event(&mut self, event: &killer_world::WorldEvent, tables: Option<&DatTables>) {
         use killer_world::WorldEvent::{HennaEquipList, HennaItemInfo, HennaUnequipInfo, HennaUnequipList};
+        if self.interlude.as_ref().is_some_and(|interlude| interlude.has_henna_windows()) {
+            return;
+        }
         if matches!(event, HennaEquipList(_) | HennaUnequipList(_) | HennaItemInfo(_) | HennaUnequipInfo(_)) {
             self.keys.henna.world_event(event, tables, &mut self.desktop);
         }
@@ -3943,6 +3949,10 @@ impl GameUi {
                         let pending = interlude.runtime.drain();
                         self.apply_script_events(pending);
                     }
+                }
+                // its script asks for the script window, which stays shut
+                Some(crate::ui_interlude::Action::Button(button)) if button == crate::ui_interlude::PARTY_MATCH_BUTTON => {
+                    self.keys.toggle_party_match(&mut self.desktop);
                 }
                 Some(crate::ui_interlude::Action::Button(button)) => {
                     let pending = self
@@ -12159,6 +12169,111 @@ pub(crate) mod tests {
         assert_eq!(ui.keys.take_commands().iter().filter(|command| clicks(command)).count(), 1);
         ui.mouse_up_in(&world);
         assert_eq!(quad(&ui, "l2ui_ch3.scrollbar.scrollbardownonbtn"), None);
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn a_packet_opens_one_window_with_the_interlude_hud() {
+        use killer_world::WorldEvent as E;
+        use l2_net::game;
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &Default::default(), &ui.small).ok();
+        ui.interlude.as_mut().unwrap().runtime.host.attach_tables(tables.clone());
+        ui.enable_interlude_hud(true);
+        let mut world = world();
+        world.me = Some(me());
+        let kind = world.me.as_ref().unwrap().kind.clone();
+        world.entities.insert(2, Entity { object_id: 2, name: "Alice".into(), kind, ..me() });
+        ui.sync_windows(&world, Some(&tables), Instant::now());
+
+        let dye = tables.hennagrp.values().min_by_key(|henna| henna.symbol_id).unwrap();
+        let (symbol_id, dye_item_id) = (dye.symbol_id as i32, dye.dye_item_id as i32);
+        let offers = vec![game::HennaOffer { symbol_id, dye_item_id, dye_amount: 10, price: 1, available: true }];
+        let dyes = game::HennaEquipList { adena: 7, slots: 1, offers };
+        let stat = (1, 1);
+        let card = game::HennaItemInfo {
+            symbol_id, dye_item_id, dye_amount: 10, price: 1, available: true, adena: 7,
+            int_: stat, str_: stat, con: stat, men: stat, dex: stat, wit: stat,
+        };
+        let recipe_id = tables.recipe_order[0] as i32;
+        let recipes = vec![(recipe_id, 1)];
+        let items = vec![game::ManufactureItem { recipe_id, unknown: 1, cost: 300 }];
+        let room = game::PartyMatchDetail { id: 7, max_members: 12, min_level: 1, max_level: 80, loot_type: 2, location: 3, title: "Room".into() };
+        let packets = [
+            (E::HennaEquipList(dyes.clone()), Some("HennaListWnd"), None),
+            (E::HennaItemInfo(card), Some("HennaInfoWnd"), None),
+            (E::HennaUnequipList(dyes), Some("HennaListWnd"), None),
+            (E::HennaUnequipInfo(card), Some("HennaInfoWnd"), None),
+            (E::RecipeBookItemList(game::RecipeBookItemList { common: true, max_mp: 1, recipes: recipes.clone() }), None, Some(WindowId::RECIPE_BOOK)),
+            (E::RecipeItemMakeInfo(game::RecipeItemMakeInfo { recipe_id, common: true, mp: 1, max_mp: 2, status: 1 }), None, Some(WindowId::RECIPE_MANUFACTURE)),
+            (E::RecipeShopManageList(game::RecipeShopManageList { common: true, mp: 1, max_mp: 2, recipes, items: items.clone() }), None, Some(WindowId::RECIPE_SHOP)),
+            (E::RecipeShopSellList(game::RecipeShopSellList { manufacturer_id: 2, mp: 1, max_mp: 2, adena: 3, items }), None, Some(WindowId::RECIPE_SELL)),
+            (E::RecipeShopItemInfo(game::RecipeShopItemInfo { manufacturer_id: 2, recipe_id, mp: 1, max_mp: 2, status: 1, cost: Some(3) }), None, Some(WindowId::RECIPE_BUY)),
+            (E::TradeStart(game::TradeStart { partner_id: 2, items: Vec::new() }), None, Some(WindowId::TRADE)),
+            (E::TutorialShowHtml(game::TutorialShowHtml { html: "<html>text</html>".into() }), None, Some(WindowId::TUTORIAL_VIEWER)),
+            (E::TutorialShowQuestionMark(game::TutorialShowQuestionMark { mark_id: 1 }), None, Some(WindowId::TUTORIAL_BUTTON)),
+            (E::ShowQuestMark(game::ShowQuestMark { value: 1 }), None, Some(WindowId::QUEST_BUTTON)),
+            (E::MailArrived, None, Some(WindowId::MAIL_BUTTON)),
+            (E::ShowTownMap(game::ShowTownMap { texture: "town_map.giran".into(), x: 256, y: 512 }), None, Some(WindowId::TOWN_MAP)),
+            (E::OpenMpcc, None, Some(killer_ui::command_channel::WINDOW_ID)),
+            (E::PartyMatchList(game::PartyMatchList { flag: 1, rooms: Vec::new() }), None, Some(WindowId::PARTY_MATCH)),
+            (E::PartyMatchDetail(room), None, Some(WindowId::PARTY_ROOM)),
+            (E::SendMacroList(game::SendMacroList { revision: 1, flag: 0, total_count: 0, macros: Vec::new() }), None, None),
+        ];
+        let scripts = |ui: &GameUi| {
+            let interlude = ui.interlude.as_ref().unwrap();
+            let shown = (0..interlude.generic.len()).filter(|index| interlude.generic_shown(*index));
+            shown.map(|index| interlude.generic[index].name.clone()).collect::<Vec<_>>()
+        };
+        let natives = |ui: &GameUi| ui.desktop.windows.iter().filter(|window| window.visible).map(|window| window.id).collect::<Vec<_>>();
+        let hud = natives(&ui);
+        for (packet, script, native) in packets {
+            world.apply_world(&packet);
+            for (id, param) in crate::interlude_script::events::bridge(&packet, &world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+            ui.world_event(&packet, &world);
+            ui.keys.special_maps.world_event(&packet, Some(&tables), &mut ui.desktop);
+            ui.henna_event(&packet, Some(&tables));
+            ui.macros_event(&packet, &world);
+            ui.trade_event(&packet, &world, Some(&tables));
+            ui.sync_windows(&world, Some(&tables), Instant::now());
+            assert_eq!(scripts(&ui), Vec::from_iter(script), "script windows after {packet:?}");
+            let opened: Vec<_> = natives(&ui).into_iter().filter(|id| !hud.contains(id)).collect();
+            assert_eq!(opened, Vec::from_iter(native), "native windows after {packet:?}");
+            if matches!(packet, E::HennaItemInfo(_) | E::HennaUnequipInfo(_)) {
+                let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+                let dye_icon = tables.item_icons.texture(dye.dye_item_id).unwrap();
+                for icon in [dye_icon.trim(), dye.icon.trim()] {
+                    assert!(list.quads.iter().any(|quad| quad.texture.eq_ignore_ascii_case(icon)), "the card shows {icon}");
+                }
+            }
+            if matches!(packet, E::HennaUnequipInfo(_)) {
+                ui.world_event(&E::TeleportToLocation(game::TeleportToLocation { target_id: 1, x: 0, y: 0, z: 0, instant: 0 }), &world);
+                assert_eq!(scripts(&ui), Vec::<String>::new(), "a teleport shuts the card of a symbol");
+            }
+            for window in ui.desktop.windows.iter_mut().filter(|window| !hud.contains(&window.id)) {
+                window.visible = false;
+            }
+            script.iter().for_each(|name| ui.interlude.as_mut().unwrap().hide_extra(name));
+        }
+
+        // the button of the chat that asks for the party matching: once opens it, once more shuts it
+        ui.desktop.window_mut(WindowId::PARTY_MATCH).unwrap().visible = true;
+        let interlude = ui.interlude.as_ref().unwrap();
+        let button = interlude.control_rect(WindowId::CHAT, crate::ui_interlude::PARTY_MATCH_BUTTON).unwrap();
+        let chat = ui.desktop.window(WindowId::CHAT).unwrap().rect;
+        ui.take_commands();
+        for open in [false, true] {
+            ui.mouse_down_at(chat.x + button.x + 3, chat.y + button.y + 3, Instant::now(), &world);
+            ui.mouse_up_in(&world);
+            assert!(!ui.desktop.window(WindowId::PARTY_MATCH).unwrap().visible);
+            let asks = |command: &crate::ui_keys::UiCommand| matches!(command, crate::ui_keys::UiCommand::Net(NetCommand::PartyMatchList { .. }));
+            assert_eq!(ui.take_commands().iter().any(asks), open);
+        }
     }
 
     #[test]

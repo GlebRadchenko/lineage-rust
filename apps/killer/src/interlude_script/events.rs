@@ -88,7 +88,6 @@ pub const EVENT_PARTY_UPDATE: i32 = 1150;
 pub const EVENT_PARTY_DELETE: i32 = 1160;
 pub const EVENT_PARTY_DELETE_ALL: i32 = 1170;
 pub const EVENT_PARTY_SPELLED: i32 = 1180;
-pub const EVENT_MACRO_LIST: i32 = 1230;
 pub const EVENT_SKILL_LIST: i32 = 1290;
 /// `EV_CommandChannelStart`, `EV_CommandChannelEnd`, `EV_CommandChannelInfo` and `EV_CommandChannelPartyList` (one per
 /// party), which the script of `UnionWnd` registers.
@@ -679,7 +678,6 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "IdxMail", 0);
             out.push((EVENT_MAIL, param));
         }
-        WorldEvent::SendMacroList(_) => out.push((EVENT_MACRO_LIST, String::new())),
         WorldEvent::SkillList(_) => out.push((EVENT_SKILL_LIST, String::new())),
         WorldEvent::RadarControl(control) => out.extend(radar_events(control)),
         WorldEvent::ShowTownMap(map) => {
@@ -1307,7 +1305,7 @@ mod tests {
 
     #[test]
     fn every_bridged_id_has_a_spec_from_the_dll_and_the_specs_are_unique_per_shape() {
-        for id in [50, 70, 190, 200, 210, 220, 230, 240, 280, 290, 300, 320, 330, 340, 350, 370, 380, 400, 410, 420, 430, 440, 450, 460, 470, 480, 490, 500, 520, 550, 630, 650, 700, 720, 780, 800, 820, 840, 850, 920, 950, 980, 1050, 1110, 1050, 1110, 1120, 1150, 1160, 1170, 1180, 1230, 1290, 1420, 1510, 1520, 1530, 1550, 1580, 1590, 1610, 1620, 1640, 1660, 1670, 1690, 1730, 1740, 1750, 1770, 1790, 1800, 1810, 1950, 1970, 2430, 2570, 2580, 2590] {
+        for id in [50, 70, 190, 200, 210, 220, 230, 240, 280, 290, 300, 320, 330, 340, 350, 370, 380, 400, 410, 420, 430, 440, 450, 460, 470, 480, 490, 500, 520, 550, 630, 650, 700, 720, 780, 800, 820, 840, 850, 920, 950, 980, 1050, 1110, 1050, 1110, 1120, 1150, 1160, 1170, 1180, 1290, 1420, 1510, 1520, 1530, 1550, 1580, 1590, 1610, 1620, 1640, 1660, 1670, 1690, 1730, 1740, 1750, 1770, 1790, 1800, 1810, 1950, 1970, 2430, 2570, 2580, 2590] {
             assert!(spec(id).is_some(), "no spec for {id}");
         }
         let shapes: Vec<Vec<&str>> = SPECS.iter().filter(|spec| spec.id == 950).map(|spec| spec.params.iter().map(|p| p.name).collect()).collect();
