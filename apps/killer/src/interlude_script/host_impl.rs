@@ -125,7 +125,13 @@ pub enum ScriptRequest {
     ClanAskJoin { id: i32, clan_type: i32 },
     ClanDeclareWar,
     ClanWithdrawWar,
+    ClanDeclareWarOn { clan_name: String },
+    ClanWithdrawWarFrom { clan_name: String },
     ClanWarList { page: i32, state: i32 },
+    ClanAuth { grade: i32 },
+    /// The rights are bits, as the server has them.
+    ClanEditAuth { grade: i32, rights: u32 },
+    ClanMemberAuth { name: String },
     ClanReorganizeMember { kind: i32, member_name: String, clan_type: i32, target_member_name: String },
     ClanChangeNickName { name: String, nick_name: String },
     ClanRegisterCrest,

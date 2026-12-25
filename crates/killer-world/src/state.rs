@@ -499,6 +499,8 @@ pub struct Pledge {
     pub large_crests: HashMap<i32, Vec<u8>>,
     pub joined_pledge_id: Option<i32>,
     pub power: Option<ManagePledgePower>,
+    /// The rank whose rights the player asked for last.
+    pub asked_rank: i32,
     pub list_reset: u32,
     pub listed: Vec<bool>,
 }
