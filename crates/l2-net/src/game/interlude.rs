@@ -666,6 +666,7 @@ pub const EX_SHOW_SCREEN_MESSAGE: u16 = 0x38;
 pub const EX_PC_CAFE_POINT_INFO: u16 = 0x31;
 pub const EX_SET_COMPASS_ZONE_CODE: u16 = 0x32;
 pub const EX_RED_SKY: u16 = 0x40;
+pub const EX_SHOW_PC_CAFE_COUPON: u16 = 0x43;
 pub const EX_USE_SHARED_GROUP_ITEM: u16 = 0x49;
 pub const EX_DUEL_ASK_START: u16 = 0x4b;
 pub const EX_DUEL_READY: u16 = 0x4c;
@@ -883,6 +884,15 @@ pub fn read_ex_duel(body: &[u8]) -> Result<DuelEvent> {
             cp: (r.read_d()?, r.read_d()?),
         }),
     })
+}
+
+/// The number of a coupon that the player typed in the window which `EX_SHOW_PC_CAFE_COUPON` opens.
+pub fn request_pc_cafe_coupon_use(coupon: &str) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.write_c(0xd0);
+    w.write_h(0x20);
+    w.write_s(coupon);
+    w.into_bytes()
 }
 
 pub fn request_duel_start(name: &str, party: bool) -> Vec<u8> {
@@ -2060,6 +2070,7 @@ mod tests {
         assert_eq!(request_duel_start("Al", true), [0xd0, 0x27, 0, b'A', 0, b'l', 0, 0, 0, 1, 0, 0, 0]);
         assert_eq!(request_duel_answer_start(true, false, true), [0xd0, 0x28, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
         assert_eq!(request_duel_surrender(), [0xd0, 0x30, 0]);
+        assert_eq!(request_pc_cafe_coupon_use("A1"), [0xd0, 0x20, 0, b'A', 0, b'1', 0, 0, 0]);
     }
 
     #[test]

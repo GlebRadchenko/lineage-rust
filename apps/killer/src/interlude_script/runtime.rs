@@ -147,11 +147,23 @@ impl Runtime {
     fn call_script(&mut self, window: &str, function: &str, args: Vec<Value>, hand: impl FnOnce(&mut Box<dyn WindowScript + Send>, &mut dyn UiApi)) -> bool {
         let started = killer_platform::time::Instant::now();
         let ran = if self.vm.is_some() { self.run(window, function, args) } else { self.with(window, hand) };
+        self.tell_edit_changes();
         let took = started.elapsed();
         if took > SLOW_SCRIPT_CALL {
             log::warn!("interface.u: {window}.{function} took {took:.0?}");
         }
         ran
+    }
+
+    /// `UIScript::OnChangeEditBox(strID)`: the client calls it for what the player types and for what a script writes.
+    pub fn tell_edit_changes(&mut self) {
+        while !self.host.edit_changes.is_empty() {
+            for name in std::mem::take(&mut self.host.edit_changes) {
+                if let Some((window, _)) = name.split_once('.') {
+                    self.run(window, "OnChangeEditBox", vec![Value::Str(super::host::leaf(&name).to_string())]);
+                }
+            }
+        }
     }
 
     pub fn load(&mut self) {

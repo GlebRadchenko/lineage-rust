@@ -2409,7 +2409,7 @@ impl GameUi {
             let status_open = self.keys.main.tab == killer_ui::keys::MainTab::Status && self.desktop.window(WindowId::MAIN).is_some_and(|window| window.visible);
             interlude.refresh_status_page(world, status_open);
             interlude.place_generic(self.desktop.size);
-            let pending = interlude.runtime.drain();
+            let pending = interlude.drain();
             for error in interlude.runtime.errors.drain(..) {
                 log::warn!("interface.u: {error}");
             }
@@ -2436,7 +2436,7 @@ impl GameUi {
             interlude.glue_drawer(crate::interlude_script::minimap_wnd::GUIDE_WND, map_rect, now);
             interlude.glue_drawer(crate::ui_interlude::CLAN_DRAWER, clan_rect, now);
             interlude.place_generic(self.desktop.size);
-            let pending = interlude.runtime.drain();
+            let pending = interlude.drain();
             for error in interlude.runtime.errors.drain(..) {
                 log::warn!("interface.u: {error}");
             }
@@ -2520,6 +2520,7 @@ impl GameUi {
             interlude.deliver(EVENT_PC_CAFE_POINTS, "TotalPoint=0 AddPoint=0 PeriodType=0");
             interlude.deliver(EVENT_PLEDGE_MEMBER_LIST, "");
             interlude.close_augmentation();
+            interlude.close(crate::ui_interlude::COUPON_WINDOW);
             interlude.finish_script_frames(Instant::now());
         }
     }
@@ -2527,7 +2528,7 @@ impl GameUi {
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
         use crate::interlude_script::events::{
             EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,
-            EVENT_VARIATION_CANCELLED, EVENT_VARIATION_MAKE_WINDOW, EVENT_ZONE_CHANGED, EVENT_PC_CAFE_POINTS,
+            EVENT_VARIATION_CANCELLED, EVENT_VARIATION_MAKE_WINDOW, EVENT_ZONE_CHANGED, EVENT_PC_CAFE_COUPON, EVENT_PC_CAFE_POINTS,
             EVENT_PLEDGE_HEADER, EVENT_PLEDGE_SKILL_ADDED,
         };
         if self.interlude.as_ref().is_some_and(|interlude| interlude.answer_is_late(event_id)) {
@@ -2543,6 +2544,7 @@ impl GameUi {
                 | EVENT_SHOW_SCREEN_MESSAGE
                 | EVENT_SYSTEM_MESSAGE
                 | EVENT_ZONE_CHANGED
+                | EVENT_PC_CAFE_COUPON
                 | EVENT_PC_CAFE_POINTS
                 | EVENT_PLEDGE_HEADER..=EVENT_PLEDGE_SKILL_ADDED
         ) && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
@@ -2695,6 +2697,7 @@ impl GameUi {
             ScriptRequest::PartyMatchWaitList { page, min_level, max_level, room_type } => NetCommand::PartyWaitingList { page, min_level, max_level, mode: room_type },
             ScriptRequest::AddTradeItem { server_id, num } => NetCommand::AddTradeItem { trade_id: killer_ui::trade::TRADE_ID, object_id: server_id, count: num },
             ScriptRequest::CursedWeaponList => NetCommand::CursedWeaponList,
+            ScriptRequest::PcCafeCoupon { number } => NetCommand::PcCafeCoupon { number },
             ScriptRequest::CursedWeaponLocation => NetCommand::CursedWeaponLocation,
             ScriptRequest::RaidRecord => NetCommand::RaidRecord,
             ScriptRequest::OpenPartyMatch => NetCommand::PartyMatchList { level: 1, location: -1, mode: 1 },
@@ -3722,7 +3725,7 @@ impl GameUi {
                 self.desktop.focus_window(WindowId::MAIN);
             }
             let field = interlude.edit_focus.is_some();
-            let pending = if interlude.enabled { interlude.runtime.drain() } else { Default::default() };
+            let pending = if interlude.enabled { interlude.drain() } else { Default::default() };
             self.blur_fields(None);
             if field {
                 self.chat.focused = false;
@@ -3927,7 +3930,7 @@ impl GameUi {
                         && let Some(name) = interlude.name_of(id)
                     {
                         interlude.runtime.hide(name);
-                        let pending = interlude.runtime.drain();
+                        let pending = interlude.drain();
                         self.apply_script_events(pending);
                     }
                 }
@@ -3935,7 +3938,7 @@ impl GameUi {
                     if let Some(interlude) = self.interlude.as_mut()
                         && let Some((height, grip)) = interlude.expand(id)
                     {
-                        let pending = interlude.runtime.drain();
+                        let pending = interlude.drain();
                         if let Some(window) = self.desktop.window_mut(id) {
                             window.rect.h = height;
                             window.grip = grip;
@@ -3949,7 +3952,7 @@ impl GameUi {
                         && let Some(name) = interlude.name_of(id)
                     {
                         interlude.minimize(name, corner);
-                        let pending = interlude.runtime.drain();
+                        let pending = interlude.drain();
                         self.apply_script_events(pending);
                     }
                 }
@@ -4581,7 +4584,7 @@ impl GameUi {
         if let Some(interlude) = self.interlude.as_mut()
             && interlude.release_icon(&mut self.desktop)
         {
-            let pending = interlude.runtime.drain();
+            let pending = interlude.drain();
             self.apply_script_events(pending);
             return None;
         }
@@ -5134,7 +5137,10 @@ impl GameUi {
             interlude.edit_input = before;
             return Some(KeyAction::Consumed);
         }
-        host.control_edit_set(&name, &text);
+        if text != current {
+            host.control_edit_set(&name, &text);
+            interlude.tell_edit_changes();
+        }
         Some(KeyAction::Consumed)
     }
 
@@ -6099,6 +6105,8 @@ pub(crate) mod tests {
             click(&mut ui, &world, "DialogBox", "num5");
             capture(&mut ui, &mut client, &world, "refinery-2.png");
             assert_eq!(ui.interlude.as_ref().unwrap().edit_input.text, "25");
+            let written = &ui.interlude.as_ref().unwrap().runtime.host.overlay.texts;
+            assert_eq!(written["DialogBox.DialogBody.DialogReadingText"], "25 ", "the script writes the number in words");
             click(&mut ui, &world, "DialogBox", "OKButton");
             assert!(!shown(&ui, "DialogBox"));
             assert_eq!(sent(&mut ui), [VariationRequest::ConfirmGemstone { target: WEAPON, refiner: LIFE_STONE, gemstone: GEMSTONES, count: 25 }]);
@@ -6233,6 +6241,79 @@ pub(crate) mod tests {
             let camera = Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
             let rgba = headless.render(&camera, &Environment::default()).unwrap();
             write_png(&std::path::Path::new(&captures).join("buffs.png"), 1024, 768, &rgba).unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_number_of_a_pc_cafe_coupon_is_typed_in_five_parts_and_sent() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let world = World { me: Some(me()), ..Default::default() };
+        for interlude_hud in [false, true] {
+            let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+            ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &Default::default(), &ui.small).ok();
+            ui.html_tables = Some(tables.clone());
+            ui.enable_interlude_hud(interlude_hud);
+            ui.sync_windows(&world, Some(&tables), Instant::now());
+            ui.take_commands();
+            let open = |ui: &mut GameUi| {
+                for (id, param) in crate::interlude_script::events::bridge(&killer_world::WorldEvent::PcCafeCoupon, &world, Some(&tables)) {
+                    ui.interlude_event(id, &param);
+                }
+                ui.sync_windows(&world, Some(&tables), Instant::now());
+            };
+            let window = |ui: &GameUi| {
+                let interlude = ui.interlude.as_ref().unwrap();
+                let index = interlude.generic.iter().position(|entry| entry.name == "CouponEventWnd").unwrap();
+                interlude.generic_shown(index).then(|| interlude.generic[index].rect)
+            };
+            let click = |ui: &mut GameUi, control: &str| {
+                let entry = ui.interlude.as_ref().unwrap().generic.iter().find(|entry| entry.name == "CouponEventWnd").unwrap();
+                let part = entry.layout.placed.iter().find(|part| part.name == control).unwrap();
+                let (x, y) = (entry.rect.x + part.rect.x + part.rect.w / 2, entry.rect.y + part.rect.y + part.rect.h / 2);
+                ui.mouse_move(x, y);
+                ui.mouse_down_at(x, y, Instant::now(), &world);
+                ui.mouse_up_in(&world);
+                ui.sync_windows(&world, Some(&tables), Instant::now());
+            };
+            let write = |ui: &mut GameUi, text: &str| {
+                for c in text.chars() {
+                    assert_eq!(ui.script_edit_key(InputKey::Char(c)), Some(KeyAction::Consumed));
+                }
+            };
+            let sent = |ui: &mut GameUi| {
+                let numbers = ui.take_commands().into_iter().filter_map(|command| match command {
+                    UiCommand::Net(NetCommand::PcCafeCoupon { number }) => Some(number),
+                    _ => None,
+                });
+                numbers.collect::<Vec<_>>()
+            };
+            assert_eq!(window(&ui), None);
+            open(&mut ui);
+            assert!(window(&ui).is_some());
+            write(&mut ui, "AAAABBBBCCCCDDDDEEE");
+            click(&mut ui, "inputnumber");
+            assert!(window(&ui).is_some(), "the button is off while a part is short");
+            assert_eq!(sent(&mut ui), Vec::<String>::new());
+            click(&mut ui, "input5");
+            ui.script_edit_key(InputKey::End);
+            write(&mut ui, "EF");
+            click(&mut ui, "inputnumber");
+            assert_eq!(sent(&mut ui), ["AAAABBBBCCCCDDDDEEEE"]);
+            assert_eq!(window(&ui), None);
+
+            open(&mut ui);
+            write(&mut ui, "1111");
+            click(&mut ui, "resetbtn");
+            write(&mut ui, "22223333444455556666");
+            click(&mut ui, "inputnumber");
+            assert_eq!(sent(&mut ui), ["22223333444455556666"]);
+
+            open(&mut ui);
+            ui.end_script_session();
+            assert_eq!(window(&ui), None);
         }
     }
 

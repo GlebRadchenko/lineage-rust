@@ -434,6 +434,11 @@ impl Session {
                 world(il::read_ex_pc_cafe_point_info(body).map(WorldEvent::PcCafePoints))
             }
             l2_net::game::OP_EX_PACKET
+                if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_SHOW_PC_CAFE_COUPON) =>
+            {
+                world(Ok(WorldEvent::PcCafeCoupon))
+            }
+            l2_net::game::OP_EX_PACKET
                 if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_SET_COMPASS_ZONE_CODE) =>
             {
                 world(il::read_ex_set_compass_zone_code(body).map(WorldEvent::CompassZone))
@@ -1258,6 +1263,11 @@ mod tests {
         assert_eq!(args(Chronicle::Interlude), long_number);
         assert_ne!(args(Chronicle::C4), long_number);
         assert!(Session::replaying(Chronicle::HighFive).is_high_five());
+        let coupon = |chronicle| {
+            let (event, _, _) = Session::replaying(chronicle).on_body(&[0xfe, 0x43, 0]);
+            matches!(event, Some(SessionEvent::World(WorldEvent::PcCafeCoupon)))
+        };
+        assert!(coupon(Chronicle::Interlude) && !coupon(Chronicle::C4));
 
         let started = |chronicle, opcode| match Session::replaying(chronicle).on_body(&ds(opcode, &[500, 1])).0 {
             Some(SessionEvent::World(WorldEvent::VehicleStart(started))) => Some((started.object_id, started.state)),

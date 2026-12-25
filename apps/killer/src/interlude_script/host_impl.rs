@@ -112,6 +112,7 @@ pub enum ScriptRequest {
     JoinCastleSiege { castle_id: i32, is_attacker: i32, is_register: i32 },
     ConfirmCastleSiegeWaitingList { castle_id: i32, clan_id: i32, is_register: i32 },
     SetCastleSiegeTime { castle_id: i32, time_id: i32 },
+    PcCafeCoupon { number: String },
     DuelStart { target_name: String, duel_type: i32 },
     DuelAnswerStart { duel_type: i32, option: i32, answer: i32 },
     DuelSurrender,
@@ -179,6 +180,8 @@ pub struct ScriptHost {
     pub queue: Vec<HostEvent>,
     pub initial_shown: HashMap<String, bool>,
     pub focus: Option<String>,
+    /// The edit boxes that got another text since the scripts heard of it.
+    pub edit_changes: Vec<String>,
     pub options: Option<killer_ui::ini::IniFile>,
     pub option_writes: Vec<(String, String, String)>,
     pub ini_values: HashMap<(String, String, String), String>,

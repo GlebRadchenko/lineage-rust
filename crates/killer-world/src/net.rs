@@ -198,6 +198,7 @@ pub enum NetCommand {
     CursedWeaponList,
     CursedWeaponLocation,
     RaidRecord,
+    PcCafeCoupon { number: String },
     DuelStart { name: String, party: bool },
     DuelAnswer { party: bool, refusing: bool, accept: bool },
     DuelSurrender,
@@ -289,6 +290,9 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
             NetCommand::CursedWeaponList => return Some(l2_net::game::interlude::request_cursed_weapon_list()),
             NetCommand::CursedWeaponLocation => return Some(l2_net::game::interlude::request_cursed_weapon_location()),
             NetCommand::RaidRecord => return Some(l2_net::game::interlude::request_get_boss_record()),
+            NetCommand::PcCafeCoupon { number } => {
+                return Some(l2_net::game::interlude::request_pc_cafe_coupon_use(number));
+            }
             NetCommand::DuelStart { name, party } => return Some(l2_net::game::interlude::request_duel_start(name, *party)),
             NetCommand::DuelAnswer { party, refusing, accept } => {
                 return Some(l2_net::game::interlude::request_duel_answer_start(*party, *refusing, *accept));
@@ -672,6 +676,7 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         NetCommand::CursedWeaponList
         | NetCommand::CursedWeaponLocation
         | NetCommand::RaidRecord
+        | NetCommand::PcCafeCoupon { .. }
         | NetCommand::DuelStart { .. }
         | NetCommand::DuelAnswer { .. }
         | NetCommand::DuelSurrender
