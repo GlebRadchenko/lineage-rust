@@ -72,6 +72,8 @@ pub struct Tooltip {
     pub row_style: u32,
     pub compact: bool,
     pub anchor: Option<(crate::window::WindowId, (i32, i32))>,
+    /// What a script composed; the rest is empty then.
+    pub script: Option<crate::script_tooltip::ScriptTooltip>,
 }
 
 impl Tooltip {
@@ -164,6 +166,10 @@ impl Tooltip {
     }
 
     pub fn size(&self, font: &BitmapFont) -> (i32, i32) {
+        if let Some(script) = &self.script {
+            let (w, h) = script.size(font);
+            return (w + 2 * PADDING, h + 2 * PADDING);
+        }
         let line_height = font.line_height as i32;
         if self.row {
             let mut height = (line_height + LINE_GAP) * self.lines.len() as i32;
@@ -213,6 +219,9 @@ impl Tooltip {
         let (w, h) = self.size(font);
         paint_frame(list, x, y, w, h);
         let (tx, mut ty) = (x + PADDING, y + PADDING);
+        if let Some(script) = &self.script {
+            return script.paint(list, tx, ty, font);
+        }
         let line_height = font.line_height as i32;
         if self.row {
             let mut ty = self.paint_lines(list, tx, ty, font);
@@ -272,7 +281,7 @@ impl Tooltip {
     }
 }
 
-fn wrapped_rows(text: &str, width: i32, font: &BitmapFont) -> Vec<String> {
+pub(crate) fn wrapped_rows(text: &str, width: i32, font: &BitmapFont) -> Vec<String> {
     text.replace("\\n", "\r\n")
         .split('\n')
         .flat_map(|line| wrap_line(line.trim_end_matches('\r'), width, 0, font).into_iter().map(|(_, row)| row))

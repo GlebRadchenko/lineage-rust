@@ -14,6 +14,7 @@ use killer_ui::list_scroll::TailScroll;
 use killer_ui::mainwnd::{MAIN_SIZE, MainWndView};
 use killer_ui::minimized::IconView;
 use killer_ui::party::PartyView;
+use killer_ui::script_tooltip::{self, ScriptTooltip};
 use killer_ui::shortcut::{SLOTS, ShortcutView};
 use killer_ui::status::StatusView;
 use killer_ui::target::TargetView;
@@ -29,7 +30,8 @@ use killer_ui::xdat_view::{
     MinimapState, State, TOWN_MAP_GROUP, TownMap,
 };
 use killer_world::World;
-use crate::interlude_script::tree_view::{TreePress, TreeThumb};
+use crate::interlude_script::{CustomTooltip, DrawItemType};
+use crate::interlude_script::tree_view::{self, TreePress, TreeThumb};
 use crate::interlude_script::vm_host_controls::{ControlState, TreeState};
 use l2_xdat::{Alignment, Anchor, Kind, TextAlign, TextureLayer, Window, Xdat};
 use std::collections::HashMap;
@@ -2062,19 +2064,19 @@ impl InterludeUi {
         self.list_scroll_area(id).is_some_and(|area| self.list_scroll(id).is_some_and(|scroll| scroll.drag(area, y)))
     }
 
-    /// The text of the custom tooltip a script set (`SetTooltipCustomType`) on the control under a point of a window.
-    pub fn tooltip_at(&self, id: WindowId, x: i32, y: i32, font: &BitmapFont) -> Option<String> {
+    /// The custom tooltip a script set (`SetTooltipCustomType`) on the control under a point of a window.
+    pub fn tooltip_at(&self, id: WindowId, x: i32, y: i32, font: &BitmapFont) -> Option<ScriptTooltip> {
         let (window, layout) = entry(&self.xdat, &self.nested, &self.layouts, id)?;
         self.tooltip_in(window, layout, x, y, font)
     }
 
     /// The same for a script window without a native one, at a point of the screen.
-    pub fn generic_tooltip_at(&self, desktop: &Desktop, x: i32, y: i32, font: &BitmapFont) -> Option<String> {
+    pub fn generic_tooltip_at(&self, desktop: &Desktop, x: i32, y: i32, font: &BitmapFont) -> Option<ScriptTooltip> {
         let entry = &self.generic[self.generic_at(desktop, x, y)?];
         self.tooltip_in(self.xdat.window(&entry.name)?, &entry.layout, x - entry.rect.x, y - entry.rect.y, font)
     }
 
-    fn tooltip_in(&self, window: &Window, layout: &xdat_view::Layout, x: i32, y: i32, font: &BitmapFont) -> Option<String> {
+    fn tooltip_in(&self, window: &Window, layout: &xdat_view::Layout, x: i32, y: i32, font: &BitmapFont) -> Option<ScriptTooltip> {
         let host = &self.runtime.host;
         layout.placed.iter().rev().filter(|placed| placed.rect.contains(x, y)).find_map(|placed| {
             let mut relative = String::new();
@@ -2097,17 +2099,36 @@ impl InterludeUi {
                 tree.tooltip_at((placed.rect.w, placed.rect.h), x - placed.rect.x, y - placed.rect.y, font)
             };
             let tooltip = host.controls.custom_tooltips.get(&format!("{}.{relative}", layout.window)).or_else(of_node)?;
-            let lines: Vec<String> = tooltip
-                .draw_list
-                .iter()
-                .filter_map(|item| {
-                    let text = if item.text.is_empty() { self.sysstrings.get(&u32::try_from(item.text_id).ok()?).cloned()? } else { item.text.clone() };
-                    (!text.is_empty()).then_some(text)
-                })
-                .collect();
-            (!lines.is_empty()).then(|| lines.join("
-"))
+            self.script_tooltip(tooltip)
         })
+    }
+
+    /// `None` for a tooltip without anything to show.
+    fn script_tooltip(&self, tooltip: &CustomTooltip) -> Option<ScriptTooltip> {
+        let items = tooltip.draw_list.iter().map(|item| {
+            let kind = match item.kind {
+                DrawItemType::Blank => script_tooltip::Kind::Blank(item.height),
+                DrawItemType::Text => {
+                    let text = u32::try_from(item.text_id).ok().filter(|id| *id > 0).map(|id| self.sysstrings.get(&id).cloned().unwrap_or_default());
+                    let text = text.unwrap_or_else(|| item.text.clone());
+                    script_tooltip::Kind::Text { text, color: item.color.unwrap_or(tree_view::UNSET_COLOR), one_line: item.draw_one_line }
+                }
+                DrawItemType::Texture => {
+                    let size = (item.texture_width, item.texture_height);
+                    // the scripts of the quest windows name no part of the texture
+                    let uv = if item.texture_u_width > 0 { (item.texture_u_width, item.texture_u_height) } else { size };
+                    script_tooltip::Kind::Texture { size, uv, texture: item.texture.clone() }
+                }
+            };
+            script_tooltip::Item { kind, offset: (item.offset_x, item.offset_y), line_break: item.line_break }
+        });
+        let tooltip = ScriptTooltip { minimum_width: tooltip.minimum_width, items: items.collect() };
+        let shows = |item: &script_tooltip::Item| match &item.kind {
+            script_tooltip::Kind::Blank(_) => false,
+            script_tooltip::Kind::Text { text, .. } => !text.is_empty(),
+            script_tooltip::Kind::Texture { .. } => true,
+        };
+        tooltip.items.iter().any(shows).then_some(tooltip)
     }
 }
 

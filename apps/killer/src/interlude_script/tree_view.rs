@@ -6,7 +6,7 @@ use killer_ui::xdat_paint_tabs::SCROLL_BAR_WIDTH;
 use killer_ui::xdat_paint_tree::{self, Item, ItemKind, Node, Tree, TreeLayout};
 
 /// The colour of a text for which the script sets none.
-const WHITE: Argb = Argb(0xFFFF_FFFF);
+pub const UNSET_COLOR: Argb = Argb(0xFFFF_FFFF);
 
 use super::CustomTooltip;
 use super::vm_host_controls::{TREE_ITEM_TEXT, TREE_ITEM_TEXTURE, TreeItemState, TreeNodeState, TreeState};
@@ -48,7 +48,7 @@ impl TreeItemState {
     fn view(&self) -> Item<'_> {
         let info = &self.info;
         let kind = match info.kind {
-            TREE_ITEM_TEXT => ItemKind::Text { text: &info.text, color: self.color.unwrap_or(WHITE), one_line: self.draw_one_line },
+            TREE_ITEM_TEXT => ItemKind::Text { text: &info.text, color: self.color.unwrap_or(UNSET_COLOR), one_line: self.draw_one_line },
             TREE_ITEM_TEXTURE => ItemKind::Texture {
                 size: (info.texture_width, info.texture_height),
                 uv: (info.texture_u_width, info.texture_u_height),
