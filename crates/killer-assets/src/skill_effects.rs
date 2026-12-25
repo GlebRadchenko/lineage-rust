@@ -341,8 +341,12 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
             _ => (values.vector, values.rotator),
         }
     };
-    let pivot = match (relative, context.actor(*parent)) {
-        (true, Some(actor)) => pre_pivot(*mode, values.vector, actor),
+    let owner = if by_spawn_skill_effect { *instigator } else { *parent };
+    let pivot = match (relative, context.actor(*parent), context.actor(owner)) {
+        (true, Some(actor), _) => pre_pivot(*mode, values.vector, actor),
+        // The caller computes a place on the owner; a class that trails keeps that distance. A zero vector is no place,
+        // and an explosion sets the trailing of its emitters itself (`Step::TrailerPhysics`).
+        (false, _, Some(owner)) if phase != Phase::Explosion && location != Vec3::ZERO => location - owner.position,
         _ => Vec3::ZERO,
     };
     let adjusts = by_spawn_skill_effect && phase == Phase::Cast && *instigator != Party::Null;
@@ -353,7 +357,7 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
         mode: *mode,
         location,
         rotation,
-        owner: if by_spawn_skill_effect { *instigator } else { *parent },
+        owner,
         area: None,
         relative,
         pre_pivot: pivot,
@@ -636,6 +640,26 @@ mod tests {
         assert_eq!(planned[0].size_scale, None);
         let shot = plan(Phase::Shot, list, &context(20.0));
         assert_eq!(shot[0].life, None);
+    }
+
+    /// The source of LineageEffect.u says "casting, under the feet" of `m_u037_a`, `m_u038_a` and `m_u039_a`.
+    #[test]
+    fn a_casting_effect_trails_its_owner_from_the_place_of_the_engine() {
+        let mut context = context(9.0);
+        let caster = Actor { position: Vec3::new(500.0, 300.0, 70.0), height: 23.0, ..actor(9.0) };
+        context.caster = Some(caster);
+        for (skill, class, z) in [
+            (1237, "LineageEffect.m_u037_a", -23.0),
+            (1287, "LineageEffect.m_u038_a", -23.0),
+            (1175, "LineageEffect.m_u039_a", -23.0),
+            (4078, "LineageEffect.m_u006_b", 23.0),
+            // no place in the call
+            (1111, "LineageEffect.e_u011_a", 0.0),
+        ] {
+            let planned = plan(Phase::Cast, steps(Phase::Cast, skill, 0), &context);
+            let effect = planned.iter().find(|planned| planned.class == class).unwrap();
+            assert_eq!((effect.owner, effect.pre_pivot), (Party::Caster, Vec3::new(0.0, 0.0, z)), "{skill}");
+        }
     }
 
     #[test]
