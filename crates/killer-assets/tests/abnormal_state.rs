@@ -130,7 +130,7 @@ impl AbnormalStatHost for Host {
     fn draw_scale(&self, _: usize) -> f32 {
         1.5
     }
-    fn alias_bone(&self, _: usize, alias: &str) -> Option<u32> {
+    fn alias_bone(&mut self, _: usize, alias: &str) -> Option<u32> {
         (self.has_alias && alias == "e_bone").then_some(55)
     }
     fn alias_origin(&self, _: usize, _: &str) -> [f32; 3] {

@@ -2353,11 +2353,17 @@ impl CharacterCache {
         }
     }
 
+    pub fn alias(&self, key: AppearanceKey, alias: &str) -> Option<&ue2_assets::Alias> {
+        self.loaded.get(&key)?.master_mesh()?.alias(alias)
+    }
+
+    pub fn bone_named(&self, key: AppearanceKey, bone: &str) -> Option<usize> {
+        self.loaded.get(&key)?.master_mesh()?.match_ref_bone(bone)
+    }
+
     pub fn alias_bone(&self, key: AppearanceKey, alias: &str) -> Option<(usize, Vec3)> {
-        let character = self.loaded.get(&key)?;
-        let master = character.master_mesh()?;
-        let entry = master.alias(alias)?;
-        Some((master.match_ref_bone(alias)?, Vec3::from(entry.origin)))
+        let alias = self.alias(key, alias)?;
+        Some((self.bone_named(key, &alias.bone)?, Vec3::from(alias.origin)))
     }
 
     pub fn set_bone_scale(&mut self, object_id: i32, key: AppearanceKey, scale: f32, head: bool) -> bool {

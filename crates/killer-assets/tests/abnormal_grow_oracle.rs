@@ -163,7 +163,7 @@ impl AbnormalStatHost for Host {
     fn draw_scale(&self, _: usize) -> f32 {
         unreachable!()
     }
-    fn alias_bone(&self, _: usize, _: &str) -> Option<u32> {
+    fn alias_bone(&mut self, _: usize, _: &str) -> Option<u32> {
         unreachable!()
     }
     fn alias_origin(&self, _: usize, _: &str) -> [f32; 3] {
