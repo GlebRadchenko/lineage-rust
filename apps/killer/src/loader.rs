@@ -196,6 +196,18 @@ pub fn try_load_character(client: &mut Client, shared: &mut Shared, key: Appeara
     result
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn try_load_item(client: &mut Client, shared: &mut Shared, request: LoadRequest) -> Result<LoadResult, killer_platform::deferred_io::Ticket> {
+    let had_effects = shared.pickup_effects.is_some();
+    client.begin_attempt();
+    let result = killer_platform::deferred_io::attempt(|| handle(client, shared, request));
+    client.finish_attempt(result.is_ok());
+    if result.is_err() && !had_effects {
+        shared.pickup_effects = None;
+    }
+    result
+}
+
 pub fn load_character(
     client: &mut Client,
     shared: &mut Shared,

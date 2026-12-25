@@ -217,6 +217,11 @@ impl Items {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn has_asset(&self, item_id: u32) -> bool {
+        self.assets.contains_key(&item_id)
+    }
+
     pub fn retry_pending(&mut self) {
         for asset in self.assets.values_mut() { asset.pending = false; }
         for instance in self.instances.values_mut() { instance.pending = false; }
