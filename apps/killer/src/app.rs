@@ -1094,9 +1094,7 @@ impl App {
                     }
                     self.follow_tile();
                     if let Some(ui) = self.game_ui.as_mut() {
-                        ui.interlude_event(180, "");
-                        let rights = crate::interlude_script::events::clan_rights_param(&self.world);
-                        ui.interlude_event(crate::interlude_script::events::EVENT_PLEDGE_RIGHTS, &rights);
+                        ui.script_user_info(&self.world);
                     }
                 }
                 NetEvent::Session(SessionEvent::CharCreateFailed(reason)) => self.lobby.create_failed(reason),
@@ -1279,12 +1277,8 @@ impl App {
     }
 
     fn script_bridge(&mut self, event: &WorldEvent) {
-        let Some(ui) = self.game_ui.as_mut() else { return };
-        if let Some(interlude) = ui.interlude.as_mut().filter(|interlude| interlude.enabled) {
-            interlude.sync(&self.world);
-        }
-        for (id, param) in crate::interlude_script::events::bridge(event, &self.world, self.tables.as_deref()) {
-            ui.interlude_event(id, &param);
+        if let Some(ui) = self.game_ui.as_mut() {
+            ui.script_world_event(event, &self.world, self.tables.as_deref());
         }
     }
 

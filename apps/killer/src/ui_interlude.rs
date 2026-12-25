@@ -72,7 +72,7 @@ const NATIVE_TEXTURES: [&str; 12] = [
 
 fn own_sysstrings(client: &Client) -> HashMap<u32, String> {
     let path = killer_assets::client::client_file(client.root(), "system", SYSSTRING_FILE);
-    let Ok(raw) = std::fs::read(&path) else { return HashMap::new() };
+    let Ok(raw) = killer_platform::fs::read(&path) else { return HashMap::new() };
     let Ok(body) = l2_crypto::decrypt(&raw, &path) else { return HashMap::new() };
     l2_dat::sysstring::read(&body).map(|rows| rows.into_iter().map(|row| (row.id, row.text)).collect()).unwrap_or_default()
 }
@@ -93,7 +93,7 @@ fn font_package(client: &mut Client, bank: &mut TextureBank, probe: &str) -> &'s
 
 fn own_town_maps(client: &Client, font_package: &str) -> HashMap<u32, TownMap> {
     let path = killer_assets::client::client_file(client.root(), "system", ZONE_FILE);
-    let Ok(raw) = std::fs::read(&path) else { return HashMap::new() };
+    let Ok(raw) = killer_platform::fs::read(&path) else { return HashMap::new() };
     let Ok(body) = l2_crypto::decrypt(&raw, &path) else { return HashMap::new() };
     l2_dat::zonename::read_interlude(&body)
         .map(|zones| {
@@ -260,7 +260,7 @@ pub enum Script {
 impl Script {
     pub fn detect(client: &Client) -> Script {
         let path = killer_assets::client::client_file(client.root(), "system", SCRIPT_FILE);
-        match std::fs::read(&path).ok().and_then(|raw| l2_crypto::detect(&raw).ok()) {
+        match killer_platform::fs::read(&path).ok().and_then(|raw| l2_crypto::detect(&raw).ok()) {
             Some(l2_crypto::Scheme::FfEdFaCe) => Script::Silent,
             _ => Script::Stock,
         }

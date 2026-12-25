@@ -2525,6 +2525,22 @@ impl GameUi {
         }
     }
 
+    /// Tells the scripts of the client about an event that the world has already taken.
+    pub fn script_world_event(&mut self, event: &killer_world::WorldEvent, world: &World, tables: Option<&DatTables>) {
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.enabled) {
+            interlude.sync(world);
+        }
+        for (id, param) in crate::interlude_script::events::bridge(event, world, tables) {
+            self.interlude_event(id, &param);
+        }
+    }
+
+    pub fn script_user_info(&mut self, world: &World) {
+        use crate::interlude_script::events::{EVENT_PLEDGE_RIGHTS, EVENT_USER_INFO, clan_rights_param};
+        self.interlude_event(EVENT_USER_INFO, "");
+        self.interlude_event(EVENT_PLEDGE_RIGHTS, &clan_rights_param(world));
+    }
+
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
         use crate::interlude_script::events::{
             EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,

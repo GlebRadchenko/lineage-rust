@@ -242,6 +242,9 @@ impl Runtime {
             let ground=self.neighbours.ground_at(me.position,&self.ground);
             if created { ground.place(me); } else if self.walk_state.is_swimming(me.object_id) { ground.unbury(me,0.0); } else { ground.settle(me,0.0); }
         }
+        if matches!(event,killer_world::session::SessionEvent::UserInfo(_)|killer_world::session::SessionEvent::UserInfoHighFive {..}) {
+            self.ui.script_user_info(&self.world);
+        }
         if let killer_world::session::SessionEvent::World(event)=event {
             let carried=match event.placed_object().and_then(|id|self.world.entity(id)).map(|entity|entity.position).zip(placed_from) {
                 Some((position,from)) if from!=position && event.is_about_a_present_object(true)=>{
@@ -268,6 +271,7 @@ impl Runtime {
             }
             let resolved=ui2d::channel_say_text(Some(&self.tables),event);
             self.ui.html_tables=Some(self.tables.clone());
+            self.ui.script_world_event(event,&self.world,Some(&self.tables));
             self.ui.world_event(resolved.as_ref().unwrap_or(event),&self.world);
             self.ui.keys.special_maps.world_event(event,Some(&self.tables),&mut self.ui.desktop);
             match event {
