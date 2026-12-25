@@ -1318,8 +1318,10 @@ pub struct World {
 pub const SOCIAL_LEVEL_UP: i32 = 15;
 /// `SocialAction` id the server broadcasts when a character takes up a cursed weapon.
 pub const SOCIAL_CURSED_WEAPON: i32 = 17;
-/// `SocialAction` id the server broadcasts when a character takes the hero status.
-pub const SOCIAL_HERO: i32 = 20016;
+/// `SocialAction` id for the hero status in the client (`OnSocialAction`, Interlude Engine.dll 0x10488e40).
+pub const SOCIAL_HERO: i32 = 16;
+/// The id that an L2J Mobius server broadcasts for the hero status. The Interlude client does not know it.
+pub const SOCIAL_HERO_L2J: i32 = 20016;
 
 impl World {
     pub fn apply(&mut self, event: &SessionEvent) {
@@ -1953,7 +1955,7 @@ impl World {
                 trim_oldest(&mut self.dice, HISTORY_LIMIT);
             }
             WorldEvent::SocialAction(s) => {
-                if matches!(s.action, SOCIAL_LEVEL_UP | SOCIAL_CURSED_WEAPON | SOCIAL_HERO) {
+                if matches!(s.action, SOCIAL_LEVEL_UP | SOCIAL_CURSED_WEAPON | SOCIAL_HERO | SOCIAL_HERO_L2J) {
                     self.effects.social_effects.push_back((s.object_id, s.action));
                 }
                 if s.action > 0 {

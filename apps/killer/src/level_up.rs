@@ -1,53 +1,58 @@
-//! The level-up of a character: the server broadcasts `SocialAction` 15 and the engine shows a particle class on it
-//! (`e_u540_levelup` is a flame, the one of a cursed weapon) and plays `SkillSound.levelup`.
+//! What a `SocialAction` shows on a character that is not an animation: a new level, the hero status, a cursed weapon.
+//! `UGameEngine::OnSocialAction` (Interlude Engine.dll 0x10488e40) turns the actions 15, 16 and 17 into the effects 20002,
+//! 20004 and 20005 of `APawn::SpawnNTransientEffect` (0x104efb30), which names the classes and their places.
 
-use crate::characters::{self, CharacterCache};
-use crate::interlude_script::minimap_wnd::ZARICHE_ID;
+use crate::characters::{self, CharacterCache, EffectModifiers};
+use crate::interlude_script::minimap_wnd::{AKAMANAH_ID, ZARICHE_ID};
 use crate::world_sound::{SoundPlan, VOLUME_SCALE};
 use killer_assets::client::Client;
-use killer_world::world::{SOCIAL_CURSED_WEAPON, SOCIAL_HERO};
+use killer_assets::pawn::{LEFT_HAND_BONE, RIGHT_HAND_BONE};
+use killer_world::world::{SOCIAL_CURSED_WEAPON, SOCIAL_HERO, SOCIAL_HERO_L2J};
 use killer_world::{EntityKind, World};
 
-/// NOT PROVEN for the level-up of a character. The source of this class has the comment "level up";
-/// `e_u544_levelup_ca` has none, and skill.usk uses it for a class transfer (`skill.deco.5103`).
+/// A new level (0x104f1a10).
 pub const EFFECT_CLASS: &str = "LineageEffect.e_u004_a";
-/// `SocialAction` 17, sent when a character takes up a cursed weapon. The `e_u540` family is the one of Akamanah:
-/// `e_u540_aka_*` and `e_u540_manaf_*`, like the meshes `aka_m00_wp` and `manaf_m00_wp` of the sword in weapongrp.dat.
-pub const AKAMANAH_CLASS: &str = "LineageEffect.e_u540_levelup";
-/// The family of Zariche is `it_zariche_*` (INFERRED from the names).
-pub const ZARICHE_CLASS: &str = "LineageEffect.it_zariche_levelup";
-/// `SocialAction` 20016, sent when a character takes the hero status. The source of the class calls it "becoming a hero".
+/// The hero status (0x104f192d).
 pub const HERO_CLASS: &str = "LineageEffect.e_u091_a";
+/// Akamanah in the hand (8689, 0x104f1b3b): one on each hand.
+pub const AKAMANAH_CLASS: &str = "LineageEffect.e_u540_levelup";
+/// Zariche in the hand (8190, 0x104f1b97): on the right hand.
+pub const ZARICHE_CLASS: &str = "LineageEffect.it_zariche_levelup";
+/// The sound of the effect 20002 in skillsoundgrp.dat; 20004 and 20005 have none.
 pub const SOUND: &str = "SkillSound.levelup";
 const SOUND_VOLUME: f32 = 250.0;
 const SOUND_RADIUS: f32 = 40.0;
 
-/// The effect class and the sound of a `SocialAction`.
-fn effect_of(action: i32, kind: &EntityKind) -> (&'static str, Option<&'static str>) {
+#[derive(Debug, PartialEq)]
+enum Place {
+    Feet,
+    Bones(&'static [&'static str]),
+}
+
+/// The effect class of a `SocialAction` and its place. A cursed weapon shows nothing while the hand holds another item.
+fn effect_of(action: i32, kind: &EntityKind) -> Option<(&'static str, Place)> {
     match action {
         SOCIAL_CURSED_WEAPON => {
             let held = killer_world::anim::equipped(kind);
-            let zariche = [held.rhand, held.lrhand].contains(&ZARICHE_ID);
-            (if zariche { ZARICHE_CLASS } else { AKAMANAH_CLASS }, None)
+            let holds = |id| [held.rhand, held.lrhand].contains(&id);
+            if holds(ZARICHE_ID) {
+                Some((ZARICHE_CLASS, Place::Bones(&[RIGHT_HAND_BONE])))
+            } else {
+                holds(AKAMANAH_ID).then_some((AKAMANAH_CLASS, Place::Bones(&[RIGHT_HAND_BONE, LEFT_HAND_BONE])))
+            }
         }
-        SOCIAL_HERO => (HERO_CLASS, None),
-        _ => (EFFECT_CLASS, Some(SOUND)),
+        SOCIAL_HERO | SOCIAL_HERO_L2J => Some((HERO_CLASS, Place::Feet)),
+        _ => Some((EFFECT_CLASS, Place::Feet)),
     }
-}
-
-/// The height of the effect over the middle of the pawn, measured as in `skill_visual::place`: the offset (0, 0, -1) with
-/// which `skill.item.2291` trails `e_u004_a`. INFERRED for the other classes.
-fn feet(scaled_mesh_origin_z: Option<f32>, collision_height: f32) -> f32 {
-    -scaled_mesh_origin_z.unwrap_or(collision_height)
 }
 
 /// The effects end by themselves (`AutoDestroy`), so nothing here takes them off.
 pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) {
     for (id, action) in world.effects.take_social_effects() {
         let Some(entity) = world.me.as_ref().filter(|me| me.object_id == id).or_else(|| world.entities.get(&id)) else { continue };
-        let (class, sound) = effect_of(action, &entity.kind);
-        if let Some(sound) = sound {
-            cache.push_sound_plan(SoundPlan { actor: id, name: sound.to_owned(), position: entity.position, volume: SOUND_VOLUME * VOLUME_SCALE, radius: SOUND_RADIUS, skip_if_playing: false });
+        let Some((class, place)) = effect_of(action, &entity.kind) else { continue };
+        if class == EFFECT_CLASS {
+            cache.push_sound_plan(SoundPlan { actor: id, name: SOUND.to_owned(), position: entity.position, volume: SOUND_VOLUME * VOLUME_SCALE, radius: SOUND_RADIUS, skip_if_playing: false });
         }
         let Some(key) = characters::entity_key(entity) else { continue };
         if cache.get(key).is_none() {
@@ -57,16 +62,26 @@ pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) 
             log::warn!("social action effect {class}: class missing in the client");
             continue;
         }
-        let origin = cache.mesh_origin_z(key).map(|z| z * cache.draw_scale_of(key).unwrap_or(1.0));
-        let handle = cache.spawn_owner_effect(id, class);
-        cache.set_transient_pre_pivot_z(handle, feet(origin, entity.collision_height));
+        match place {
+            Place::Feet => {
+                let handle = cache.spawn_owner_effect(id, class);
+                // `TrailerPrePivot.Z` is the origin of the mesh without the scale of the pawn (0x104f126a).
+                if let Some(origin) = cache.mesh_origin_z(key) {
+                    cache.set_transient_pre_pivot_z(handle, -origin);
+                }
+            }
+            Place::Bones(bones) => {
+                for bone in bones {
+                    cache.spawn_attached_effect(id, key, class, bone, glam::Vec3::ZERO, EffectModifiers::default());
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interlude_script::minimap_wnd::AKAMANAH_ID;
     use killer_world::world::{SOCIAL_LEVEL_UP, WorldEvent};
 
     fn holding(rhand: i32) -> EntityKind {
@@ -74,31 +89,31 @@ mod tests {
     }
 
     #[test]
-    fn each_social_action_has_the_effect_of_its_own() {
-        assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(ZARICHE_ID)), (ZARICHE_CLASS, None));
-        assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(AKAMANAH_ID)), (AKAMANAH_CLASS, None));
-        assert_eq!(effect_of(SOCIAL_LEVEL_UP, &holding(ZARICHE_ID)), (EFFECT_CLASS, Some(SOUND)));
-        assert_eq!(effect_of(SOCIAL_HERO, &holding(0)), (HERO_CLASS, None));
+    fn each_social_action_has_the_effect_of_the_engine() {
+        let hands: &[&str] = &[RIGHT_HAND_BONE, LEFT_HAND_BONE];
+        assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(ZARICHE_ID)), Some((ZARICHE_CLASS, Place::Bones(&hands[..1]))));
+        assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(AKAMANAH_ID)), Some((AKAMANAH_CLASS, Place::Bones(hands))));
+        assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(0)), None);
+        assert_eq!(effect_of(SOCIAL_LEVEL_UP, &holding(ZARICHE_ID)), Some((EFFECT_CLASS, Place::Feet)));
+        for hero in [SOCIAL_HERO, SOCIAL_HERO_L2J] {
+            assert_eq!(effect_of(hero, &holding(0)), Some((HERO_CLASS, Place::Feet)));
+        }
     }
 
-    #[test]
-    #[ignore = "needs KILLER_CLIENT_DIR"]
-    fn the_level_up_stands_where_the_client_puts_it() {
-        use killer_assets::skill_effects::Actor;
-        use killer_assets::skill_visual::{Cast, place};
-        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
-        let mut client = Client::open(&root).unwrap();
-        let tables = client.tables().unwrap();
-        let visual = tables.skill_visual.get("skill.item.2291").unwrap();
-        let [action] = &visual.casting[..] else { panic!("one action") };
-        assert_eq!(action.locate_effect.effect_class, EFFECT_CLASS);
-
-        for mesh_origin_z in [None, Some(20.0)] {
-            let host = Actor { height: 23.0, draw_scale: 1.5, mesh_origin_z, ..Actor::default() };
-            let cast = Cast { ctx: host, aim: Some(host), self_aim: true, projectile: false };
-            let placed = place(&action.locate_effect, &cast).unwrap();
-            assert_eq!(feet(mesh_origin_z.map(|z| z * host.draw_scale), host.height), placed.location.z);
-        }
+    /// A body whose mesh stands 20 units over its feet, with the two bones that hold a weapon.
+    fn body() -> characters::LoadedCharacter {
+        let bone = |name: &str| ue2_assets::Bone {
+            name: name.into(),
+            parent: 0,
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            position: [0.0; 3],
+        };
+        let mut master = killer_assets::characters::CharacterMesh::empty();
+        master.placement = killer_assets::pawn::Placement::Master;
+        master.origin = glam::Vec3::new(0.0, 0.0, 20.0);
+        master.bones = vec![bone("Bip01"), bone(RIGHT_HAND_BONE), bone(LEFT_HAND_BONE)];
+        let parts = vec![(killer_render::skinned::CharacterId(0), std::sync::Arc::new(master))];
+        characters::LoadedCharacter::new(parts, None, 1.5, 0).unwrap()
     }
 
     #[test]
@@ -114,11 +129,11 @@ mod tests {
             near: 1.0,
             far: 1000.0,
         };
-        for (action, sword, class) in [
-            (SOCIAL_LEVEL_UP, 0, EFFECT_CLASS),
-            (SOCIAL_CURSED_WEAPON, AKAMANAH_ID, AKAMANAH_CLASS),
-            (SOCIAL_CURSED_WEAPON, ZARICHE_ID, ZARICHE_CLASS),
-            (SOCIAL_HERO, 0, HERO_CLASS),
+        for (action, sword, class, count) in [
+            (SOCIAL_LEVEL_UP, 0, EFFECT_CLASS, 1),
+            (SOCIAL_CURSED_WEAPON, AKAMANAH_ID, AKAMANAH_CLASS, 2),
+            (SOCIAL_CURSED_WEAPON, ZARICHE_ID, ZARICHE_CLASS, 1),
+            (SOCIAL_HERO, 0, HERO_CLASS, 1),
         ] {
             let mut gpu = killer_render::headless::Headless::new(16, 16).unwrap();
             let mut effects = crate::pawn_effects::Effects::default();
@@ -127,7 +142,7 @@ mod tests {
             me.kind = holding(sword);
             let object_id = me.object_id;
             let mut cache = CharacterCache::default();
-            cache.insert(characters::entity_key(me).unwrap(), characters::LoadedCharacter::new(Vec::new(), None, 1.0, 0).unwrap());
+            cache.insert(characters::entity_key(me).unwrap(), body());
             world.apply_world(&WorldEvent::SocialAction(l2_net::game::SocialAction { object_id, action }));
             let emitter = client.emitter_class(class).unwrap();
             let end = |sprite: &ue2_level::SpriteEmitter| {
@@ -135,16 +150,18 @@ mod tests {
                 sprite.initial_delay[1] + spawning + sprite.lifetime[1]
             };
             let length = emitter.sprites.iter().map(end).fold(0.0, f32::max);
-            let mut alive_until = 0.0;
+            let (mut alive_until, mut most) = (0.0, 0);
             gpu.renderer_mut().set_particle_delta(Some(0.1));
             for tick in 0..((length + 2.0) * 10.0) as usize {
                 sync(&mut cache, &mut world, &mut client);
                 effects.sync(gpu.renderer_mut(), &mut cache, &mut client, &world, &options);
+                most = most.max(gpu.renderer_mut().effect_count());
                 if gpu.renderer_mut().effect_count() > 0 {
                     alive_until = tick as f32 * 0.1;
                 }
                 gpu.render(&camera, &killer_render::environment::Environment::default()).unwrap();
             }
+            assert_eq!(most, count, "{class}");
             assert!((alive_until - length).abs() < 0.5, "{class}: {alive_until} s of {length} s");
         }
     }
