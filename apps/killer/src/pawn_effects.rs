@@ -675,6 +675,10 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
         if let Some((trailer, bone)) = &spawn.trailer {
             renderer.attach_trailer(id, trailer, bone);
         }
+        if let Some(rotation) = cache.first_rotation(spawn.handle) {
+            // a trailer that comes back after `clear`; hidden until the frame of its owner places it
+            renderer.place_effect(id, EffectPlacement { location: glam::Vec3::ZERO, rotation, zone: 0, visible: false });
+        }
         transients.active.insert(spawn.handle, id);
         transients.spawned.insert(spawn.handle, spawn);
     }

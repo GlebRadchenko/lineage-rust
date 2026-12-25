@@ -2466,6 +2466,11 @@ impl CharacterCache {
         }
     }
 
+    /// The rotation that a trailer without `bTrailerSameRotation` starts with.
+    pub fn first_rotation(&self, handle: u64) -> Option<[i32; 3]> {
+        self.transients.iter().find(|t| t.handle == handle)?.follow?.rotation
+    }
+
     pub fn forget_transient(&mut self, handle: u64) {
         self.transients.retain(|t| t.handle != handle);
     }
@@ -4030,7 +4035,7 @@ mod tests {
             let mut world = World::default();
             world.entities.insert(7, demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0));
             world.entities.insert(8, demo_entity(8, gremlin_kind(), Vec3::new(0.0, 50.0, 0.0), 0, 24.0));
-            let mut run = |world: &mut World, cache: &mut CharacterCache, triggers: &[(i32, Trigger)]| {
+            let run = |world: &mut World, cache: &mut CharacterCache, triggers: &[(i32, Trigger)]| {
                 for (id, trigger) in triggers {
                     world.entities.get_mut(id).unwrap().anim.push(trigger.clone());
                 }
@@ -6501,6 +6506,7 @@ mod tests {
         cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: Some([0, 100, 0]) });
         cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: None });
         instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
+        assert_eq!([0, 1].map(|handle| cache.first_rotation(handle)), [Some([0, 100, 0]), None]);
         let kept: Vec<_> = cache.take_transient_frames().iter().map(|frame| frame.keep_rotation).collect();
         assert_eq!(kept, [true, false]);
     }
