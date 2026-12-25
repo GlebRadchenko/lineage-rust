@@ -1550,6 +1550,13 @@ impl ScriptHost {
                 self.controls.resize_frames.insert(name, (arg_int(args, 1), arg_int(args, 2)));
                 Value::None
             }
+            // `NWindow.dll` does not look at the numbers: the window gets the largest 4:3 that its parent holds
+            ("WindowHandle", "SetWindowSizeRel43") => {
+                let (width, height) = self.screen;
+                let size = if height * 4 > width * 3 { (width, width * 3 / 4) } else { (height * 4 / 3, height) };
+                self.overlay.sizes.insert(name, size);
+                Value::None
+            }
             ("UIAPI_WINDOW" | "WindowHandle", "SetWindowSizeRel") => {
                 self.controls
                     .size_rels

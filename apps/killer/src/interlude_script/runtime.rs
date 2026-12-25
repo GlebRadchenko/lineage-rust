@@ -250,6 +250,11 @@ impl Runtime {
         self.call_script(window, "OnTimer", vec![Value::Int(timer_id)], |script, api| script.on_timer(api, timer_id))
     }
 
+    /// `EndShow` of the script stops its timers and its voice and gives the interface back.
+    pub fn end_slide_show(&mut self) {
+        self.run(super::slide_show::WINDOW, "EndShow", Vec::new());
+    }
+
     pub fn tick(&mut self) {
         let names: Vec<String> = self.scripts.iter().map(|(name, _)| name.clone()).collect();
         for name in names {

@@ -104,9 +104,34 @@ pub struct AudioHost {
     pub music_times: MusicTimes,
     pub voice_suffix: String,
     pub wav_voices: HashMap<String, Vec<u8>>,
+    /// The volume of the sounds from before the slide show.
+    pub slide_show_volume: Option<f32>,
 }
 
 impl AudioHost {
+    /// While `voice` speaks there is no music and no sound, as the script of the slides asks.
+    pub fn set_slide_show(&mut self, root: &Path, voice: Option<&str>) {
+        let frame = self.frame;
+        let Some(device) = &mut self.device else { return };
+        match (voice, self.slide_show_volume) {
+            (Some(name), None) => {
+                self.slide_show_volume = Some(device.volumes().sound);
+                device.set_volume(AudioChannel::Sound, 0.0);
+                device.stop_channel_immediately(AudioChannel::Music, NATIVE_GATE);
+                let request = LobbyMusicRequest { name, fade: 0.0, looping: 0, voice: 1, volume: 1.0, force: 0 };
+                if let Err(error) = device.play_music(root, &request, NATIVE_GATE, frame) {
+                    log::warn!("audio: voice {name}: {error}");
+                }
+            }
+            (None, Some(volume)) => {
+                device.stop_all_voice(0.0, true);
+                device.set_volume(AudioChannel::Sound, volume);
+                self.slide_show_volume = None;
+            }
+            _ => {}
+        }
+    }
+
     pub fn stop_all_music(&mut self) {
         if let Some(device) = &mut self.device {
             device.stop_channel_immediately(AudioChannel::Music, NATIVE_GATE);
@@ -293,7 +318,7 @@ SoundVolume=0.5
         let mut device = None;
         AudioDevice::init(&mut device, &AudioIni { option: &option, alaudio: &alaudio }, channels(&system)).unwrap();
         let mut host = AudioHost {
-            device, console: LobbyConsole::new(lobby_sound_names(&alaudio)).with_credit_names(credit_sound_names(&alaudio)), controller: MusicController::Base, zone: ZoneMusic::default(), music_times: MusicTimes::default(), voice_suffix: String::new(), wav_voices: HashMap::new(),
+            device, console: LobbyConsole::new(lobby_sound_names(&alaudio)).with_credit_names(credit_sound_names(&alaudio)), controller: MusicController::Base, zone: ZoneMusic::default(), music_times: MusicTimes::default(), voice_suffix: String::new(), wav_voices: HashMap::new(), slide_show_volume: None,
             frame: None, intro_started: false,
         };
         host.device.as_mut().unwrap().set_volume(AudioChannel::Sound, 0.5);
@@ -336,7 +361,7 @@ WavVoiceVolume=0.5
         let mut device = None;
         AudioDevice::init(&mut device, &AudioIni { option: &option, alaudio: &alaudio }, channels(&system)).unwrap();
         let mut host = AudioHost {
-            device, console: LobbyConsole::new(lobby_sound_names(&alaudio)), controller: MusicController::Base, zone: ZoneMusic::default(), music_times: MusicTimes::default(), voice_suffix: String::new(), wav_voices: HashMap::new(),
+            device, console: LobbyConsole::new(lobby_sound_names(&alaudio)), controller: MusicController::Base, zone: ZoneMusic::default(), music_times: MusicTimes::default(), voice_suffix: String::new(), wav_voices: HashMap::new(), slide_show_volume: None,
             frame: Some(AudioFrame { time: 0.0, view_actor_location: [0.0; 3], max_radius_multiplier: MAX_RADIUS_MULTIPLIER, realtime: true, replay_recording: false }),
             intro_started: false,
         };
@@ -360,7 +385,7 @@ WavVoiceVolume=0.5
         let mut device = None;
         AudioDevice::init(&mut device, &AudioIni { option: &option, alaudio: &alaudio }, channels(&system)).unwrap();
         let mut host = AudioHost {
-            device, console: LobbyConsole::new(names), controller: MusicController::Base, zone: ZoneMusic::default(), music_times: MusicTimes::default(), voice_suffix: String::new(), wav_voices: HashMap::new(),
+            device, console: LobbyConsole::new(names), controller: MusicController::Base, zone: ZoneMusic::default(), music_times: MusicTimes::default(), voice_suffix: String::new(), wav_voices: HashMap::new(), slide_show_volume: None,
             frame: Some(AudioFrame { time: 0.0, view_actor_location: [0.0; 3], max_radius_multiplier: MAX_RADIUS_MULTIPLIER, realtime: false, replay_recording: false }),
             intro_started: false,
         };

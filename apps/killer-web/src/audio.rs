@@ -77,11 +77,13 @@ pub struct Audio {
     listener: Vec3,
     spatial_config: Option<spatial_state::Config>,
     pub controller: music_state::MusicController,
+    /// The volume of the sounds from before the slide show.
+    slide_show_volume: Option<f32>,
 }
 
 impl Audio {
     pub fn new(config: InitConfig, channels: i32) -> Self {
-        Self {console:None,intro_started:false,config,sources:(0..channels.clamp(0,32)).map(|_|None).collect(),commands:Vec::new(),tracks:Box::new(ClientTracks),failed_tracks:Default::default(),next:0,available:false,muted:false,previous_time:0.0,listener:Vec3::ZERO,spatial_config:None,controller:music_state::MusicController::Lineage {field_a34:0,flags_a38:0}}
+        Self {console:None,intro_started:false,config,sources:(0..channels.clamp(0,32)).map(|_|None).collect(),commands:Vec::new(),tracks:Box::new(ClientTracks),failed_tracks:Default::default(),next:0,available:false,muted:false,previous_time:0.0,listener:Vec3::ZERO,spatial_config:None,controller:music_state::MusicController::Lineage {field_a34:0,flags_a38:0},slide_show_volume:None}
     }
 
     pub fn inherit(&mut self, mut previous: Self, reset_lobby: bool) {
@@ -89,6 +91,7 @@ impl Audio {
         previous.failed_tracks.clear();
         if reset_lobby {
             previous.stop();
+            previous.end_slide_show();
             previous.console=self.console.take();
             previous.intro_started=false;
         }
@@ -388,6 +391,24 @@ impl Audio {
             AudioChannel::Music=>self.config.volumes.music=value,
             AudioChannel::WavVoice=>self.config.volumes.wav_voice=value,
             AudioChannel::OggVoice=>self.config.volumes.ogg_voice=value,
+        }
+    }
+
+    /// While `voice` speaks there is no music and no sound, as the script of the slides asks.
+    pub fn set_slide_show(&mut self, root: &std::path::Path, voice: Option<&str>, frame: AudioFrame) {
+        let Some(name)=voice else {return self.end_slide_show();};
+        if self.slide_show_volume.is_some() {return;}
+        self.slide_show_volume=Some(self.config.volumes.sound);
+        self.set_sound_volume(0.0);
+        self.stop_channel(AudioChannel::Music);
+        let request=music_state::LobbyMusicRequest {name,fade:0.0,looping:0,voice:1,volume:1.0,force:0};
+        self.music(root,request,frame);
+    }
+
+    fn end_slide_show(&mut self) {
+        if let Some(volume)=self.slide_show_volume.take() {
+            self.stop_channel(AudioChannel::OggVoice);
+            self.set_sound_volume(volume);
         }
     }
 

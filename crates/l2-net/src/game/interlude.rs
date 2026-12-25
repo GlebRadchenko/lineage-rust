@@ -681,6 +681,8 @@ pub const EX_PUT_COMMISSION_RESULT_FOR_VARIATION_MAKE: u16 = 0x54;
 pub const EX_VARIATION_RESULT: u16 = 0x55;
 pub const EX_PUT_ITEM_RESULT_FOR_VARIATION_CANCEL: u16 = 0x56;
 pub const EX_VARIATION_CANCEL_RESULT: u16 = 0x57;
+/// `ExShowSlideshowKamael`: nothing follows the number.
+pub const EX_SHOW_SLIDESHOW_KAMAEL: u16 = 0x5B;
 
 pub fn request_cursed_weapon_list() -> Vec<u8> {
     vec![0xd0, 0x22, 0x00]

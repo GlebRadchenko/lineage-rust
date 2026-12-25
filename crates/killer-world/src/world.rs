@@ -1043,6 +1043,8 @@ pub enum WorldEvent {
     Duel(DuelEvent),
     Variation(l2_net::game::interlude::VariationEvent),
     ScreenMessage(l2_net::game::interlude::ScreenMessage),
+    /// The slides about the coming of the Kamael, which a quest shows.
+    SlideShow,
     CompassZone(i32),
     PcCafePoints(l2_net::game::interlude::PcCafePoints),
     PcCafeCoupon,
@@ -2021,6 +2023,8 @@ impl World {
             WorldEvent::ShowRadar(radar) => {
                 self.windows.radar.apply_control(radar.first, radar.second, [radar.third, radar.fourth, radar.fifth]);
             }
+            // `UIGamingState::OnExit` (NWindow 1006fc40) switches the arrow off
+            WorldEvent::SlideShow => self.windows.radar.enabled = false,
             WorldEvent::DeleteRadar(radar) => self.windows.radar.delete([radar.first, radar.second, radar.third]),
             WorldEvent::FriendAdd(_) | WorldEvent::FriendRemove(_) => {}
             WorldEvent::FriendListNoop(_) | WorldEvent::FriendStatusNoop(_) | WorldEvent::MagicListNoop(_) => {}
@@ -6953,6 +6957,9 @@ mod window_tests {
         let radar = &world.windows.radar;
         assert_eq!((radar.enabled, radar.target), (false, Some([9.0, 20.0, 30.0])));
         assert!(radar.points.is_empty() && radar.map_points.is_empty());
+        world.windows.radar.enabled = true;
+        world.apply_world(&WorldEvent::SlideShow);
+        assert!(!world.windows.radar.enabled);
     }
 
     #[test]

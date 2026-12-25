@@ -1037,8 +1037,17 @@ impl GameUi {
         tint.map(|channel| channel as u8)
     }
 
+    /// The voice of the slide show, which has the screen, the keys and the speakers for itself while it lasts.
+    pub fn slide_show(&self) -> Option<&str> {
+        self.interlude.as_ref()?.slide_show()
+    }
+
+    pub fn hud_hidden(&self) -> bool {
+        self.keys.hidden || self.slide_show().is_some()
+    }
+
     pub fn radar_visible(&self, world: &World) -> bool {
-        world.me.is_some() && self.desktop.window(WindowId::RADAR).is_some_and(|window| window.visible)
+        world.me.is_some() && self.slide_show().is_none() && self.desktop.window(WindowId::RADAR).is_some_and(|window| window.visible)
     }
 
     /// The interface laid out for `size`: the saved layout is rescaled to it once.
@@ -2114,6 +2123,10 @@ impl GameUi {
         views: &WorldViews,
     ) -> DrawList {
         let mut list = DrawList::default();
+        if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.slide_show().is_some()) {
+            interlude.paint_slide_show(&mut list);
+            return list;
+        }
         self.paint_labels(&mut list, labels);
         if self.shortcut.modern.is_none()
             && let (Some(me), false) = (world.me.as_ref(), views.gauges.is_empty())
@@ -2520,6 +2533,7 @@ impl GameUi {
 
     pub fn tick_script_frames(&mut self, now: Instant) {
         if let Some(interlude) = &mut self.interlude {
+            interlude.set_screen(self.desktop.size);
             interlude.advance_script_frames(now);
         }
     }
@@ -2529,6 +2543,9 @@ impl GameUi {
     pub fn end_script_session(&mut self) {
         use crate::interlude_script::events::{EVENT_DUEL_END, EVENT_PC_CAFE_POINTS, EVENT_PLEDGE_MEMBER_LIST};
         if let Some(interlude) = self.interlude.as_mut() {
+            if interlude.slide_show().is_some() {
+                interlude.runtime.end_slide_show();
+            }
             interlude.runtime.host.controls.minimized.clear();
             interlude.runtime.host.overlay.radar_fade = None;
             interlude.runtime.host.overlay.radar_tint = [0; 3];
@@ -2561,7 +2578,7 @@ impl GameUi {
 
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
         use crate::interlude_script::events::{
-            EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,
+            EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SLIDE_SHOW, EVENT_SYSTEM_MESSAGE,
             EVENT_VARIATION_CANCELLED, EVENT_VARIATION_MAKE_WINDOW, EVENT_ZONE_CHANGED, EVENT_PC_CAFE_COUPON, EVENT_PC_CAFE_POINTS,
             EVENT_PLEDGE_HEADER, EVENT_PLEDGE_SKILL_ADDED,
         };
@@ -2582,6 +2599,7 @@ impl GameUi {
             EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO
                 | EVENT_VARIATION_MAKE_WINDOW..=EVENT_VARIATION_CANCELLED
                 | EVENT_SHOW_SCREEN_MESSAGE
+                | EVENT_SLIDE_SHOW
                 | EVENT_SYSTEM_MESSAGE
                 | EVENT_ZONE_CHANGED
                 | EVENT_PC_CAFE_COUPON
@@ -11733,6 +11751,148 @@ pub(crate) mod tests {
         assert_eq!(open(7, 0), (vec![0, 1, 2, 3], true));
         assert_eq!(open(7, 9), (vec![0, 1, 2, 3, 4], false));
         assert_eq!(open(0, 0), (vec![0, 1, 2], true));
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_slides_of_the_kamael_quest_have_the_screen_until_their_script_ends_them() {
+        const STEP: Duration = Duration::from_millis(100);
+        /// The times of all timers of the script.
+        const LENGTH: Duration = Duration::from_millis(102_100);
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let voice = if client.client_language().code == "e" { "TQ-e" } else { "TQ" };
+        let world = world();
+        for interlude_hud in [false, true] {
+            let mut ui = GameUi::load(&mut client, (1280, 768)).unwrap();
+            // no places and windows from the options of the client
+            let info = Default::default();
+            ui.interlude =
+                crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &info, &ui.small).ok();
+            ui.html_tables = Some(tables.clone());
+            ui.enable_interlude_hud(interlude_hud);
+            let mut now = Instant::now();
+            let mut tick = |ui: &mut GameUi| {
+                now += STEP;
+                ui.tick_script_frames(now);
+                ui.sync_windows(&world, Some(&tables), now);
+            };
+            let start = |ui: &mut GameUi| {
+                let event = killer_world::WorldEvent::SlideShow;
+                for (id, param) in crate::interlude_script::events::bridge(&event, &world, Some(&tables)) {
+                    ui.interlude_event(id, &param);
+                }
+            };
+            // the pictures on the screen, from the back to the front, without their package
+            let pictures = |ui: &GameUi| {
+                let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+                let name = |quad: &Quad| quad.texture.rsplit('.').next().unwrap().to_string();
+                list.quads.iter().map(|quad| (name(quad), quad.clone())).collect::<Vec<_>>()
+            };
+            tick(&mut ui);
+            let hud = pictures(&ui).len();
+            assert!(hud > 4 && ui.radar_visible(&world) && ui.slide_show().is_none());
+
+            start(&mut ui);
+            let (mut seen, mut passed) = (Vec::<String>::new(), Duration::ZERO);
+            while ui.slide_show().is_some() {
+                assert_eq!(ui.slide_show(), Some(voice));
+                assert!(!ui.radar_visible(&world) && ui.hud_hidden());
+                tick(&mut ui);
+                passed += STEP;
+                assert!(passed < LENGTH * 2, "{seen:?}");
+                if ui.slide_show().is_none() {
+                    break;
+                }
+                let now_seen = pictures(&ui);
+                // the back covers the world, and the boards beside the frame cover what moves out of it
+                // a slide before the last emblem is black too
+                let (black, slides): (Vec<_>, Vec<_>) =
+                    now_seen.iter().partition(|(name, quad)| name == "BlackTexture" && quad.w != 1024.0);
+                assert!(black.iter().all(|(_, quad)| quad.page_image && quad.color[3] == 1.0));
+                let black: Vec<_> = black.into_iter().map(|(_, quad)| (quad.x, quad.w, quad.h)).collect();
+                let boards = [(0.0, 130.0, 768.0), (1150.0, 130.0, 768.0)];
+                assert_eq!((now_seen[0].0.as_str(), black[0]), ("BlackTexture", (0.0, 1280.0, 768.0)));
+                assert_eq!(black[1..], boards);
+                for (name, quad) in slides {
+                    if !seen.contains(name) {
+                        assert!(quad.color[3] < 0.2, "{name} fades in: {:?}", quad.color);
+                        seen.push(name.clone());
+                    }
+                }
+                if let Some(folder) = std::env::var_os("KILLER_CAPTURE_DIR").filter(|_| interlude_hud) {
+                    let second = passed.as_millis();
+                    if ![9_000, 14_000, 28_000, 35_000, 47_500, 53_000, 65_000, 82_000].contains(&second) {
+                        continue;
+                    }
+                    use killer_assets::textures::{BankSource, write_png};
+                    use killer_render::{camera::Camera, environment::Environment, headless::Headless};
+                    let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+                    let mut headless = Headless::new(1280, 768).unwrap();
+                    let mut source = BankSource { bank: &mut ui.texture_bank, catalog: client.catalog() };
+                    headless.renderer_mut().set_ui(&list, &mut source);
+                    let eye = glam::vec3(0.0, -300.0, 0.0);
+                    let camera = Camera { eye, target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
+                    let rgba = headless.render(&camera, &Environment::default()).unwrap();
+                    let file = std::path::Path::new(&folder).join(format!("slides-{second}.png"));
+                    write_png(&file, 1280, 768, &rgba).unwrap();
+                }
+            }
+            let slides = [
+                "Base_Frame", "AlphaFrame", "Mark01", "Frame_Text_0001", "Frame_Text_0002", "Meeting", "Meeting01",
+                "Meeting02", "Meeting03", "Frame_Text_0003", "Island", "Island02", "Frame_Text_0004", "Battle01",
+                "Battle02", "Battle03", "Battle04", "Frame_Text_0005", "Man", "Man01", "Frame_Text_0006", "Woman01",
+                "Woman02", "Frame_Text_0007", "Frame_Text_0008", "BlackTexture", "Mark",
+            ];
+            assert_eq!(seen, slides);
+            // each of the thirty timers can be a frame late
+            assert!((LENGTH..LENGTH + STEP * 31).contains(&passed), "{passed:?}");
+            assert!(ui.radar_visible(&world) && pictures(&ui).len() >= hud, "the interface is back");
+
+            // the next one starts anew, follows the size of the screen and ends with the session
+            start(&mut ui);
+            for _ in 0..150 {
+                tick(&mut ui);
+            }
+            let subtitle = |ui: &GameUi| {
+                let (_, quad) = pictures(ui).into_iter().find(|(name, _)| name == "Frame_Text_0001").unwrap();
+                (quad.x, quad.y, quad.w, quad.h)
+            };
+            assert_eq!(subtitle(&ui), (128.0, 0.0, 1024.0, 768.0));
+            ui.resized((800, 700));
+            tick(&mut ui);
+            assert_eq!(subtitle(&ui), (0.0, 50.0, 800.0, 600.0));
+            ui.end_script_session();
+            for _ in 0..200 {
+                assert!(ui.slide_show().is_none());
+                tick(&mut ui);
+            }
+
+            // the other script with a timer: the text of a message goes away in both
+            let message = l2_net::game::interlude::ScreenMessage {
+                kind: 1,
+                message_id: -1,
+                window: 2,
+                life_time_ms: 1000,
+                text: "one".into(),
+                ..Default::default()
+            };
+            let event = killer_world::WorldEvent::ScreenMessage(message);
+            for (id, param) in crate::interlude_script::events::bridge(&event, &world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+            let shown = |ui: &GameUi| {
+                let overlay = &ui.interlude.as_ref().unwrap().runtime.host.overlay;
+                overlay.shown.get("OnScreenMessageWnd2").copied()
+            };
+            tick(&mut ui);
+            assert_eq!(shown(&ui), Some(true));
+            for _ in 0..50 {
+                tick(&mut ui);
+            }
+            assert_eq!(shown(&ui), Some(false), "Interlude HUD: {interlude_hud}");
+        }
     }
 
     #[test]

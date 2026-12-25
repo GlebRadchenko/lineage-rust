@@ -21,6 +21,7 @@ pub mod party_wnd;
 pub mod radar_container_wnd;
 pub mod radar_wnd;
 pub mod shortcut_wnd;
+pub mod slide_show;
 pub mod status_wnd;
 pub mod system_msg_wnd;
 pub mod target_status_wnd;

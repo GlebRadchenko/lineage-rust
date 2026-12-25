@@ -3504,6 +3504,10 @@ impl App {
         }
     }
 
+    fn slide_show(&self) -> bool {
+        self.game_ui.as_ref().is_some_and(|ui| ui.slide_show().is_some())
+    }
+
     fn dispatch(&mut self, event: WindowEvent) {
         if matches!(event, WindowEvent::Focused(false)) {
             // the keys and buttons that are down now are released in another window
@@ -3518,6 +3522,18 @@ impl App {
             return;
         }
         if self.lobby_c4_event(&event) {
+            return;
+        }
+        // nothing is pressed under the slides; what was held before them is let go
+        let pressed = matches!(
+            event,
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. }
+                | WindowEvent::KeyboardInput { event: KeyEvent { state: ElementState::Pressed, .. }, .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::PinchGesture { .. }
+                | WindowEvent::Ime(_)
+        );
+        if pressed && self.slide_show() {
             return;
         }
         if let WindowEvent::MouseInput { state, button, .. } = &event {
@@ -3779,6 +3795,8 @@ impl App {
             host.set_console_state(&self.client_root, state);
         }
         host.set_credits(&self.client_root, credits, roll);
+        let slides = self.game_ui.as_ref().and_then(|ui| ui.slide_show());
+        host.set_slide_show(&self.client_root, slides);
         if state == 3
             && let Some(race) = self.lobby.create.race
             && host.console.create_44 != race as i32
@@ -3801,10 +3819,12 @@ impl App {
             let today = crate::zone_music::civil_date(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
             let cache = &mut self.cache;
             host.zone.set_vehicle_status(pawn.as_ref().is_some_and(|pawn| pawn.on_vehicle));
-            host.tick_world_music(&self.client_root, dt, pawn.as_ref(), |id| {
-                let empty = std::collections::HashMap::new();
-                crate::zone_music::MusicNames { titles: titles.unwrap_or(&empty), today }.get(id, || cache.crt_rand())
-            });
+            if slides.is_none() {
+                host.tick_world_music(&self.client_root, dt, pawn.as_ref(), |id| {
+                    let empty = std::collections::HashMap::new();
+                    crate::zone_music::MusicNames { titles: titles.unwrap_or(&empty), today }.get(id, || cache.crt_rand())
+                });
+            }
         }
         if let Some(ui) = &mut self.game_ui {
             ui.audio_volumes = host.volumes();
@@ -3848,6 +3868,7 @@ impl App {
             music_times,
             voice_suffix,
             wav_voices: std::collections::HashMap::new(),
+            slide_show_volume: None,
         }
     }
 
@@ -4123,7 +4144,8 @@ impl App {
         let input=stage.egui.state.take_egui_input(&stage.window);
         stage.egui.ctx.begin_pass(input);
         self.joystick.set_scale(stage.window.scale_factor());
-        if cfg!(any(target_os = "ios", target_os = "android")) && self.joystick.knob().is_none() && self.screen == Screen::World && self.world_view.is_some() {
+        let slides = self.game_ui.as_ref().is_some_and(|ui| ui.slide_show().is_some());
+        if cfg!(any(target_os = "ios", target_os = "android")) && self.joystick.knob().is_none() && self.screen == Screen::World && self.world_view.is_some() && !slides {
             let per_point = 1.0 / f64::from(stage.egui.ctx.pixels_per_point());
             let radius = (self.joystick.radius() * per_point) as f32;
             let center = egui::pos2((f64::from(size.0) * 0.16 * per_point) as f32, (f64::from(size.1) * 0.74 * per_point) as f32);
@@ -4711,7 +4733,10 @@ impl ApplicationHandler for App {
                     self.touches.set_scale(stage.window.scale_factor());
                 }
                 self.touches.set_direct(self.lobby_c4_active());
-                let in_world = self.screen == Screen::World && self.world_view.is_some() && !self.lobby_c4_active();
+                let in_world = self.screen == Screen::World
+                    && self.world_view.is_some()
+                    && !self.lobby_c4_active()
+                    && !self.slide_show();
                 let touches = match (&self.stage, in_world) {
                     (Some(stage), true) => {
                         let size = crate::gpu::surface_size(&stage.window);

@@ -132,6 +132,9 @@ pub const EVENT_ZONE_CHANGED: i32 = 110;
 pub const EVENT_PC_CAFE_COUPON: i32 = 530;
 pub const EVENT_PC_CAFE_POINTS: i32 = 1910;
 pub const EVENT_SHOW_SCREEN_MESSAGE: i32 = 140;
+/// The size of the screen changed.
+pub const EVENT_RESOLUTION_CHANGED: i32 = 2900;
+pub const EVENT_SLIDE_SHOW: i32 = 3000;
 pub const EVENT_SYSTEM_MESSAGE: i32 = 580;
 pub const EVENT_DUEL_READY: i32 = 2710;
 pub const EVENT_DUEL_START: i32 = 2720;
@@ -847,6 +850,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             param_add(&mut param, "RoomName", &detail.title);
             out.push((EVENT_PARTY_ROOM_DETAIL, param));
         }
+        WorldEvent::SlideShow => out.push((EVENT_SLIDE_SHOW, String::new())),
         WorldEvent::ScreenMessage(message) => {
             let mut param = String::new();
             int(&mut param, "MsgType", message.kind);

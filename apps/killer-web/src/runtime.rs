@@ -897,13 +897,17 @@ impl Runtime {
             self.ambient_sounds.play(audible,frame.time,|name|sounds.get(client,name).flatten(),||cache.crt_rand(),&mut out);
             if std::mem::take(&mut self.world.music_stop) {self.audio.stop_channel(killer_ui::option_audio::AudioChannel::Music);}
             if std::mem::take(&mut self.world.music_reset) {self.audio.controller.reset_music_controll();self.zone_music.reset();}
+            let slides=self.ui.slide_show();
+            self.audio.set_slide_show(std::path::Path::new("/client"),slides,frame);
             let pawn=self.world.me.as_ref().map(|me|crate::zone_music::Pawn {location:[me.position.x,me.position.y,me.position.z],zone:self.music_zone.clone(),on_vehicle:me.vehicle.is_some()});
             let today=crate::zone_music::civil_date(killer_platform::time::SystemTime::now().duration_since(killer_platform::time::UNIX_EPOCH).map_or(0,|d|d.as_secs()));
             self.zone_music.set_vehicle_status(pawn.as_ref().is_some_and(|pawn|pawn.on_vehicle));
             let cache=&mut self.cache;
             let tables=&self.tables;
             let mut out=crate::audio::WorldMusic {audio:&mut self.audio,root:std::path::Path::new("/client"),frame,voice_suffix:&self.voice_suffix,wav_voices:&self.wav_voices};
-            self.zone_music.tick(dt,self.music_times,pawn.as_ref(),Some(&mut out),|id|crate::zone_music::MusicNames {titles:&tables.musicinfo,today}.get(id,||cache.crt_rand()));
+            if slides.is_none() {
+                self.zone_music.tick(dt,self.music_times,pawn.as_ref(),Some(&mut out),|id|crate::zone_music::MusicNames {titles:&tables.musicinfo,today}.get(id,||cache.crt_rand()));
+            }
             self.audio.load_tracks();
         }
         self.ui.audio_volumes=self.audio.available().then(||self.audio.config.volumes.ui_values());

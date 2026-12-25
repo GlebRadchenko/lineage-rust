@@ -31,6 +31,7 @@ use killer_ui::xdat_view::{
 };
 use killer_world::World;
 use crate::interlude_script::{CustomTooltip, DrawItemType};
+use crate::interlude_script::slide_show;
 use crate::interlude_script::tree_view::{self, TreePress, TreeThumb};
 use crate::interlude_script::vm_host_controls::{ControlState, TreeState};
 use l2_xdat::{Alignment, Anchor, Kind, TextAlign, TextureLayer, Window, Xdat};
@@ -317,6 +318,8 @@ pub const SCRIPT_ONLY_WINDOWS: [&str; 19] = [
 ];
 /// The first of the eight places of a screen message; its script writes in all of them.
 pub const SCREEN_MESSAGE_SCRIPT: &str = "OnScreenMessageWnd1";
+/// The scripts whose timers run.
+const TIMED_SCRIPTS: [&str; 2] = [SCREEN_MESSAGE_SCRIPT, slide_show::WINDOW];
 /// The points of the PC cafe event, below the radar while the event lasts.
 pub const PC_CAFE_WINDOW: &str = "PCCafeEventWnd";
 /// Takes the number of a PC cafe coupon, in five parts.
@@ -441,8 +444,8 @@ pub struct InterludeUi {
     /// Seconds since the last frame of the screen message script.
     script_frame: f32,
     script_clock: Option<killer_platform::time::Instant>,
-    /// The timers of the screen message script: id, milliseconds, the next time.
-    script_timers: Vec<(i32, i32, killer_platform::time::Instant)>,
+    /// The timers of [`TIMED_SCRIPTS`]: window, id, period and the time of the next call.
+    script_timers: Vec<(String, i32, i32, killer_platform::time::Instant)>,
     /// By the name of the control in the overlay.
     animations: HashMap<String, Animation>,
     pub runtime: crate::interlude_script::runtime::Runtime,
@@ -567,13 +570,19 @@ impl InterludeUi {
             Script::Stock => None,
         };
         let sysstrings = own_sysstrings(client);
+        let language = client.client_language().code;
         let mut runtime = match crate::interlude_script::runtime::Runtime::load_packages(&killer_assets::client::client_folder(client.root(), "system")) {
             Ok(vm) => {
                 let scripted: Vec<(String, String)> = xdat
                     .windows
                     .iter()
                     .filter(|window| !window.script.is_empty() && !window.script.eq_ignore_ascii_case("undefined"))
-                    .map(|window| (window.base.name.clone(), window.script.clone()))
+                    .map(|window| {
+                        // the client prefers the class of its language: the slides with an English text and voice
+                        let localized = format!("{}_{language}", window.script);
+                        let known = vm.class_by_name(&localized).is_some();
+                        (window.base.name.clone(), if known { localized } else { window.script.clone() })
+                    })
                     .collect();
                 let runtime = crate::interlude_script::runtime::Runtime::from_vm(vm, &scripted);
                 log::info!("interface.u: {} scripts instantiated by the interpreter ({} errors)", scripted.len() - runtime.errors.len(), runtime.errors.len());
@@ -680,6 +689,12 @@ impl InterludeUi {
                 log::warn!("NPC window: texture {file} does not exist in this client");
                 missing.push(file);
             }
+        }
+        if let Some(window) = xdat.window(slide_show::WINDOW) {
+            name_controls(&mut runtime.host.control_names, window, &xdat_view::layout(window));
+            runtime.host.window_fades.extend(slide_show::fades(window));
+            // looked up only: the pictures are large and most players never see them
+            missing.extend(textures_of(window).into_iter().filter(|file| client.catalog().object_class(file).is_none()));
         }
         let mut generic = Vec::new();
         let reserved: Vec<&str> = WINDOWS
@@ -917,6 +932,26 @@ impl InterludeUi {
         self.runtime.host.events.listeners(event_id).iter().any(|name| SCRIPT_ONLY_WINDOWS.contains(&name.as_str()))
     }
 
+    /// The slides are laid out anew when the size of the screen changes.
+    pub fn set_screen(&mut self, size: (i32, i32)) {
+        if std::mem::replace(&mut self.runtime.host.screen, size) != size && self.slide_show().is_some() {
+            let param = format!("NewWidth={} NewHeight={}", size.0, size.1);
+            self.runtime.event(crate::interlude_script::events::EVENT_RESOLUTION_CHANGED, &param);
+        }
+    }
+
+    /// The voice of the slides while they are on the screen.
+    pub fn slide_show(&self) -> Option<&str> {
+        let host = &self.runtime.host;
+        host.slide_voice.as_deref().filter(|_| host.ui_state == slide_show::UI_STATE)
+    }
+
+    pub fn paint_slide_show(&self, list: &mut DrawList) {
+        if let Some(window) = self.xdat.window(slide_show::WINDOW) {
+            slide_show::paint(list, window, &self.runtime.host.overlay, self.runtime.host.screen, &self.missing);
+        }
+    }
+
     /// Runs the scripts that hear an event. A script window without a native one measures its parts and sizes itself.
     pub fn deliver(&mut self, event_id: i32, param: &str) {
         let sizes_itself = self.script_only_hears(event_id);
@@ -975,6 +1010,7 @@ impl InterludeUi {
     /// Runs what the scripts left to do, and returns what is for the rest of the client.
     /// A script asks for the keyboard in `OnShow`.
     pub fn drain(&mut self) -> Vec<crate::interlude_script::host_impl::HostEvent> {
+        self.take_script_timers(self.script_clock.unwrap_or_else(killer_platform::time::Instant::now));
         let pending = self.runtime.drain();
         if pending.iter().any(|event| matches!(event, crate::interlude_script::host_impl::HostEvent::ShowWindow(_))) {
             self.settle_script_windows();
@@ -1145,15 +1181,14 @@ impl InterludeUi {
     /// Both scripts count their fades in frames, and the one of the screen messages the time of a message with a timer, which goes on until
     /// the script ends it.
     pub fn advance_script_frames(&mut self, now: killer_platform::time::Instant) {
-        use crate::interlude_script::host_impl::HostEvent;
         let since = self.script_clock.replace(now).map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32());
         self.runtime.host.overlay.advance(since);
         self.advance_script_clocks(since);
         for index in 0..self.script_timers.len() {
-            let Some(&(id, period, due)) = self.script_timers.get(index) else { break };
-            if now >= due {
-                self.script_timers[index].2 = now + std::time::Duration::from_millis(u64::try_from(period).unwrap_or(0));
-                self.runtime.timer(SCREEN_MESSAGE_SCRIPT, id);
+            let Some((window, id, period, due)) = self.script_timers.get_mut(index) else { break };
+            if now >= *due {
+                *due = now + std::time::Duration::from_millis(u64::try_from(*period).unwrap_or(0));
+                self.runtime.timer(window, *id);
             }
         }
         self.script_frame += since.min(LONGEST_SCRIPT_PAUSE);
@@ -1166,18 +1201,23 @@ impl InterludeUi {
                 self.runtime.tick_window(ZONE_SCRIPT);
             }
         }
+        self.take_script_timers(now);
+    }
+
+    fn take_script_timers(&mut self, now: killer_platform::time::Instant) {
+        use crate::interlude_script::host_impl::HostEvent;
         let timers = &mut self.script_timers;
-        self.runtime.host.queue.retain(|event| match event {
-            HostEvent::SetTimer(window, id, period) if window == SCREEN_MESSAGE_SCRIPT => {
-                timers.retain(|(known, ..)| known != id);
-                timers.push((*id, *period, now + std::time::Duration::from_millis(u64::try_from(*period).unwrap_or(0))));
-                false
+        self.runtime.host.queue.retain(|event| {
+            let (HostEvent::SetTimer(window, id, _) | HostEvent::KillTimer(window, id)) = event else { return true };
+            if !TIMED_SCRIPTS.contains(&window.as_str()) {
+                return true;
             }
-            HostEvent::KillTimer(window, id) if window == SCREEN_MESSAGE_SCRIPT => {
-                timers.retain(|(known, ..)| known != id);
-                false
+            timers.retain(|(owner, known, ..)| owner != window || known != id);
+            if let HostEvent::SetTimer(.., period) = event {
+                let due = now + std::time::Duration::from_millis(u64::try_from(*period).unwrap_or(0));
+                timers.push((window.clone(), *id, *period, due));
             }
-            _ => true,
+            false
         });
     }
 

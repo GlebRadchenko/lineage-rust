@@ -61,6 +61,21 @@ impl ScriptHost {
                 }
                 Some(Value::None)
             }
+            // the only script that plays a file this way has a voice for its slides, and the apps play it
+            ("AudioAPI", "PlayMusic") => {
+                self.slide_voice = Some(text(0));
+                Some(Value::None)
+            }
+            ("AudioAPI", "StopVoice") => {
+                self.slide_voice = None;
+                Some(Value::None)
+            }
+            ("UIScript", "GetCurrentResolution") => {
+                for (slot, size) in args.iter_mut().zip([self.screen.0, self.screen.1]) {
+                    *slot = Value::Int(size);
+                }
+                Some(Value::None)
+            }
             ("UIScript", "PlayConsoleSound") => {
                 if let Some(name) = usize::try_from(int(0)).ok().and_then(|index| CONSOLE_SOUNDS.get(index)) {
                     self.queue.push(HostEvent::Sound((*name).to_string()));
