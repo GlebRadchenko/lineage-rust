@@ -1260,6 +1260,9 @@ pub struct QuestList {
     pub extras: Vec<QuestExtra>,
 }
 
+/// Bytes of the mask of finished one-time quests, which later servers send in place of the second list.
+const FINISHED_QUESTS: usize = 128;
+
 pub fn read_quest_list(body: &[u8]) -> Result<QuestList> {
     let mut r = Reader::new(body);
     r.read_c()?;
@@ -1270,6 +1273,9 @@ pub fn read_quest_list(body: &[u8]) -> Result<QuestList> {
         let quest_id = r.read_d()?;
         let cond = r.read_d()?;
         quests.push(QuestState { quest_id, cond });
+    }
+    if r.remaining() == FINISHED_QUESTS {
+        return Ok(QuestList { quests, extras: Vec::new() });
     }
     let declared = read_h_or_zero(&mut r)?;
     let count = counted(&r, declared as i32, 16)?;
@@ -3487,6 +3493,9 @@ mod tests {
         full.extend_from_slice(&1u16.to_le_bytes());
         full.extend(ds(0, &[1, 2, 3, 4])[1..].iter());
         assert_eq!(read_quest_list(&full).unwrap().extras, vec![QuestExtra { values: [1, 2, 3, 4] }]);
+        let mut finished = [0; 128];
+        finished[0] = 0b1000;
+        assert_eq!(read_quest_list(&[lisvus.as_slice(), &finished].concat()).unwrap(), list);
         assert!(read_quest_list(&lisvus[..lisvus.len() - 1]).is_err());
         assert_eq!(read_enchant_result(&ds(OP_ENCHANT_RESULT, &[0])).unwrap(), EnchantResult { result: 0 });
         assert!(read_enchant_result(&[OP_ENCHANT_RESULT]).is_err());
