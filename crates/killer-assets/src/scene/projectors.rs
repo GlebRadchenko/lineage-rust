@@ -338,13 +338,13 @@ pub fn build_with_states(
     (draws, states)
 }
 
-pub fn build_static_mesh_with_states(
+pub(super) fn build_static_mesh_with_states(
     client: &mut Client,
     level: &ue2_level::Level,
     start_index: usize,
     states: &mut [ProjectorState],
+    meshes: &mut super::props::LoadedMeshes,
 ) -> Vec<MeshDraw> {
-    let mut meshes: HashMap<String, Option<l2_catalog::Mesh>> = HashMap::new();
     let mut draws = Vec::new();
     for (projector_index, projector) in level.projectors.iter().enumerate() {
         if projector.flags & STATIC_MESH == 0 {
@@ -355,11 +355,7 @@ pub fn build_static_mesh_with_states(
         let parameters = projector_parameters(client, projector, &projection);
         for actor in level.actors.iter().filter(|actor| actor.l2_movement.is_none() && actor.mover.is_none() && !actor.hidden) {
             let Some(mesh_path) = actor.static_mesh.as_deref() else { continue };
-            let key = mesh_path.to_lowercase();
-            if !meshes.contains_key(&key) {
-                meshes.insert(key.clone(), client.catalog().static_mesh(mesh_path));
-            }
-            let Some(mesh) = meshes.get(&key).and_then(|mesh| mesh.as_ref()) else { continue };
+            let Some(mesh) = meshes.mesh(client, mesh_path) else { continue };
             let world = placement_matrix(actor.placement.location, actor.placement.rotation, actor.scale);
             let [min, max] = mesh.mesh.bounding_box;
             let corners: Vec<Vec3> = [min[0], max[0]]

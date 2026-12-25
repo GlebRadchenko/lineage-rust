@@ -4,6 +4,7 @@ use crate::client::Client;
 use crate::options::{ClippingRange, range_units};
 use glam::Vec3;
 use std::collections::HashMap;
+use std::rc::Rc;
 use ue2_level::Level;
 
 pub fn vertex_color(color: Option<[u8; 4]>) -> [f32; 4] {
@@ -64,19 +65,15 @@ pub fn time_reactor_shows(show: f32, hide: f32, hour: f32) -> bool {
     hide >= hour
 }
 
-struct LoadedMeshes {
-    meshes: HashMap<String, Option<l2_catalog::Mesh>>,
+pub(super) struct LoadedMeshes {
+    meshes: HashMap<String, Option<Rc<l2_catalog::Mesh>>>,
     materials: HashMap<String, l2_catalog::Material>,
 }
 
 impl LoadedMeshes {
-    fn mesh(&mut self, client: &mut Client, path: &str) -> Option<&l2_catalog::Mesh> {
-        let key = path.to_lowercase();
-        if !self.meshes.contains_key(&key) {
-            let loaded = client.catalog().static_mesh(path);
-            self.meshes.insert(key.clone(), loaded);
-        }
-        self.meshes.get(&key).and_then(|m| m.as_ref())
+    pub(super) fn mesh(&mut self, client: &mut Client, path: &str) -> Option<Rc<l2_catalog::Mesh>> {
+        let load = || client.catalog().static_mesh(path).map(Rc::new);
+        self.meshes.entry(path.to_lowercase()).or_insert_with(load).clone()
     }
 
     fn material(&mut self, client: &mut Client, path: &str) -> l2_catalog::Material {
@@ -91,7 +88,7 @@ impl LoadedMeshes {
 
 #[expect(clippy::too_many_arguments, reason = "one actor's mesh at one LOD level with the lights and range it is drawn under")]
 fn mesh_draws(client: &mut Client, loaded: &mut LoadedMeshes, actor: &ue2_level::Actor, mesh_path: &str, level: u8, lights: &[PointLight], zone: u8, cull: ActorCull, sun_affect: bool, sphere: (Vec3, f32)) -> Vec<MeshDraw> {
-    let Some(mesh) = loaded.mesh(client, mesh_path).cloned() else { return Vec::new() };
+    let Some(mesh) = loaded.mesh(client, mesh_path) else { return Vec::new() };
     let world = placement_matrix(actor.placement.location, actor.placement.rotation, actor.scale);
     let normal_matrix = glam::Mat3::from_mat4(world).inverse().transpose();
     let mirrored = world.determinant() < 0.0;
@@ -151,7 +148,16 @@ const LOD_UNLIT: u8 = 2;
 const HOURS_PER_DAY: f32 = 24.0;
 
 pub fn build(client: &mut Client, level: &Level, clipping: &ClippingRange) -> Vec<MeshDraw> {
-    let mut builder = Builder::new(level);
+    build_with(client, level, clipping, &mut Builder::new(level))
+}
+
+pub(super) fn build_with(
+    client: &mut Client,
+    level: &Level,
+    clipping: &ClippingRange,
+    builder: &mut Builder,
+) -> Vec<MeshDraw> {
+    builder.next_actor = 0;
     let actors: Vec<_> = level.actors.iter().filter(|a| a.l2_movement.is_none() && a.mover.is_none() && !builder.billboard(client, a)).collect();
     builder.build(client, level, clipping, actors.into_iter())
 }
@@ -209,19 +215,13 @@ pub fn build_spawned(client: &mut Client, level: &Level, clipping: &ClippingRang
 }
 
 pub(super) struct Builder {
-    next_actor: u32,
+    pub(super) next_actor: u32,
     lights: Vec<PointLight>,
     light_map: super::actor_lighting::LightMap,
-    loaded: LoadedMeshes,
+    pub(super) loaded: LoadedMeshes,
 }
 
 impl Builder {
-    /// A builder whose actor ids start after the level's own actors, for actors drawn apart from the static ones: the
-    /// ids key the renderer's range/LOD view state, so two actors must not share one.
-    pub(super) fn after_level_actors(level: &Level) -> Self {
-        Self { next_actor: level.actors.len() as u32, ..Self::new(level) }
-    }
-
     pub(super) fn new(level: &Level) -> Self {
         let lights = point_lights(&level.lights);
         let light_map = super::actor_lighting::LightMap::new(level, &lights);
@@ -244,7 +244,7 @@ pub(super) fn build<'a>(&mut self, client: &mut Client, level: &Level, clipping:
         if actor.hidden {
             continue;
         }
-        let Some(mesh) = loaded.mesh(client, path).cloned() else { continue };
+        let Some(mesh) = loaded.mesh(client, path) else { continue };
         let world = placement_matrix(actor.placement.location, actor.placement.rotation, actor.scale);
         let (center, radius) = super::transform::sphere(mesh.mesh.bounding_sphere, world);
         let bounds = super::actor_lighting::Bounds::transformed(mesh.mesh.bounding_box, world);

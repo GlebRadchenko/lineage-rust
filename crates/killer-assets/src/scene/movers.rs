@@ -53,7 +53,18 @@ pub fn attached_actors(level: &Level, actor: &ue2_level::Actor) -> Vec<AttachedA
 }
 
 pub fn build(client: &mut Client, level: &Level, clipping: &ClippingRange) -> Vec<MovingAsset> {
-    let mut builder = props::Builder::after_level_actors(level);
+    build_with(client, level, clipping, &mut props::Builder::new(level))
+}
+
+/// The ids of these actors start after the level's own ones, because they are drawn apart from the static ones: the ids
+/// key the renderer's range/LOD view state, so two actors must not share one.
+pub(super) fn build_with(
+    client: &mut Client,
+    level: &Level,
+    clipping: &ClippingRange,
+    builder: &mut props::Builder,
+) -> Vec<MovingAsset> {
+    builder.next_actor = level.actors.len() as u32;
     let actors: Vec<_> = level
         .actors
         .iter()
