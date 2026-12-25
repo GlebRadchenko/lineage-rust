@@ -346,7 +346,15 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
         (true, Some(actor), _) => pre_pivot(*mode, values.vector, actor),
         // The caller computes a place on the owner; a class that trails keeps that distance. A zero vector is no place,
         // and an explosion sets the trailing of its emitters itself (`Step::TrailerPhysics`).
-        (false, _, Some(owner)) if phase != Phase::Explosion && location != Vec3::ZERO => location - owner.position,
+        (false, _, Some(owner)) if phase != Phase::Explosion && location != Vec3::ZERO => {
+            let mut distance = location - owner.position;
+            // `m_u037_a`, `m_u038_a` and `m_u039_a` are spawned one collision height down, and then the engine writes the
+            // origin of the mesh into `TrailerPrePivot.Z`, without the scale of the pawn (Interlude 0x104f4d1d).
+            if let (false, Some(origin), true) = (by_spawn_skill_effect, owner.mesh_origin_z, distance.z < 0.0) {
+                distance.z = -origin;
+            }
+            distance
+        }
         _ => Vec3::ZERO,
     };
     let adjusts = by_spawn_skill_effect && phase == Phase::Cast && *instigator != Party::Null;
@@ -646,7 +654,7 @@ mod tests {
     #[test]
     fn a_casting_effect_trails_its_owner_from_the_place_of_the_engine() {
         let mut context = context(9.0);
-        let caster = Actor { position: Vec3::new(500.0, 300.0, 70.0), height: 23.0, ..actor(9.0) };
+        let caster = Actor { position: Vec3::new(500.0, 300.0, 70.0), height: 23.0, mesh_origin_z: None, ..actor(9.0) };
         context.caster = Some(caster);
         for (skill, class, z) in [
             (1237, "LineageEffect.m_u037_a", -23.0),
@@ -659,6 +667,12 @@ mod tests {
             let planned = plan(Phase::Cast, steps(Phase::Cast, skill, 0), &context);
             let effect = planned.iter().find(|planned| planned.class == class).unwrap();
             assert_eq!((effect.owner, effect.pre_pivot), (Party::Caster, Vec3::new(0.0, 0.0, z)), "{skill}");
+        }
+        context.caster = Some(Actor { mesh_origin_z: Some(20.0), draw_scale: 1.5, ..caster });
+        for (skill, class, z) in [(1287, "LineageEffect.m_u038_a", -20.0), (4078, "LineageEffect.m_u006_b", 23.0)] {
+            let planned = plan(Phase::Cast, steps(Phase::Cast, skill, 0), &context);
+            let effect = planned.iter().find(|planned| planned.class == class).unwrap();
+            assert_eq!(effect.pre_pivot, Vec3::new(0.0, 0.0, z), "{skill}");
         }
     }
 
