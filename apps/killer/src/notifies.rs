@@ -192,8 +192,10 @@ pub enum EffectPlan {
     Spawn(EffectSpawn),
 }
 
+/// In the form of `coords_mul_rotator`, whose `transform_vector_by` leads from the bone into the world.
 fn coords_of(frame: &BoneFrame) -> Coords {
-    Coords { origin: frame.origin.to_array(), x: frame.axes[0].to_array(), y: frame.axes[1].to_array(), z: frame.axes[2].to_array() }
+    let [x, y, z] = glam::Mat3::from_cols_array_2d(&frame.axes.map(|axis| axis.to_array())).transpose().to_cols_array_2d();
+    Coords { origin: frame.origin.to_array(), x, y, z }
 }
 
 pub fn plan_effect(notify: &EffectNotify, pawn: &EffectPawn, mesh: EffectMesh, camera_controller: bool, on_terrain: bool) -> Option<EffectPlan> {
@@ -599,6 +601,21 @@ mod tests {
         let unknown = spawn(plan_effect(&effect(Some("NoBone"), false), &pawn(), EffectMesh::Skeletal(None), true, true));
         assert_eq!(unknown.location, Vec3::new(20.0, 40.0, 60.0));
         assert_eq!(unknown.rotation, [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_bone_that_is_turned_as_the_pawn_places_an_effect_as_the_pawn_does() {
+        let near = |a: [i32; 3], b: [i32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 2);
+        for (rotation, turn) in [([0, 12_345, 0], [0; 3]), ([3_000, -9_000, 5_000], [2_000, 700, -4_000])] {
+            let pawn = EffectPawn { rotation, ..pawn() };
+            let axes = killer_assets::scene::transform::rotator_matrix(rotation);
+            let bone = BoneFrame { origin: pawn.position, axes: [axes.x_axis, axes.y_axis, axes.z_axis] };
+            let notify = |name| EffectNotify { offset_rotation: turn, ..effect(name, false) };
+            let on_pawn = spawn(plan_effect(&notify(None), &pawn, EffectMesh::Skeletal(None), true, true));
+            let on_bone = spawn(plan_effect(&notify(Some("Bone01")), &pawn, EffectMesh::Skeletal(Some(bone)), true, true));
+            assert!((on_bone.location - on_pawn.location).length() < 0.05, "{on_bone:?} {on_pawn:?}");
+            assert!(near(on_bone.rotation, on_pawn.rotation), "{on_bone:?} {on_pawn:?}");
+        }
     }
 
     #[test]
