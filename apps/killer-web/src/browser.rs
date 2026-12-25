@@ -388,7 +388,18 @@ impl WebClient {
         self.lobby_state().back_to_login(text.unwrap_or(message));
     }
 
-    pub fn focus(&mut self, focused: bool) { self.lobby_ui.input.focus(focused); }
+    pub fn focus(&mut self, focused: bool) {
+        self.lobby_ui.input.focus(focused);
+        if focused {return;}
+        // A key that goes up in another tab or window sends no event here.
+        self.lobby_shift=false;
+        if let Some(runtime) = &mut self.runtime {
+            runtime.ui.keys.alt=false;
+            runtime.ui.keys.ctrl=false;
+            runtime.ui.keys.shift=false;
+            runtime.ui.shift_changed(false);
+        }
+    }
 
     pub fn paste(&mut self, text: String) {
         if self.runtime.is_none() { self.lobby_ui.input.paste(text); }
