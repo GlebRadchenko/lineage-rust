@@ -545,6 +545,7 @@ pub struct ExplosionRoute {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArrowModel {
+    /// 0 for the arrow of a skill.
     pub item: i32,
     pub mesh: String,
     pub texture: Option<String>,
@@ -706,6 +707,28 @@ pub fn arrow_model(world: &World, attacker: &Entity, tables: &DatTables) -> Opti
         (None, None) => return None,
     };
     Some(ArrowModel { item, mesh: mesh?.to_owned(), texture: texture.map(str::to_owned) })
+}
+
+/// The arrow of a bow skill, as `PostBeginPlay` of its class loads it. The spear `NSpear_sp` has no mesh.
+pub fn skill_arrow_model(class: &str) -> Option<ArrowModel> {
+    class.eq_ignore_ascii_case("LineageEffect.s_u003_d").then(|| ArrowModel {
+        item: 0,
+        mesh: "LineageWeapons.wooden_arrow_m00_et".to_owned(),
+        texture: Some("LineageWeaponsTex.Shining_arrow_t00_et".to_owned()),
+    })
+}
+
+/// The arrow that a bow skill puts into the hand with its pre-shot. `ShotNotify` of its class lets go of it at the shot:
+/// it flies to the target, and the effects of the hit come with it. A skill with a visual effect does what that says.
+fn held_shot(tables: &DatTables, skill_id: i32, level: i32, flies: &impl Fn(&str) -> bool) -> Option<&'static str> {
+    use killer_assets::skill_effects::{Phase, Step, steps};
+    if visual_effect_of(tables, skill_id, level).is_some() {
+        return None;
+    }
+    steps(Phase::PreShot, skill_id, 0).iter().find_map(|step| match step {
+        Step::Spawn { class, .. } if flies(class) => Some(*class),
+        _ => None,
+    })
 }
 
 pub fn skill_hits<'a>(find: &impl Fn(i32) -> Option<&'a Entity>, caster_id: i32, skill_id: i32, target_id: i32, associated: &[i32], hits: &mut Vec<(i32, AnimHit, HitKind)>) {
@@ -902,6 +925,23 @@ fn run_skill_effects<'a>(
     if !ground_targets.is_empty() {
         env |= FLAG_548;
     }
+    if phase == Phase::Shot
+        && !own_target
+        && let Some(class) = held_shot(tables, skill_id, level, flies)
+    {
+        let location = cache.hand_position(object_id).unwrap_or(caster.position + Vec3::Z * caster.collision_height);
+        cache.world_spawns.push(WorldSpawn {
+            class: class.to_owned(),
+            location,
+            rotation: [0; 3],
+            zone: zone_of(location),
+            modifiers: EffectModifiers::default(),
+            owner: None,
+            projectile: Some(ProjectileSpawn { target: target_id, caster: object_id, skill_id, level, area: area.to_vec(), flying_time: None }),
+            trailer_physics: None,
+            cast: None,
+        });
+    }
     let steps = steps(phase, skill_id, env);
     if steps.is_empty() {
         return;
@@ -948,6 +988,9 @@ fn run_skill_effects<'a>(
             Party::Area => planned.area.and_then(|index| host_of(listed_pawns.get(index)?.0)),
             Party::Null | Party::Projectile | Party::Hit => None,
         };
+        if phase == Phase::PreShot && flies(planned.class) {
+            continue; // drawn as the arrow on the string, and shot by `held_shot`
+        }
         if let Some(bone) = planned.bone {
             // an effect without an owner is one the caster holds in the hand before the shot
             let host = if planned.owner == Party::Null { Some((object_id, key)) } else { owner };
@@ -3284,13 +3327,16 @@ pub fn instances_drawn(
     }
     for (object_id, draw_hand, bow_hand) in nocked {
         let Some(archer) = find(object_id) else { continue };
-        let Some(model) = arrow_model(world, archer, tables) else { continue };
-        cache.nocked_arrows.push(NockedArrow {
-            model,
-            location: draw_hand,
-            rotation: vector_rotation(bow_hand - draw_hand),
-            scale: arrow_scale(archer.collision_radius, archer.collision_height),
-        });
+        let skill = match &archer.anim.action {
+            killer_world::anim::Action::Magic(magic) => held_shot(tables, magic.skill_id, magic.level, flies),
+            _ => None,
+        };
+        let (model, scale) = match skill {
+            Some(class) => (skill_arrow_model(class), 1.0),
+            None => (arrow_model(world, archer, tables), arrow_scale(archer.collision_radius, archer.collision_height)),
+        };
+        let Some(model) = model else { continue };
+        cache.nocked_arrows.push(NockedArrow { model, location: draw_hand, rotation: vector_rotation(bow_hand - draw_hand), scale });
     }
     cache.forget_poses(world);
     update_skill_aim(world);
@@ -4074,6 +4120,47 @@ mod tests {
             assert!(run(&mut world, &mut cache, &[(7, Trigger::MagicCancel)]).is_empty());
             assert_eq!((owner(&cache, own), owner(&cache, other)), (None, Some(8)));
             assert_eq!(cache.take_stopped_casts(), [7]);
+        }
+
+        #[test]
+        fn a_bow_skill_shoots_the_arrow_that_its_pre_shot_puts_into_the_hand() {
+            use killer_assets::skill_effects::{explosion, skills};
+            let kind = gremlin_kind();
+            let caster = demo_entity(7, kind.clone(), Vec3::ZERO, 0, 24.0);
+            let target = demo_entity(8, kind, Vec3::new(0.0, 500.0, 0.0), 0, 24.0);
+            let find = |id: i32| match id {
+                7 => Some(&caster),
+                8 => Some(&target),
+                _ => None,
+            };
+            let key = npc_key(1);
+            let hand = Vec3::new(3.0, 4.0, 5.0);
+            let held = ["LineageEffect.s_u003_d", "LineageEffect.NSpear_sp"];
+            for skill in skills(Phase::PreShot) {
+                let mut cache = cache_with(&[key]);
+                cache.hand_positions.insert(7, hand);
+                let mut run = |phase| {
+                    run_skill_effects(&mut cache, &find, phase, 7, key, skill, 1, 8, 1.0, &[], &|_| 0, &empty_tables(), &|class| held.contains(&class));
+                    (cache.take_world_spawns(), cache.take_transient_spawns())
+                };
+                let (_, attached) = run(Phase::PreShot);
+                assert!(attached.iter().all(|spawn| !held.contains(&spawn.class.as_str())), "{skill}");
+                let (shot, _) = run(Phase::Shot);
+                let [arrow] = &shot.iter().filter(|spawn| spawn.projectile.is_some()).collect::<Vec<_>>()[..] else { panic!("{skill}") };
+                assert!(held.contains(&arrow.class.as_str()) && arrow.location == hand);
+                assert_eq!(arrow.projectile.as_ref().map(|shot| (shot.target, shot.skill_id)), Some((8, skill)));
+                assert!(!explosion::steps(0, skill).is_empty(), "{skill} brings the effects of its hit");
+            }
+        }
+
+        #[test]
+        fn a_bow_skill_with_a_visual_effect_keeps_the_arrow_of_the_quiver() {
+            let flies = |class: &str| class == "LineageEffect.s_u003_d";
+            let mut tables = visual_tables(named_visual("LineageEffect.cast", "LineageEffect.shot", "LineageEffect.boom", false, None));
+            assert_eq!(held_shot(&tables, 56, 1, &flies), Some("LineageEffect.s_u003_d"));
+            let skill = tables.skillgrp.remove(&(2, 1)).unwrap();
+            tables.skillgrp.insert((56, 1), skill);
+            assert_eq!(held_shot(&tables, 56, 1, &flies), None);
         }
 
         #[test]
