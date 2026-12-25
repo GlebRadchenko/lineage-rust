@@ -248,7 +248,8 @@ pub fn frame_close_button(window: &Window, size: (i32, i32)) -> Option<Rect> {
 }
 
 pub fn frame_mini_button(window: &Window, size: (i32, i32)) -> Option<Rect> {
-    (window.frame != 0 && window.iconable != 0).then(|| {
+    let has_icon = window.iconable != 0 || defined(&window.icon_name).is_some();
+    (window.frame != 0 && has_icon).then(|| {
         let right = if window.frame_exit_button != 0 { 25 } else { 8 };
         Rect::new(size.0 - right - FRAME_BUTTON_SIZE, 3, FRAME_BUTTON_SIZE, FRAME_BUTTON_SIZE)
     })
@@ -2196,6 +2197,10 @@ mod tests {
         assert_eq!(frame_close_button(&titled, (200, 100)), Some(Rect::new(177, 3, 15, 15)));
         assert_eq!(frame_mini_button(&titled, (200, 100)), Some(Rect::new(160, 3, 15, 15)));
         titled.frame_exit_button = 0;
+        assert_eq!(frame_mini_button(&titled, (200, 100)), Some(Rect::new(177, 3, 15, 15)));
+        titled.iconable = 0;
+        assert_eq!(frame_mini_button(&titled, (200, 100)), None);
+        titled.icon_name = "L2UI_CH3.MenuIcon.Menuicon2".into();
         assert_eq!(frame_mini_button(&titled, (200, 100)), Some(Rect::new(177, 3, 15, 15)));
     }
 

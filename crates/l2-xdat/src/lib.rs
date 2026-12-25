@@ -760,13 +760,21 @@ fn window(r: &mut Reader<'_>) -> Result<Window, Error> {
     window_after_base(r, base)
 }
 
+/// A flag of a window. -1 stands for one that the file leaves out: the client goes by `default`.
+fn flag(r: &mut Reader<'_>, default: i32) -> Result<i32, Error> {
+    Ok(match r.i32()? {
+        -1 => default,
+        value => value,
+    })
+}
+
 fn window_after_base(r: &mut Reader<'_>, base: Base) -> Result<Window, Error> {
     let parent = r.string()?;
     let back_tex = r.string()?;
     let script = r.string()?;
     let state = r.string()?;
-    let frame = r.i32()?;
-    let iconable = r.i32()?;
+    let frame = flag(r, 0)?;
+    let iconable = flag(r, 0)?;
     let stuckable = r.i32()?;
     let hidden = r.i32()?;
     let always_full_alpha = r.i32()?;
@@ -776,12 +784,12 @@ fn window_after_base(r: &mut Reader<'_>, base: Base) -> Result<Window, Error> {
     let resize_frame = r.i32()?;
     let frame_size = r.i32()?;
     let frame_direction = r.i32()?;
-    let frame_exit_button = r.i32()?;
+    let frame_exit_button = flag(r, 1)?;
     let draggable = r.i32()?;
     let resize_frame_direction = r.i32()?;
     let resize_frame_rect = ints(r)?;
     let resize_max_increase = r.i32()?;
-    let expand_button = r.i32()?;
+    let expand_button = flag(r, 0)?;
     let expand_org_height = r.i32()?;
     let expand_exp_height = r.i32()?;
     let drawer_direction = r.i32()?;
@@ -1183,6 +1191,19 @@ mod tests {
         i(&mut out, 256);
         i(&mut out, 320);
         out
+    }
+
+    #[test]
+    fn a_window_flag_that_the_file_leaves_out_has_the_value_of_the_client() {
+        let mut data = sample();
+        let first: Vec<u8> = (0..16).flat_map(i32::to_le_bytes).collect();
+        let flags = data.windows(first.len()).position(|bytes| bytes == first).unwrap();
+        // two floats and an increase stand before the expand button
+        for at in [0, 1, 11, 19].map(|index| flags + 4 * index) {
+            data[at..at + 4].copy_from_slice(&(-1i32).to_le_bytes());
+        }
+        let window = &read(&data).unwrap().windows[0];
+        assert_eq!((window.frame, window.iconable, window.frame_exit_button, window.expand_button), (0, 0, 1, 0));
     }
 
     #[test]
