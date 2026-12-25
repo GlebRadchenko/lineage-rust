@@ -396,8 +396,8 @@ pub struct EffectFrame {
 }
 
 /// An abnormal state's effect keeps its owner's rotation: its class is drawn for an upright emitter (`a_u005_a` ring).
-fn transient_rotation(owner_rotation: bool, axes: Mat3, yaw: i32, heading: i32) -> [i32; 3] {
-    if owner_rotation { [0, heading, 0] } else { ortho_rotation(axes * rotator_matrix([0, yaw, 0])) }
+fn transient_rotation(owner_rotation: bool, axes: Mat3, turn: [i32; 3], heading: i32) -> [i32; 3] {
+    if owner_rotation { [0, heading, 0] } else { ortho_rotation(axes * rotator_matrix(turn)) }
 }
 
 /// `USkeletalMesh::SetAttachmentLocation` (0x106bc1e0). For an attachment with `bAbsolute` the `RelativeLocation` is added
@@ -412,7 +412,8 @@ pub struct Transient {
     pub handle: u64,
     pub object_id: i32,
     pub bone: Option<usize>,
-    pub yaw: i32,
+    /// `RelativeRotation` of an effect on a bone.
+    pub turn: [i32; 3],
     pub relative: Vec3,
     pub follow: Option<OwnerFollow>,
     pub owner_rotation: bool,
@@ -2256,7 +2257,7 @@ impl CharacterCache {
             };
             let handle = self.next_transient;
             self.next_transient += 1;
-            self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: effect.yaw, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
+            self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0, effect.yaw, 0], relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
             self.transient_spawns.push(TransientSpawn { handle, class: effect.class, stick_velocity: effect.stick_velocity, modifiers: EffectModifiers::default(), trailer: None });
         }
     }
@@ -2327,7 +2328,7 @@ impl CharacterCache {
         let handle = self.next_transient;
         self.next_transient += 1;
         let follow = OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 0.0, turned: false };
-        self.transients.push(Transient { handle, object_id, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: None, turn: [0; 3], relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
         handle
     }
@@ -2443,7 +2444,7 @@ impl CharacterCache {
     fn attach_effect_to_bone(&mut self, object_id: i32, class: &str, bone: usize, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let handle = self.next_transient;
         self.next_transient += 1;
-        self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: 0, relative, follow: None, owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0; 3], relative, follow: None, owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers, trailer: None });
         true
     }
@@ -2453,6 +2454,9 @@ impl CharacterCache {
         if let Some(attach) = &spawn.attach
             && self.spawn_attached_effect(object_id, key, &spawn.class, &attach.bone, attach.relative, modifiers)
         {
+            if let Some(transient) = self.transients.last_mut() {
+                transient.turn = attach.relative_rotation;
+            }
             return;
         }
         self.world_spawns.push(WorldSpawn {
@@ -2471,7 +2475,7 @@ impl CharacterCache {
     pub fn follow_owner(&mut self, object_id: i32, follow: OwnerFollow) -> u64 {
         let handle = self.next_transient;
         self.next_transient += 1;
-        self.transients.push(Transient { handle, object_id, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: None, turn: [0; 3], relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         handle
     }
 
@@ -2523,7 +2527,7 @@ impl CharacterCache {
         let handle = self.next_transient;
         self.next_transient += 1;
         log::debug!("weapon trail on {object_id}: width {} life {}", trailer.width, trailer.life);
-        self.transients.push(Transient { handle, object_id, bone: Some(bone), yaw: 0, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: true, life: Some(trailer.life) });
+        self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0; 3], relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: true, life: Some(trailer.life) });
         self.transient_spawns.push(TransientSpawn {
             handle,
             class: killer_assets::ribbon_point::TRAILER_CLASS.to_owned(),
@@ -3031,7 +3035,7 @@ pub fn instances_drawn(
             for (bone, class) in plans {
                 let handle = cache.next_transient;
                 cache.next_transient += 1;
-                cache.transients.push(Transient { handle, object_id: entity.object_id, bone: Some(bone), yaw: 0, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
+                cache.transients.push(Transient { handle, object_id: entity.object_id, bone: Some(bone), turn: [0; 3], relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
                 cache.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
             }
         }
@@ -3094,7 +3098,7 @@ pub fn instances_drawn(
             cache.transient_frames.push(TransientFrame {
                 handle: transient.handle,
                 location,
-                rotation: own_rotation.unwrap_or_else(|| transient_rotation(transient.owner_rotation, axes, transient.yaw, entity.heading)),
+                rotation: own_rotation.unwrap_or_else(|| transient_rotation(transient.owner_rotation, axes, transient.turn, entity.heading)),
                 keep_rotation: false,
                 zone,
                 ribbon,
@@ -4720,8 +4724,8 @@ mod tests {
         use glam::{Mat3, Vec3};
         let head = Mat3::from_cols(Vec3::new(0.0, -0.087, 0.996), Vec3::new(0.0, 0.996, 0.087), Vec3::new(-1.0, 0.0, 0.0));
         let heading = 12_345;
-        assert_eq!(super::transient_rotation(true, head, 0, heading), [0, heading, 0]);
-        let with_bone = super::transient_rotation(false, head, 0, heading);
+        assert_eq!(super::transient_rotation(true, head, [0; 3], heading), [0, heading, 0]);
+        let with_bone = super::transient_rotation(false, head, [0; 3], heading);
         assert!((with_bone[0] - 15_474).abs() < 64, "pitch {}", with_bone[0]);
         let world = glam::Mat4::from_translation(Vec3::new(10.0, 20.0, 60.0)) * glam::Mat4::from_mat3(head * 2.0);
         let model = Mat3::from_diagonal(Vec3::splat(2.0));
@@ -6998,6 +7002,51 @@ mod tests {
         }
         assert_eq!(cache.take_camera_effects(), ["LineageEffect.e_u021_a"]);
         assert!(cache.take_world_spawns().is_empty());
+    }
+
+    #[test]
+    fn an_effect_notify_turns_the_effect_that_it_attaches_as_the_one_that_it_leaves_at_the_bone() {
+        use ue2_assets::{NotifyClass, NotifyProperty, NotifyValue};
+        let property = |name: &str, value: NotifyValue| NotifyProperty { name: name.into(), index: 0, value };
+        let effect = |attach: bool| ue2_assets::Notify {
+            time: 0.05,
+            class: "AnimNotify_Effect".into(),
+            export: None,
+            import: None,
+            classes: vec![NotifyClass { name: "AnimNotify_Effect".into(), path: "Engine.AnimNotify_Effect".into(), export: None }],
+            properties: vec![
+                property("EffectClass", NotifyValue::Object("LineageEffect.mb_valakas_debris".into())),
+                property("Bone", NotifyValue::Name("Bip01_Spine".into())),
+                property("OffsetRotation", NotifyValue::Rotator([13_000, 0, 8_000])),
+                property("Attach", NotifyValue::Bool(attach)),
+                property("EffectScale", NotifyValue::Float(1.0)),
+            ],
+        };
+        let mut animation = synthetic_animation();
+        animation.sequences[0].notifies = vec![effect(true), effect(false)];
+        let mut character = synthetic_character(0);
+        character.animation = Some(Arc::new(animation));
+        let tables = synthetic_tables();
+        let mut cache = CharacterCache::default();
+        cache.insert(npc_key(1), character);
+        let mut world = World::default();
+        let mut pawn = entity(EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true }, Vec3::ZERO);
+        pawn.heading = 12_345;
+        world.entities.insert(1, pawn);
+        let mut left = Vec::new();
+        for _ in 0..4 {
+            instances(&mut world, &mut cache, &tables, &frame(0.1), |_| 0, |_| Sample::default(), |_, _| true);
+            left.extend(cache.take_world_spawns());
+            if !left.is_empty() {
+                break;
+            }
+        }
+        instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
+        let frames = cache.take_transient_frames();
+        let ([attached], [left]) = (frames.as_slice(), left.as_slice()) else { panic!("{frames:?} {left:?}") };
+        assert!(attached.rotation.iter().zip(left.rotation).all(|(a, b)| (a - b).abs() <= 2), "{attached:?} {left:?}");
+        assert_ne!(attached.rotation, [0, 12_345, 0]);
+        assert!((attached.location - left.location).length() < 1e-2, "{attached:?} {left:?}");
     }
 
     #[test]
