@@ -954,7 +954,14 @@ fn spawn_inner(
         password.clear();
         password.shrink_to_fit();
         let _ = ev_tx.send(NetEvent::LoginOk(auth.server.clone()));
-        let connected = GameConnection::connect(&auth.server.address(), NET_TIMEOUT)
+        // The login server names the game server by its public address. A client on the server's own machine is
+        // told (KILLER_GAME_HOST) to reach it directly instead of out through the router and back: that detour
+        // has dropped a connection without either end being told.
+        let address = match std::env::var("KILLER_GAME_HOST") {
+            Ok(host) if !host.is_empty() => format!("{host}:{}", auth.server.port),
+            _ => auth.server.address(),
+        };
+        let connected = GameConnection::connect(&address, NET_TIMEOUT)
             .and_then(|mut game| read_frames(&mut game, frames).map(|()| game));
         let mut game = match connected {
             Ok(g) => g,
