@@ -53,6 +53,7 @@ struct RecordingHost {
     calls: Vec<Call>,
     unknown: BTreeMap<String, usize>,
     options: BTreeMap<(String, String), Value>,
+    scripts: BTreeMap<String, Value>,
 }
 
 impl RecordingHost {
@@ -80,6 +81,7 @@ impl Host for RecordingHost {
             args: args.to_vec(),
         });
         Ok(match function {
+            "GetScript" => self.scripts.get(&args[0].as_str()).cloned().unwrap_or_default(),
             "GetHandle" => Value::Handle(args.first().map_or_else(String::new, Value::as_str)),
             "ParseInt" => {
                 let found = parse_value(&args[0].as_str(), &args[1].as_str()).map(|v| v.to_string());
@@ -287,6 +289,22 @@ fn inventory_wnd_loads_and_reacts_to_its_events_without_vm_errors() {
     }
     vm.call(&mut host, inventory, "OnShow", Vec::new()).expect("OnShow");
     vm.call(&mut host, inventory, "OnHide", Vec::new()).expect("OnHide");
+}
+
+#[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
+fn the_arguments_of_a_call_belong_to_the_calling_script() {
+    let Some(mut vm) = load_vm() else { return };
+    let mut host = RecordingHost::default();
+    let dialog = vm.instantiate("DialogBox").expect("DialogBox");
+    let asking = vm.instantiate("RefineryWnd").expect("RefineryWnd");
+    let other = vm.instantiate("WarehouseWnd").expect("WarehouseWnd");
+    host.scripts.insert("DialogBox".into(), Value::Object(dialog));
+    // `script.ShowDialog( dialogType, strMessage, string(Self) )`
+    vm.call(&mut host, asking, "DialogShow", vec![Value::Int(0), Value::Str("?".into())]).expect("DialogShow");
+    assert_eq!(vm.get_prop(dialog, "m_strTargetScript").map(Value::as_str).as_deref(), Some("RefineryWnd"));
+    assert_eq!(vm.call(&mut host, asking, "DialogIsMine", Vec::new()).expect("DialogIsMine"), Value::Bool(true));
+    assert_eq!(vm.call(&mut host, other, "DialogIsMine", Vec::new()).expect("DialogIsMine"), Value::Bool(false));
 }
 
 #[test]
