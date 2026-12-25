@@ -292,16 +292,23 @@ pub fn grip() -> Rect {
     contract.grip(&FrameCtrl::new(contract.mode), (0, 0))
 }
 
-const EXP_THRESHOLDS: [i32; 79] = [0, 0, 68, 363, 1168, 2884, 6038, 11287, 19423, 31378, 48229, 71202, 101677, 141193, 191454, 254330, 331867, 426288, 540000, 675596, 835862, 1023784, 1242546, 1495543, 1786379, 2118876, 2497077, 2925250, 3407897, 3949754, 4555796, 5231246, 5981576, 6812513, 7730044, 8740422, 9850166, 11066072, 12395215, 13844951, 15422929, 17137087, 18995665, 21007203, 23180550, 25524868, 28049635, 30764654, 33680052, 36806289, 40154162, 45525133, 51262490, 57383988, 63907911, 70853089, 80700831, 91162654, 102265881, 114038596, 126509653, 146308200, 167244337, 189364894, 212717908, 237352644, 271975263, 308443198, 346827154, 387199547, 429634523, 474207979, 532694979, 606322775, 696381369, 804225364, 931275828, 1151275834, 1511275834];
-
+/// The experience earned since the level began, as the enchant page shows it.
 pub fn enchant_available_exp(level: i32, exp: i64) -> Option<i64> {
-    (1..=78).contains(&level).then(|| exp - i64::from(EXP_THRESHOLDS[level as usize]))
+    crate::exp::level_bounds(level).map(|(start, _)| exp - start)
 }
 
 #[cfg(test)]
 mod generated_control_tests {
     use super::*;
     use crate::font::{Glyphs, gly};
+
+    #[test]
+    fn the_enchant_page_knows_the_experience_of_a_player_above_level_78() {
+        assert_eq!(enchant_available_exp(1, 60), Some(60));
+        assert_eq!(enchant_available_exp(78, 1_511_275_900), Some(66));
+        assert_eq!(enchant_available_exp(79, 2_099_276_000), Some(166));
+        assert_eq!(enchant_available_exp(0, 60), None);
+    }
 
     #[test]
     fn on_create_1011e060_generated_buttons_preserve_public_state_paint_and_hits() {
