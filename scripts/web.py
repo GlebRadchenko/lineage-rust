@@ -144,7 +144,7 @@ def main():
             Handler.chronicle = args.chronicle
             if not (Handler.client / "system").is_dir():
                 raise SystemExit(f"{Handler.client} is not a client folder (system/ is missing).")
-            print(f"Client: {Handler.client} ({args.chronicle or 'c4'})", flush=True)
+            print(f"Client: {Handler.client} ({args.chronicle or 'chronicle detected from the files'})", flush=True)
         handler = functools.partial(Handler, directory=str(ROOT / "web"))
         with http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
             print(f"Killer web: http://127.0.0.1:{args.port}", flush=True)

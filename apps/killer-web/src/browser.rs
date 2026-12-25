@@ -525,6 +525,15 @@ impl WebClient {
     pub fn mount_files(&mut self, files: js_sys::Array) -> Result<usize, JsValue> {
         let count = killer_platform::fs::mount(&files)?;
         self.table_cache.clear();
+        // As on the desktop, without a chosen chronicle the files of the client tell it. C4 is also the answer for a
+        // folder that shows no mark of a later one, so it is not adopted, and another folder can still tell its own.
+        if l2_dat::Chronicle::forced().is_none() {
+            let detected = killer_assets::client::detect_chronicle(std::path::Path::new("/client"));
+            if detected != l2_dat::Chronicle::C4 {
+                log::info!("chronicle of the client files: {}", detected.name());
+                l2_dat::Chronicle::set_override(detected);
+            }
+        }
         Ok(count)
     }
 
