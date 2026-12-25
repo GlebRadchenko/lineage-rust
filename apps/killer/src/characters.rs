@@ -1501,6 +1501,8 @@ pub struct TransientFrame {
     pub handle: u64,
     pub location: Vec3,
     pub rotation: [i32; 3],
+    /// A trailer without `bTrailerSameRotation`: it keeps the rotation it has, `rotation` was only its first.
+    pub keep_rotation: bool,
     pub zone: u8,
     pub ribbon: Option<killer_render::renderer::RibbonInput>,
 }
@@ -2904,6 +2906,7 @@ pub fn instances_drawn(
                         handle: transient.handle,
                         location: entity.position + follow.pre_pivot.unwrap_or(Vec3::ZERO),
                         rotation: follow.rotation.unwrap_or([0, entity.heading, 0]),
+                        keep_rotation: follow.rotation.is_some(),
                         zone,
                         ribbon: None,
                     });
@@ -2929,6 +2932,7 @@ pub fn instances_drawn(
                 handle: transient.handle,
                 location,
                 rotation: own_rotation.unwrap_or_else(|| transient_rotation(transient.owner_rotation, axes, transient.yaw, entity.heading)),
+                keep_rotation: false,
                 zone,
                 ribbon,
             });
@@ -6405,6 +6409,21 @@ mod tests {
         assert_eq!(shown(&mut world), [above, above + 1]);
         world.entities.get_mut(&1).unwrap().kind = armed;
         assert_eq!(shown(&mut world), [above, above + 1]);
+    }
+
+    #[test]
+    fn a_trailer_without_the_same_rotation_keeps_its_own_after_the_first() {
+        let tables = synthetic_tables();
+        let mut cache = CharacterCache::default();
+        cache.insert(npc_key(1), synthetic_character(0));
+        let mut world = World::default();
+        let kind = EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true };
+        world.entities.insert(1, entity(kind, Vec3::ZERO));
+        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: Some([0, 100, 0]) });
+        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: None });
+        instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
+        let kept: Vec<_> = cache.take_transient_frames().iter().map(|frame| frame.keep_rotation).collect();
+        assert_eq!(kept, [true, false]);
     }
 
     #[test]

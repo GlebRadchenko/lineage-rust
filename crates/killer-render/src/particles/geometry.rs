@@ -84,9 +84,10 @@ pub fn sprite_vertices(e: &SpriteEmitter, actor: &Emitter, p: &Particle, camera:
 
 pub fn mesh_matrix(e: &SpriteEmitter, actor: &Emitter, p: &Particle) -> Mat4 {
     let spin = if e.spin_particles { let s = p.spins * p.time + p.start_spin; rotator_matrix([s.y as i32, s.x as i32, s.z as i32]) } else { glam::Mat3::IDENTITY };
-    let mut m = Mat4::from_mat3(spin) * Mat4::from_scale(p.size) * Mat4::from_translation(-Vec3::from(actor.pre_pivot));
+    let mut m = Mat4::from_scale(p.size) * Mat4::from_translation(-Vec3::from(actor.pre_pivot));
+    // the particle turns by its owner's rotation first and spins after (Engine.dll 0x105e8140-0x105e8356)
     if e.coordinate_system == 4 { m = Mat4::from_mat3(rotator_matrix(p.rotation)) * m; }
-    m = Mat4::from_translation(p.location) * m;
+    m = Mat4::from_translation(p.location) * Mat4::from_mat3(spin) * m;
     if e.coordinate_system == 1 { m = Mat4::from_translation(Vec3::from(actor.location)) * Mat4::from_mat3(rotator_matrix(actor.rotation)) * m; }
     m
 }

@@ -577,6 +577,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_mesh_particle_of_coordinate_system_4_spins_after_its_owner_s_turn() {
+        let sprite = SpriteEmitter { coordinate_system: 4, spin_particles: true, ..Default::default() };
+        let roll = Vec3::new(0.0, 0.0, 16384.0);
+        let particle = Particle { size: Vec3::ONE, start_spin: roll, rotation: [0, 16384, 0], ..Default::default() };
+        let turned = mesh_matrix(&sprite, &Emitter::default(), &particle).transform_vector3(Vec3::X);
+        let expected = rotator_matrix([0, 0, 16384]) * (rotator_matrix([0, 16384, 0]) * Vec3::X);
+        assert!(turned.distance(expected) < 1e-4, "{turned} {expected}");
+    }
+
+    #[test]
     fn a_looping_emitter_ends_with_its_life_span_at_any_speed() {
         let sprite = SpriteEmitter { class: "SpriteEmitter".into(), ..Default::default() };
         let looping = Emitter { sprites: vec![sprite], speed_rate: 0.0, ..Default::default() };

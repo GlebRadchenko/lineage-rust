@@ -170,6 +170,14 @@ impl Renderer {
         }
     }
 
+    /// `place_effect` for an actor that keeps its own rotation, such as a trailer without `bTrailerSameRotation`
+    /// (`AActor::physTrailer` moves it with the rotation it has): what `bRotEmitter` has turned it by stays.
+    pub fn move_effect(&mut self, id: EffectId, mut placement: EffectPlacement) {
+        let Some(actor) = self.particle_actors.iter().find(|a| a.effect.is_some_and(|e| e.id == id)) else { return };
+        placement.rotation = actor.system.actor.rotation;
+        self.place_effect(id, placement);
+    }
+
     pub fn set_effect_ribbon(&mut self, id: EffectId, input: RibbonInput) {
         if let Some(actor) = self.particle_actors.iter_mut().find(|a| a.effect.is_some_and(|e| e.id == id)) {
             actor.ribbon_input = Some(input);
@@ -657,6 +665,25 @@ mod tests {
         renderer.remove_tile("a");
         assert_eq!(renderer.l2_event_actors, [(0, 0), (0, 1)]);
         assert_eq!(renderer.l2_event_actor_count(), 2);
+    }
+
+    #[test]
+    fn a_moved_effect_keeps_the_turn_of_its_rotating_emitter() {
+        let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
+        headless.renderer.set_particle_delta(Some(0.5));
+        let mut asset = emitter([0.0; 3], None, vec![], false);
+        asset.definition.rotate = true;
+        asset.definition.rotation_per_second = [0, 16384, 0];
+        let id = headless.renderer.add_effect(&asset, &mut Checker);
+        let at = |x: f32| EffectPlacement { location: Vec3::new(x, 0.0, 0.0), rotation: [0, 1000, 0], zone: 0, visible: true };
+        headless.renderer.place_effect(id, at(0.0));
+        let camera = Camera { eye: Vec3::new(0.0, -500.0, 0.0), target: Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 10000.0 };
+        for x in [1.0, 2.0] {
+            headless.renderer.move_effect(id, at(x));
+            headless.render(&camera, &crate::environment::Environment::default()).unwrap();
+        }
+        let actor = &headless.renderer.particle_actors[0].system.actor;
+        assert_eq!((actor.location, actor.rotation), ([2.0, 0.0, 0.0], [0, 1000 + 2 * 8192, 0]));
     }
 
     #[test]

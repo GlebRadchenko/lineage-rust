@@ -745,6 +745,8 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
             renderer.set_effect_speed_rate(id, rate);
         }
         if let Some((owner, follow)) = follow {
+            // its first rotation; hidden until the frame of its owner places it
+            renderer.place_effect(id, EffectPlacement { location: spawn.location, rotation: spawn.rotation, zone: spawn.zone, visible: false });
             let handle = cache.follow_owner(owner.object_id, follow);
             transients.active.insert(handle, id);
             let cast = spawn.cast;
@@ -788,7 +790,12 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
     for frame in cache.take_transient_frames() {
         if let Some(id) = transients.active.get(&frame.handle) {
             seen.insert(frame.handle);
-            renderer.place_effect(*id, EffectPlacement { location: frame.location, rotation: frame.rotation, zone: frame.zone, visible: true });
+            let placement = EffectPlacement { location: frame.location, rotation: frame.rotation, zone: frame.zone, visible: true };
+            if frame.keep_rotation {
+                renderer.move_effect(*id, placement);
+            } else {
+                renderer.place_effect(*id, placement);
+            }
             if let Some(ribbon) = frame.ribbon {
                 renderer.set_effect_ribbon(*id, ribbon);
             }
