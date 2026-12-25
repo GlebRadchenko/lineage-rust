@@ -104,7 +104,7 @@ impl WindowsInfo {
     }
 
     pub fn saved(&self, name: &str) -> SavedWindow {
-        self.named.get(name).copied().unwrap_or_default()
+        self.named.get(&name.to_lowercase()).copied().unwrap_or_default()
     }
 
     pub fn discard_off_screen(&mut self, viewport: (i32, i32)) {
@@ -379,7 +379,7 @@ mod tests {
         info.discard_off_screen((2252, 1283));
         assert_eq!(info.position(WindowId(2)), Some((1716, 917)));
         assert_eq!(info.position(WindowId(55)), None);
-        assert_eq!(info.saved("shortcutwndhorizontal").position, None);
-        assert_eq!(info.saved("mainwnd").position, Some((22, 270)));
+        assert_eq!(info.saved("ShortcutWndHorizontal").position, None);
+        assert_eq!(info.saved("MainWnd").position, Some((22, 270)));
     }
 }
