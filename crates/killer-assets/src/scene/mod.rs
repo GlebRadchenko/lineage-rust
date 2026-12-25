@@ -18,6 +18,7 @@ pub mod transform;
 
 use crate::client::Client;
 use crate::options::{ClientOptions, fog_index, range_units};
+use crate::pace::{Pace, at_once};
 use crate::textures::TextureFormatKind;
 use bytemuck::{Pod, Zeroable};
 use l2_catalog::{AlphaOp, BlendFactor, ColorOp, CoordSource, FogMode, Material, Stage, StageSource, TextureRef};
@@ -296,6 +297,13 @@ impl Scene {
         self.zones.get(usize::from(id)).copied().unwrap_or_default()
     }
 
+    async fn extend(&mut self, pace: &Pace, draws: Vec<MeshDraw>) {
+        for draw in draws {
+            self.push(draw);
+            pace.rest().await;
+        }
+    }
+
     fn push(&mut self, draw: MeshDraw) {
         if draw.indices.is_empty() {
             return;
@@ -360,16 +368,31 @@ pub fn build_scene(client: &mut Client, level: &Level) -> Scene {
 }
 
 pub fn build_scene_with(client: &mut Client, level: &Level, options: &ClientOptions, neighbours: Neighbours<'_>) -> Scene {
+    at_once(async |pace| paced_scene(pace, client, level, options, neighbours).await)
+}
+
+pub async fn paced_scene(
+    pace: &Pace,
+    client: &mut Client,
+    level: &Level,
+    options: &ClientOptions,
+    neighbours: Neighbours<'_>,
+) -> Scene {
     let mut actors = props::Builder::new(level);
+    actors.read(pace, client, level).await;
     let mut scene = Scene {
         projectors: Vec::new(),
-        moving: movers::build_with(client, level, &options.clipping, &mut actors),
-        emitters: emitters::build(client, level, options),
+        moving: movers::paced(pace, client, level, &options.clipping, &mut actors).await,
+        emitters: emitters::paced(pace, client, level, options).await,
         draws: Vec::new(),
         lightmaps: bsp::lightmap_groups(&level.bsp_render),
         zones: zone_lighting(level),
         lights: lights::point_lights(&level.lights),
-        coronas: if options.coronas { lights::coronas(client, &level.lights) } else { Vec::new() },
+        coronas: if options.coronas {
+            pace.read(client, |client| lights::coronas(client, &level.lights)).await
+        } else {
+            Vec::new()
+        },
         bounds_min: [f32::MAX; 3],
         bounds_max: [f32::MIN; 3],
         terrain_range: range_units(options.clipping.terrain),
@@ -384,36 +407,30 @@ pub fn build_scene_with(client: &mut Client, level: &Level, options: &ClientOpti
             scene.lightmaps.push(terrain::intensity_group(terrain, terrain.native.heightmap_x.max(1) as usize, terrain.native.heightmap_y.max(1) as usize));
         }
     }
-    for draw in terrain_draws(client, level, &scene.zones, neighbours) {
-        scene.push(draw);
-    }
-    let (draws, mut projectors) = projectors::build_with_states(client, level, neighbours);
+    let draws = paced_terrain_draws(pace, client, level, &scene.zones, neighbours).await;
+    scene.extend(pace, draws).await;
+    let build = |client: &mut Client| projectors::build_with_states(client, level, neighbours);
+    let (draws, mut projectors) = pace.read(client, build).await;
     for projector in &mut projectors {
         for index in &mut projector.draws { *index += scene.draws.len(); }
     }
     scene.projectors = projectors;
-    for draw in draws {
-        scene.push(draw);
-    }
-    for draw in decoration_draws(client, level, &scene.zones, options) {
-        scene.push(draw);
-    }
-    for draw in bsp::build(client, &level.bsp_tree, &level.bsp_render, &scene.zones) {
-        scene.push(draw);
-    }
-    for draw in props::build_with(client, level, &options.clipping, &mut actors) {
-        scene.push(draw);
-    }
+    scene.extend(pace, draws).await;
+    let draws = paced_decoration(pace, client, level, &scene.zones, options).await;
+    scene.extend(pace, draws).await;
+    let draws = bsp::build(pace, client, &level.bsp_tree, &level.bsp_render, &scene.zones).await;
+    scene.extend(pace, draws).await;
+    let draws = props::paced(pace, client, level, &options.clipping, &mut actors).await;
+    scene.extend(pace, draws).await;
     let (start, states) = (scene.draws.len(), &mut scene.projectors);
-    for draw in projectors::build_static_mesh_with_states(client, level, start, states, &mut actors.loaded) {
-        scene.push(draw);
-    }
+    let draws = projectors::build_static_mesh(pace, client, level, start, states, &mut actors.loaded).await;
     drop(actors);
+    scene.extend(pace, draws).await;
     if options.shared_sky {
         let zones = scene.zones.clone();
         scene.retain_draws(|draw| !zones.get(usize::from(draw.zone)).is_some_and(|zone| zone.is_sky));
     } else {
-        scene.attach_sky(client, level);
+        pace.read(client, |client| scene.attach_sky(client, level)).await;
     }
     for draw in &mut scene.draws {
         draw.tint = sky::sky_tint(&draw.material, &options.sky);
@@ -438,11 +455,22 @@ fn terrain_intensity_groups(level: &Level) -> Vec<(&Terrain, Option<usize>)> {
 }
 
 pub fn decoration_draws(client: &mut Client, level: &Level, zones: &[ZoneLighting], options: &ClientOptions) -> Vec<MeshDraw> {
+    at_once(async |pace| paced_decoration(pace, client, level, zones, options).await)
+}
+
+async fn paced_decoration(
+    pace: &Pace,
+    client: &mut Client,
+    level: &Level,
+    zones: &[ZoneLighting],
+    options: &ClientOptions,
+) -> Vec<MeshDraw> {
     if options.keep_min_frame_rate { return Vec::new(); }
     let mut draws = Vec::new();
     for (terrain, intensity) in terrain_intensity_groups(level) {
         let zone = terrain_zone(level, terrain);
-        draws.extend(deco::build(client, terrain, zone, sun_affect(zones, zone), intensity, options.render_deco));
+        let sun = sun_affect(zones, zone);
+        draws.extend(deco::build(pace, client, terrain, zone, sun, intensity, options.render_deco).await);
     }
     draws.retain(|draw| !draw.indices.is_empty());
     draws
@@ -458,11 +486,22 @@ pub fn decoration_points(client: &mut Client, level: &Level, options: &ClientOpt
 
 /// The terrain draws of a level, stitched to `neighbours`, with the same lightmap indices `build_scene_with` gives them.
 pub fn terrain_draws(client: &mut Client, level: &Level, zones: &[ZoneLighting], neighbours: Neighbours<'_>) -> Vec<MeshDraw> {
+    at_once(async |pace| paced_terrain_draws(pace, client, level, zones, neighbours).await)
+}
+
+pub async fn paced_terrain_draws(
+    pace: &Pace,
+    client: &mut Client,
+    level: &Level,
+    zones: &[ZoneLighting],
+    neighbours: Neighbours<'_>,
+) -> Vec<MeshDraw> {
     let terrain_lights = lights::terrain_lights(&level.lights);
     let mut draws = Vec::new();
     for (terrain, intensity) in terrain_intensity_groups(level) {
         let zone = terrain_zone(level, terrain);
-        draws.extend(terrain::build(client, terrain, zone, sun_affect(zones, zone), intensity, &terrain_lights, &neighbours.terrain_seam()));
+        let (sun, seam) = (sun_affect(zones, zone), neighbours.terrain_seam());
+        draws.extend(terrain::paced(pace, client, terrain, zone, sun, intensity, &terrain_lights, &seam).await);
     }
     draws.retain(|draw| !draw.indices.is_empty());
     draws

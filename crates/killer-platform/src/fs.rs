@@ -66,8 +66,10 @@ pub fn take_ticket() -> Ticket {
     Ticket(MISSING.with(|missing| std::mem::take(&mut *missing.borrow_mut())))
 }
 
+/// Whether every part of the ticket has arrived or failed.
 pub fn ready(ticket: &Ticket) -> bool {
-    ticket.0.iter().all(|key| CHUNKS.with(|chunks| chunks.borrow().map.contains_key(key)) || BROKEN.with(|broken| broken.borrow().contains_key(key)))
+    let wanted = |key: &(Rc<str>, u64)| WANTED.with(|wanted| wanted.borrow().iter().any(|(origin, index)| *index == key.1 && origin.id() == key.0));
+    ticket.0.iter().all(|key| !PENDING.with(|pending| pending.borrow().contains(key)) && !wanted(key))
 }
 
 const SPAN: u64 = 8;

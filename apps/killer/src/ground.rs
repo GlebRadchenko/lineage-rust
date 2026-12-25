@@ -1,4 +1,5 @@
 use glam::{Mat4, Vec2, Vec3};
+use killer_assets::pace::{Pace, at_once};
 use killer_assets::scene::{DrawKind, MeshDraw, Pass, Scene};
 use killer_world::Entity;
 
@@ -44,8 +45,12 @@ pub struct TerrainFloor(FloorCells);
 
 impl TerrainFloor {
     pub fn build(draws: &[MeshDraw]) -> Self {
+        at_once(async |pace| Self::paced(pace, draws).await)
+    }
+
+    pub async fn paced(pace: &Pace, draws: &[MeshDraw]) -> Self {
         let terrain: Vec<&MeshDraw> = draws.iter().filter(|d| d.kind == DrawKind::Terrain && d.pass == Pass::Opaque).collect();
-        Self(FloorCells::build(&terrain, facing_up))
+        Self(FloorCells::build(pace, &terrain, facing_up).await)
     }
 }
 
@@ -70,13 +75,18 @@ fn cells_spanned(lo: Vec2, hi: Vec2) -> f32 {
 
 impl GroundGrid {
     pub fn build(scene: &Scene) -> Self {
+        at_once(async |pace| Self::paced(pace, scene).await)
+    }
+
+    pub async fn paced(pace: &Pace, scene: &Scene) -> Self {
         let solid = |d: &&MeshDraw| !matches!(d.pass, Pass::Translucent | Pass::Projector) && !scene.zone(d.zone).is_sky;
         let (terrain, statics): (Vec<&MeshDraw>, Vec<&MeshDraw>) = scene.draws.iter().filter(solid).partition(|d| d.kind == DrawKind::Terrain);
         // The layer passes of the terrain repeat the triangles of its opaque pass.
         let terrain: Vec<&MeshDraw> = terrain.into_iter().filter(|d| d.pass == Pass::Opaque).collect();
         // Terrain is solid wherever it is drawn: a quad too steep to stand on still keeps the search from passing
         // through it to a floor below (a pawn wedged in a steep crease was put on a cave roof 820 units under it).
-        Self { statics: FloorCells::build(&statics, walkable), terrain: FloorCells::build(&terrain, facing_up) }
+        let statics = FloorCells::build(pace, &statics, walkable).await;
+        Self { statics, terrain: FloorCells::build(pace, &terrain, facing_up).await }
     }
 
     /// Swaps in the terrain built again with its seam: the first build has no floor under the seam strip.
@@ -99,8 +109,8 @@ impl GroundGrid {
 type Keep = fn(Vec3, Vec3, Vec3, Vec3) -> bool;
 
 impl FloorCells {
-    fn build(draws: &[&MeshDraw], keep: Keep) -> Self {
-        let triangles = floor_triangles(draws, keep);
+    async fn build(pace: &Pace, draws: &[&MeshDraw], keep: Keep) -> Self {
+        let triangles = floor_triangles(pace, draws, keep).await;
         let (all_min, all_max) = bounds(triangles.iter().flatten());
         if triangles.is_empty() || !all_min.is_finite() || !all_max.is_finite() {
             return Self::default();
@@ -125,6 +135,7 @@ impl FloorCells {
                 (index, c0, r0, c1.min(columns - 1), r1.min(rows - 1))
             })
             .collect();
+        pace.rest().await;
         let mut cell_start = vec![0u32; columns * rows + 1];
         for &(_, c0, r0, c1, r1) in &spans {
             for r in r0..=r1 {
@@ -262,7 +273,7 @@ fn draw_floor(draw: &MeshDraw, keep: Keep, out: &mut Vec<[Vec3; 3]>) {
     }
 }
 
-fn floor_triangles(draws: &[&MeshDraw], keep: Keep) -> Vec<[Vec3; 3]> {
+async fn floor_triangles(pace: &Pace, draws: &[&MeshDraw], keep: Keep) -> Vec<[Vec3; 3]> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let workers = std::thread::available_parallelism().map_or(1, usize::from).min(draws.len().max(1));
@@ -303,6 +314,7 @@ fn floor_triangles(draws: &[&MeshDraw], keep: Keep) -> Vec<[Vec3; 3]> {
     let mut out = Vec::new();
     for draw in draws {
         draw_floor(draw, keep, &mut out);
+        pace.rest().await;
     }
     out
 }

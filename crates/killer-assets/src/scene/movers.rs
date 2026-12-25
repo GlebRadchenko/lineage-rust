@@ -1,5 +1,5 @@
 use super::{MeshDraw, props};
-use crate::{client::Client, options::ClippingRange};
+use crate::{client::Client, options::ClippingRange, pace::{Pace, at_once}};
 use ue2_level::{
     Level, Placement,
     movers::{L2Movement, Mover},
@@ -53,12 +53,14 @@ pub fn attached_actors(level: &Level, actor: &ue2_level::Actor) -> Vec<AttachedA
 }
 
 pub fn build(client: &mut Client, level: &Level, clipping: &ClippingRange) -> Vec<MovingAsset> {
-    build_with(client, level, clipping, &mut props::Builder::new(level))
+    let mut builder = props::Builder::new(level);
+    at_once(async |pace| paced(pace, client, level, clipping, &mut builder).await)
 }
 
 /// The ids of these actors start after the level's own ones, because they are drawn apart from the static ones: the ids
 /// key the renderer's range/LOD view state, so two actors must not share one.
-pub(super) fn build_with(
+pub(super) async fn paced(
+    pace: &Pace,
     client: &mut Client,
     level: &Level,
     clipping: &ClippingRange,
@@ -73,30 +75,30 @@ pub(super) fn build_with(
             (a.l2_movement.is_some() || a.mover.is_some() || billboard).then_some((a, billboard))
         })
         .collect();
-    actors
-        .into_iter()
-        .map(|(actor, billboard)| {
-            let draws = builder.build(client, level, clipping, std::iter::once(actor));
-            let grades = std::array::from_fn(|i| {
-                let Some(path) = actor.mover.as_ref().and_then(|m| m.meshes[i].as_ref()) else {
-                    return Vec::new();
-                };
-                let mut grade = actor.clone();
-                grade.static_mesh = Some(path.clone());
-                grade.lighting.clear();
-                builder.build(client, level, clipping, std::iter::once(&grade))
-            });
-            MovingAsset {
-                name: actor.name.clone(),
-                mesh: actor.static_mesh.clone(),
-                origin: actor.placement,
-                movement: actor.l2_movement.clone(),
-                mover: actor.mover.clone(),
-                draws,
-                grades,
-                attached: attached_actors(level, actor),
-                billboard,
-            }
-        })
-        .collect()
+    let mut moving = Vec::with_capacity(actors.len());
+    for (actor, billboard) in actors {
+        let draws = builder.build(client, level, clipping, std::iter::once(actor));
+        let grades = std::array::from_fn(|i| {
+            let Some(path) = actor.mover.as_ref().and_then(|m| m.meshes[i].as_ref()) else {
+                return Vec::new();
+            };
+            let mut grade = actor.clone();
+            grade.static_mesh = Some(path.clone());
+            grade.lighting.clear();
+            builder.build(client, level, clipping, std::iter::once(&grade))
+        });
+        moving.push(MovingAsset {
+            name: actor.name.clone(),
+            mesh: actor.static_mesh.clone(),
+            origin: actor.placement,
+            movement: actor.l2_movement.clone(),
+            mover: actor.mover.clone(),
+            draws,
+            grades,
+            attached: attached_actors(level, actor),
+            billboard,
+        });
+        pace.rest().await;
+    }
+    moving
 }

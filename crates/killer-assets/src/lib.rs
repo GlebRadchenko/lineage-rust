@@ -17,6 +17,7 @@ pub mod lightmap_texture;
 pub mod language;
 pub mod login_ini;
 pub mod options;
+pub mod pace;
 pub mod pawn;
 pub mod pawn_rotation;
 pub mod pawn_light;

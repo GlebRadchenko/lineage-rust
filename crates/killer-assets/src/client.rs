@@ -1,4 +1,5 @@
 use crate::lighting::SceneLighting;
+use crate::pace::{Pace, at_once};
 use crate::weapon_effects::WeaponVariations;
 use l2_catalog::Catalog;
 use l2_dat::animnames::{self, AnimSet, decode_text};
@@ -285,15 +286,37 @@ impl Client {
     }
 
     pub fn load_level(&mut self, tile: &str) -> Result<LoadedLevel, AssetError> {
-        let path = self.level_path(tile)?;
-        let raw = fs::read(&path)?;
-        self.parse_level(tile, &path, &raw)
+        at_once(async |pace| self.paced_level(pace, tile).await)
     }
 
     pub fn parse_level(&mut self, tile: &str, path: &Path, raw: &[u8]) -> Result<LoadedLevel, AssetError> {
+        at_once(async |pace| self.paced_parse(pace, tile, path, raw).await)
+    }
+
+    pub async fn paced_level(&mut self, pace: &Pace, tile: &str) -> Result<LoadedLevel, AssetError> {
+        let path = self.level_path(tile)?;
+        let raw = pace.read(self, |_| fs::read(&path)).await?;
+        self.paced_parse(pace, tile, &path, &raw).await
+    }
+
+    async fn paced_parse(
+        &mut self,
+        pace: &Pace,
+        tile: &str,
+        path: &Path,
+        raw: &[u8],
+    ) -> Result<LoadedLevel, AssetError> {
         let file = l2_crypto::decrypt(raw, path).map_err(|e| AssetError::Crypto(format!("{e:?}")))?;
+        pace.rest().await;
         let package = Package::parse(&file).map_err(|e| AssetError::Package(format!("{e:?}")))?;
-        let level = ue2_level::read_level_in(&package, &file, Some(tile)).map_err(|e| AssetError::Package(format!("{e:?}")))?;
+        pace.rest().await;
+        let invalid = |e| AssetError::Package(format!("{e:?}"));
+        let mut reader = ue2_level::LevelReader::new(&package, &file, Some(tile));
+        for index in 0..package.exports().len() {
+            reader.read(index).map_err(invalid)?;
+            pace.rest().await;
+        }
+        let level = reader.finish().map_err(invalid)?;
         self.catalog.register_package(tile, path);
         let lighting = SceneLighting::read(&package, &file);
         Ok(LoadedLevel { name: tile.to_string(), level, lighting })

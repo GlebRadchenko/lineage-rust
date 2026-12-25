@@ -23,6 +23,7 @@ use killer_assets::client::{Client, DatTables};
 use killer_assets::scene::actor_lighting::{LightMap, Query, Sample};
 use killer_assets::options::ClientOptions;
 use killer_assets::options::range_units;
+use killer_assets::pace::at_once;
 use killer_assets::scene::{Neighbours, Scene, build_scene_with, sky, terrain, terrain_zone};
 use killer_assets::textures::{BankSource, TextureBank, write_png};
 use killer_assets::timeenv::TimeEnv;
@@ -2214,7 +2215,8 @@ impl App {
                 let tile = *tile;
                 let seam = view.neighbours.seam_levels(tile);
                 thread::spawn(move || {
-                    let _ = tx.send(load_neighbour(&root, tile, &options, seam).map(|loaded| NeighbourResult::Loaded(Box::new(loaded))));
+                    let loaded = at_once(async |pace| load_neighbour(pace, &root, tile, &options, seam).await);
+                    let _ = tx.send(loaded.map(|loaded| NeighbourResult::Loaded(Box::new(loaded))));
                 });
             }
             Job::Reseam(name) => {
@@ -2223,7 +2225,8 @@ impl App {
                 let seam = view.neighbours.seam_levels(id);
                 let name = name.clone();
                 thread::spawn(move || {
-                    let _ = tx.send(reseam(&root, &name, level, seam).map(NeighbourResult::Reseamed));
+                    let seamed = at_once(async |pace| reseam(pace, &root, &name, level, seam).await);
+                    let _ = tx.send(seamed.map(NeighbourResult::Reseamed));
                 });
             }
         }
@@ -2281,8 +2284,8 @@ impl App {
         let Some(me) = self.world.me.as_ref().map(|me| me.position) else { return };
         let Some(view) = self.world_view.as_mut() else { return };
         let Some(mut loaded) = self.neighbour_upload.take() else { return };
-        if let (Some(stage), Ok(client)) = (self.stage.as_mut(), open_uploader(&mut self.uploader, &self.client_root))
-            && !upload_neighbour(&mut stage.renderer, &loaded.tile.name, &loaded.scene, &mut loaded.bank, client)
+        if let Some(stage) = self.stage.as_mut()
+            && !upload_neighbour(&mut stage.renderer, &mut loaded)
         {
             self.neighbour_upload = Some(loaded);
             return;
@@ -6816,7 +6819,7 @@ mod tests {
         for step in 0..steps {
             let (x, y) = ring[step % ring.len()];
             let id = TileId { x, y };
-            match crate::tiles::load_neighbour(&root, id, &options, [None, None, None]) {
+            match at_once(async |pace| load_neighbour(pace, &root, id, &options, [None, None, None]).await) {
                 Ok(mut loaded) => {
                     let mode = std::env::var("KILLER_MEM_MODE").unwrap_or_default();
                     if mode != "load" {

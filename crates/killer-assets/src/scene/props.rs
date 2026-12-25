@@ -2,8 +2,9 @@ use super::lights::{PointLight, STATIC_MESH_POINT_SCALE, fitted_point_term, poin
 use super::{ActorCull, DrawKind, LodSelect, MeshDraw, Vertex, draw_pass, resolve_material, transform::placement_matrix};
 use crate::client::Client;
 use crate::options::{ClippingRange, range_units};
+use crate::pace::{Pace, at_once};
 use glam::Vec3;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use ue2_level::Level;
 
@@ -65,6 +66,11 @@ pub fn time_reactor_shows(show: f32, hide: f32, hour: f32) -> bool {
     hide >= hour
 }
 
+/// The paths without repeats that differ only in case, each with its key.
+fn distinct<'a>(paths: impl Iterator<Item = &'a String>) -> Vec<(String, &'a String)> {
+    paths.map(|path| (path.to_lowercase(), path)).collect::<BTreeMap<_, _>>().into_iter().collect()
+}
+
 pub(super) struct LoadedMeshes {
     meshes: HashMap<String, Option<Rc<l2_catalog::Mesh>>>,
     materials: HashMap<String, l2_catalog::Material>,
@@ -74,6 +80,30 @@ impl LoadedMeshes {
     pub(super) fn mesh(&mut self, client: &mut Client, path: &str) -> Option<Rc<l2_catalog::Mesh>> {
         let load = || client.catalog().static_mesh(path).map(Rc::new);
         self.meshes.entry(path.to_lowercase()).or_insert_with(load).clone()
+    }
+
+    async fn read_meshes(&mut self, pace: &Pace, client: &mut Client, paths: impl Iterator<Item = &String>) {
+        let mut paths = distinct(paths);
+        paths.retain(|(key, _)| !self.meshes.contains_key(key));
+        let read = |client: &mut Client, (_, path): &(String, &String)| client.catalog().static_mesh(path).map(Rc::new);
+        let meshes = pace.read_each(client, &paths, read).await;
+        self.meshes.extend(paths.into_iter().map(|(key, _)| key).zip(meshes));
+    }
+
+    /// Reads what `build` needs for `actors`, so that it then runs without a read.
+    async fn read(&mut self, pace: &Pace, client: &mut Client, actors: &[ue2_level::Actor]) {
+        let movers = actors.iter().filter_map(|actor| actor.mover.as_ref());
+        let grades = movers.flat_map(|mover| mover.meshes.iter().flatten());
+        let paths = actors.iter().filter_map(|actor| actor.static_mesh.as_ref()).chain(grades);
+        self.read_meshes(pace, client, paths).await;
+        let lods: Vec<_> = self.meshes.values().flatten().flat_map(|mesh| mesh.lod_meshes.clone()).flatten().collect();
+        self.read_meshes(pace, client, lods.iter()).await;
+        let skins = actors.iter().flat_map(|actor| actor.skins.iter().flatten());
+        let materials = self.meshes.values().flatten().flat_map(|mesh| mesh.materials.iter().flatten());
+        let default = pace.read(client, |client| client.catalog().default_material_path()).await;
+        let paths = distinct(skins.chain(materials).chain(&default));
+        let materials = pace.read_each(client, &paths, |client, (_, path)| resolve_material(client, path)).await;
+        self.materials.extend(paths.into_iter().map(|(key, _)| key).zip(materials));
     }
 
     fn material(&mut self, client: &mut Client, path: &str) -> l2_catalog::Material {
@@ -148,18 +178,26 @@ const LOD_UNLIT: u8 = 2;
 const HOURS_PER_DAY: f32 = 24.0;
 
 pub fn build(client: &mut Client, level: &Level, clipping: &ClippingRange) -> Vec<MeshDraw> {
-    build_with(client, level, clipping, &mut Builder::new(level))
+    let mut builder = Builder::new(level);
+    at_once(async |pace| paced(pace, client, level, clipping, &mut builder).await)
 }
 
-pub(super) fn build_with(
+pub(super) async fn paced(
+    pace: &Pace,
     client: &mut Client,
     level: &Level,
     clipping: &ClippingRange,
     builder: &mut Builder,
 ) -> Vec<MeshDraw> {
     builder.next_actor = 0;
-    let actors: Vec<_> = level.actors.iter().filter(|a| a.l2_movement.is_none() && a.mover.is_none() && !builder.billboard(client, a)).collect();
-    builder.build(client, level, clipping, actors.into_iter())
+    let mut draws = Vec::new();
+    for actor in level.actors.iter().filter(|a| a.l2_movement.is_none() && a.mover.is_none()) {
+        if !builder.billboard(client, actor) {
+            draws.extend(builder.build(client, level, clipping, std::iter::once(actor)));
+        }
+        pace.rest().await;
+    }
+    draws
 }
 
 pub struct SpawnedMesh {
@@ -222,6 +260,11 @@ pub(super) struct Builder {
 }
 
 impl Builder {
+    /// Reads the meshes and materials of every actor of the level.
+    pub(super) async fn read(&mut self, pace: &Pace, client: &mut Client, level: &Level) {
+        self.loaded.read(pace, client, &level.actors).await;
+    }
+
     pub(super) fn new(level: &Level) -> Self {
         let lights = point_lights(&level.lights);
         let light_map = super::actor_lighting::LightMap::new(level, &lights);

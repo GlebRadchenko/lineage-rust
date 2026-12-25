@@ -1,5 +1,6 @@
 use super::{DrawKind, MeshDraw, Pass, Vertex, resolve_material, texture_material};
 use crate::client::Client;
+use crate::pace::{Pace, at_once};
 use crate::options::{ClientOptions, range_units};
 use l2_catalog::{AlphaOp, BlendFactor, ColorOp, CoordSource, FogMode, Material, Stage, StageSource};
 use ue2_level::{DrawStyle, Emitter, Level, SpriteEmitter};
@@ -25,12 +26,27 @@ pub struct EmitterPart {
 }
 
 pub fn build(client: &mut Client, level: &Level, options: &ClientOptions) -> Vec<EmitterAsset> {
+    at_once(async |pace| paced(pace, client, level, options).await)
+}
+
+pub(super) async fn paced(
+    pace: &Pace,
+    client: &mut Client,
+    level: &Level,
+    options: &ClientOptions,
+) -> Vec<EmitterAsset> {
     let lighting = level.emitters.iter().filter(|a| !a.unlit).flat_map(|a| &a.sprites).any(|e| e.mesh.as_ref().or(e.vertex_mesh.as_ref()).is_some_and(|m| m.own_blend)).then(|| std::sync::Arc::new(super::actor_lighting::LightMap::new(level, &super::lights::point_lights(&level.lights))));
     let mut bitmap_materials = std::collections::HashMap::new();
-    level.emitters.iter().map(|actor| {
+    pace.read_each(client, &level.emitters, |client, actor| {
         let zone = level.bsp_tree.zone_at(actor.location);
-        emitter_asset(client, actor, Some(level), zone, lighting.clone(), &mut bitmap_materials, range_units(options.clipping.actor))
-    }).collect()
+        let (lighting, range) = (lighting.clone(), range_units(options.clipping.actor));
+        let asset = emitter_asset(client, actor, Some(level), zone, lighting, &mut bitmap_materials, range);
+        if killer_platform::deferred_io::blocked() {
+            // It holds what the missing bytes left out.
+            bitmap_materials.clear();
+        }
+        asset
+    }).await
 }
 
 pub fn effect_asset(client: &mut Client, actor: &Emitter, options: &ClientOptions) -> EmitterAsset {

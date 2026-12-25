@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn cache_retains_tree_and_rejects_truncation_and_invalid_indices() {
         let mut original = TraceMesh { positions: vec![[0.,0.,0.], [1.,0.,0.], [0.,1.,0.]], indices: vec![0,1,2], terrain: vec![true], nodes: vec![] };
-        original.build();
+        killer_assets::pace::at_once(async |pace| original.build(pace).await);
         let mut bytes = Vec::new();
         original.write_cache(&mut bytes).unwrap();
         let loaded = TraceMesh::read_cache(bytes.as_slice(), bytes.len() as u64).unwrap();

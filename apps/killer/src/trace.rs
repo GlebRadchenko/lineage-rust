@@ -1,8 +1,11 @@
 use glam::Vec3;
 use std::borrow::Borrow;
+use killer_assets::pace::{Pace, at_once};
 use killer_assets::scene::{DrawKind, Pass, Scene};
 
 const LEAF_TRIANGLES: usize = 8;
+/// How many triangles a paced build works on without a look at the clock.
+const PACED_TRIANGLES: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Node {
@@ -19,6 +22,8 @@ pub struct Hit {
     pub terrain: bool,
 }
 
+#[derive(Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct TraceMesh {
     positions: Vec<[f32; 3]>,
     indices: Vec<u32>,
@@ -67,7 +72,7 @@ impl TraceBuilder {
             mesh.indices.extend(indices.iter().map(|index| base + index));
             mesh.terrain.extend(std::iter::repeat_n(terrain, indices.len() / 3));
         }
-        mesh.build();
+        at_once(async |pace| mesh.build(pace).await);
         mesh
     }
 }
@@ -77,8 +82,12 @@ impl TraceMesh {
         Self::from_draws(solid_draws(scene))
     }
 
+    pub async fn paced(pace: &Pace, scene: &Scene) -> Self {
+        Self::from_meshes(pace, solid_draws(scene).collect()).await
+    }
+
     pub fn from_draws<'a>(draws: impl Iterator<Item = &'a killer_assets::scene::MeshDraw>) -> Self {
-        Self::from_meshes(draws.collect())
+        at_once(async |pace| Self::from_meshes(pace, draws.collect()).await)
     }
 
     #[cfg(any(test, target_arch = "wasm32"))]
@@ -86,10 +95,10 @@ impl TraceMesh {
         let mut draws = std::mem::take(&mut scene.draws);
         draws.retain(|draw| !matches!(draw.pass, Pass::Translucent | Pass::Projector) && !scene.zone(draw.zone).is_sky);
         drop(scene);
-        Self::from_meshes(draws)
+        at_once(async |pace| Self::from_meshes(pace, draws).await)
     }
 
-    fn from_meshes<T: Borrow<killer_assets::scene::MeshDraw>>(draws: Vec<T>) -> Self {
+    async fn from_meshes<T: Borrow<killer_assets::scene::MeshDraw>>(pace: &Pace, draws: Vec<T>) -> Self {
         let vertex_count = draws.iter().map(|draw| draw.borrow().world_vertex_count()).sum();
         let index_count = draws.iter().map(|draw| draw.borrow().world_index_count()).sum();
         let mut positions = Vec::with_capacity(vertex_count);
@@ -101,9 +110,10 @@ impl TraceMesh {
             positions.extend(draw.world_vertices().map(|v| v.position));
             indices.extend(draw.world_indices().map(|i| base + i));
             terrain.extend(std::iter::repeat_n(draw.kind == DrawKind::Terrain, draw.world_index_count() / 3));
+            pace.rest().await;
         }
         let mut mesh = Self { positions, indices, terrain, nodes: Vec::new() };
-        mesh.build();
+        mesh.build(pace).await;
         mesh
     }
 
@@ -155,7 +165,7 @@ impl TraceMesh {
         [self.indices[i], self.indices[i + 1], self.indices[i + 2]].map(|v| Vec3::from(self.positions[v as usize]))
     }
 
-    fn build(&mut self) {
+    async fn build(&mut self, pace: &Pace) {
         let count = self.triangles();
         if count == 0 {
             return;
@@ -171,6 +181,9 @@ impl TraceMesh {
                 self.nodes[parent].right = index;
             }
             let span = end - start;
+            if span >= PACED_TRIANGLES {
+                pace.rest().await;
+            }
             // The boxes come last, from the leaves up.
             let (min, max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
             if span <= LEAF_TRIANGLES {
@@ -194,12 +207,18 @@ impl TraceMesh {
             pending.push((start, mid, usize::MAX));
         }
         let mut order: Vec<u32> = order.into_iter().map(|(_, triangle)| triangle).collect();
+        pace.rest().await;
+        let mut moved = 0;
         for start in 0..count {
             if order[start] as usize == start { continue; }
             let first = [self.indices[start * 3], self.indices[start * 3 + 1], self.indices[start * 3 + 2]];
             let terrain = self.terrain[start];
             let mut current = start;
             loop {
+                moved += 1;
+                if moved % PACED_TRIANGLES == 0 {
+                    pace.rest().await;
+                }
                 let source = order[current] as usize;
                 order[current] = current as u32;
                 if source == start {
@@ -221,6 +240,9 @@ impl TraceMesh {
                 (min, max) = (left.min.min(right.min), left.max.max(right.max));
             }
             self.nodes[index] = Node { min, max, ..node };
+            if index % PACED_TRIANGLES == 0 {
+                pace.rest().await;
+            }
         }
     }
 }
