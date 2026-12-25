@@ -5993,7 +5993,7 @@ mod tests {
                 let name = format!("{x}_{y}");
                 let Ok(loaded) = client.load_level(&name) else { continue };
                 let level = Arc::new(loaded.level);
-                let tile = resources.tile(&mut client, &name, &level).unwrap();
+                let Ok(tile) = resources.tile(&mut client, &name, &level) else { continue };
                 for volume in tile.volumes.iter().filter(|volume| volume.props.l2_water) {
                     let model = resources.model(&mut client, &volume.brush).unwrap();
                     let actor = &level.actors[volume.index];
@@ -6003,7 +6003,9 @@ mod tests {
                     let center = corners.iter().sum::<Vec3>() / 8.0;
                     let top = corners.iter().map(|c| c.z).fold(f32::MIN, f32::max);
                     let depth = top - corners.iter().map(|c| c.z).fold(f32::MAX, f32::min);
-                    if depth > 60.0 && depth < 400.0 && corners.iter().map(|c| (c.x - center.x).abs()).fold(0.0_f32, f32::max) > 80.0 && depth > deepest {
+                    // A volume can reach over the border of its tile; the pawn needs the tile under it among the views.
+                    let own_tile = killer_assets::tiles::TileId::of(center.x, center.y).name() == name;
+                    if own_tile && depth > 60.0 && depth < 400.0 && corners.iter().map(|c| (c.x - center.x).abs()).fold(0.0_f32, f32::max) > 80.0 && depth > deepest {
                         deepest = depth;
                         found = Some((name.clone(), level.clone(), center, top));
                     }
