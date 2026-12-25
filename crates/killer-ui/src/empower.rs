@@ -153,7 +153,10 @@ impl EmpowerView {
     }
 
     pub fn collect(&mut self) {
+        // bytes 4 to 7 hold the privileges of an Interlude rank that have no box here
+        let others = self.powers;
         self.powers = [0; POWER_BYTES];
+        self.powers[4..8].copy_from_slice(&others[4..8]);
         for (index, entry) in ENTRIES.iter().enumerate().take(LEAVES) {
             if let (Some(bit), true) = (entry.bit, self.boxes[index].checked) {
                 self.powers[bit / 8] |= 1 << (bit % 8);
@@ -360,6 +363,16 @@ mod tests {
         assert_eq!(view.target, 0);
         assert!(view.name.is_empty());
         assert!(view.boxes.iter().all(|check| check.enabled && !check.checked));
+    }
+
+    #[test]
+    fn a_privilege_without_a_box_is_written_back() {
+        let mut view = view();
+        view.set_target(5, "Alice", MODE_EDIT);
+        let mut powers = [0u8; POWER_BYTES];
+        (powers[0], powers[4]) = (1, 0x50);
+        view.set_powers(powers);
+        assert_eq!(view.confirm(), EmpowerAction::Write { target: 5, powers });
     }
 
     #[test]

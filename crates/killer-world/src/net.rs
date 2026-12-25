@@ -187,7 +187,8 @@ pub enum NetCommand {
     HennaUnequipList,
     HennaUnequipInfo { symbol_id: i32 },
     HennaUnequip { symbol_id: i32 },
-    PledgePower { member_id: i32, action: i32, powers: [u8; 32] },
+    /// On Interlude the powers belong to a rank, so `member_id` is the rank when they are written (action 3).
+    PledgePower { member_id: i32, name: String, action: i32, powers: [u8; 32] },
     MakeMacro(Box<Macro>),
     DeleteMacro { id: i32 },
     ProcureCrop { manor_id: i32, orders: Vec<ItemOrder> },
@@ -294,6 +295,13 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
             }
             NetCommand::JoinPledge { object_id, pledge_type } => {
                 return Some(l2_net::game::interlude::request_join_pledge(*object_id, *pledge_type));
+            }
+            NetCommand::PledgePower { member_id, action: 3, powers, .. } => {
+                let rank = (1..=9).contains(member_id);
+                return rank.then(|| l2_net::game::interlude::request_pledge_rank_power(*member_id, powers));
+            }
+            NetCommand::PledgePower { name, .. } => {
+                return Some(l2_net::game::interlude::request_pledge_member_power_info(name));
             }
             // L2J Mobius has no handler for the older 0xc3, which names the manor once for all crops.
             NetCommand::ProcureCrop { manor_id, orders } => {
@@ -647,7 +655,7 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         NetCommand::HennaUnequipList => Some(request_henna_unequip_list(0)),
         NetCommand::HennaUnequipInfo { symbol_id } => Some(request_henna_unequip_info(*symbol_id)),
         NetCommand::HennaUnequip { symbol_id } => Some(request_henna_unequip(*symbol_id)),
-        NetCommand::PledgePower { member_id, action, powers } => Some(request_pledge_power(*member_id, *action, powers)),
+        NetCommand::PledgePower { member_id, action, powers, .. } => Some(request_pledge_power(*member_id, *action, powers)),
         NetCommand::MakeMacro(m) => Some(request_make_macro(m)),
         NetCommand::DeleteMacro { id } => Some(request_delete_macro(*id)),
         NetCommand::ProcureCrop { manor_id, orders } => Some(request_procure_crop(*manor_id, orders)),
@@ -1459,7 +1467,7 @@ mod tests {
         assert_eq!(encode(&NetCommand::HennaUnequipList), Some(request_henna_unequip_list(0)));
         assert_eq!(encode(&NetCommand::HennaUnequipInfo { symbol_id: 1 }), Some(request_henna_unequip_info(1)));
         assert_eq!(encode(&NetCommand::HennaUnequip { symbol_id: 1 }), Some(request_henna_unequip(1)));
-        assert_eq!(encode(&NetCommand::PledgePower { member_id: 7, action: 3, powers: [9; 32] }), Some(request_pledge_power(7, 3, &[9; 32])));
+        assert_eq!(encode(&NetCommand::PledgePower { member_id: 7, name: String::new(), action: 3, powers: [9; 32] }), Some(request_pledge_power(7, 3, &[9; 32])));
         let m = Macro {
             id: 1,
             name: "n".into(),
@@ -1672,5 +1680,18 @@ mod tests {
         assert!(matches!(played.first(), Some(PlayEvent::LoadMap(_))));
         assert!(matches!(played.last(), Some(PlayEvent::Ended)));
         assert!(played.iter().any(|event| matches!(event, PlayEvent::Teleport(_))));
+    }
+
+    #[test]
+    fn interlude_asks_for_the_powers_by_name_and_writes_them_to_a_rank() {
+        use l2_net::game::interlude::{request_pledge_member_power_info, request_pledge_rank_power};
+        let power = |member_id, action| NetCommand::PledgePower { member_id, name: "Alice".into(), action, powers: [1; 32] };
+        let encode = |command| encode_for(l2_dat::Chronicle::Interlude, &command);
+        for action in [1, 2] {
+            assert_eq!(encode(power(0x1000_0001, action)), Some(request_pledge_member_power_info("Alice")));
+        }
+        assert_eq!(encode(power(5, 3)), Some(request_pledge_rank_power(5, &[1; 32])));
+        // the rank has not come yet
+        assert_eq!(encode(power(0x1000_0001, 3)), None);
     }
 }

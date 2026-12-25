@@ -898,6 +898,7 @@ pub enum WorldEvent {
     ShowRadar(ShowRadar),
     DeleteRadar(DeleteRadar),
     ManagePledgePower(ManagePledgePower),
+    PledgeMemberPower(l2_net::game::interlude::PledgeMemberPower),
     JoinPledge(JoinPledge),
     JoinParty(JoinParty),
     WarehouseDepositList(WarehouseList),
@@ -1905,6 +1906,7 @@ impl World {
                 }
             }
             WorldEvent::ManagePledgePower(power) => self.pledge_window.power = Some(*power),
+            WorldEvent::PledgeMemberPower(_) => {}
             WorldEvent::JoinPledge(join) => self.pledge_window.joined_pledge_id = Some(join.pledge_id),
             WorldEvent::JoinParty(join) => self.windows.party_join_result = Some(join.response),
             WorldEvent::StorageMaxCount(limits) => self.storage_limits = Some(limits.clone()),

@@ -237,6 +237,69 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     Ok(head)
 }
 
+/// The privileges of a clan rank and the bits that the C4 window uses for them. The Interlude bits are in the order of
+/// `ClanDrawerWnd` of the client.
+const PRIVILEGE_BITS: [(u32, usize); 11] =
+    [(1, 0), (2, 1), (3, 2), (7, 3), (10, 4), (11, 5), (13, 6), (15, 7), (18, 8), (19, 9), (5, 10)];
+/// The privileges without a C4 bit are kept here, so that they survive a change of the others.
+const OTHER_PRIVILEGES: std::ops::Range<usize> = 4..8;
+
+fn powers_of_privileges(privileges: u32) -> [u8; c4::PLEDGE_POWER_BYTES] {
+    let mut powers = [0; c4::PLEDGE_POWER_BYTES];
+    let mut others = privileges;
+    for (bit, power) in PRIVILEGE_BITS {
+        powers[power / 8] |= u8::from(privileges >> bit & 1 != 0) << (power % 8);
+        others &= !(1 << bit);
+    }
+    powers[OTHER_PRIVILEGES].copy_from_slice(&others.to_le_bytes());
+    powers
+}
+
+fn privileges_of_powers(powers: &[u8; c4::PLEDGE_POWER_BYTES]) -> u32 {
+    let others = u32::from_le_bytes([powers[4], powers[5], powers[6], powers[7]]);
+    PRIVILEGE_BITS.iter().fold(others, |all, (bit, power)| all | u32::from(powers[power / 8] >> (power % 8) & 1) << bit)
+}
+
+/// The rank of a clan member, 1 to 9, and what this rank may do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PledgeMemberPower {
+    pub rank: i32,
+    pub name: String,
+    pub powers: [u8; c4::PLEDGE_POWER_BYTES],
+}
+
+pub const EX_PLEDGE_RECEIVE_POWER_INFO: u16 = 0x3c;
+
+pub fn read_ex_pledge_receive_power_info(body: &[u8]) -> Result<PledgeMemberPower> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    let rank = r.read_d()?;
+    let name = r.read_s()?;
+    let powers = powers_of_privileges(r.read_d()? as u32);
+    Ok(PledgeMemberPower { rank, name, powers })
+}
+
+/// Asks for [`PledgeMemberPower`]. The first int is the kind of the clan unit; the clan itself is 0.
+pub fn request_pledge_member_power_info(name: &str) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.write_c(0xd0);
+    w.write_h(0x1b);
+    w.write_d(0);
+    w.write_s(name);
+    w.into_bytes()
+}
+
+/// Gives a rank its powers. C4 has the member in place of the rank, another action, and 32 bytes.
+pub fn request_pledge_rank_power(rank: i32, powers: &[u8; c4::PLEDGE_POWER_BYTES]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.write_c(c4::OP_REQUEST_PLEDGE_POWER);
+    w.write_d(rank);
+    w.write_d(2);
+    w.write_d(privileges_of_powers(powers) as i32);
+    w.into_bytes()
+}
+
 pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     let mut s = Splice::new(body);
     s.keep(1 + 5 * 4)?;
@@ -1635,5 +1698,28 @@ mod tests {
         }
         let list = read_skill_list(&w.into_bytes()).unwrap();
         assert_eq!(list.skills.iter().map(|skill| skill.id).collect::<Vec<_>>(), [1177, 1184]);
+    }
+
+    #[test]
+    fn a_clan_rank_is_asked_by_member_and_written_with_every_privilege() {
+        assert_eq!(request_pledge_member_power_info("Bo"), [0xd0, 0x1b, 0, 0, 0, 0, 0, b'B', 0, b'o', 0, 0, 0]);
+        let mut w = Writer::new();
+        w.write_c(0xfe);
+        w.write_h(EX_PLEDGE_RECEIVE_POWER_INFO);
+        w.write_d(5);
+        w.write_s("Bo");
+        // titles, ranks, war and the functions of the clan hall
+        let privileges = 1 << 2 | 1 << 4 | 1 << 5 | 1 << 11;
+        w.write_d(privileges);
+        let body = w.into_bytes();
+        let power = read_ex_pledge_receive_power_info(&body).unwrap();
+        assert_eq!((power.rank, power.name.as_str()), (5, "Bo"));
+        assert_eq!(power.powers[..5], [1 << 1 | 1 << 5, 1 << 2, 0, 0, 1 << 4]);
+        assert!(read_ex_pledge_receive_power_info(&body[..body.len() - 1]).is_err());
+        let mut expected = vec![0xc0, 5, 0, 0, 0, 2, 0, 0, 0];
+        expected.extend(privileges.to_le_bytes());
+        assert_eq!(request_pledge_rank_power(5, &power.powers), expected);
+        let all = powers_of_privileges(0x007f_fffe);
+        assert_eq!((all[0], all[1], privileges_of_powers(&all)), (0xff, 0x07, 0x007f_fffe));
     }
 }
