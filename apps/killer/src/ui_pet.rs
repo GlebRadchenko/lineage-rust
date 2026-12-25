@@ -76,6 +76,7 @@ impl PetWindow {
                     description: name.map(|n| n.description.clone()).unwrap_or_default(),
                     weight: icon.map_or(0, |i| i.weight as i32),
                 },
+                tip: tables.map(|tables| crate::ui_keys::item_tip_data(tables, item.item_id, i32::from(item.type2), item.body_part, i32::from(item.custom_type1), i32::from(item.custom_type2))),
                 equipped: item.equipped,
             }
         }).collect();

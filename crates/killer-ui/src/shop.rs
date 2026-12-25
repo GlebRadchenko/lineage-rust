@@ -203,6 +203,7 @@ pub struct ShopEntry {
     pub consume_type: u32,
     pub warehouse_id: i32,
     pub tip_flags: u32,
+    pub tip: Option<crate::item_tip::ItemTipData>,
 }
 
 pub const TIP_NO_ENCHANT_BIT: u32 = 1;
@@ -1012,7 +1013,7 @@ mod tests {
             price,
             consume_type,
             warehouse_id: object_id + 1000,
-            tip_flags: 0,
+            ..Default::default()
         }
     }
 

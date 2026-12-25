@@ -97,6 +97,7 @@ pub enum PetHit {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PetItem {
     pub grid: GridEntry,
+    pub tip: Option<crate::item_tip::ItemTipData>,
     pub equipped: bool,
 }
 
@@ -461,8 +462,8 @@ mod tests {
         let mut view = view();
         view.press_tab(PAGE_ITEMS);
         view.set_items(vec![
-            PetItem { grid: GridEntry { object_id: 1, icon: "icon.a".into(), count: 1, ..Default::default() }, equipped: true },
-            PetItem { grid: GridEntry { object_id: 2, icon: "icon.b".into(), count: 5, ..Default::default() }, equipped: false },
+            PetItem { grid: GridEntry { object_id: 1, icon: "icon.a".into(), count: 1, ..Default::default() }, equipped: true, tip: None },
+            PetItem { grid: GridEntry { object_id: 2, icon: "icon.b".into(), count: 5, ..Default::default() }, equipped: false, tip: None },
         ]);
         let mut list = DrawList::default();
         view.paint(&mut list, 0, 0, &font, 1.0);
@@ -480,7 +481,7 @@ mod tests {
         let font = font();
         let mut view = view();
         view.press_tab(PAGE_ITEMS);
-        view.set_items(vec![PetItem { grid: GridEntry { object_id: 1, icon: "icon.a".into(), count: 1, ..Default::default() }, equipped: false }]);
+        view.set_items(vec![PetItem { grid: GridEntry { object_id: 1, icon: "icon.a".into(), count: 1, ..Default::default() }, equipped: false, tip: None }]);
         let mut list = DrawList::default();
         view.paint_page(&mut list, 0, 138, &font, 1.0);
         let back = with_texture(&list.quads, PAGE_BACKS[2]);

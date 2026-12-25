@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(session.command(UserCommand::TradeConfirm), Err(Refusal::NoShop));
         let item = trade_item(5, 57, 10);
         let events = [
-            WorldEvent::WarehouseDepositList(WarehouseList { warehouse_type: 1, adena: 0, items: vec![WarehouseItem { item, warehouse_id: 0 }] }),
+            WorldEvent::WarehouseDepositList(WarehouseList { warehouse_type: 1, adena: 0, items: vec![WarehouseItem { item, warehouse_id: 0, augmentation: 0 }] }),
             WorldEvent::AcquireSkillList(AcquireSkillList { mode: 0, skills: vec![LearnableSkill { id: 56, next_level: 2, max_level: 5, sp_cost: 100, requirements: 0 }] }),
             WorldEvent::TradeStart(TradeStart { partner_id: 77, items: vec![item] }),
         ];

@@ -1,6 +1,7 @@
 use killer_assets::client::DatTables;
 use killer_ui::dialog::{DialogKind, DialogView};
 use killer_ui::item_grid::{GridEntry, ItemGrid};
+use killer_ui::item_tip::ItemTipData;
 use killer_ui::private_shop_item as psi;
 use killer_ui::private_store as ps;
 use killer_ui::scroll::{ScrollHit, line_down, line_up};
@@ -9,7 +10,7 @@ use killer_ui::window::{Desktop, WindowId};
 use killer_world::{NetCommand, WorldEvent};
 use l2_net::game::SystemMessageArg;
 
-use crate::ui_keys::UiCommand;
+use crate::ui_keys::{UiCommand, item_augmentation, item_tip_data};
 
 pub struct ShopWindow {
     pub id: WindowId,
@@ -104,29 +105,29 @@ impl ShopWindow {
         };
         let (mode, list_id, money, items): (_, _, _, Vec<_>) = match event {
             WorldEvent::BuyList(list) if self.id == WindowId::SHOP =>
-                (ShopMode::Buy, list.list_id, list.money, list.items.iter().map(|p| (&p.item, p.price, 0)).collect()),
+                (ShopMode::Buy, list.list_id, list.money, list.items.iter().map(|p| (&p.item, p.price, (0, 0))).collect()),
             WorldEvent::SellList(list) if self.id == WindowId::SHOP =>
-                (ShopMode::Sell, list.list_id, list.money, list.items.iter().map(|p| (&p.item, p.price, 0)).collect()),
+                (ShopMode::Sell, list.list_id, list.money, list.items.iter().map(|p| (&p.item, p.price, (0, 0))).collect()),
             WorldEvent::BuyListSeed(list) if self.id == WindowId::MANOR_SHOP =>
-                (ShopMode::ManorSeed, list.manor_id, list.money, manor_items.iter().map(|(item, price)| (item, *price, 0)).collect()),
+                (ShopMode::ManorSeed, list.manor_id, list.money, manor_items.iter().map(|(item, price)| (item, *price, (0, 0))).collect()),
             WorldEvent::SellListProcure(list) if self.id == WindowId::MANOR_SHOP =>
-                (ShopMode::ManorProcure, list.header[1], list.header[0], manor_items.iter().map(|(item, price)| (item, *price, 0)).collect()),
+                (ShopMode::ManorProcure, list.header[1], list.header[0], manor_items.iter().map(|(item, price)| (item, *price, (0, 0))).collect()),
             WorldEvent::GmViewWarehouseWithdrawList(list) if self.id == WindowId::GM_STORE => {
                 self.view.gm = true;
                 self.view.warehouse_type = 0;
-                (ShopMode::Withdraw, -1, list.header_value, gm_items.iter().map(|item| (item, 0, 0)).collect())
+                (ShopMode::Withdraw, -1, list.header_value, gm_items.iter().map(|item| (item, 0, (0, 0))).collect())
             }
             WorldEvent::WarehouseDepositList(list) | WorldEvent::WarehouseWithdrawList(list) if self.id == WindowId::WAREHOUSE => {
                 self.view.warehouse_type = i32::from(list.warehouse_type);
                 let mode = if matches!(event, WorldEvent::WarehouseDepositList(_)) { ShopMode::Deposit } else { ShopMode::Withdraw };
-                (mode, -1, list.adena, list.items.iter().map(|p| (&p.item, 0, p.warehouse_id)).collect())
+                (mode, -1, list.adena, list.items.iter().map(|p| (&p.item, 0, (p.warehouse_id, p.augmentation))).collect())
             }
             WorldEvent::PackageSendableList(list) if self.id == WindowId::DELIVERY && !list.items.is_empty() =>
-                (ShopMode::Deliver, list.target_id, list.adena, list.items.iter().map(|p| (&p.item, 0, p.warehouse_id)).collect()),
+                (ShopMode::Deliver, list.target_id, list.adena, list.items.iter().map(|p| (&p.item, 0, (p.warehouse_id, p.augmentation))).collect()),
             _ => return false,
         };
         self.clear();
-        let items = items.into_iter().filter_map(|(item, price, warehouse_id)| {
+        let items = items.into_iter().filter_map(|(item, price, (warehouse_id, augmentation))| {
             let id = u32::try_from(item.item_id).ok()?;
             let tables = tables?;
             let icon = tables.item_icons.get(id)?;
@@ -151,6 +152,10 @@ impl ShopWindow {
                 consume_type: tables.etcitemgrp.get(&id).map_or(0, |e| e.stackable),
                 warehouse_id,
                 tip_flags: 0,
+                tip: Some(ItemTipData {
+                    augmentation: item_augmentation(tables, augmentation),
+                    ..item_tip_data(tables, item.item_id, i32::from(item.type2), item.body_part, i32::from(item.custom_type1), i32::from(item.custom_type2))
+                }),
             })
         }).take(mode.capacity()).collect();
         self.view.open(mode, list_id, i64::from(money), items);
@@ -302,6 +307,7 @@ impl ShopWindow {
                 consume_type: tables.etcitemgrp.get(&id).map_or(0, |e| e.stackable),
                 warehouse_id: 0,
                 tip_flags: 0,
+                tip: Some(item_tip_data(tables, item.item_id, i32::from(item.type2), i32::from(item.body_part), 0, 0)),
             })
         }).collect();
         self.view.open_preview(list.header, list.list_id, i64::from(list.money), items);
@@ -882,6 +888,7 @@ fn private_sell_entry(item: &l2_net::game::StoreSellItem, tables: &DatTables, li
         consume_type,
         warehouse_id: i32::from(item.custom_type2),
         tip_flags: 0,
+        tip: Some(item_tip_data(tables, item.item_id, item.type2, item.body_part, 0, i32::from(item.custom_type2))),
     })
 }
 
@@ -897,6 +904,7 @@ fn private_buy_entry(item: &l2_net::game::StoreBuyItem, tables: &DatTables, with
         consume_type,
         warehouse_id: i32::from(item.type2),
         tip_flags: 0,
+        tip: Some(item_tip_data(tables, item.item_id, i32::from(item.type2), item.body_part, 0, 0)),
     })
 }
 
@@ -1455,7 +1463,7 @@ pub(crate) mod tests {
         let WorldEvent::BuyList(list) = event(true, count) else { unreachable!() };
         let list = l2_net::game::WarehouseList {
             warehouse_type, adena: 500,
-            items: list.items.into_iter().map(|p| l2_net::game::WarehouseItem { item: p.item, warehouse_id: 1234 }).collect(),
+            items: list.items.into_iter().map(|p| l2_net::game::WarehouseItem { item: p.item, warehouse_id: 1234, augmentation: 0 }).collect(),
         };
         if deposit { WorldEvent::WarehouseDepositList(list) } else { WorldEvent::WarehouseWithdrawList(list) }
     }
@@ -1763,6 +1771,7 @@ pub(crate) mod tests {
         let items: Vec<_> = ids.iter().map(|&id| l2_net::game::WarehouseItem {
             item: TradeItem { type1: 0, object_id: id as i32 + 100000, item_id: id as i32, count: 50, type2: 0, custom_type1: 0, body_part: 0, enchant: 0, custom_type2: 0 },
             warehouse_id: id as i32 + 200000,
+            augmentation: 0,
         }).collect();
         let mut ui = crate::ui2d::tests::game_ui((1000, 800));
         ui.set_tab_names(&tables);
@@ -1997,7 +2006,7 @@ pub(crate) mod tests {
         let all_warehouse = l2_net::game::WarehouseList {
             warehouse_type: 1, adena: 123456,
             items: list.items.iter().map(|p| l2_net::game::WarehouseItem {
-                item: p.item, warehouse_id: p.item.object_id + 100000,
+                item: p.item, warehouse_id: p.item.object_id + 100000, augmentation: 0,
             }).collect(),
         };
         for deposit in [true, false] {
@@ -2030,7 +2039,7 @@ pub(crate) mod tests {
         for deposit in [true, false] {
             let warehouse = l2_net::game::WarehouseList {
                 warehouse_type: 2, adena: 123456,
-                items: sample.items.iter().map(|p| l2_net::game::WarehouseItem { item: p.item, warehouse_id: p.item.object_id }).collect(),
+                items: sample.items.iter().map(|p| l2_net::game::WarehouseItem { item: p.item, warehouse_id: p.item.object_id, augmentation: 0 }).collect(),
             };
             let event = if deposit { WorldEvent::WarehouseDepositList(warehouse) } else { WorldEvent::WarehouseWithdrawList(warehouse) };
             ui.shop_event(&event, Some(&tables));

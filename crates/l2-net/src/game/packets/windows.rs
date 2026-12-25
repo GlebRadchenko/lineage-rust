@@ -993,6 +993,8 @@ pub fn read_join_party(body: &[u8]) -> Result<JoinParty> {
 pub struct WarehouseItem {
     pub item: TradeItem,
     pub warehouse_id: i32,
+    /// Interlude only; 0 for none.
+    pub augmentation: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1013,7 +1015,7 @@ fn read_warehouse_list(body: &[u8]) -> Result<WarehouseList> {
     for _ in 0..count {
         let item = read_trade_item(&mut r)?;
         let warehouse_id = r.read_d()?;
-        items.push(WarehouseItem { item, warehouse_id });
+        items.push(WarehouseItem { item, warehouse_id, augmentation: 0 });
     }
     Ok(WarehouseList { warehouse_type, adena, items })
 }
@@ -1813,7 +1815,7 @@ pub fn read_package_sendable_list(body: &[u8]) -> Result<PackageSendableList> {
     for _ in 0..count {
         let item = read_trade_item(&mut r)?;
         let warehouse_id = r.read_d()?;
-        items.push(WarehouseItem { item, warehouse_id });
+        items.push(WarehouseItem { item, warehouse_id, augmentation: 0 });
     }
     Ok(PackageSendableList { target_id, adena, items })
 }
@@ -3293,7 +3295,7 @@ mod tests {
         let body = w.into_bytes();
         let list = read_warehouse_deposit_list(&body).unwrap();
         assert_eq!((list.warehouse_type, list.adena), (1, 9000));
-        assert_eq!(list.items, vec![WarehouseItem { item: expected_item(1001, 57, 1), warehouse_id: 1001 }]);
+        assert_eq!(list.items, vec![WarehouseItem { item: expected_item(1001, 57, 1), warehouse_id: 1001, augmentation: 0 }]);
         assert_eq!(read_warehouse_withdraw_list(&body).unwrap(), list);
         assert!(read_warehouse_withdraw_list(&body[..body.len() - 4]).is_err());
     }

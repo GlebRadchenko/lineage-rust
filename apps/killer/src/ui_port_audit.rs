@@ -218,6 +218,7 @@ fn capture_all_registered_windows_in_both_themes() {
                         target_id: 77, adena: 123456,
                         items: (0..60).map(|index| l2_net::game::WarehouseItem {
                             warehouse_id: 20000 + index,
+                            augmentation: 0,
                             item: l2_net::game::TradeItem { type1: 4, object_id: 10000 + index, item_id: 1060,
                                 count: 1, type2: 5, custom_type1: 0, body_part: 0, enchant: 0, custom_type2: 0 },
                         }).collect(),
