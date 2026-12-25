@@ -349,6 +349,11 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
         (false, _, Some(owner)) if phase != Phase::Explosion && location != Vec3::ZERO => location - owner.position,
         _ => Vec3::ZERO,
     };
+    // A call without a place: the effect stands at its owner. A class that trails moves there by itself.
+    let location = match context.actor(owner) {
+        Some(owner) if location == Vec3::ZERO => owner.position + pivot,
+        _ => location,
+    };
     let adjusts = by_spawn_skill_effect && phase == Phase::Cast && *instigator != Party::Null;
     Some(Planned {
         class,
@@ -659,6 +664,22 @@ mod tests {
             let planned = plan(Phase::Cast, steps(Phase::Cast, skill, 0), &context);
             let effect = planned.iter().find(|planned| planned.class == class).unwrap();
             assert_eq!((effect.owner, effect.pre_pivot), (Party::Caster, Vec3::new(0.0, 0.0, z)), "{skill}");
+        }
+    }
+
+    /// The classes of 1178 (`m_u026_a`) and 4689 do not trail, so the place of their spawn is where they stay.
+    #[test]
+    fn an_effect_that_the_engine_spawns_without_a_place_stands_at_its_owner() {
+        let mut context = context(9.0);
+        let caster = Actor { position: Vec3::new(500.0, 300.0, 70.0), mesh_origin_z: Some(25.0), draw_scale: 2.0, ..actor(9.0) };
+        context.caster = Some(caster);
+        for (phase, skill, class, z) in [
+            (Phase::Cast, 1178, "LineageEffect.m_u026_a", -50.0),
+            (Phase::Shot, 4689, "LineageEffect.e_u802_fallback", 0.0),
+        ] {
+            let planned = plan(phase, steps(phase, skill, 0), &context);
+            let effect = planned.iter().find(|planned| planned.class == class).unwrap();
+            assert_eq!(effect.location, caster.position + Vec3::new(0.0, 0.0, z), "{skill}");
         }
     }
 
