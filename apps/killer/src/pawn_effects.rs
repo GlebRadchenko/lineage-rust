@@ -213,7 +213,7 @@ const RELATIVE_TRAILS: [(&str, f32); 8] = [
 
 /// How `AActor::physTrailer` (0x10638c80) carries an emitter after its owner. A `bRelativeTrail` class takes
 /// `RelativeTrailOffset`, turned with the owner, in place of `TrailerPrePivot`. The rotation is that of any trailer.
-fn owner_follow(class: &str, trailer: killer_assets::client::TrailerClass, pre_pivot: glam::Vec3, rotation: [i32; 3]) -> characters::OwnerFollow {
+pub fn owner_follow(class: &str, trailer: killer_assets::client::TrailerClass, pre_pivot: glam::Vec3, rotation: [i32; 3]) -> characters::OwnerFollow {
     let ahead = RELATIVE_TRAILS.iter().find(|(name, _)| trailer.relative_trail && name.eq_ignore_ascii_case(class));
     characters::OwnerFollow {
         pre_pivot: (trailer.pre_pivot && !trailer.relative_trail).then_some(pre_pivot),
