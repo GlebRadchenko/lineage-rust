@@ -14,7 +14,7 @@ use l2_net::game::{
     SystemMessageArg, TradeItem, TradeStart, VehicleDeparture, VehicleInfo, WarehouseList,
 };
 use l2_net::game::{
-    CastleSiegeInfo, CropInfo, ManorDefaultInfo, ManorEntry, MonRaceInfo, SeedInfo, SeedSetting, CropSettingInfo, SellCropList, ProcureCropDetail, HeroList, RecipeBookItemList, RecipeItemMakeInfo, RecipeShopItemInfo, RecipeShopManageList,
+    CastleSiegeInfo, CropInfo, ManorDefaultInfo, ManorEntry, SeedInfo, SeedSetting, CropSettingInfo, SellCropList, ProcureCropDetail, HeroList, RecipeBookItemList, RecipeItemMakeInfo, RecipeShopItemInfo, RecipeShopManageList,
     RecipeShopSellList, SiegeClanList, SsqStatus,
 };
 
@@ -817,10 +817,16 @@ impl Recipes {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterRace {
+    pub elapsed: f32,
+    pub runners: Vec<l2_net::game::RaceMonster>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rare {
     pub calculator: Option<i32>,
-    pub race: Option<MonRaceInfo>,
+    pub race: Option<MonsterRace>,
     pub xmas_seal: Option<i32>,
     pub ssq_status: Option<SsqStatus>,
     pub ssq_sky: Option<l2_net::game::packets::SsqInfo>,
