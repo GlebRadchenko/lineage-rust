@@ -557,8 +557,8 @@ impl UiApi for ScriptHost {
         let id = u32::try_from(id).unwrap_or(0);
         self.tables.as_ref().and_then(|tables| tables.systemmsg.get(&id)).map(|message| message.text.clone()).unwrap_or_default()
     }
-    fn make_full_system_msg(&self, _message: &str, _arg1: &str, _arg2: &str) -> String {
-        String::new()
+    fn make_full_system_msg(&self, message: &str, arg1: &str, arg2: &str) -> String {
+        crate::ui2d::format_system_message(message, &[Some(arg1.to_owned()), Some(arg2.to_owned())])
     }
     fn get_text_size(&self, _text: &str) -> (i32, i32) {
         Default::default()

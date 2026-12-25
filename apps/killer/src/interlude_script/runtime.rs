@@ -203,8 +203,12 @@ impl Runtime {
     pub fn tick(&mut self) {
         let names: Vec<String> = self.scripts.iter().map(|(name, _)| name.clone()).collect();
         for name in names {
-            self.call_script(&name, "OnTick", Vec::new(), |script, api| script.on_tick(api));
+            self.tick_window(&name);
         }
+    }
+
+    pub fn tick_window(&mut self, window: &str) -> bool {
+        self.call_script(window, "OnTick", Vec::new(), |script, api| script.on_tick(api))
     }
 
     pub fn enter_state(&mut self, window: &str, previous: &str) -> bool {

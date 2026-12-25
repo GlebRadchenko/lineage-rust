@@ -2938,6 +2938,7 @@ impl App {
         let Some(ui) = self.game_ui.as_mut() else { return };
         ui.show_pet_window(&ui2d::world_views(&self.world, self.tables.as_deref(), Instant::now()));
         ui.tick_zone_title(Instant::now());
+        ui.tick_script_frames(Instant::now());
         ui.tick_tutorial(Instant::now());
         ui.tick_edit_boxes(Instant::now());
         ui.tick_command_channel(Instant::now());

@@ -41,6 +41,10 @@ pub trait Data {
     fn hidden(&self, _ctrl: &str) -> bool {
         false
     }
+    /// The color that replaces the one of a text box.
+    fn text_color(&self, _ctrl: &str) -> Option<Argb> {
+        None
+    }
     /// The caret (in characters) and the selection of the edit box that has the keyboard.
     fn edit_caret(&self, _ctrl: &str) -> Option<(usize, Option<(usize, usize)>)> {
         None
@@ -1054,7 +1058,7 @@ pub fn paint(
                     .or_else(|| (text_box.sysstring >= 0).then(|| data.sysstring(text_box.sysstring)).flatten())
                     .or_else(|| defined(&text_box.text).map(str::to_string));
                 if let Some(text) = text.filter(|text| !text.is_empty()) {
-                    let color = Argb(text_box.text_color);
+                    let color = data.text_color(&key).unwrap_or(Argb(text_box.text_color));
                     let lines: Vec<&str> = text.split("\\n").collect();
                     let line_height = font.line_height as i32;
                     for (row, line) in lines.iter().enumerate() {

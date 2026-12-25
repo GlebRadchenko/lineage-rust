@@ -749,6 +749,7 @@ impl Runtime {
         self.ui.tick_edit_boxes(Instant::now());
         self.ui.tick_command_channel(Instant::now());
         self.ui.tick_zone_title(Instant::now());
+        self.ui.tick_script_frames(Instant::now());
         if let Some(me) = self.world.me.as_mut() {
             self.orbit.follow(me.position);
         }

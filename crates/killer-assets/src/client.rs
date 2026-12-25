@@ -72,6 +72,8 @@ pub struct DatTables {
     pub questname: HashMap<(i32, i32), QuestName>,
     pub npcname: HashMap<u32, NpcName>,
     pub systemmsg: HashMap<u32, SystemMessage>,
+    /// What some system messages also write on the screen.
+    pub screen_texts: HashMap<u32, l2_dat::systemmsg::ScreenText>,
     pub sysstring: HashMap<u32, String>,
     pub symbolname: symbolname::Symbols,
     pub hennagrp: HashMap<u32, HennaGrp>,
@@ -662,6 +664,7 @@ impl Client {
 
     pub fn tables_for_language(&mut self, language: &crate::language::ClientLanguage) -> Result<DatTables, AssetError> {
         let zones = self.table_as(&language.table_name("zonename"), zonename::read_with_maps)?;
+        let (system_messages, screen_texts) = self.table_as(&language.table_name("systemmsg"), systemmsg::read_with_screen_texts)?;
         let recipes = self.table_as("Recipe-c.dat", l2_dat::recipe::read_as)?;
         let (weapons, weapon_icons) = self.table_with_icons_as("weapongrp.dat", weapongrp::read_as, ItemKind::Weapon)?;
         let (armors, armor_icons) = self.table_with_icons_as("armorgrp.dat", armorgrp::read_as, ItemKind::Armor)?;
@@ -727,7 +730,8 @@ impl Client {
             credits: self.table(&language.table_name("creditgrp"), l2_dat::creditgrp::read).unwrap_or_default(),
             questname: questname::by_id_state(self.table_as(&language.table_name("questname"), questname::read_as)?),
             npcname: npc_names,
-            systemmsg: by_id(self.table_as(&language.table_name("systemmsg"), systemmsg::read_as)?, |m| m.id),
+            systemmsg: by_id(system_messages, |m| m.id),
+            screen_texts,
             sysstring: self.table(&language.table_name("sysstring"), sysstring::read)?.into_iter().map(|s| (s.id, s.text)).collect(),
             symbolname: self.table(&language.table_name("symbolname"), symbolname::read)?.into_iter().collect(),
             hennagrp: by_id(self.table(&language.table_name("hennagrp"), hennagrp::read)?, |h| h.symbol_id),

@@ -395,6 +395,11 @@ impl Session {
                 world(il::read_ex_cursed_weapon_location(body).map(WorldEvent::CursedWeaponLocation))
             }
             l2_net::game::OP_EX_PACKET
+                if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_SHOW_SCREEN_MESSAGE) =>
+            {
+                world(il::read_ex_show_screen_message(body).map(WorldEvent::ScreenMessage))
+            }
+            l2_net::game::OP_EX_PACKET
                 if in_world
                     && matches!(l2_net::game::read_ex_subopcode(body), Ok(il::EX_DUEL_ASK_START..=il::EX_DUEL_UPDATE_USER_INFO)) =>
             {

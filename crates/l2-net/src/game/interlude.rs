@@ -385,6 +385,7 @@ pub fn read_ex_enchant_skill_info(body: &[u8]) -> Result<c4::EnchantSkillInfo> {
 
 pub const EX_CURSED_WEAPON_LIST: u16 = 0x45;
 pub const EX_CURSED_WEAPON_LOCATION: u16 = 0x46;
+pub const EX_SHOW_SCREEN_MESSAGE: u16 = 0x38;
 pub const EX_USE_SHARED_GROUP_ITEM: u16 = 0x49;
 pub const EX_DUEL_ASK_START: u16 = 0x4b;
 pub const EX_DUEL_READY: u16 = 0x4c;
@@ -436,6 +437,45 @@ pub fn read_ex_cursed_weapon_location(body: &[u8]) -> Result<Vec<CursedWeaponLoc
             })
         })
         .collect()
+}
+
+/// A text on the screen. The numbers are those that `OnScreenMessageWnd` of the client reads, in its order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScreenMessage {
+    /// 0 = the system message `message_id`, 1 = `text`.
+    pub kind: i32,
+    pub message_id: i32,
+    /// The place, 1 to 8: top left, top, top right, left, middle, right, bottom, bottom right.
+    pub window: i32,
+    pub font_size: i32,
+    /// 0 = with a shadow, 1 = small.
+    pub font: i32,
+    pub color: i32,
+    pub shadow: i32,
+    pub background: i32,
+    pub life_time_ms: i32,
+    /// How it fades: 0 = at once, 1 and 11 to 13 = by steps.
+    pub animation: i32,
+    pub text: String,
+}
+
+pub fn read_ex_show_screen_message(body: &[u8]) -> Result<ScreenMessage> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    Ok(ScreenMessage {
+        kind: r.read_d()?,
+        message_id: r.read_d()?,
+        window: r.read_d()?,
+        font_size: r.read_d()?,
+        font: r.read_d()?,
+        color: r.read_d()?,
+        shadow: r.read_d()?,
+        background: r.read_d()?,
+        life_time_ms: r.read_d()?,
+        animation: r.read_d()?,
+        text: r.read_s()?,
+    })
 }
 
 /// Somebody on the other side of a duel.
@@ -1378,6 +1418,20 @@ mod tests {
         w.write_d(0);
         w.write_d(0);
         assert_eq!(read_ex_cursed_weapon_location(&w.into_bytes()).unwrap(), []);
+    }
+
+    #[test]
+    fn a_screen_message_has_ten_numbers_and_a_text() {
+        let mut w = Writer::new();
+        w.write_c(0xfe);
+        w.write_h(EX_SHOW_SCREEN_MESSAGE);
+        for value in [1, -1, 8, 0, 1, 0, 0, 1, 5000, 11] {
+            w.write_d(value);
+        }
+        w.write_s("Blue: 3");
+        w.write_s("Blue: 3");
+        let message = ScreenMessage { kind: 1, message_id: -1, window: 8, font: 1, background: 1, life_time_ms: 5000, animation: 11, text: "Blue: 3".into(), ..Default::default() };
+        assert_eq!(read_ex_show_screen_message(&w.into_bytes()).unwrap(), message);
     }
 
     #[test]
