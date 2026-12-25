@@ -174,6 +174,9 @@ pub mod stealth;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/level_up.rs"]
 pub mod level_up;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../killer/src/item_effects.rs"]
+pub mod item_effects;
 
 #[cfg(target_arch = "wasm32")]
 #[path = "../../killer/src/ui_initialize.rs"]

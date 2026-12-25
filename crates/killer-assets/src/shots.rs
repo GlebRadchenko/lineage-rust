@@ -4,6 +4,8 @@ const GRADES: [&str; 6] = ["None", "D", "C", "B", "A", "S"];
 const WEAPON_TYPES: [&str; 8] = ["HAND", "1HS", "2HS", "DUAL", "POLE", "BOW", "THROW", "DUALFIST"];
 const STICK_MIN_LENGTH: f32 = 12.0;
 const STICK_DEFAULT_VELOCITY: f32 = 30.0;
+/// A fishing shot runs along a third of the rod (0x104f0945).
+const FISHING_ROD_SHARE: f32 = 3.0;
 const LEFT_BOOK_YAW: i32 = 0x4000;
 const HAND_NONE: i32 = -1;
 const HAND_STICK: i32 = 1;
@@ -47,6 +49,8 @@ impl SoulShotData {
 pub enum ShotKind {
     Soul,
     Spirit,
+    /// Only on the rod, with the classes of the soulshots.
+    Fishing,
 }
 
 pub fn shot_skill(skill_id: i32) -> Option<(ShotKind, usize)> {
@@ -55,6 +59,8 @@ pub fn shot_skill(skill_id: i32) -> Option<(ShotKind, usize)> {
         2150..=2154 => Some((ShotKind::Soul, ((skill_id - 2150) % 5 + 1) as usize)),
         2047 | 2061 => Some((ShotKind::Spirit, 0)),
         2155..=2164 => Some((ShotKind::Spirit, ((skill_id - 2155) % 5 + 1) as usize)),
+        2181 => Some((ShotKind::Fishing, 0)),
+        2182..=2186 => Some((ShotKind::Fishing, (skill_id - 2181) as usize)),
         _ => None,
     }
 }
@@ -70,16 +76,18 @@ pub struct ShotEffect {
 pub fn activation_effects(data: &SoulShotData, kind: ShotKind, grade: usize, weapon_type: usize, left: Option<&[f32]>, right: Option<&[f32]>) -> Vec<ShotEffect> {
     let (Some(grades), Some(hands)) = (data.grades.get(grade), data.hands.get(weapon_type)) else { return Vec::new() };
     let (sticks, books) = match kind {
-        ShotKind::Soul => (&grades.on_sticks, &grades.on_books),
+        ShotKind::Soul | ShotKind::Fishing => (&grades.on_sticks, &grades.on_books),
         ShotKind::Spirit => (&grades.spirit_on_sticks, &grades.spirit_on_books),
     };
     [(false, hands[0], left), (true, hands[1], right)]
         .into_iter()
+        .filter(|(is_right, _, _)| *is_right || kind != ShotKind::Fishing)
         .filter_map(|(is_right, hand, lengths)| {
             let lengths = lengths?;
             let stick = hand == HAND_STICK && lengths.first().is_none_or(|length| *length > STICK_MIN_LENGTH);
             if stick {
-                let velocity = lengths.first().copied().unwrap_or(STICK_DEFAULT_VELOCITY);
+                let share = if kind == ShotKind::Fishing { FISHING_ROD_SHARE } else { 1.0 };
+                let velocity = lengths.first().map_or(STICK_DEFAULT_VELOCITY, |length| length / share);
                 return Some(ShotEffect { class: sticks.clone(), right: is_right, stick_velocity: Some(velocity), yaw: 0 });
             }
             (hand != HAND_NONE).then(|| ShotEffect { class: books.clone(), right: is_right, stick_velocity: None, yaw: if is_right { 0 } else { LEFT_BOOK_YAW } })
@@ -112,7 +120,9 @@ mod tests {
         assert_eq!(shot_skill(2061), Some((ShotKind::Spirit, 0)));
         assert_eq!(shot_skill(2160), Some((ShotKind::Spirit, 1)));
         assert_eq!(shot_skill(2164), Some((ShotKind::Spirit, 5)));
-        assert_eq!(shot_skill(2181), None);
+        assert_eq!(shot_skill(2181), Some((ShotKind::Fishing, 0)));
+        assert_eq!(shot_skill(2186), Some((ShotKind::Fishing, 5)));
+        assert_eq!(shot_skill(2187), None);
         let sword = [24.3, 7.0];
         let one_hand = activation_effects(&data, ShotKind::Soul, 1, 1, None, Some(&sword));
         assert_eq!(one_hand, vec![ShotEffect { class: "LineageEffect.e_u506_a".into(), right: true, stick_velocity: Some(24.3), yaw: 0 }]);
@@ -122,6 +132,8 @@ mod tests {
             ShotEffect { class: "LineageEffect.e_u506_b".into(), right: false, stick_velocity: None, yaw: 0x4000 },
             ShotEffect { class: "LineageEffect.e_u506_a".into(), right: true, stick_velocity: Some(30.0), yaw: 0 },
         ]);
+        let rod = activation_effects(&data, ShotKind::Fishing, 1, 1, Some(&fist), Some(&[60.0]));
+        assert_eq!(rod, vec![ShotEffect { class: "LineageEffect.e_u506_a".into(), right: true, stick_velocity: Some(20.0), yaw: 0 }]);
         let hand = activation_effects(&data, ShotKind::Spirit, 0, 0, Some(&fist), Some(&fist));
         assert_eq!(hand.iter().map(|e| (e.class.as_str(), e.right, e.yaw)).collect::<Vec<_>>(), [("LineageEffect.e_u512_b", false, 0x4000), ("LineageEffect.e_u512_b", true, 0)]);
         assert!(activation_effects(&data, ShotKind::Soul, 1, 1, Some(&sword), None).is_empty());

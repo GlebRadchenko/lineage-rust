@@ -2719,6 +2719,10 @@ impl App {
             if let Some(tables) = self.tables.as_deref() { self.abnormal.sync(&mut self.cache,&mut self.world,&drawn,client,tables,dt); }
             self.appendix.sync(&mut self.cache, &mut self.world, client);
             crate::level_up::sync(&mut self.cache, &mut self.world, client);
+            if let Some(tables) = self.tables.as_deref() {
+                let sounds = &mut self.sound_bank;
+                crate::item_effects::sync(&mut self.cache, &self.world, client, tables, |client, name| Some(sounds.load(client, name)));
+            }
             self.effects.sync(&mut stage.renderer,&mut self.cache,client,&self.world,&view.options);
             self.effects.fly(&mut stage.renderer,&mut self.cache,&self.world,dt);
             self.effects.firecrackers(&mut stage.renderer,&mut self.cache,client,&mut self.world,&view.options,dt);

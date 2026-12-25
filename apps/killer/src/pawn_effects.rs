@@ -48,6 +48,38 @@ const FIRECRACKER_ROCKETS: usize = 8;
 const FIRECRACKER_ACCELERATION: f32 = -200.0;
 const FIRECRACKER_MAX_RISE: f32 = 4.0;
 
+/// The shows of `UGameEngine::OnFirecracker` (0x104930f0), its second argument 0 to 3.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Show {
+    /// The one of an event match: 3 to 5 rockets with everything left to chance.
+    Random,
+    One,
+    Two,
+    Eight,
+}
+
+impl Show {
+    /// What the constructor of `FireCrackerAction` (0x1048dcd0) writes over the random rockets: the start in seconds,
+    /// the class, the least height and the least speed. Up to 9 comes on top of both.
+    fn script(self) -> &'static [(f32, usize, i32, i32)] {
+        match self {
+            Self::Random => &[],
+            Self::One => &[(0.0, 0, 20, 140)],
+            Self::Two => &[(0.0, 0, 20, 140), (0.0, 2, 30, 170)],
+            Self::Eight => &[
+                (1.0, 0, 110, 230),
+                (1.5, 2, 130, 170),
+                (2.5, 1, 110, 230),
+                (3.0, 0, 80, 170),
+                (4.0, 3, 110, 170),
+                (4.5, 2, 130, 230),
+                (5.0, 1, 80, 170),
+                (6.0, 3, 110, 170),
+            ],
+        }
+    }
+}
+
 struct Rocket {
     start: f32,
     speed: f32,
@@ -70,9 +102,10 @@ struct Firecracker {
 }
 
 impl Firecracker {
-    fn new(owner: i32, mut rand: impl FnMut() -> i32) -> Self {
-        let count = (3 + rand() % 3) as usize;
-        let rockets = (0..FIRECRACKER_ROCKETS)
+    fn new(owner: i32, show: Show, mut rand: impl FnMut() -> i32) -> Self {
+        let script = show.script();
+        let count = if script.is_empty() { (3 + rand() % 3) as usize } else { script.len() };
+        let mut rockets: Vec<_> = (0..FIRECRACKER_ROCKETS)
             .map(|_| {
                 let start = (rand() % 5) as f32 * 0.4;
                 let speed = (rand() % 50 + 200) as f32;
@@ -83,6 +116,14 @@ impl Firecracker {
                 Rocket { start, speed, ceiling, offset: glam::Vec3::new(x, y, 0.0), class, rise_from: 0.0, z: 0.0, yaw: 0, effect: None, done: false }
             })
             .collect();
+        for (rocket, &(start, class, ceiling, speed)) in rockets.iter_mut().zip(script) {
+            (rocket.start, rocket.class) = (start, class);
+            rocket.ceiling = (rand() % 10 + ceiling) as f32;
+            rocket.speed = (rand() % 10 + speed) as f32;
+            if show != Show::Eight {
+                rocket.offset = glam::Vec3::ZERO;
+            }
+        }
         Self { owner, origin: None, elapsed: 0.0, count, rockets }
     }
 }
@@ -464,13 +505,14 @@ impl Effects {
     }
 
     fn start_firecrackers(&mut self, cache: &mut CharacterCache, client: &mut Client, world: &mut World, options: &ClientOptions) {
-        for owner in world.effects.take_firecrackers() {
+        let matches = world.effects.take_firecrackers().into_iter().map(|owner| (owner, Show::Random));
+        for (owner, show) in matches.chain(cache.take_fireworks()) {
             let classes = (0..4).all(|i| {
                 self.firecracker_asset(client, options, &format!("{FIRECRACKER_SEED}{i}")).is_some()
                     && self.firecracker_asset(client, options, &format!("{FIRECRACKER_BOOM}{i}")).is_some()
             });
             if classes && world.entity(owner).is_some() {
-                self.firecrackers.push(Firecracker::new(owner, || cache.crt_rand()));
+                self.firecrackers.push(Firecracker::new(owner, show, || cache.crt_rand()));
             }
         }
     }
@@ -1175,12 +1217,29 @@ mod tests {
     #[test]
     fn firecracker_action_10471c60_draws_count_and_eight_rockets_from_rand() {
         let mut values = (0..).map(|i| i * 7 + 3);
-        let show = Firecracker::new(1, || values.next().unwrap());
+        let show = Firecracker::new(1, Show::Random, || values.next().unwrap());
         assert_eq!(show.count, 3);
         let first = &show.rockets[0];
         assert_eq!((first.start, first.speed, first.ceiling), ((10 % 5) as f32 * 0.4, 217.0, (24 % 15 + 20) as f32 * 4.5));
         assert_eq!((first.offset.x, first.offset.y, first.class), (((31 % 7) * 8 - 24) as f32, ((38 % 7) * 8 - 24) as f32, (45 % 4) as usize));
         assert_eq!(show.rockets.len(), FIRECRACKER_ROCKETS);
+    }
+
+    #[test]
+    fn the_shows_of_the_firework_items_follow_their_script() {
+        let show = |show| {
+            let Firecracker { count, rockets, .. } = Firecracker::new(1, show, || 13);
+            rockets.into_iter().take(count).collect::<Vec<_>>()
+        };
+        let two = show(Show::Two);
+        assert_eq!(two.iter().map(|rocket| (rocket.start, rocket.class, rocket.ceiling, rocket.speed)).collect::<Vec<_>>(), [(0.0, 0, 23.0, 143.0), (0.0, 2, 33.0, 173.0)]);
+        assert!(two.iter().all(|rocket| rocket.offset == glam::Vec3::ZERO));
+        assert_eq!(show(Show::One).len(), 1);
+        let eight = show(Show::Eight);
+        assert_eq!(eight.len(), FIRECRACKER_ROCKETS);
+        assert!(eight.is_sorted_by(|a, b| a.start < b.start));
+        assert_eq!((eight[7].start, eight[7].class, eight[7].ceiling, eight[7].speed), (6.0, 3, 113.0, 173.0));
+        assert_ne!(eight[0].offset, glam::Vec3::ZERO);
     }
 
     #[test]

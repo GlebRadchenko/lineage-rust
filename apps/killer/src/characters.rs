@@ -2169,6 +2169,8 @@ pub struct CharacterCache {
     explosion_shakes: Vec<killer_world::camera_shake::AddShake>,
     arrivals: Vec<Arrival>,
     cubic_casts: Vec<CubicCast>,
+    item_effects: Vec<crate::item_effects::ItemEffect>,
+    fireworks: Vec<(i32, crate::pawn_effects::Show)>,
     pawn_lights: HashMap<i32, Vec<killer_assets::pawn_light::PawnLight>>,
     trailer_classes: HashMap<String, killer_assets::client::TrailerClass>,
     event_smokes: Vec<(Vec3, f32)>,
@@ -2314,6 +2316,22 @@ impl CharacterCache {
         std::mem::take(&mut self.cubic_casts)
     }
 
+    pub fn push_item_effect(&mut self, effect: crate::item_effects::ItemEffect) {
+        self.item_effects.push(effect);
+    }
+
+    pub fn take_item_effects(&mut self) -> Vec<crate::item_effects::ItemEffect> {
+        std::mem::take(&mut self.item_effects)
+    }
+
+    pub fn push_firework(&mut self, owner: i32, show: crate::pawn_effects::Show) {
+        self.fireworks.push((owner, show));
+    }
+
+    pub fn take_fireworks(&mut self) -> Vec<(i32, crate::pawn_effects::Show)> {
+        std::mem::take(&mut self.fireworks)
+    }
+
     pub fn push_world_spawn(&mut self, spawn: WorldSpawn) {
         self.world_spawns.push(spawn);
     }
@@ -2327,11 +2345,13 @@ impl CharacterCache {
     }
 
     pub fn spawn_owner_effect(&mut self, object_id: i32, class: &str) -> u64 {
-        let handle = self.next_transient;
-        self.next_transient += 1;
         let follow = OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 0.0, turned: false };
-        self.transients.push(Transient { handle, object_id, bone: None, turn: [0; 3], mount: None, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
-        self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
+        self.spawn_following_effect(object_id, class, follow, EffectModifiers::default())
+    }
+
+    pub fn spawn_following_effect(&mut self, object_id: i32, class: &str, follow: OwnerFollow, modifiers: EffectModifiers) -> u64 {
+        let handle = self.follow_owner(object_id, follow);
+        self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers, trailer: None });
         handle
     }
 
@@ -2447,6 +2467,15 @@ impl CharacterCache {
         let Some(master) = character.master_mesh() else { return false };
         let Some(bone) = master.match_held_bone(bone) else { return false };
         self.attach_effect_to_bone(object_id, class, bone, relative, modifiers)
+    }
+
+    /// An effect on a bone with a `RelativeRotation`.
+    pub fn spawn_turned_effect(&mut self, object_id: i32, key: AppearanceKey, class: &str, bone: &str, relative: Vec3, turn: [i32; 3]) -> bool {
+        let spawned = self.spawn_attached_effect(object_id, key, class, bone, relative, EffectModifiers::default());
+        if spawned && let Some(transient) = self.transients.last_mut() {
+            transient.turn = turn;
+        }
+        spawned
     }
 
     fn attach_effect_to_bone(&mut self, object_id: i32, class: &str, bone: usize, relative: Vec3, modifiers: EffectModifiers) -> bool {
@@ -3208,6 +3237,9 @@ pub fn instances_drawn(
             cache.push_cubic_cast(CubicCast { owner: object_id, skill_id, level, target });
         }
         cache.spawn_shot_effects(object_id, key, skill_id, &tables.soulshot);
+        if crate::item_effects::shows(skill_id) {
+            cache.push_item_effect(crate::item_effects::ItemEffect { owner: object_id, skill_id, target });
+        }
         if killer_world::magic::only_spawns_an_effect(skill_id)
             && let Some(entity) = world.me.iter().chain(world.entities.values()).find(|entity| entity.object_id == object_id)
         {

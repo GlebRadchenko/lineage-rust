@@ -4,6 +4,7 @@ mod cursor;
 mod download;
 mod characters;
 mod level_up;
+mod item_effects;
 mod stealth;
 mod gpu;
 mod splash;

@@ -919,6 +919,8 @@ impl Runtime {
         }
         self.appendix.sync(&mut self.cache,&mut self.world,&mut self.client);
         crate::level_up::sync(&mut self.cache,&mut self.world,&mut self.client);
+        let sounds=&mut self.sounds;
+        crate::item_effects::sync(&mut self.cache,&self.world,&mut self.client,&self.tables,|client,name|sounds.get(client,name));
         self.profile[1]+=started.elapsed().as_secs_f64()*1000.0;
         let started=Instant::now();
         self.items.sync(&self.world,renderer);
