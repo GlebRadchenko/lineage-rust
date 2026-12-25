@@ -345,6 +345,7 @@ impl BotSession {
             Dialog::JoinAlliance(_) => NetCommand::AnswerJoinAlly { accept },
             Dialog::TradeRequest { .. } => NetCommand::AnswerTrade { accept },
             Dialog::FriendRequest { .. } => NetCommand::AnswerFriendInvite { accept },
+            Dialog::Duel { party, .. } => NetCommand::DuelAnswer { party: *party, refusing: false, accept },
             Dialog::Confirm(message, requester, _) => NetCommand::DlgAnswer { message_id: message.id, answer: i32::from(accept), requester: *requester },
             _ => return None,
         };

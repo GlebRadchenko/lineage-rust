@@ -800,6 +800,7 @@ impl App {
         if let Some(ui) = self.game_ui.as_mut() {
             ui.unfocus_chat();
             ui.mouse_up();
+            ui.end_script_session();
         }
         self.ui_captured = false;
         self.world_view = None;
@@ -2105,6 +2106,16 @@ impl App {
                         };
                         self.world.pet = Some(killer_world::Pet { info, max_time: 0, remaining_time: 0 });
                         ui.world_event(&WorldEvent::PetStatusShow(l2_net::game::PetStatusShow { summon_type: if window == "summon" { l2_net::game::SUMMON_SERVITOR } else { l2_net::game::SUMMON_PET } }), &self.world);
+                    }
+                    if window == "duel" {
+                        use l2_net::game::interlude::{DuelEvent, DuelOpponent};
+                        let opponent = |name: &str, object_id, class_id, hp| DuelOpponent { name: name.into(), object_id, class_id, level: 76, hp: (hp, 4000), mp: (900, 1500), cp: (1200, 2400) };
+                        let opponents = [opponent("Alice", 1, 88, 3100), opponent("Bob", 2, 97, 1800)].map(DuelEvent::Opponent);
+                        for event in [DuelEvent::Ready { party: true }, DuelEvent::Start { party: true }].into_iter().chain(opponents) {
+                            for (id, param) in crate::interlude_script::events::bridge(&WorldEvent::Duel(event), &self.world, self.tables.as_deref()) {
+                                ui.interlude_event(id, &param);
+                            }
+                        }
                     }
                     if window == "tutorial" {
                         let html = "<html><body>Tutorial<br><br>Click the <font color=\"LEVEL\">question mark</font> to continue.<br><a action=\"link tutorial_1.htm\">Next</a></body></html>";

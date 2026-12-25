@@ -218,6 +218,9 @@ pub const EVENT_RAID_RECORD: i32 = 120;
 /// Sent until ExGetBossRecord is read; it still lets the guide window list every raid boss.
 pub const EMPTY_RAID_RECORD: &str = "RaidRank=0 SeasonPoint=0 Count=0";
 
+/// Script windows without a native one: in every HUD their script shows, fills and hides them.
+pub const SCRIPT_ONLY_WINDOWS: [&str; 1] = ["DuelManager"];
+
 pub const DRAWER_SLIDE_SECONDS: f32 = 0.2;
 pub const DRAWER_CLOSE_BUTTON: &str = "CloseButton";
 
@@ -657,8 +660,52 @@ impl InterludeUi {
     }
 
     pub fn script_event(&mut self, event_id: i32, param: &str) -> Vec<crate::interlude_script::host_impl::HostEvent> {
-        self.runtime.event(event_id, param);
+        self.deliver(event_id, param);
         self.runtime.drain()
+    }
+
+    /// The option of the game page that turns every challenge to a duel down.
+    pub fn refuses_duels(&self) -> bool {
+        use crate::interlude_script::UiApi;
+        self.runtime.host.get_option_bool("Game", "IsRejectingDuel")
+    }
+
+    /// The windows that hear `event_id` and have no native one.
+    pub fn script_only_hears(&self, event_id: i32) -> bool {
+        self.runtime.host.events.listeners(event_id).iter().any(|name| SCRIPT_ONLY_WINDOWS.contains(&name.as_str()))
+    }
+
+    /// Runs the scripts that hear an event. A script window without a native one measures its parts and sizes itself.
+    pub fn deliver(&mut self, event_id: i32, param: &str) {
+        let sizes_itself = self.script_only_hears(event_id);
+        if sizes_itself {
+            self.measure_script_windows();
+        }
+        self.runtime.event(event_id, param);
+        if sizes_itself {
+            for entry in self.generic.iter_mut().filter(|entry| SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str())) {
+                if let Some(&size) = self.runtime.host.overlay.sizes.get(&entry.name)
+                    && size != entry.layout.size
+                    && let Some(window) = self.xdat.window(&entry.name)
+                {
+                    entry.layout = xdat_view::layout_sized(window, size);
+                    entry.grip = grip_of(window, &entry.layout);
+                    (entry.rect.w, entry.rect.h) = size;
+                }
+            }
+        }
+    }
+
+    /// `GetRect` answers from here: the window on the screen and the windows inside it.
+    fn measure_script_windows(&mut self) {
+        let rects = &mut self.runtime.host.overlay.rects;
+        for entry in self.generic.iter().filter(|entry| SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str())) {
+            let script_rect = |rect: Rect| crate::interlude_script::Rect { x: rect.x, y: rect.y, width: rect.w, height: rect.h };
+            rects.insert(entry.name.clone(), script_rect(entry.rect));
+            for part in entry.layout.placed.iter().filter(|part| part.class == "Window") {
+                rects.insert(format!("{}.{}", entry.name, part.name), script_rect(part.rect.offset(entry.rect.x, entry.rect.y)));
+            }
+        }
     }
 
     pub fn script_load(&mut self, visible: &[WindowId]) -> Vec<crate::interlude_script::host_impl::HostEvent> {
@@ -875,13 +922,14 @@ impl InterludeUi {
     pub fn generic_shown(&self, index: usize) -> bool {
         self.generic.get(index).is_some_and(|entry| {
             entry.placed
-                && (self.enabled || self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name) || self.extra_visible.contains(&entry.name))
+                && (self.enabled || SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str()) || self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name) || self.extra_visible.contains(&entry.name))
                 && self.runtime.host.overlay.shown.get(&entry.name).copied().unwrap_or(false)
         })
     }
 
     pub fn scripts_on_screen(&self) -> bool {
-        self.enabled || self.drawer.is_some() || !self.extra_visible.is_empty()
+        let shown = |name: &&str| self.runtime.host.overlay.shown.get(*name).copied().unwrap_or(false);
+        self.enabled || self.drawer.is_some() || !self.extra_visible.is_empty() || SCRIPT_ONLY_WINDOWS.iter().any(shown)
     }
 
     /// Shows a script window beside `owner` (its right edge, same top) in the classic HUD, and lets its script know.
@@ -1016,6 +1064,8 @@ impl InterludeUi {
         if entry.grip.contains(lx, ly) && !glued {
             self.generic_drag = Some((index, lx, ly));
         }
+        self.measure_script_windows();
+        self.runtime.press(&name, x, y);
     }
 
     /// The wheel over a list control of a script window moves its first visible row.
@@ -1098,6 +1148,7 @@ impl InterludeUi {
             chat_input,
             detail: None,
             window: "",
+            scripted: true,
         };
         for index in 0..self.generic.len() {
             if !self.generic_shown(index) {
@@ -1177,6 +1228,7 @@ impl InterludeUi {
             chat_input,
             detail,
             window: &window.base.name,
+            scripted: false,
         };
         xdat_view::paint(list, window, layout, x, y, &state, &data, font, alpha);
         if id == WindowId::MAIN
@@ -1305,6 +1357,8 @@ struct WindowData<'a> {
     detail: Option<DetailStatusView>,
     /// Its script names the controls "Window.Control".
     window: &'a str,
+    /// Only its script fills the window: windows inside it can have the names of those inside a native one.
+    scripted: bool,
     chat_lists: &'a [Vec<ChatEntry>; 5],
     system: &'a [ChatEntry],
     chat_tab: usize,
@@ -1373,6 +1427,12 @@ fn pair_text(value: Option<(i32, i32)>) -> Option<String> {
 }
 
 impl WindowData<'_> {
+    /// What a script set on a control.
+    fn set<'a, T>(&self, map: &'a HashMap<String, T>, key: &str) -> Option<&'a T> {
+        let own = self.scripted.then(|| map.get(&format!("{}.{key}", self.window))).flatten();
+        own.or_else(|| crate::interlude_script::host::Overlay::lookup(map, key))
+    }
+
     /// The painter keys a control by its innermost child window ("QuestTab.QuestListCtrl"); scripts name it from the
     /// top window ("GuideWnd.QuestListCtrl"), by the whole path, or bare when they hold a handle taken inside it.
     fn script_list(&self, key: &str) -> Option<&crate::interlude_script::vm_host_controls::ListCtrlState> {
@@ -1537,8 +1597,8 @@ fn merge_combos(found: &[(Vec<String>, Option<usize>)]) -> Option<(Vec<String>, 
 
 impl Data for WindowData<'_> {
     fn hidden(&self, key: &str) -> bool {
-        if let Some(hidden) = self.overlay.hidden(key) {
-            return hidden;
+        if let Some(shown) = self.set(&self.overlay.shown, key) {
+            return !shown;
         }
         if let Some(index) = CHAT_WINDOWS.iter().position(|name| *name == leaf(key)) {
             return index != self.chat_tab;
@@ -1557,7 +1617,7 @@ impl Data for WindowData<'_> {
     }
 
     fn texture_override(&self, key: &str) -> Option<String> {
-        self.overlay.texture(key).map(str::to_string)
+        self.set(&self.overlay.textures, key).cloned()
     }
 
     fn checked(&self, key: &str) -> bool {
@@ -1674,7 +1734,7 @@ impl Data for WindowData<'_> {
     }
 
     fn name(&self, key: &str) -> Option<(String, TextAlign, Argb)> {
-        if let Some((text, _, align, color)) = crate::interlude_script::host::Overlay::lookup(&self.overlay.names, key) {
+        if let Some((text, _, align, color)) = self.set(&self.overlay.names, key) {
             let align = match align {
                 crate::interlude_script::TextAlign::Center => TextAlign::Center,
                 crate::interlude_script::TextAlign::Right => TextAlign::Right,
@@ -1698,8 +1758,8 @@ impl Data for WindowData<'_> {
     }
 
     fn bar(&self, key: &str) -> Option<BarPoint> {
-        if let Some((current, max)) = self.overlay.point(key) {
-            return Some(BarPoint::point(current, max));
+        if let Some((current, max)) = self.set(&self.overlay.points, key) {
+            return Some(BarPoint::point(*current, *max));
         }
         let point = |value: (i32, i32)| BarPoint::point(value.0, value.1);
         if let Some((index, ctrl)) = party_member(key) {
@@ -1975,6 +2035,7 @@ mod tests {
             party: &party,
             detail: None,
             window: "",
+            scripted: false,
         };
         assert_eq!(data.items("EquipItem_Head"), vec![Cell { icon: "icon.1".into(), selected: false, count: None, equipped: true }]);
         assert_eq!(data.items("EquipItem_REar"), vec![Cell { icon: "icon.4".into(), selected: false, count: None, equipped: true }]);

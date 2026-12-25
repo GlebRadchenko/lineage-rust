@@ -33,6 +33,7 @@ use crate::magic::{self, AcceptedCast, CastContext, CastTarget, CastVariant, Mag
 use crate::movement;
 use crate::session::SessionEvent;
 use l2_dat::animnames::AnimSet;
+use l2_net::game::interlude::DuelEvent;
 use l2_net::game::{
     AcquireSkillDone, AcquireSkillInfo, AcquireSkillList, BuyListSeed, ChooseInventoryItem, Crest, EnchantResult,
     FriendAddRequest, FriendList, FriendRecvMsg, GmHennaInfo, GmViewItemList, GmViewMagicInfo, GmViewQuestInfo,
@@ -990,6 +991,7 @@ pub enum WorldEvent {
     CursedWeaponList(Vec<i32>),
     CursedWeaponLocation(Vec<l2_net::game::interlude::CursedWeaponLocation>),
     UseSharedGroupItem(l2_net::game::interlude::SharedGroupItem),
+    Duel(DuelEvent),
     TutorialShowHtml(TutorialShowHtml),
     TutorialShowQuestionMark(TutorialShowQuestionMark),
     TutorialEnableClientEvent(TutorialEnableClientEvent),
@@ -2160,6 +2162,10 @@ impl World {
             }
             WorldEvent::ShowMinimap(map) => self.windows.minimap = Some(*map),
             WorldEvent::CursedWeaponList(_) | WorldEvent::CursedWeaponLocation(_) => {}
+            WorldEvent::Duel(DuelEvent::Ask { challenger, party }) => {
+                self.dialogs.push(Dialog::Duel { challenger: challenger.clone(), party: *party });
+            }
+            WorldEvent::Duel(_) => {}
             WorldEvent::UseSharedGroupItem(reuse) => self.item_reuse.start(*reuse, Instant::now()),
             WorldEvent::TutorialShowHtml(html) => self.tutorial.html = Some(html.html.clone()),
             WorldEvent::TutorialShowQuestionMark(mark) => self.tutorial.question_mark = Some(mark.mark_id),

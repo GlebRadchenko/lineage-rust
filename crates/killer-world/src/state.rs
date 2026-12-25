@@ -143,6 +143,7 @@ pub enum Dialog {
     Notice(SystemMessage),
     TradeRequest { requestor_id: i32 },
     FriendRequest { requestor_name: String },
+    Duel { challenger: String, party: bool },
     UseItemPopup { object_id: i32, message_id: i32, item_name: String },
     RecipeRegister { object_id: i32, item_name: String },
     OustPledgeMember { name: String },

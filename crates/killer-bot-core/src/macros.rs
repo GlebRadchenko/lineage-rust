@@ -208,6 +208,11 @@ pub fn use_action(world: &World, names: &dyn Names, id: i32, out: &mut Vec<Macro
             Some(target) => out.push(net(NetCommand::VoteSociality { target_id: target.object_id })),
             None => out.push(MacroEffect::Log("select a player".into())),
         },
+        58 | 60 => match player {
+            Some(target) => out.push(net(NetCommand::DuelStart { name: target.name.clone(), party: id == 60 })),
+            None => out.push(MacroEffect::Log("select a player".into())),
+        },
+        59 => out.push(net(NetCommand::DuelSurrender)),
         _ => out.push(net(NetCommand::UseAction { id, ctrl: false, shift: false })),
     }
 }
@@ -444,6 +449,11 @@ impl MacroRunner {
                 None => out.push(MacroEffect::Log("select a target or enter the name".into())),
             },
             0x28 | 0x29 | 0x2a | 0x44 | 0x61 => {}
+            0x6f | 0x71 => match target_name() {
+                Some(name) => out.push(net(NetCommand::DuelStart { name, party: token == 0x71 })),
+                None => out.push(MacroEffect::Log("select a target or enter the name".into())),
+            },
+            0x70 => out.push(net(NetCommand::DuelSurrender)),
             0x1 | 0x20 | 0x21 | 0x1f | 0x22 | 0x54 | 0x56 | 0x57 | 0x67 | 0x68 => out.push(MacroEffect::Log(format!("the bot does not support the macro command \"{command}\""))),
             _ => out.push(net(NetCommand::UserCommand { command: token as i32 })),
         }

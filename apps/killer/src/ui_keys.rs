@@ -221,9 +221,9 @@ fn macro_line(
 ///   12; writes `kind 4` with both minus one. Out of range, the line is dropped.
 /// - `0x4c` `delay` (`0x100aa9fa`): a number of 1 or more, written to the 4-byte field: `kind 6`.
 ///   Without a number, the line is dropped.
-/// - any other token below `0x6e`, and text that the tokenizer does not know (`0x100aaa53`): `kind 3`,
+/// - any other token below `0x6e` (`macro_token_max`), and text that the tokenizer does not know (`0x100aaa53`): `kind 3`,
 ///   with the whole line as text.
-/// - token `0x6e` or above: the line is dropped.
+/// - a token from there on: the line is dropped.
 pub fn macro_command_from_line(
     line: &str,
     index: u8,
@@ -257,7 +257,7 @@ pub fn macro_command_from_line(
             let seconds: i32 = words.next()?.parse().ok()?;
             (seconds >= 1).then(|| command(6, seconds, 0, ""))?
         }
-        token if token >= MACRO_TOKEN_MAX => None,
+        token if token >= macro_token_max() => None,
         _ => free_text(),
     }
 }
@@ -337,7 +337,7 @@ pub fn macro_validate_lines(
                 return false;
             }
         } else {
-            return code < i64::from(MACRO_TOKEN_MAX) || code == MACRO_CODE_CHAT;
+            return code < i64::from(macro_token_max()) || code == MACRO_CODE_CHAT;
         }
     }
     true
@@ -370,7 +370,7 @@ pub fn macro_save_records(
                 } else if code == MACRO_CODE_CHAT {
                     plain = true;
                 }
-            } else if code < i64::from(MACRO_TOKEN_MAX) {
+            } else if code < i64::from(macro_token_max()) {
                 plain = true;
             }
         } else if code == i64::from(MACRO_VERB_DELAY) {
@@ -397,7 +397,7 @@ pub fn macro_save_records(
             } else {
                 plain = true;
             }
-        } else if code < i64::from(MACRO_TOKEN_MAX) {
+        } else if code < i64::from(macro_token_max()) {
             plain = true;
         }
         if plain {
@@ -418,8 +418,11 @@ fn skill_by_name(skillname: &HashMap<(u32, u32), l2_dat::skillname::SkillName>, 
         .min()
 }
 
-/// Token from which on Save drops the line (`cmpl $0x6e` at `0x100aaa53`).
-const MACRO_TOKEN_MAX: u32 = 0x6e;
+/// Token from which on Save drops the line (`cmpl $0x6e` at `0x100aaa53`). `commandname-e.dat` of Interlude has four
+/// more: graduatelist, duel, withdraw, partyduel.
+fn macro_token_max() -> u32 {
+    if killer_ui::html_layout::is_interlude() { 0x72 } else { 0x6e }
+}
 
 /// Tokens of `commandname-e.dat` that the original uses to build the lines of the macro window.
 const MACRO_VERB_USESKILL: u32 = 0x18;
@@ -473,6 +476,8 @@ const MACRO_SOCIAL_COMMANDS: &[(u32, i32)] = &[
 
 pub const DEFAULT_LINE_HEIGHT: i32 = 13;
 pub const INVITE_NEEDS_TARGET_SYSMSG: u32 = 186;
+/// "There is no opponent to receive your challenge for a duel."
+pub const NO_DUEL_OPPONENT_SYSMSG: u32 = 1926;
 pub const TARGET_NOT_FOUND_SYSMSG: u32 = 50;
 pub const PLEDGE_PENALTY_USER_COMMAND: i32 = 100;
 /// Messages of `/allyinvite` in the original (`FUN_1007d430(0x1fe/0x1ff, …)` in `FUN_10058330`): the
@@ -3195,7 +3200,16 @@ impl KeyWindows {
                 }),
             },
             55 => self.pending.push(UiCommand::ReplayRecord(ReplayRecord::Toggle)),
+            58 | 60 => self.challenge(player.map(|target| target.name.clone()), id == 60),
+            59 => self.send(NetCommand::DuelSurrender),
             _ => self.send(NetCommand::UseAction { id, ctrl: ctrl || self.ctrl, shift: shift || self.shift }),
+        }
+    }
+
+    fn challenge(&mut self, name: Option<String>, party: bool) {
+        match name {
+            Some(name) => self.send(NetCommand::DuelStart { name, party }),
+            None => self.pending.push(UiCommand::SystemMessage(NO_DUEL_OPPONENT_SYSMSG)),
         }
     }
 
@@ -3582,6 +3596,9 @@ impl KeyWindows {
             },
             // Cases that the original client itself leaves empty in this build (a plain `break;`).
             0x28 | 0x29 | 0x2a | 0x44 | 0x61 => {}
+            // duel, withdraw, partyduel: Interlude
+            0x6f | 0x71 => self.challenge(target_name(), token == 0x71),
+            0x70 => self.send(NetCommand::DuelSurrender),
             // Verbs that open a window or touch only client state in the original, and so must not become a packet:
             // `GM` (opens the GM window with the text, `console + 0x110`), `allycrest` (confirmation `0x203` and the
             // file dialog of the crest), `findprivatestore` (search window, `+0x94` of the window at `DAT[0x15] +
@@ -7177,6 +7194,27 @@ mod tests {
     /// More commands, all with a packet that the client has: alliance, friends, GM list and the two
     /// manufactures (in the original `FUN_10068500(<id>,0,0)`, the same as `FUN_1007e980`: use the action
     /// of `actionname-e.dat`).
+    #[test]
+    fn a_challenge_goes_to_the_named_player_or_the_target_and_withdraw_gives_the_duel_up() {
+        let (mut keys, _desktop, _bar, mut world) = setup();
+        keys.commandname = [("duel", 0x6f), ("withdraw", 0x70), ("partyduel", 0x71)].into_iter().map(|(n, t)| (n.to_string(), t)).collect();
+        let challenge = |name: &str, party| vec![UiCommand::Net(NetCommand::DuelStart { name: name.into(), party })];
+        assert_eq!(text_command(&mut keys, &world, "/duel Alice"), challenge("Alice", false));
+        assert_eq!(text_command(&mut keys, &world, "/partyduel Alice"), challenge("Alice", true));
+        assert_eq!(text_command(&mut keys, &world, "/duel"), vec![UiCommand::SystemMessage(NO_DUEL_OPPONENT_SYSMSG)]);
+        assert_eq!(text_command(&mut keys, &world, "/withdraw"), vec![UiCommand::Net(NetCommand::DuelSurrender)]);
+
+        let mut bob = crate::ui2d::tests::me();
+        (bob.object_id, bob.name) = (77, "Bob".into());
+        world.entities.insert(77, bob);
+        world.target = Some(77);
+        assert_eq!(text_command(&mut keys, &world, "/duel"), challenge("Bob", false));
+        for (action, sent) in [(58, challenge("Bob", false)), (60, challenge("Bob", true)), (59, vec![UiCommand::Net(NetCommand::DuelSurrender)])] {
+            keys.use_action(&world, action, false, false);
+            assert_eq!(keys.take_commands(), sent);
+        }
+    }
+
     #[test]
     fn macro_ally_friend_and_manufacture_commands_follow_the_dispatcher() {
         let (mut keys, _desktop, _bar, mut world) = setup();
