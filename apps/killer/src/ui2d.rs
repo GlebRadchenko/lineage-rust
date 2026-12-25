@@ -1840,7 +1840,7 @@ impl GameUi {
                 window.grip = party::grip(height);
             }
         }
-        let abnormal_interlude = self.interlude.as_ref().filter(|interlude| interlude.enabled).map(|interlude| interlude.abnormal_size(&views.abnormal));
+        let abnormal_interlude = self.interlude.as_mut().filter(|interlude| interlude.enabled).map(|interlude| interlude.fit_abnormal(&views.abnormal));
         if let Some(window) = self.desktop.window_mut(WindowId::ABNORMAL_STATUS) {
             let modern=self.shortcut.modern.is_some();
             let (w, h) = if modern {crate::ui_modern_buffs::size(&views.abnormal)}else{views.abnormal.size()};
@@ -1849,7 +1849,7 @@ impl GameUi {
                 Some((w, h)) => {
                     window.rect.w = w;
                     window.rect.h = h;
-                    window.grip = Rect::new(0, 0, w, h);
+                    window.grip = Rect::new(0, 0, ABNORMAL_GRIP.0, h);
                 }
                 None => {
                     window.rect.w = w;
@@ -4269,6 +4269,12 @@ impl GameUi {
         };
         let over = if dragging { None } else { self.window_under(x, y) };
         self.keys.hover(over, &self.shortcut);
+        if let Some((WindowId::ABNORMAL_STATUS, lx, ly)) = over
+            && let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.enabled)
+        {
+            let hit = interlude.abnormal_hit(&self.keys.abnormal, lx, ly);
+            self.keys.tooltip = hit.and_then(|hit| self.keys.abnormal_hit_tooltip(hit));
+        }
         if let Some((WindowId::CHAT, lx, ly)) = over
             && (if self.shortcut.modern.is_some() {crate::ui_modern::chat_option_rect(self.chat.height)}else{self.chat.option_rect()}).contains(lx, ly)
             && !self.chat.option_tooltip.is_empty()
@@ -5984,6 +5990,51 @@ pub(crate) mod tests {
         assert!(!shown(&ui, "RefineryWnd") && !shown(&ui, "UnrefineryWnd"));
         send(&mut ui, &world, VariationEvent::MakeWindow);
         assert!(shown(&ui, "RefineryWnd"));
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_buffs_of_the_interlude_window_are_all_shown_and_each_has_its_own_tooltip() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        ui.keys.set_sysstrings(&tables);
+        ui.enable_interlude_hud(true);
+        let now = Instant::now();
+        let mut world = world();
+        // a debuff in the middle of eleven buffs, and one buff more than a row holds
+        let ids = [1035, 1036, 1040, 1043, 1044, 1069, 1045, 1048, 1059, 1062, 1068, 1077, 1078];
+        world.buffs = ids.map(|skill_id| l2_net::game::Buff { skill_id, level: 1, duration: 1200 }).to_vec();
+        world.buffs_at = Some(now);
+        world.short_buff = Some(l2_net::game::ShortBuffStatusUpdate { skill_id: 2031, level: 1, duration: 15 });
+        world.short_buff_at = Some(now);
+        world.etc_status = Some(l2_net::game::EtcStatusUpdate { values: [2, 1, 0, 0, 0, 0, 0] });
+        ui.sync_windows(&world, Some(&tables), now);
+        let views = world_views(&world, Some(&tables), now);
+        ui.show_pet_window(&views);
+        let window = ui.desktop.window(WindowId::ABNORMAL_STATUS).unwrap().clone();
+        assert_eq!((window.rect.w, window.rect.h, window.grip.w), (12 + 12 * 26, 3 * 26, 12));
+        let name = |id: u32| tables.skillname[&(id, 1)].name.clone();
+        let mut tip = |column: i32, row: i32| {
+            ui.mouse_move(window.rect.x + 12 + column * 26 + 13, window.rect.y + row * 26 + 13);
+            ui.keys.tooltip.as_ref().map(|tooltip| tooltip.name.clone())
+        };
+        assert_eq!((tip(0, 0), tip(5, 0), tip(11, 0)), (Some(name(1035)), Some(name(1069)), Some(name(1077))));
+        assert_eq!((tip(0, 1), tip(1, 1)), (Some(name(1078)), None));
+        assert_eq!((tip(0, 2), tip(2, 2), tip(3, 2)), (Some(name(2031)), Some(name(4270)), None));
+        if let Some(captures) = std::env::var_os("KILLER_CAPTURE_DIR") {
+            use killer_assets::textures::{BankSource, write_png};
+            use killer_render::{camera::Camera, environment::Environment, headless::Headless};
+            let list = ui.frame(&world, &[], &[], None, &views);
+            let mut headless = Headless::new(1024, 768).unwrap();
+            headless.renderer_mut().set_ui(&list, &mut BankSource { bank: &mut ui.texture_bank, catalog: client.catalog() });
+            let camera = Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
+            let rgba = headless.render(&camera, &Environment::default()).unwrap();
+            write_png(&std::path::Path::new(&captures).join("buffs.png"), 1024, 768, &rgba).unwrap();
+        }
     }
 
     #[test]

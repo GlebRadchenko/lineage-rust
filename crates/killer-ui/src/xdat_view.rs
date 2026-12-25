@@ -135,13 +135,16 @@ pub trait Data {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BuffCell {
     pub icon: String,
     pub back: String,
     pub remaining: Option<i32>,
     pub short_item: bool,
     pub etc_item: bool,
+    pub debuff: bool,
+    /// Below 1 while the icon of a buff that ends soon blinks.
+    pub alpha: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -848,6 +851,24 @@ pub fn status_icon_size(rows: &[Vec<BuffCell>], size: i32, has_texture: &dyn Fn(
     (width, height)
 }
 
+/// The row and the column of the icon at a point of a `StatusIconCtrl`.
+pub fn status_icon_at(rows: &[Vec<BuffCell>], size: i32, has_texture: &dyn Fn(&str) -> bool, x: i32, y: i32) -> Option<(usize, usize)> {
+    let mut top = 0;
+    for (row, cells) in rows.iter().enumerate() {
+        let (mut left, mut row_height) = (0, 0);
+        for (column, cell) in cells.iter().enumerate() {
+            let span = if defined(&cell.back).is_some_and(has_texture) { size + 2 } else { size };
+            if Rect::new(left, top, span, span).contains(x, y) {
+                return Some((row, column));
+            }
+            left += span;
+            row_height = row_height.max(span);
+        }
+        top += row_height;
+    }
+    None
+}
+
 pub const COMBO_BUTTON_SIZE: (i32, i32) = (15, 15);
 pub const CHAT_ROW: i32 = 15;
 pub const CHAT_SCROLL_BAR_DEFAULT: (i32, i32, i32) = (5, 10, 0);
@@ -1262,9 +1283,13 @@ pub fn paint(
                             list.draw_texture(rect.x + x, rect.y + y, span, span, 0, 0, span, span, back, alpha);
                         }
                         if data.has_texture(&cell.icon) {
-                            list.draw_texture(rect.x + x + inset, rect.y + y + inset, size, size, 0, 0, size, size, &cell.icon, alpha);
+                            list.draw_texture(rect.x + x + inset, rect.y + y + inset, size, size, 0, 0, size, size, &cell.icon, cell.alpha * alpha);
                         }
-                        if let Some(remaining) = cell.remaining.filter(|r| (0..60).contains(r) && !cell.etc_item) {
+                        // the painter of the client (0x1004db50 of NWindow.dll) shows no time on a debuff
+                        if cell.debuff && data.has_texture(crate::abnormal::DEBUFF_OVERLAY) {
+                            list.draw_texture(rect.x + x + inset, rect.y + y + inset, size, size, 0, 0, 26, 26, crate::abnormal::DEBUFF_OVERLAY, cell.alpha * alpha);
+                        }
+                        if let Some(remaining) = cell.remaining.filter(|r| (0..60).contains(r) && !cell.etc_item && !cell.debuff) {
                             let text = remaining.to_string();
                             if cell.short_item {
                                 let tw = font.measure(&text) as i32;
