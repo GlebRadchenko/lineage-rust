@@ -837,16 +837,24 @@ fn load(path: &Path) -> Option<Loaded> {
             (Package::parse(&file).ok()?, Some(file))
         }
     };
+    let objects = index_objects(&package);
+    Some(Loaded { path: path.to_path_buf(), window, whole, package, objects })
+}
+
+/// The exports by path, and by name alone where the path is not taken. A group is not an object that a name can mean:
+/// `LineageMonstersTex3.Drake_Raid_t00` is the texture `Drake_Raid_t00.Drake_Raid_t00`, not the group it lies in.
+fn index_objects(package: &Package) -> HashMap<String, usize> {
+    let exports = || package.exports().iter().enumerate().filter(|(_, export)| package.class_name(export) != "Package");
     let mut objects = HashMap::new();
-    for index in 0..package.exports().len() {
+    for (index, _) in exports() {
         let object_path = package.object_path(ObjectRef::Export(index)).to_lowercase();
         objects.insert(format!("{object_path}#{index}"), index);
         objects.entry(object_path).or_insert(index);
     }
-    for (index, export) in package.exports().iter().enumerate() {
+    for (index, export) in exports() {
         objects.entry(package.name(export.name).to_lowercase()).or_insert(index);
     }
-    Some(Loaded { path: path.to_path_buf(), window, whole, package, objects })
+    objects
 }
 
 #[cfg(test)]
@@ -1059,6 +1067,32 @@ mod tests {
         assert_eq!(catalog.cached_bytes(), end);
         assert!(catalog.texture("Alpha.Missing").is_none());
         assert!(catalog.texture("Nope.Foo").is_none());
+    }
+
+    #[test]
+    fn a_name_means_the_object_and_not_the_group_of_the_same_name() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&ue2_package::TAG.to_le_bytes());
+        bytes.extend_from_slice(&123u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        let mut names = Vec::new();
+        for name in ["Package", "Texture", "Foo", "Bar"] {
+            names.extend(compact(name.len() + 1));
+            names.extend_from_slice(name.as_bytes());
+            names.extend_from_slice(&[0; 5]);
+        }
+        // Imports: the classes `Package` and `Texture`. Exports: the groups `Foo` and `Bar`, and the texture `Foo.Foo`.
+        let imports = [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1]].concat();
+        let group = |name| [0x81, 0, 0, 0, 0, 0, name, 0, 0, 0, 0, 0];
+        let texture = [0x82, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0];
+        let exports = [group(2), group(3), texture].concat();
+        let (names_at, exports_at) = (36, 36 + names.len());
+        for value in [4, names_at, 3, exports_at, 2, exports_at + exports.len()] {
+            bytes.extend_from_slice(&(value as u32).to_le_bytes());
+        }
+        bytes.extend([names, exports, imports].concat());
+        let objects = index_objects(&Package::parse(&bytes).unwrap());
+        assert_eq!((objects.get("foo"), objects.get("foo.foo"), objects.get("bar")), (Some(&2), Some(&2), None));
     }
 
     #[test]
