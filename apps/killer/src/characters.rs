@@ -6805,8 +6805,8 @@ mod tests {
         assert_eq!(spawns[0].class, "LineageEffect.e_u011_a");
         assert_eq!(
             spawns[0].location,
-            Vec3::ZERO,
-            "SpawnActor spawns at the origin; the actor follows its owner through the trailer physics"
+            Vec3::new(100.0, 200.0, 300.0) + spawns[0].owner.unwrap().pre_pivot,
+            "the call of the engine gives no place, so the effect starts at its owner"
         );
         assert_eq!(spawns[0].owner.map(|owner| owner.object_id), Some(1));
         world.entities.get_mut(&1).unwrap().anim.push(Trigger::MagicSkillUse { skill_id: 0x7ffe, level: 1, hit_time: 3000, target: 1 });
