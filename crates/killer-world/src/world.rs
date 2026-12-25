@@ -479,7 +479,7 @@ impl Entity {
             ally_crest_id: c.ally_crest_id,
             store_type: c.store_type,
             fishing: u8::from(c.fishing != 0),
-            in_combat: false,
+            in_combat: c.in_combat,
             mount: matches!(c.mount_type, 1 | 2).then_some(Mount { ride_type: i32::from(c.mount_type), ride_class_id: c.mount_npc_id }),
             vehicle: None,
             chair: None,
@@ -556,7 +556,7 @@ impl Entity {
             ally_id: 0,
             ally_crest_id: 0,
             store_type: 0,
-            in_combat: false,
+            in_combat: n.in_combat,
             fishing: 0,
             mount: None,
             vehicle: None,
@@ -5374,6 +5374,28 @@ mod party_and_vehicle_tests {
         world.apply_world(&WorldEvent::AutoAttackStop(AutoAttackStop { target_id: ME }));
         assert_eq!(world.combat.auto_attack_target, None);
         assert!(!world.me.as_ref().unwrap().in_combat);
+    }
+
+    #[test]
+    fn an_info_packet_sets_the_fight_pose_by_its_own_flag() {
+        let mut world = World::default();
+        let mut player = char_info(1);
+        let mut monster = npc(2);
+        let mut poses = |event: Option<WorldEvent>, flag: bool| {
+            if let Some(event) = event {
+                world.apply_world(&event);
+            }
+            (player.in_combat, monster.in_combat) = (flag, flag);
+            world.apply_world(&WorldEvent::CharInfo(Box::new(player.clone())));
+            world.apply_world(&WorldEvent::NpcInfo(monster.clone()));
+            [1, 2].map(|id| world.entities[&id].pawn_view(0).auto_attacking)
+        };
+        assert_eq!(poses(None, true), [true; 2]);
+        assert_eq!(poses(None, true), [true; 2]);
+        assert_eq!(poses(Some(WorldEvent::AutoAttackStop(AutoAttackStop { target_id: 1 })), false), [false; 2]);
+        assert_eq!(poses(Some(WorldEvent::AutoAttackStart(AutoAttackStart { target_id: 1 })), true), [true; 2]);
+        assert_eq!(poses(None, false), [false; 2]);
+        assert_eq!(poses(None, false), [false; 2]);
     }
 
     #[test]
