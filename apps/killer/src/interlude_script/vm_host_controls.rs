@@ -305,6 +305,16 @@ pub struct ComboState {
 }
 
 impl ComboState {
+    pub fn from_xdat(combo: &l2_xdat::ComboBox) -> Self {
+        let entries = combo.values.iter().map(|value| ComboEntry {
+            sysstring: value.sys_string,
+            sysmsg: value.system_msg,
+            text: value.text.clone(),
+            reserved: value.reserved,
+        });
+        Self { entries: entries.collect(), selected: Some(0) }
+    }
+
     pub fn count(&self) -> i32 {
         self.entries.len() as i32
     }

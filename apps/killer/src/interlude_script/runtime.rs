@@ -192,6 +192,15 @@ impl Runtime {
         self.call_script(window, "OnClickButton", vec![Value::Str(button.to_string())], |script, api| script.on_click_button(api, button))
     }
 
+    pub fn click_check_box(&mut self, window: &str, control: &str) -> bool {
+        self.call_script(window, "OnClickCheckBox", vec![Value::Str(control.to_string())], |_, _| {})
+    }
+
+    pub fn select_combo_line(&mut self, window: &str, control: &str, line: usize) -> bool {
+        let args = vec![Value::Str(control.to_string()), Value::Int(line as i32)];
+        self.call_script(window, "OnComboBoxItemSelected", args, |_, _| {})
+    }
+
     /// `UIScript::OnClickListCtrlRecord(strID)`: a row of a list control was pressed.
     pub fn click_list(&mut self, window: &str, control: &str) -> bool {
         self.call_script(window, "OnClickListCtrlRecord", vec![Value::Str(control.to_string())], |_, _| {})
