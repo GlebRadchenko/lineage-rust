@@ -161,24 +161,24 @@ impl TraceMesh {
             return;
         }
         self.nodes = Vec::with_capacity(node_count(count));
-        let centroids: Vec<Vec3> = (0..count as u32).map(|t| self.triangle(t).iter().sum::<Vec3>() / 3.0).collect();
-        let mut order: Vec<u32> = (0..count as u32).collect();
+        // The centroids lie beside the triangles they sort, so that a split reads its part from front to back.
+        let centroid = |t: u32| (self.triangle(t).iter().sum::<Vec3>() / 3.0, t);
+        let mut order: Vec<(Vec3, u32)> = (0..count as u32).map(centroid).collect();
         let mut pending = vec![(0usize, count, usize::MAX)];
         while let Some((start, end, parent)) = pending.pop() {
             let index = self.nodes.len() as u32;
             if parent != usize::MAX {
                 self.nodes[parent].right = index;
             }
-            let (min, max) = order[start..end].iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), &t| {
-                let tri = self.triangle(t);
-                (lo.min(tri[0]).min(tri[1]).min(tri[2]), hi.max(tri[0]).max(tri[1]).max(tri[2]))
-            });
             let span = end - start;
+            // The boxes come last, from the leaves up.
+            let (min, max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
             if span <= LEAF_TRIANGLES {
                 self.nodes.push(Node { min, max, first: start as u32, count: span as u32, right: 0 });
                 continue;
             }
-            let (lo, hi) = order[start..end].iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), &t| (lo.min(centroids[t as usize]), hi.max(centroids[t as usize])));
+            let part = &mut order[start..end];
+            let (lo, hi) = part.iter().fold((min, max), |(lo, hi), &(centroid, _)| (lo.min(centroid), hi.max(centroid)));
             let extent = hi - lo;
             let axis = if extent.x >= extent.y && extent.x >= extent.z {
                 0
@@ -188,12 +188,12 @@ impl TraceMesh {
                 2
             };
             let mid = start + span / 2;
-            order[start..end].select_nth_unstable_by(span / 2, |&a, &b| centroids[a as usize][axis].total_cmp(&centroids[b as usize][axis]));
+            part.select_nth_unstable_by(span / 2, |(a, _), (b, _)| a[axis].total_cmp(&b[axis]));
             self.nodes.push(Node { min, max, first: 0, count: 0, right: 0 });
             pending.push((mid, end, index as usize));
             pending.push((start, mid, usize::MAX));
         }
-        drop(centroids);
+        let mut order: Vec<u32> = order.into_iter().map(|(_, triangle)| triangle).collect();
         for start in 0..count {
             if order[start] as usize == start { continue; }
             let first = [self.indices[start * 3], self.indices[start * 3 + 1], self.indices[start * 3 + 2]];
@@ -211,6 +211,16 @@ impl TraceMesh {
                 self.terrain[current] = self.terrain[source];
                 current = source;
             }
+        }
+        for index in (0..self.nodes.len()).rev() {
+            let node = self.nodes[index];
+            let corners = (node.first..node.first + node.count).flat_map(|triangle| self.triangle(triangle));
+            let (mut min, mut max) = corners.fold((node.min, node.max), |(lo, hi), p| (lo.min(p), hi.max(p)));
+            if node.count == 0 {
+                let [left, right] = [index + 1, node.right as usize].map(|child| self.nodes[child]);
+                (min, max) = (left.min.min(right.min), left.max.max(right.max));
+            }
+            self.nodes[index] = Node { min, max, ..node };
         }
     }
 }
