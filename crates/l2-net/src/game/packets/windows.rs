@@ -1040,7 +1040,7 @@ pub fn read_warehouse_done(body: &[u8]) -> Result<WarehouseDone> {
     Ok(WarehouseDone { success })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PledgeMember {
     pub name: String,
     pub level: i32,
@@ -1048,21 +1048,27 @@ pub struct PledgeMember {
     pub unknown: i32,
     pub flag: i32,
     pub online_object_id: i32,
+    /// The unit of the clan: 0 the clan itself, -1 the academy, from 100 the royal guards and orders of knights. C4 has
+    /// no units and no sponsors.
+    pub pledge_type: i32,
+    pub has_sponsor: bool,
 }
 
-fn read_pledge_member(r: &mut Reader) -> Result<PledgeMember> {
+pub(crate) fn read_pledge_member(r: &mut Reader) -> Result<PledgeMember> {
     let name = r.read_s()?;
     let level = r.read_d()?;
     let class_id = r.read_d()?;
     let unknown = r.read_d()?;
     let flag = r.read_d()?;
     let online_object_id = r.read_d()?;
-    Ok(PledgeMember { name, level, class_id, unknown, flag, online_object_id })
+    Ok(PledgeMember { name, level, class_id, unknown, flag, online_object_id, ..PledgeMember::default() })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PledgeShowMemberListAll {
     pub pledge_id: i32,
+    /// The unit whose members these are, as in [`PledgeMember::pledge_type`].
+    pub pledge_type: i32,
     pub name: String,
     pub leader_name: String,
     pub crest_id: i32,
@@ -1104,6 +1110,7 @@ pub fn read_pledge_show_member_list_all(body: &[u8]) -> Result<PledgeShowMemberL
     }
     Ok(PledgeShowMemberListAll {
         pledge_id,
+        pledge_type: 0,
         name,
         leader_name,
         crest_id,
@@ -3346,7 +3353,14 @@ mod tests {
         assert_eq!(all.members.len(), 2);
         assert_eq!(
             all.members[0],
-            PledgeMember { name: "A".into(), level: 40, class_id: 88, unknown: 0, flag: 1, online_object_id: 100 }
+            PledgeMember {
+                name: "A".into(),
+                level: 40,
+                class_id: 88,
+                flag: 1,
+                online_object_id: 100,
+                ..Default::default()
+            }
         );
         assert!(read_pledge_show_member_list_all(&body[..body.len() - 1]).is_err());
         let mut w = Writer::new();

@@ -2059,12 +2059,6 @@ pub fn read_party_small_window_add(body: &[u8]) -> Result<(PartySmallWindowAdd, 
     Ok((PartySmallWindowAdd { leader_id, loot_distribution, member }, extras))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct PledgeMemberExtrasHighFive {
-    pub pledge_type: i32,
-    pub has_sponsor: bool,
-}
-
 fn read_pledge_member_core(r: &mut Reader) -> Result<(String, i32, i32, i32, i32)> {
     let name = r.read_s()?;
     let level = r.read_d()?;
@@ -2074,7 +2068,7 @@ fn read_pledge_member_core(r: &mut Reader) -> Result<(String, i32, i32, i32, i32
     Ok((name, level, class_id, sex, race))
 }
 
-pub fn read_pledge_show_member_list_add(body: &[u8]) -> Result<(PledgeMember, PledgeMemberExtrasHighFive)> {
+pub fn read_pledge_show_member_list_add(body: &[u8]) -> Result<PledgeMember> {
     let mut r = Reader::new(body);
     r.read_c()?;
     let name = r.read_s()?;
@@ -2084,23 +2078,17 @@ pub fn read_pledge_show_member_list_add(body: &[u8]) -> Result<(PledgeMember, Pl
     r.read_d()?;
     let online_object_id = r.read_d()?;
     let pledge_type = r.read_d()?;
-    Ok((
-        PledgeMember { name, level, class_id, unknown: 0, flag: 0, online_object_id },
-        PledgeMemberExtrasHighFive { pledge_type, has_sponsor: false },
-    ))
+    Ok(PledgeMember { name, level, class_id, online_object_id, pledge_type, ..PledgeMember::default() })
 }
 
-pub fn read_pledge_show_member_list_update(body: &[u8]) -> Result<(PledgeMember, PledgeMemberExtrasHighFive)> {
+pub fn read_pledge_show_member_list_update(body: &[u8]) -> Result<PledgeMember> {
     let mut r = Reader::new(body);
     r.read_c()?;
     let (name, level, class_id, sex, race) = read_pledge_member_core(&mut r)?;
     let online_object_id = r.read_d()?;
     let pledge_type = r.read_d()?;
     let has_sponsor = r.read_d()? != 0;
-    Ok((
-        PledgeMember { name, level, class_id, unknown: sex, flag: race, online_object_id },
-        PledgeMemberExtrasHighFive { pledge_type, has_sponsor },
-    ))
+    Ok(PledgeMember { name, level, class_id, unknown: sex, flag: race, online_object_id, pledge_type, has_sponsor })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -2108,7 +2096,6 @@ pub struct PledgeShowMemberListAllExtrasHighFive {
     pub fort_id: i32,
     pub reputation_rank: i32,
     pub reputation_score: i32,
-    pub members: Vec<PledgeMemberExtrasHighFive>,
 }
 
 pub fn read_pledge_show_member_list_all(
@@ -2118,7 +2105,7 @@ pub fn read_pledge_show_member_list_all(
     r.read_c()?;
     r.read_d()?;
     let pledge_id = r.read_d()?;
-    r.read_d()?;
+    let pledge_type = r.read_d()?;
     let name = r.read_s()?;
     let leader_name = r.read_s()?;
     let crest_id = r.read_d()?;
@@ -2137,17 +2124,25 @@ pub fn read_pledge_show_member_list_all(
     let declared = r.read_d()?;
     let count = counted(&r, declared, 2 + 5 * 4)?;
     let mut members = Vec::with_capacity(count);
-    let mut member_extras = Vec::with_capacity(count);
     for _ in 0..count {
         let (name, level, class_id, sex, race) = read_pledge_member_core(&mut r)?;
         let online_object_id = r.read_d()?;
-        let sponsor = r.read_d()? != 0;
-        members.push(PledgeMember { name, level, class_id, unknown: sex, flag: race, online_object_id });
-        member_extras.push(PledgeMemberExtrasHighFive { pledge_type: 0, has_sponsor: sponsor });
+        let has_sponsor = r.read_d()? != 0;
+        members.push(PledgeMember {
+            name,
+            level,
+            class_id,
+            unknown: sex,
+            flag: race,
+            online_object_id,
+            pledge_type,
+            has_sponsor,
+        });
     }
     Ok((
         PledgeShowMemberListAll {
             pledge_id,
+            pledge_type,
             name,
             leader_name,
             crest_id,
@@ -2162,7 +2157,7 @@ pub fn read_pledge_show_member_list_all(
             at_war,
             members,
         },
-        PledgeShowMemberListAllExtrasHighFive { fort_id, reputation_rank, reputation_score, members: member_extras },
+        PledgeShowMemberListAllExtrasHighFive { fort_id, reputation_rank, reputation_score },
     ))
 }
 
@@ -3466,18 +3461,18 @@ mod tests {
         for v in [40, 18, 0, 1, 900, 0] {
             w.write_d(v);
         }
-        let (member, extra) = read_pledge_show_member_list_add(&w.into_bytes()).unwrap();
+        let member = read_pledge_show_member_list_add(&w.into_bytes()).unwrap();
         assert_eq!((member.name.as_str(), member.level, member.class_id, member.online_object_id), ("Eve", 40, 18, 900));
-        assert_eq!(extra.pledge_type, 0);
+        assert_eq!(member.pledge_type, 0);
         let mut w = Writer::new();
         w.write_c(OP_PLEDGE_SHOW_MEMBER_LIST_UPDATE);
         w.write_s("Eve");
         for v in [40, 18, 1, 2, 900, 1, 1] {
             w.write_d(v);
         }
-        let (member, extra) = read_pledge_show_member_list_update(&w.into_bytes()).unwrap();
+        let member = read_pledge_show_member_list_update(&w.into_bytes()).unwrap();
         assert_eq!((member.unknown, member.flag, member.online_object_id), (1, 2, 900));
-        assert_eq!((extra.pledge_type, extra.has_sponsor), (1, true));
+        assert_eq!((member.pledge_type, member.has_sponsor), (1, true));
     }
 
     #[test]
@@ -3486,7 +3481,7 @@ mod tests {
         w.write_c(OP_PLEDGE_SHOW_MEMBER_LIST_ALL);
         w.write_d(0);
         w.write_d(5);
-        w.write_d(0);
+        w.write_d(100);
         w.write_s("Cl\u{e4}n");
         w.write_s("Leader");
         for v in [10, 3, 100, 200] {
@@ -3513,7 +3508,7 @@ mod tests {
         assert_eq!((all.ally_id, all.ally_name.as_str(), all.ally_crest_id, all.at_war), (9, "All\u{ee}ance", 11, true));
         assert_eq!(all.members.len(), 1);
         assert_eq!((extra.fort_id, extra.reputation_rank, extra.reputation_score), (300, 1, 500));
-        assert!(extra.members[0].has_sponsor);
+        assert_eq!((all.pledge_type, all.members[0].pledge_type, all.members[0].has_sponsor), (100, 100, true));
         for len in 0..body.len() {
             assert!(read_pledge_show_member_list_all(&body[..len]).is_err(), "len {len}");
         }

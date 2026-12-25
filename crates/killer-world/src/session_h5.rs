@@ -133,10 +133,10 @@ pub fn decode_world_high_five(body: &[u8]) -> wire::Result<HighFiveDecoded> {
             hw::read_pledge_show_member_list_all(body).map(|(v, _)| HighFiveDecoded::World(WorldEvent::PledgeShowMemberListAll(v)))
         }
         hw::OP_PLEDGE_SHOW_MEMBER_LIST_ADD => {
-            hw::read_pledge_show_member_list_add(body).map(|(v, _)| HighFiveDecoded::World(WorldEvent::PledgeShowMemberListAdd(v)))
+            hw::read_pledge_show_member_list_add(body).map(|v| HighFiveDecoded::World(WorldEvent::PledgeShowMemberListAdd(v)))
         }
         hw::OP_PLEDGE_SHOW_MEMBER_LIST_UPDATE => {
-            hw::read_pledge_show_member_list_update(body).map(|(v, _)| HighFiveDecoded::World(WorldEvent::PledgeShowMemberListUpdate(v)))
+            hw::read_pledge_show_member_list_update(body).map(|v| HighFiveDecoded::World(WorldEvent::PledgeShowMemberListUpdate(v)))
         }
         hw::OP_PLEDGE_SHOW_MEMBER_LIST_DELETE => {
             c4::read_pledge_show_member_list_delete(body).map(|v| HighFiveDecoded::World(WorldEvent::PledgeShowMemberListDelete(v)))

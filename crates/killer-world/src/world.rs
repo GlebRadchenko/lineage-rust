@@ -2024,13 +2024,7 @@ impl World {
             WorldEvent::PledgeShowMemberListAll(all) => {
                 if all.pledge_id != 0 && !all.name.is_empty() {
                     self.register_pledge(all.pledge_id, all.crest_id, all.ally_id, all.ally_crest_id, 0);
-                    self.pledge_window.members.clear();
-                    self.pledge_window.listed.clear();
-                    self.pledge_window.list_reset = self.pledge_window.list_reset.wrapping_add(1);
-                    for member in &all.members {
-                        self.pledge_window.upsert(member);
-                    }
-                    self.pledge_window.info = Some(all.clone());
+                    self.pledge_window.apply_list(all);
                 }
             }
             WorldEvent::PledgeShowMemberListUpdate(member) => self.pledge_window.update_existing(member),
@@ -6115,7 +6109,7 @@ mod window_tests {
     }
 
     fn member(name: &str, level: i32) -> PledgeMember {
-        PledgeMember { name: name.into(), level, class_id: 88, unknown: 0, flag: 1, online_object_id: 0 }
+        PledgeMember { name: name.into(), level, class_id: 88, flag: 1, ..Default::default() }
     }
 
     #[test]
@@ -6183,6 +6177,7 @@ mod window_tests {
         let mut world = World::default();
         let all = PledgeShowMemberListAll {
             pledge_id: 33,
+            pledge_type: 0,
             name: "Falcons".into(),
             leader_name: "Alice".into(),
             crest_id: 5,
@@ -6257,6 +6252,7 @@ mod window_tests {
     fn pledge_all(pledge_id: i32, name: &str, ally_id: i32) -> PledgeShowMemberListAll {
         PledgeShowMemberListAll {
             pledge_id,
+            pledge_type: 0,
             name: name.into(),
             leader_name: "Alice".into(),
             crest_id: 5,
@@ -6271,6 +6267,33 @@ mod window_tests {
             at_war: false,
             members: vec![member("A", 40), member("A", 41), member("B", 30)],
         }
+    }
+
+    #[test]
+    fn a_list_of_a_clan_unit_replaces_only_the_members_of_that_unit() {
+        let unit = |pledge_type: i32, names: &[&str]| {
+            let members = names.iter().map(|name| PledgeMember { pledge_type, has_sponsor: true, ..member(name, 40) });
+            let clan = pledge_all(33, "Falcons", 0);
+            let list = PledgeShowMemberListAll { pledge_type, members: members.collect(), ..clan };
+            WorldEvent::PledgeShowMemberListAll(list)
+        };
+        let mut world = World::default();
+        world.apply_world(&unit(0, &["Alice", "Bob"]));
+        world.apply_world(&unit(-1, &["Carol", "Dave"]));
+        world.apply_world(&unit(-1, &["Dave", "Erin"]));
+        let units = |world: &World| {
+            world.pledge_window.members.iter().map(|m| (m.name.clone(), m.pledge_type)).collect::<Vec<_>>()
+        };
+        let expected = [("Alice", 0), ("Bob", 0), ("Dave", -1), ("Erin", -1)];
+        assert_eq!(units(&world), expected.map(|(name, unit)| (name.to_string(), unit)));
+        assert_eq!(world.pledge_window.info.as_ref().unwrap().pledge_type, 0);
+        world.apply_world(&WorldEvent::PledgeShowMemberListAdd(PledgeMember { pledge_type: -1, ..member("Dave", 41) }));
+        assert!(world.pledge_window.members[2].has_sponsor, "the packet has no word about the sponsor");
+        world.apply_world(&WorldEvent::PledgeShowMemberListUpdate(member("Dave", 42)));
+        let dave = &world.pledge_window.members[2];
+        assert_eq!((dave.level, dave.pledge_type, dave.has_sponsor), (42, -1, false), "offline comes without the unit");
+        world.apply_world(&unit(0, &["Alice"]));
+        assert_eq!(units(&world).len(), 1);
     }
 
     #[test]
