@@ -254,6 +254,7 @@ impl Runtime {
                     if self.walk_state.is_swimming(object_id) { ground.unbury(entity,carried); } else { ground.settle(entity,carried); }
                 } else if matches!(event,killer_world::WorldEvent::TeleportToLocation(_)) { ground.place(entity); }
                 else { ground.place_spawned(entity); }
+                self.world.enter_placed(object_id);
             }
             let resolved=ui2d::channel_say_text(Some(&self.tables),event);
             self.ui.html_tables=Some(self.tables.clone());

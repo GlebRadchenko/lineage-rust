@@ -1181,6 +1181,8 @@ pub struct World {
     pub rotation_rates: killer_assets::pawn_rotation::RotationRates,
     pub enter_events: std::collections::HashMap<u32, l2_dat::entereventgrp::EnterEvent>,
     pub rising: std::collections::HashMap<i32, crate::enter_event::Rise>,
+    /// The NPCs whose enter event waits for the client to place them: it starts from the place they stand on.
+    pub entering: std::collections::HashSet<i32>,
     pub walk_anim_frames: std::collections::HashMap<usize, i32>,
     pub speech: crate::speech::Speech,
     pub me: Option<Entity>,
@@ -1403,7 +1405,7 @@ impl World {
                 self.see(Entity::from_npc_info(n));
                 self.appendix.set_team(n.object_id, i32::from(n.team));
                 if fresh && n.spawn_animation == crate::enter_event::SPAWN_ANIMATION_ENTER_EVENT {
-                    self.spawn_enter_event(n.object_id);
+                    self.entering.insert(n.object_id);
                 }
             }
             WorldEvent::MoveToLocation(m) => {
@@ -2623,6 +2625,16 @@ impl World {
         list
     }
 
+    /// The client has put a pawn that just appeared on its floor. Its enter event starts now: the effect at its feet
+    /// and the rise to where it stands. Started before, at the height the server gave, the rise ended at the height
+    /// of the feet: a pawn placed above that never met it and climbed without end, and one that came from above
+    /// ended half in the ground.
+    pub fn enter_placed(&mut self, object_id: i32) {
+        if self.entering.remove(&object_id) {
+            self.spawn_enter_event(object_id);
+        }
+    }
+
     fn spawn_enter_event(&mut self, object_id: i32) {
         use crate::enter_event::{EnterEffect, EnterSound, EFFECT_SCALE_PER_RADIUS};
         let Some(entity) = self.entities.get_mut(&object_id) else { return };
@@ -2663,9 +2675,15 @@ impl World {
                 self.rising.remove(&id);
                 continue;
             };
-            let (z, done) = crate::enter_event::step(&rise, entity.position.z, dt);
+            // Moved by something else: the pawn stays where that put it. A rise ends only where the pawn crosses its
+            // end, and from a floor beyond it the pawn would go on without end.
+            let (z, done) = match entity.position.z == rise.at {
+                true => crate::enter_event::step(&rise, entity.position.z, dt),
+                false => (None, true),
+            };
             if let Some(z) = z {
                 entity.position.z = z;
+                self.rising.insert(id, crate::enter_event::Rise { at: z, ..rise });
             }
             if done {
                 self.rising.remove(&id);
@@ -2683,6 +2701,7 @@ impl World {
         self.recipes.shop_messages.remove(&object_id);
         self.store_matches.remove(&object_id);
         self.rising.remove(&object_id);
+        self.entering.remove(&object_id);
         self.combat.auto_attacking.remove(&object_id);
         self.doors.remove(&object_id);
         self.static_objects.remove(&object_id);
@@ -3061,29 +3080,70 @@ mod tests {
     }
 
     #[test]
-    fn an_npc_info_with_spawn_animation_two_runs_the_enter_event_row_of_the_npc() {
+    fn an_npc_info_with_spawn_animation_two_runs_the_enter_event_row_of_the_npc_once_it_is_placed() {
         let mut world = World { enter_events: l2_dat::entereventgrp::by_npc(vec![enter_event_row(1, 1)]), ..World::default() };
         let mut info = npc(7);
         info.spawn_animation = 2;
         world.apply_world(&WorldEvent::NpcInfo(info.clone()));
+        assert!(world.effects.take_enter_effects().is_empty() && world.rising.is_empty());
+        assert_eq!(world.entities[&7].position.z, 30.0);
+        // The client stands the pawn on its floor: the server gave the height of its feet, its centre is 24 above.
+        let placed = 30.0 + 24.0;
+        world.entities.get_mut(&7).unwrap().position.z = placed;
+        world.enter_placed(7);
         let effects = world.effects.take_enter_effects();
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].class, "LineageEffect.e_u011_b");
-        assert_eq!(effects[0].location, [10.0, 20.0, 30.0 - 24.0]);
+        assert_eq!(effects[0].location, [10.0, 20.0, 30.0]);
         assert_eq!(effects[0].yaw, 32768);
         assert_eq!(effects[0].scale, 8.0 * crate::enter_event::EFFECT_SCALE_PER_RADIUS);
         let sounds = world.effects.take_enter_sounds();
         assert_eq!(sounds.len(), 1);
         assert_eq!((sounds[0].name.as_str(), sounds[0].volume, sounds[0].radius), ("SkillSound4.summon_shot", 250.0, 100.0));
-        assert_eq!(sounds[0].position, [10.0, 20.0, 30.0 - 48.0]);
-        assert_eq!(world.entities[&7].position.z, 30.0 - 48.0);
+        assert_eq!(sounds[0].position, [10.0, 20.0, placed - 48.0]);
+        assert_eq!(world.entities[&7].position.z, placed - 48.0);
         assert!(world.entities[&7].anim.pending.contains(&Trigger::PlayAnim("spatk01".into())));
         assert!(world.rising.contains_key(&7));
         for _ in 0..600 {
             world.tick(1.0 / 60.0);
         }
-        assert_eq!(world.entities[&7].position.z, 30.0);
+        assert_eq!(world.entities[&7].position.z, placed);
         assert!(world.rising.is_empty());
+        // Once only.
+        world.enter_placed(7);
+        assert!(world.effects.take_enter_effects().is_empty() && world.rising.is_empty());
+    }
+
+    #[test]
+    fn a_rise_ends_when_something_else_moves_the_pawn() {
+        for is_rise in [1, 2] {
+            for frames_per_second in [60.0, 144.0] {
+                // The pawn is put on a higher and on a lower floor in the middle of its rise, as a position from the
+                // server and the settling after it do.
+                for moved_by in [30.0, -100.0] {
+                    let rows = vec![enter_event_row(is_rise, 1)];
+                    let mut world = World { enter_events: l2_dat::entereventgrp::by_npc(rows), ..World::default() };
+                    let mut info = npc(7);
+                    info.spawn_animation = 2;
+                    world.apply_world(&WorldEvent::NpcInfo(info));
+                    let placed = 30.0 + 24.0;
+                    world.entities.get_mut(&7).unwrap().position.z = placed;
+                    world.enter_placed(7);
+                    let case = format!("is_rise {is_rise}, {frames_per_second} frames a second, moved by {moved_by}");
+                    for _ in 0..(frames_per_second * 0.9) as usize {
+                        world.tick(1.0 / frames_per_second);
+                    }
+                    let midway = world.entities[&7].position.z;
+                    assert!(world.rising.contains_key(&7) && midway != placed, "{case}: {midway}");
+                    world.entities.get_mut(&7).unwrap().position.z = placed + moved_by;
+                    for _ in 0..(frames_per_second * 10.0) as usize {
+                        world.tick(1.0 / frames_per_second);
+                    }
+                    assert_eq!(world.entities[&7].position.z, placed + moved_by, "{case}");
+                    assert!(world.rising.is_empty(), "{case}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -3091,11 +3151,14 @@ mod tests {
         let mut world = World { enter_events: l2_dat::entereventgrp::by_npc(vec![enter_event_row(0, 1)]), ..World::default() };
         let mut info = npc(7);
         world.apply_world(&WorldEvent::NpcInfo(info.clone()));
+        world.enter_placed(7);
         info.spawn_animation = 2;
         world.apply_world(&WorldEvent::NpcInfo(info.clone()));
+        world.enter_placed(7);
         assert!(world.effects.take_enter_effects().is_empty());
         info.object_id = 8;
         world.apply_world(&WorldEvent::NpcInfo(info.clone()));
+        world.enter_placed(8);
         assert_eq!(world.effects.take_enter_effects().len(), 1);
         assert_eq!(world.effects.take_enter_sounds().len(), 1);
         assert!(world.rising.is_empty());
@@ -3103,10 +3166,12 @@ mod tests {
         world.enter_events = l2_dat::entereventgrp::by_npc(vec![enter_event_row(1, 0)]);
         info.object_id = 9;
         world.apply_world(&WorldEvent::NpcInfo(info.clone()));
+        world.enter_placed(9);
         assert!(world.effects.take_enter_effects().is_empty() && world.rising.is_empty());
         world.enter_events.clear();
         info.object_id = 10;
         world.apply_world(&WorldEvent::NpcInfo(info));
+        world.enter_placed(10);
         assert!(world.effects.take_enter_effects().is_empty() && world.effects.take_enter_sounds().is_empty());
     }
 
@@ -5324,7 +5389,7 @@ mod party_and_vehicle_tests {
             let mut world = world_with(&[1, 7]);
             world.apply_world(&WorldEvent::RecipeShopMsg(RecipeShopMsg { object_id: 7, message: "crafts".into() }));
             world.store_matches.insert(7, 3);
-            world.rising.insert(7, crate::enter_event::Rise { start: 0.0, target: 10.0 });
+            world.rising.insert(7, crate::enter_event::Rise { start: 0.0, target: 10.0, at: 0.0 });
             world.apply_world(&WorldEvent::AutoAttackStart(AutoAttackStart { target_id: 7 }));
             world.apply_world(&WorldEvent::DoorInfo(DoorInfo { object_id: 7, door_id: 24190001 }));
             world.apply_world(&WorldEvent::StaticObject(StaticObject { static_object_id: 24, object_id: 7 }));

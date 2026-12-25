@@ -333,13 +333,16 @@ impl WalkState {
         self.swimming.insert(object_id);
     }
 
-    /// The pawns that walk on the level. The deck of a vehicle is not part of it and carries its passengers itself.
+    /// The pawns that walk on the level. The deck of a vehicle is not part of it and carries its passengers itself, and
+    /// a pawn that rises out of the ground or comes down to it at its enter event is moved by that until it stands.
     pub fn snapshot(&self, world: &killer_world::World) -> Vec<(i32, Vec3)> {
         let moves = |entity: &&killer_world::Entity| {
             entity.dest.is_some() || !self.grounded.contains(&entity.object_id) || self.swimming.contains(&entity.object_id)
         };
         let pawns = world.me.iter().chain(world.entities.values().filter(moves));
-        pawns.filter(|entity| entity.vehicle.is_none()).map(|entity| (entity.object_id, entity.position)).collect()
+        let rises = |entity: &killer_world::Entity| world.rising.contains_key(&entity.object_id);
+        let walks = |entity: &&killer_world::Entity| entity.vehicle.is_none() && !rises(entity);
+        pawns.filter(walks).map(|entity| (entity.object_id, entity.position)).collect()
     }
 }
 

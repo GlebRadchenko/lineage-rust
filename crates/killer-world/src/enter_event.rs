@@ -9,6 +9,9 @@ pub const NO_SOUND: &str = "none";
 pub struct Rise {
     pub start: f32,
     pub target: f32,
+    /// The height the rise gave the pawn last. A pawn at another height has been moved by something else, a position
+    /// from the server or a placing, and its rise is over.
+    pub at: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,7 +41,7 @@ pub fn start_height(is_rise: u32, z: f32, collision_height: f32) -> f32 {
 }
 
 pub fn begin(is_rise: u32, z: f32, collision_height: f32) -> Option<Rise> {
-    (is_rise != 0).then(|| Rise { start: start_height(is_rise, z, collision_height), target: z })
+    (is_rise != 0).then(|| start_height(is_rise, z, collision_height)).map(|start| Rise { start, target: z, at: start })
 }
 
 pub fn step(rise: &Rise, z: f32, dt: f32) -> (Option<f32>, bool) {
@@ -88,19 +91,19 @@ mod tests {
         assert_eq!(start_height(0, 100.0, 10.0), 100.0);
         assert_eq!(start_height(3, 100.0, 10.0), 100.0);
         assert_eq!(begin(0, 100.0, 10.0), None);
-        assert_eq!(begin(1, 100.0, 10.0), Some(Rise { start: 80.0, target: 100.0 }));
-        assert_eq!(begin(3, 100.0, 10.0), Some(Rise { start: 100.0, target: 100.0 }));
+        assert_eq!(begin(1, 100.0, 10.0), Some(Rise { start: 80.0, target: 100.0, at: 80.0 }));
+        assert_eq!(begin(3, 100.0, 10.0), Some(Rise { start: 100.0, target: 100.0, at: 100.0 }));
     }
 
     #[test]
     fn the_rise_moves_by_the_distance_times_dt_times_the_engine_constant_and_stops_on_the_target() {
-        let rise = Rise { start: 80.0, target: 100.0 };
+        let rise = Rise { start: 80.0, target: 100.0, at: 80.0 };
         let (z, done) = step(&rise, 80.0, 0.1);
         assert!(!done);
         assert!((z.unwrap() - (80.0 + 20.0 * 0.1 * RISE_SPEED)).abs() < 1e-4);
         assert_eq!(step(&rise, 99.5, 1.0), (Some(100.0), true));
         assert_eq!(step(&rise, 100.0, 0.1), (None, true));
-        let sinking = Rise { start: 120.0, target: 100.0 };
+        let sinking = Rise { start: 120.0, target: 100.0, at: 120.0 };
         assert_eq!(step(&sinking, 100.4, 1.0), (Some(100.0), true));
         let (z, done) = step(&sinking, 120.0, 0.1);
         assert!(!done && z.unwrap() < 120.0);

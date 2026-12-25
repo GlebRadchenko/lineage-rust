@@ -1152,6 +1152,7 @@ impl App {
                         } else {
                             self.place_spawned(object_id)
                         }
+                        self.world.enter_placed(object_id);
                     }
                     if teleported && !deferred {
                         self.teleported();
