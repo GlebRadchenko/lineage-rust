@@ -349,10 +349,10 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
     let owner = if by_spawn_skill_effect { *instigator } else { *parent };
     let pivot = match (relative, context.actor(*parent), context.actor(owner)) {
         (true, Some(actor), _) => pre_pivot(*mode, values.vector, actor),
-        (false, _, Some(owner)) if CIRCLES_WITHOUT_A_PLACE.contains(&class) => match owner.mesh_origin_z {
-            Some(origin) => Vec3::new(0.0, 0.0, -origin),
-            None => pre_pivot(1, Vec3::ZERO, owner),
-        },
+        // Direct calls, as those of `m_u037_a` below, so the origin of the mesh counts without the scale of the pawn.
+        (false, _, Some(owner)) if CIRCLES_WITHOUT_A_PLACE.contains(&class) => {
+            Vec3::new(0.0, 0.0, -owner.mesh_origin_z.unwrap_or(owner.height))
+        }
         // The caller computes a place on the owner; a class that trails keeps that distance. A zero vector is no place,
         // and an explosion sets the trailing of its emitters itself (`Step::TrailerPhysics`).
         (false, _, Some(owner)) if phase != Phase::Explosion && location != Vec3::ZERO => {
