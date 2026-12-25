@@ -89,5 +89,6 @@ impl Renderer {
             }
         }
         self.draws = kept;
+        self.draw_runs.clear();
     }
 }
