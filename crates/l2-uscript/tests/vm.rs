@@ -302,6 +302,26 @@ fn a_variable_that_gets_its_own_postfix_counts() {
 
 #[test]
 #[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
+fn a_class_takes_the_defaults_of_its_parent_and_adds_its_own() {
+    let Some(vm) = load_vm() else { return };
+    let class = |name: &str| &vm.classes[&vm.class_by_name(name).expect("class")];
+    let (parent, child) = (class("Actor"), class("Pawn"));
+    let inherited = parent.layout.len();
+    assert_eq!((&child.layout[..inherited], &child.layout[inherited..]), (&parent.layout[..], &child.own_props[..]));
+    // `LocationInfo` declares a second `bMovable`: the one of `Actor` keeps its default
+    let info = class("LocationInfo");
+    let movable: Vec<&Value> = info
+        .layout
+        .iter()
+        .zip(&info.default_values)
+        .filter(|(prop, _)| vm.props[prop].name == "bMovable")
+        .map(|(_, value)| value)
+        .collect();
+    assert_eq!(movable, [&Value::Bool(true), &Value::Bool(false)]);
+}
+
+#[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn inventory_wnd_loads_and_reacts_to_its_events_without_vm_errors() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();

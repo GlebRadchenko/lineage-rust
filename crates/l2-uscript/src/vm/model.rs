@@ -254,7 +254,6 @@ pub fn build(vm: &mut Vm) {
     build_classes(vm);
     build_functions(vm);
     build_layouts(vm);
-    defaults(vm);
 }
 
 fn prop_kind(vm: &Vm, package: usize, kind: &PropertyKind) -> ValueKind {
@@ -476,39 +475,29 @@ fn build_functions(vm: &mut Vm) {
     vm.functions = functions;
 }
 
+/// The layout and the default values of a class are those of its parent with its own at the end.
 fn build_layouts(vm: &mut Vm) {
-    let keys: Vec<GlobalRef> = vm.classes.keys().copied().collect();
-    for key in keys {
-        let chain = vm.class_chain(key);
-        let mut layout = Vec::new();
-        for global in chain.iter().rev() {
-            if let Some(meta) = vm.classes.get(global) {
-                layout.extend(meta.own_props.iter().copied());
-            }
+    let mut order: Vec<GlobalRef> = vm.classes.keys().copied().collect();
+    order.sort_by_cached_key(|key| vm.class_chain(*key).len());
+    for key in order {
+        let Some(meta) = vm.classes.get(&key) else { continue };
+        let parent = meta.super_class.and_then(|parent| vm.classes.get(&parent));
+        let mut layout = parent.map(|parent| parent.layout.clone()).unwrap_or_default();
+        let mut layout_index = parent.map(|parent| parent.layout_index.clone()).unwrap_or_default();
+        let mut values = parent.map(|parent| parent.default_values.clone()).unwrap_or_default();
+        for prop in &meta.own_props {
+            layout_index.insert(*prop, layout.len());
+            layout.push(*prop);
+            values.push(vm.prop_default(*prop));
         }
-        let layout_index = layout.iter().enumerate().map(|(index, global)| (*global, index)).collect();
-        let default_values = layout.iter().map(|prop| vm.prop_default(*prop)).collect();
+        let tags = meta.defaults.clone();
         if let Some(meta) = vm.classes.get_mut(&key) {
             meta.layout = layout;
             meta.layout_index = layout_index;
-            meta.default_values = default_values;
         }
-    }
-}
-
-fn defaults(vm: &mut Vm) {
-    let mut order: Vec<GlobalRef> = vm.classes.keys().copied().collect();
-    order.sort_by_key(|key| vm.class_chain(*key).len());
-    for key in order {
-        let chain = vm.class_chain(key);
-        let mut values = vm.classes.get(&key).map(|meta| meta.default_values.clone()).unwrap_or_default();
-        for global in chain.iter().rev() {
-            let tags = vm.classes.get(global).map(|meta| meta.defaults.clone()).unwrap_or_default();
-            for tag in &tags {
-                match super::defaults::apply_tag(vm, key, *global, tag, &mut values) {
-                    Ok(()) => {}
-                    Err(error) => vm.default_errors.push(format!("{}.{}: {error}", vm.class_name(key), tag.name)),
-                }
+        for tag in &tags {
+            if let Err(error) = super::defaults::apply_tag(vm, key, key, tag, &mut values) {
+                vm.default_errors.push(format!("{}.{}: {error}", vm.class_name(key), tag.name));
             }
         }
         if let Some(meta) = vm.classes.get_mut(&key) {
