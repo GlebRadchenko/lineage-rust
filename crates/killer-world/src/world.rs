@@ -699,7 +699,8 @@ impl Entity {
 
     fn refresh(&mut self, fresh: Entity) {
         self.abnormal_effect = fresh.abnormal_effect;
-        self.cubics = fresh.cubics;
+        // The server ends the cubics of a player that dies, but the UserInfo for the lost experience still lists them.
+        self.cubics = if self.dead { Vec::new() } else { fresh.cubics };
         self.run_speed = fresh.run_speed;
         self.walk_speed = fresh.walk_speed;
         self.swim_run_speed = fresh.swim_run_speed;
@@ -1596,6 +1597,7 @@ impl World {
                     e.in_combat = false;
                     e.dest = None;
                     e.set_hp(Some(0), None);
+                    e.cubics.clear();
                 });
             }
             WorldEvent::Revive(r) => {
@@ -3435,6 +3437,41 @@ mod tests {
         assert!(!pledges.get_requested_pledge_id(0));
         pledges.note_pledge_requested(7, 7);
         assert!(pledges.get_requested_pledge_id(7));
+    }
+
+    #[test]
+    fn the_cubics_of_a_pawn_end_at_its_death_and_come_back_only_from_the_server() {
+        let mut with_cubics = head();
+        with_cubics.social.cubic_ids = vec![1, 3];
+        let me = with_cubics.object_id;
+        let mut other = char_info(me + 1);
+        other.cubics = vec![2];
+        let mut world = World::default();
+        world.apply(&SessionEvent::UserInfo(Box::new(with_cubics.clone())));
+        world.apply_world(&WorldEvent::CharInfo(Box::new(other.clone())));
+        for object_id in [me, me + 1] {
+            assert!(!world.entity(object_id).unwrap().cubics.is_empty());
+            world.apply_world(&WorldEvent::Die(Die {
+                object_id,
+                to_village: true,
+                to_hideout: false,
+                to_castle: false,
+                to_siege_hq: false,
+                sweepable: false,
+                to_fixed_spot: false,
+            }));
+        }
+        world.apply(&SessionEvent::UserInfo(Box::new(with_cubics.clone())));
+        for object_id in [me, me + 1] {
+            assert!(world.entity(object_id).unwrap().cubics.is_empty());
+            world.apply_world(&WorldEvent::Revive(Revive { object_id }));
+            assert!(world.entity(object_id).unwrap().cubics.is_empty());
+        }
+
+        world.apply(&SessionEvent::UserInfo(Box::new(with_cubics)));
+        world.apply_world(&WorldEvent::CharInfo(Box::new(other)));
+        assert_eq!(world.entity(me).unwrap().cubics, [1, 3]);
+        assert_eq!(world.entity(me + 1).unwrap().cubics, [2]);
     }
 
     #[test]
