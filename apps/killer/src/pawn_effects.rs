@@ -599,7 +599,12 @@ impl Effects {
     #[allow(clippy::too_many_arguments)]
     pub fn quest_arrow(&mut self, renderer: &mut Renderer, cache: &mut CharacterCache, client: &mut Client, world: &mut World, options: &ClientOptions, arrow_option: bool, zone: u8) {
         use crate::quest_arrow::{ARRIVAL_CLASS, ARRIVAL_PHYSICS, ARROW_CLASS, Frame, frame};
-        let Some(me) = world.me.as_ref().filter(|_| !world.observer.ctrl_observer) else { return };
+        let Some(me) = world.me.as_ref().filter(|_| !world.observer.ctrl_observer) else {
+            if let Some(id) = self.quest_arrow.take() {
+                renderer.remove_effect(id);
+            }
+            return;
+        };
         let radar = &world.windows.radar;
         let target = glam::Vec3::from(radar.target.unwrap_or_default());
         let step = frame(radar.enabled && arrow_option, self.quest_arrow.is_some(), me.position, me.collision_height, target);
@@ -1127,6 +1132,29 @@ mod tests {
         assert!(once.iter().all(|handle| !effects.active.contains_key(handle) && !cache.transient_alive(*handle, |_| true)));
         assert!(stays.iter().all(|handle| effects.active.contains_key(handle)));
         assert_eq!(effects.active.len(), 2);
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_quest_arrow_is_away_while_the_player_observes() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let options = ClientOptions::load(&mut client).unwrap();
+        let mut gpu = killer_render::headless::Headless::new(16, 16).unwrap();
+        let mut world = characters::demo_world(glam::Vec3::ZERO, 0, 0);
+        world.windows.radar.enabled = true;
+        world.windows.radar.target = Some([5000.0, 0.0, 0.0]);
+        let mut cache = CharacterCache::default();
+        let mut effects = Effects::default();
+        for (observes, arrows) in [(false, 1), (true, 0), (true, 0), (false, 1)] {
+            world.observer.ctrl_observer = observes;
+            effects.quest_arrow(gpu.renderer_mut(), &mut cache, &mut client, &mut world, &options, true, 0);
+            assert_eq!(gpu.renderer_mut().effect_count(), arrows);
+        }
+        world.me = None;
+        effects.quest_arrow(gpu.renderer_mut(), &mut cache, &mut client, &mut world, &options, true, 0);
+        assert_eq!(gpu.renderer_mut().effect_count(), 0);
+        assert!(cache.take_world_spawns().is_empty(), "the target was not reached");
     }
 
     #[test]
