@@ -479,6 +479,8 @@ pub const INVITE_NEEDS_TARGET_SYSMSG: u32 = 186;
 /// "There is no opponent to receive your challenge for a duel."
 pub const NO_DUEL_OPPONENT_SYSMSG: u32 = 1926;
 pub const TARGET_NOT_FOUND_SYSMSG: u32 = 50;
+/// The names of the clan ranks 1 to 9 follow this one.
+const RANK_NAME_SYSSTRING: u32 = 1405;
 pub const PLEDGE_PENALTY_USER_COMMAND: i32 = 100;
 /// Messages of `/allyinvite` in the original (`FUN_1007d430(0x1fe/0x1ff, …)` in `FUN_10058330`): the
 /// first confirms the invitation sent, the second says that there is no valid target.
@@ -4192,7 +4194,7 @@ impl KeyWindows {
         let member = self.gm_clan.selected_member().filter(|member| !member.name.is_empty()).cloned();
         if let (true, Some(member)) = (leader, member) {
             if member.object_id > 0 {
-                self.send(NetCommand::PledgePower { member_id: member.object_id, action: killer_ui::empower::MODE_EDIT, powers: [0; killer_ui::empower::POWER_BYTES] });
+                self.send(NetCommand::PledgePower { member_id: member.object_id, name: member.name.clone(), action: killer_ui::empower::MODE_EDIT, powers: [0; killer_ui::empower::POWER_BYTES] });
                 self.open_empower(member.object_id, &member.name, killer_ui::empower::MODE_EDIT, desktop);
             } else {
                 self.dialogs.push(Dialog::Notice(SystemMessage { id: killer_ui::empower::NOT_FOUND_SYSMSG as i32, args: Vec::new() }));
@@ -4255,7 +4257,7 @@ impl KeyWindows {
             }
             PledgeButton::Privileges => {
                 if let Some(me) = world.me.as_ref() {
-                    self.send(NetCommand::PledgePower { member_id: me.object_id, action: killer_ui::empower::MODE_VIEW, powers: [0; killer_ui::empower::POWER_BYTES] });
+                    self.send(NetCommand::PledgePower { member_id: me.object_id, name: me.name.clone(), action: killer_ui::empower::MODE_VIEW, powers: [0; killer_ui::empower::POWER_BYTES] });
                     self.open_empower(me.object_id, &me.name, killer_ui::empower::MODE_VIEW, desktop);
                 }
             }
@@ -4265,7 +4267,7 @@ impl KeyWindows {
                 if let (true, Some(member)) = (leader, member) {
                     if member.object_id > 0 {
                         let (id, name) = (member.object_id, member.name.clone());
-                        self.send(NetCommand::PledgePower { member_id: id, action: killer_ui::empower::MODE_EDIT, powers: [0; killer_ui::empower::POWER_BYTES] });
+                        self.send(NetCommand::PledgePower { member_id: id, name: name.clone(), action: killer_ui::empower::MODE_EDIT, powers: [0; killer_ui::empower::POWER_BYTES] });
                         self.open_empower(id, &name, killer_ui::empower::MODE_EDIT, desktop);
                     } else {
                         self.dialogs.push(Dialog::Notice(SystemMessage { id: killer_ui::empower::NOT_FOUND_SYSMSG as i32, args: Vec::new() }));
@@ -4288,9 +4290,19 @@ impl KeyWindows {
         }
     }
 
+    /// Interlude gives the powers to a rank: the window names it, because a change reaches every member who has it.
+    pub fn set_empower_rank(&mut self, rank: i32, powers: [u8; killer_ui::empower::POWER_BYTES]) {
+        self.empower.target = rank;
+        self.empower.set_powers(powers);
+        let rank_name = u32::try_from(rank).ok().and_then(|rank| self.sysstrings.get(&(RANK_NAME_SYSSTRING + rank)));
+        if let Some(rank_name) = rank_name {
+            self.empower.name = format!("{} - {rank_name}", self.empower.name);
+        }
+    }
+
     fn empower_action(&mut self, action: killer_ui::empower::EmpowerAction, desktop: &mut Desktop) {
         if let killer_ui::empower::EmpowerAction::Write { target, powers } = action {
-            self.send(NetCommand::PledgePower { member_id: target, action: killer_ui::empower::ACTION_WRITE, powers });
+            self.send(NetCommand::PledgePower { member_id: target, name: String::new(), action: killer_ui::empower::ACTION_WRITE, powers });
         }
         set_visible(desktop, WindowId::EMPOWER, false);
         self.empower.reset();
@@ -9019,6 +9031,18 @@ mod tests {
         keys.crest_file(CrestKind::Large, None);
         let colored = |id| UiCommand::ColoredSystemMessage { id, color: killer_ui::color::GOLD.0 };
         assert_eq!(keys.take_commands(), vec![colored(211), colored(528)]);
+    }
+
+    #[test]
+    fn the_rank_of_a_clan_member_takes_the_place_of_the_member() {
+        use killer_ui::empower::{EmpowerAction, MODE_EDIT};
+        let (mut keys, mut desktop, _, _) = setup();
+        keys.sysstrings.insert(1410, "Fifth rank".into());
+        keys.open_empower(0x1000_0001, "Alice", MODE_EDIT, &mut desktop);
+        let powers = std::array::from_fn(|i| u8::from(i == 0));
+        keys.set_empower_rank(5, powers);
+        assert_eq!(keys.empower.name, "Alice - Fifth rank");
+        assert_eq!(keys.empower.confirm(), EmpowerAction::Write { target: 5, powers });
     }
 
     #[test]

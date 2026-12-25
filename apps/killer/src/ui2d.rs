@@ -3167,6 +3167,11 @@ impl GameUi {
         if let killer_world::WorldEvent::ManagePledgePower(power) = event {
             self.keys.empower.set_powers(power.powers);
         }
+        if let killer_world::WorldEvent::PledgeMemberPower(power) = event
+            && self.keys.empower.name == power.name
+        {
+            self.keys.set_empower_rank(power.rank, power.powers);
+        }
     }
 
     pub fn hero_event(&mut self, event: &killer_world::WorldEvent, world: &World) {
