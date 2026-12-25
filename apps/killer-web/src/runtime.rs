@@ -374,7 +374,7 @@ impl Runtime {
                 self.arriving=None;
                 self.options=options;
                 self.moving_trace=Default::default();
-                self.cache=CharacterCache::default();
+                for id in self.cache.drain() {renderer.remove_character(id);}
                 self.inflight.clear();
                 self.appendix.clear();
                 self.trace=crate::trace::TraceMesh::from_scene(&killer_assets::scene::Scene::default());
