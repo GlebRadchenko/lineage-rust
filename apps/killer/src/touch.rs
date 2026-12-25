@@ -57,6 +57,11 @@ impl Touches {
         out
     }
 
+    /// Whether one finger moves over the screen with the left button down.
+    pub fn dragging(&self) -> bool {
+        self.single == Single::Dragging
+    }
+
     pub fn set_scale(&mut self, scale: f64) {
         self.scale = scale;
     }

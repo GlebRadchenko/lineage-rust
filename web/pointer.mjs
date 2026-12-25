@@ -13,8 +13,8 @@ export class PointerDelta {
 const SLOP=10,LONG_PRESS_MS=500,PINCH_PIXELS_PER_NOTCH=48;
 
 // A touchscreen speaks the mouse the game knows, as the native client does: a tap clicks, a finger that moves
-// drags with the left button, a long press right-clicks, two fingers drag the camera with the right button
-// and their spread zooms like the wheel.
+// drags a window with the left button and turns the camera beside the windows, so its moves hold the right button.
+// A long press right-clicks, two fingers drag the camera with the right button and their spread zooms like the wheel.
 export class TouchGestures {
     fingers=new Map();
     state='idle';
@@ -76,9 +76,9 @@ export class TouchGestures {
                     clearTimeout(this.timer);
                     this.state='dragging';
                     this.last=null;this.move(...this.origin,0);
-                    this.pointer('down',...this.origin,0,0,1,0);
+                    this.pointer('down',...this.origin,0,0,2,0);
                 }
-                if (this.state==='dragging') this.move(x,y,1);
+                if (this.state==='dragging') this.move(x,y,2);
             }
             return;
         }
@@ -96,7 +96,7 @@ export class TouchGestures {
             this.pointer('up',...this.origin,0,0,0,0);
             this.state='idle';
         } else if (this.state==='dragging') {
-            this.move(x,y,1);
+            this.move(x,y,2);
             this.pointer(kind==='up' ? 'up' : 'cancel',x,y,0,0,0,0);
             this.state='idle';
         } else {clearTimeout(this.timer);this.state='idle';}

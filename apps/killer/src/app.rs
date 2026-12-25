@@ -4,7 +4,7 @@ use crate::characters::{self, CharacterCache, DisplaySettings, Frame, Label};
 use crate::gpu::Gpu;
 use crate::ground::GroundGrid;
 use crate::ignored::{HUD_TOP, IgnoredOpcodes};
-use crate::input::{self, ClickTracker, target_action};
+use crate::input::{self, target_action};
 use crate::loader::{LoadRequest, LoadResult, Loader};
 use crate::lobby::config::ServerConfig;
 use crate::lobby::demo::LobbyDemo;
@@ -282,14 +282,14 @@ pub struct App {
     chat: ChatLog,
     pending_chat_system: Vec<SystemMessage>,
     validate: ValidatePacer,
-    click: ClickTracker,
     cursor: Option<(f32, f32)>,
     game_cursors: Vec<Option<winit::window::CustomCursor>>,
     active_cursor: Option<winit::window::CustomCursor>,
     texture_cursor: Option<(String, Option<winit::window::CustomCursor>)>,
     ui_scale: f32,
     moves: Movement,
-    dragging: bool,
+    /// The button whose drag turns the camera: the right one, or the left one of a finger.
+    dragging: Option<MouseButton>,
     right_pressed_at: Option<Instant>,
     last_cursor: Option<(f32, f32)>,
     last_frame: Instant,
@@ -466,14 +466,13 @@ impl App {
             chat: ChatLog::default(),
             pending_chat_system: Vec::new(),
             validate: ValidatePacer::new(),
-            click: ClickTracker::default(),
             cursor: None,
             game_cursors: Vec::new(),
             texture_cursor: None,
             active_cursor: None,
             ui_scale: 1.0,
             moves: Movement::default(),
-            dragging: false,
+            dragging: None,
             right_pressed_at: None,
             last_cursor: None,
             last_frame: Instant::now(),
@@ -2793,8 +2792,11 @@ impl App {
                 }
             }
             WindowEvent::MouseInput { state, button: button @ (MouseButton::Left | MouseButton::Right), .. } => {
-                self.dragging = state.is_pressed();
-                self.last_cursor = self.cursor;
+                let finger = self.touches.dragging();
+                if state.is_pressed() && (button == MouseButton::Right || finger) {
+                    self.dragging = Some(button);
+                    self.last_cursor = self.cursor;
+                }
                 if button == MouseButton::Right {
                     if state.is_pressed() {
                         self.right_pressed_at = Some(Instant::now());
@@ -2814,20 +2816,15 @@ impl App {
                         }
                     }
                 }
-                if button == MouseButton::Left {
-                    if state.is_pressed() {
-                        self.click.press(self.cursor);
-                    } else if let Some(pixel) = self.click.release() {
-                        self.click_to_move(pixel);
-                    }
+                if button == MouseButton::Left && state.is_pressed() && !finger && let Some(pixel) = self.cursor {
+                    self.click_to_move(pixel);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let scale = f64::from(self.ui_scale.max(0.01));
                 let cursor = ((position.x / scale) as f32, (position.y / scale) as f32);
                 self.cursor = Some(cursor);
-                self.click.moved(cursor);
-                if self.dragging
+                if self.dragging.is_some()
                     && let (Some(last), Some(view)) = (self.last_cursor, self.world_view.as_mut())
                 {
                     let (dx, dy) = (cursor.0 - last.0, cursor.1 - last.1);
@@ -3072,7 +3069,6 @@ impl App {
                     return KeyAction::Ignored;
                 }
                 self.ui_captured = true;
-                self.click.cancel();
                 KeyAction::Consumed
             }
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => {
@@ -3152,7 +3148,6 @@ impl App {
                     return KeyAction::Ignored;
                 }
                 self.ui_captured = true;
-                self.click.cancel();
                 if let Some(action) = ui.take_board_command() {
                     return action;
                 }
@@ -3450,9 +3445,8 @@ impl App {
         if matches!(event, WindowEvent::Focused(false)) {
             // the keys and buttons that are down now are released in another window
             self.moves = Movement::default();
-            self.dragging = false;
+            self.dragging = None;
             self.right_pressed_at = None;
-            self.click.cancel();
         }
         if let WindowEvent::Ime(ime) = &event {
             killer_ui::text_edit::set_composition(if let Ime::Preedit(text, _) = ime { text } else { "" });
@@ -3463,9 +3457,10 @@ impl App {
         if let WindowEvent::MouseInput { state, button, .. } = &event {
             log::debug!("mouse {button:?} {state:?} at {:?}", self.cursor);
         }
-        let released = matches!(event, WindowEvent::MouseInput { state: ElementState::Released, .. });
-        if released {
-            self.dragging = false;
+        if let WindowEvent::MouseInput { state: ElementState::Released, button, .. } = event
+            && self.dragging == Some(button)
+        {
+            self.dragging = None;
         }
         let action = self.game_ui_event(&event);
         self.run_ui_commands();
@@ -3509,8 +3504,6 @@ impl App {
         });
         if !consumed {
             self.input(event);
-        } else if released {
-            self.click.cancel();
         } else if matches!(event, WindowEvent::KeyboardInput { .. }) {
             self.moves = Movement::default();
         } else if let WindowEvent::CursorMoved { position, .. } = event {
@@ -5708,26 +5701,66 @@ mod tests {
     }
 
     #[test]
-    fn dragging_with_one_button_left_or_right_turns_the_camera_and_the_wheel_zooms() {
-        for button in [MouseButton::Left, MouseButton::Right] {
-            let mut app = app_in_world();
-            let start = app.world_view.as_ref().unwrap().camera;
-            app.dispatch(moved(100.0, 100.0));
-            app.dispatch(mouse(ElementState::Pressed, button));
-            assert!(app.dragging);
-            app.dispatch(moved(160.0, 130.0));
-            let turned = app.world_view.as_ref().unwrap().camera;
-            assert!(turned.yaw > start.yaw && turned.pitch > start.pitch, "{button:?}: {turned:?}");
-            app.dispatch(mouse(ElementState::Released, button));
-            assert!(!app.dragging);
-            app.dispatch(moved(200.0, 130.0));
-            assert_eq!(app.world_view.as_ref().unwrap().camera, turned);
-            app.dispatch(WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta: MouseScrollDelta::LineDelta(0.0, 1.0), phase: TouchPhase::Moved });
-            let zoomed = app.world_view.as_ref().unwrap().camera;
-            assert_eq!((zoomed.zoom, zoomed.distance), (turned.zoom + 20.0, turned.distance + 20.0));
-            app.dispatch(WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta: MouseScrollDelta::LineDelta(0.0, -1.0), phase: TouchPhase::Moved });
-            assert_eq!(app.world_view.as_ref().unwrap().camera, turned);
-        }
+    fn dragging_with_the_right_button_turns_the_camera_and_the_wheel_zooms() {
+        let mut app = app_in_world();
+        let camera = |app: &App| app.world_view.as_ref().unwrap().camera;
+        let start = camera(&app);
+        app.dispatch(moved(100.0, 100.0));
+        app.dispatch(mouse(ElementState::Pressed, MouseButton::Left));
+        app.dispatch(moved(130.0, 115.0));
+        assert_eq!(camera(&app), start, "the left button walks");
+        app.dispatch(mouse(ElementState::Pressed, MouseButton::Right));
+        app.dispatch(moved(160.0, 130.0));
+        let half = camera(&app);
+        assert!(half.yaw > start.yaw && half.pitch > start.pitch, "{half:?}");
+        app.dispatch(mouse(ElementState::Released, MouseButton::Left));
+        app.dispatch(moved(190.0, 145.0));
+        let turned = camera(&app);
+        assert!(turned.yaw > half.yaw && turned.pitch > half.pitch, "the right button is still down");
+        app.dispatch(mouse(ElementState::Released, MouseButton::Right));
+        app.dispatch(moved(200.0, 130.0));
+        assert_eq!(camera(&app), turned);
+        let wheel = |ticks| WindowEvent::MouseWheel {
+            device_id: DeviceId::dummy(), delta: MouseScrollDelta::LineDelta(0.0, ticks), phase: TouchPhase::Moved,
+        };
+        app.dispatch(wheel(1.0));
+        let zoomed = camera(&app);
+        assert_eq!((zoomed.zoom, zoomed.distance), (turned.zoom + 20.0, turned.distance + 20.0));
+        app.dispatch(wheel(-1.0));
+        assert_eq!(camera(&app), turned);
+    }
+
+    #[test]
+    fn the_left_button_picks_when_it_is_pressed_and_a_finger_only_when_it_taps() {
+        let mut app = app_in_world();
+        app.game_ui = Some(ui2d::fixture_ui((1558, 933)));
+        app.world = characters::demo_world(Vec3::ZERO, 0, 0);
+        let (requests, _inbox) = std::sync::mpsc::channel();
+        let (_outbox, results) = std::sync::mpsc::channel();
+        app.loader = Some(crate::loader::Loader { requests, results });
+        let picked = |app: &mut App| app.pending_pick.take().is_some();
+        app.dispatch(moved(600.0, 400.0));
+        app.dispatch(mouse(ElementState::Pressed, MouseButton::Left));
+        assert!(picked(&mut app));
+        app.dispatch(moved(630.0, 400.0));
+        app.dispatch(mouse(ElementState::Released, MouseButton::Left));
+        assert!(!picked(&mut app));
+
+        let touch = |app: &mut App, phase, x| {
+            let device_id = DeviceId::dummy();
+            let touch = winit::event::Touch { device_id, phase, location: (x, 400.0).into(), force: None, id: 1 };
+            for event in app.touches.handle(touch, Instant::now()) { app.dispatch(event); }
+        };
+        touch(&mut app, TouchPhase::Started, 600.0);
+        touch(&mut app, TouchPhase::Ended, 600.0);
+        assert!(picked(&mut app));
+        let start = app.world_view.as_ref().unwrap().camera;
+        touch(&mut app, TouchPhase::Started, 600.0);
+        touch(&mut app, TouchPhase::Moved, 660.0);
+        touch(&mut app, TouchPhase::Ended, 660.0);
+        assert!(!picked(&mut app));
+        assert!(app.world_view.as_ref().unwrap().camera.yaw > start.yaw);
+        assert_eq!(app.dragging, None);
     }
 
     #[test]

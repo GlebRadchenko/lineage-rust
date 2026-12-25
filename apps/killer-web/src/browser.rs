@@ -79,7 +79,6 @@ pub struct WebClient {
     hud_ms: f64,
     render_frames: u32,
     scale: f32,
-    click: crate::input::ClickTracker,
     ui_drag: bool,
     right_pressed_at: Option<killer_platform::time::Instant>,
     network: crate::network::Network,
@@ -289,7 +288,6 @@ impl WebClient {
 
     pub fn game_start(&mut self) -> Result<Vec<u8>,JsValue> {
         if let Some(runtime)=&mut self.runtime {runtime.begin_game().map_err(error)?;}
-        self.click.cancel();
         self.ui_drag=false;
         self.validate=Default::default();
         self.network.start_game().map_err(error)
@@ -543,7 +541,7 @@ impl WebClient {
         Ok(Self { renderer, adapter, surface, config, depth, paced: None, environment: Environment::default(),timeenv:None,
             free_camera: FreeCamera { position: Vec3::new(81000.0,146000.0,-2200.0), yaw: direction.y.atan2(direction.x), pitch: direction.z.asin() },
             movement: Movement::default(),
-            runtime: None, lobby:None, lobby_ui, boot_lobby:crate::lobby::Lobby::new(Default::default()), lobby_ui_enabled:true, lobby_shift:false, lobby_ctrl:false, caret:Default::default(), lobby_actions:Vec::new(), table_cache:Default::default(), audio_enabled:false, parked_audio:None, entry_events:Default::default(), loading_stats:String::new(), background_loading:false, pending_world:None, loading_art:false, progress:None, pending_events:Vec::new(), render_ms:0.0,hud_ms:0.0,render_frames:0,scale: scale.max(0.1), click: Default::default(), ui_drag: false, right_pressed_at: None,
+            runtime: None, lobby:None, lobby_ui, boot_lobby:crate::lobby::Lobby::new(Default::default()), lobby_ui_enabled:true, lobby_shift:false, lobby_ctrl:false, caret:Default::default(), lobby_actions:Vec::new(), table_cache:Default::default(), audio_enabled:false, parked_audio:None, entry_events:Default::default(), loading_stats:String::new(), background_loading:false, pending_world:None, loading_art:false, progress:None, pending_events:Vec::new(), render_ms:0.0,hud_ms:0.0,render_frames:0,scale: scale.max(0.1), ui_drag: false, right_pressed_at: None,
             network: Default::default(),
             validate: Default::default(),
             camera: Camera { eye: Vec3::new(81000.0,146000.0,-2200.0), target: Vec3::new(83400.0,148000.0,-3400.0),
@@ -610,7 +608,6 @@ impl WebClient {
             self.parked_audio=Some(runtime.audio);
             self.renderer=Renderer::new(self.renderer.device().clone(),self.renderer.queue().clone(),self.config.format);
         }
-        self.click.cancel();
         self.ui_drag=false;
         self.validate=Default::default();
         if let Some(mut lobby)=self.lobby.take() {lobby.release(&mut self.renderer);self.parked_audio=Some(lobby.audio);}
@@ -762,12 +759,12 @@ impl WebClient {
                 if std::mem::take(&mut runtime.ui.target_clicked) && let Some(target)=runtime.world.target {runtime.action(crate::ui2d::KeyAction::Select(target));}
                 if let Some(action)=runtime.ui.take_status_click(&runtime.world) {runtime.action(action);}
                 runtime.party_press();
-                if !self.ui_drag && button == 0 {self.click.press(Some((x,y)));}
+                if !self.ui_drag && button == 0 && buttons & 1 != 0
+                    && let Err(reason)=runtime.click(&self.camera,(x,y),&self.renderer) {log::error!("{reason}");}
             }
             "move" => {
-                self.click.moved((x,y));
                 runtime.ui.mouse_move(x as i32,y as i32);
-                if buttons & 3 != 0 && !self.ui_drag && !(runtime.world.camera_fixed && runtime.world.pending_click_target.is_some()) {
+                if buttons & 2 != 0 && !self.ui_drag && !(runtime.world.camera_fixed && runtime.world.pending_click_target.is_some()) {
                     runtime.orbit.drag(dx,dy);
                     let (yaw,pitch)=runtime.orbit.settings.drag_radians(dx,dy);
                     for delta in [yaw,pitch] {
@@ -783,11 +780,9 @@ impl WebClient {
                     && let Some(command)=runtime.ui.tutorial.fire(killer_ui::tutorial::EVENT_DEFAULT_CAMERA) {runtime.ui.keys.send(command);}
                 if button==2 {runtime.ui.right_released(x as i32,y as i32,&runtime.world);}
                 runtime.release();
-                if !self.ui_drag && button == 0 && let Some(pixel) = self.click.release()
-                    && let Err(reason)=runtime.click(&self.camera,pixel,&self.renderer) {log::error!("{reason}");}
                 self.ui_drag = false;
             }
-            "cancel" => {self.right_pressed_at=None;self.click.cancel();self.ui_drag=false;runtime.ui.mouse_up_in(&runtime.world);}
+            "cancel" => {self.right_pressed_at=None;self.ui_drag=false;runtime.ui.mouse_up_in(&runtime.world);}
             _ => {}
         }
     }

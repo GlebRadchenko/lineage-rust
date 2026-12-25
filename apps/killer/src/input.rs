@@ -6,8 +6,6 @@ use killer_world::{World,NetCommand};
 use killer_world::anim::WaitType;
 use killer_world::world::vehicle_local;
 
-pub const CLICK_DRAG_THRESHOLD_PX: f32 = 4.0;
-
 pub fn pixel_ray(camera: &Camera, size: (u32, u32), pixel: (f32, f32)) -> Option<(Vec3, Vec3)> {
     if size.0 == 0 || size.1 == 0 {
         return None;
@@ -20,38 +18,6 @@ pub fn pixel_ray(camera: &Camera, size: (u32, u32), pixel: (f32, f32)) -> Option
     let near = inverse * Vec4::new(x, y, 0.0, 1.0);
     let dir = (near.truncate() / near.w).try_normalize()?;
     (dir.is_finite() && camera.eye.is_finite()).then_some((camera.eye, dir))
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
-pub struct ClickTracker {
-    pressed_at: Option<(f32, f32)>,
-    travelled: f32,
-}
-
-impl ClickTracker {
-    pub fn press(&mut self, at: Option<(f32, f32)>) {
-        self.pressed_at = at;
-        self.travelled = 0.0;
-    }
-
-    pub fn moved(&mut self, to: (f32, f32)) {
-        if let Some(from) = self.pressed_at {
-            let distance = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
-            self.travelled = self.travelled.max(distance);
-        }
-    }
-
-    pub fn release(&mut self) -> Option<(f32, f32)> {
-        let at = self.pressed_at.take();
-        let click = self.travelled <= CLICK_DRAG_THRESHOLD_PX;
-        self.travelled = 0.0;
-        at.filter(|_| click)
-    }
-
-    pub fn cancel(&mut self) {
-        self.pressed_at = None;
-        self.travelled = 0.0;
-    }
 }
 
 pub const PICK_FLAGS: u32 = 0x200bf;
@@ -241,30 +207,6 @@ mod tests {
             let (origin, dir) = pixel_ray(&camera, size, (pixel[0], pixel[1])).unwrap();
             assert!(killer_assets::collision::cylinder::trace(me.position.to_array(),me.collision_radius,me.collision_height,origin.to_array(),(origin+dir*10000.0).to_array(),[0.1;3]).is_some(), "{point:?} -> {pixel:?}");
         }
-    }
-
-    #[test]
-    fn a_press_and_release_without_travel_is_a_click() {
-        let mut click = ClickTracker::default();
-        click.press(Some((10.0, 20.0)));
-        click.moved((12.0, 22.0));
-        click.moved((10.0, 20.0));
-        assert_eq!(click.release(), Some((10.0, 20.0)));
-        assert_eq!(click.release(), None);
-    }
-
-    #[test]
-    fn travelling_past_the_threshold_turns_the_press_into_a_drag() {
-        let mut click = ClickTracker::default();
-        click.press(Some((10.0, 20.0)));
-        click.moved((10.0, 20.0 + CLICK_DRAG_THRESHOLD_PX + 1.0));
-        click.moved((10.0, 20.0));
-        assert_eq!(click.release(), None);
-        click.press(None);
-        assert_eq!(click.release(), None);
-        click.press(Some((0.0, 0.0)));
-        click.cancel();
-        assert_eq!(click.release(), None);
     }
 
     #[test]
