@@ -1069,31 +1069,37 @@ impl RequestedPledges {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MacroList {
+    pub flag: u8,
     pub revision: i32,
     pub total_count: u8,
     pub macros: Vec<Macro>,
+    /// The ids that came with this `flag` and `revision` so far.
+    received: Vec<i32>,
 }
 
 impl MacroList {
-    /// The server sends one macro per packet and raises the revision with every change, so a packet of a new
-    /// revision usually carries only the macro that changed and must not clear the others. The packet's
-    /// `total_count` tells how many there are: the list is empty only when it is zero; otherwise the macro is
-    /// merged by its id.
-    ///
-    /// Open: the `flag` field is read but not used. It should tell whether the packet adds, changes or removes a
-    /// macro, which is needed to remove one without relying on `total_count`.
+    /// The server sends one macro per packet. After every change it raises the revision and sends all macros again
+    /// (`MacroList.sendUpdate` of L2J), so a deleted macro is the one that is missing when `total_count` macros of a
+    /// revision have come. Until then the old list stays, and a macro that comes replaces the one with its id.
     fn apply(&mut self, list: &SendMacroList) {
+        if (self.flag, self.revision) != (list.flag, list.revision) {
+            self.received.clear();
+        }
+        self.flag = list.flag;
         self.revision = list.revision;
         self.total_count = list.total_count;
-        if list.total_count == 0 {
-            self.macros.clear();
-            return;
-        }
         for m in &list.macros {
             match self.macros.iter_mut().find(|known| known.id == m.id) {
                 Some(known) => *known = m.clone(),
                 None => self.macros.push(m.clone()),
             }
+            if !self.received.contains(&m.id) {
+                self.received.push(m.id);
+            }
+        }
+        if self.received.len() >= usize::from(list.total_count) {
+            self.macros.retain(|known| self.received.contains(&known.id));
+            self.received.clear();
         }
     }
 }
@@ -4725,12 +4731,12 @@ mod tests {
         world.apply_world(&WorldEvent::SendMacroList(macro_packet(1, 10, "A2")));
         assert_eq!(world.macros.macros.len(), 2);
         assert_eq!(world.macros.macros[0].name, "A2");
-        // a new revision with one macro is a change: the others stay in the list
+        // the list of the new revision is not complete, so the other macro stays
         world.apply_world(&WorldEvent::SendMacroList(macro_packet(2, 11, "B2")));
         assert_eq!(world.macros.macros.iter().map(|m| m.id).collect::<Vec<_>>(), vec![10, 11]);
         assert_eq!(world.macros.macros[1].name, "B2");
         assert_eq!(world.macros.revision, 2);
-        // only a total of zero empties it
+        // a total of zero empties it
         world.apply_world(&WorldEvent::SendMacroList(SendMacroList {
             flag: 0,
             revision: 3,
@@ -4739,6 +4745,30 @@ mod tests {
         }));
         assert!(world.macros.macros.is_empty());
         assert_eq!((world.macros.revision, world.macros.total_count), (3, 0));
+    }
+
+    #[test]
+    fn a_macro_that_is_missing_from_a_complete_list_is_deleted() {
+        // Interlude writes the revision as an int and then a zero, so its low byte is read as `flag`
+        fn send(world: &mut World, revision: u8, total_count: u8, macros: &[(i32, &str)]) -> Vec<String> {
+            for &(id, name) in macros {
+                let macros = macro_packet(0, id, name).macros;
+                let list = SendMacroList { flag: revision, revision: 0, total_count, macros };
+                world.apply_world(&WorldEvent::SendMacroList(list));
+            }
+            world.macros.macros.iter().map(|m| m.name.clone()).collect()
+        }
+        let mut world = World::default();
+        assert_eq!(send(&mut world, 2, 3, &[(10, "A"), (11, "B"), (12, "C")]), ["A", "B", "C"]);
+        assert_eq!(send(&mut world, 3, 3, &[(10, "A"), (11, "B2"), (12, "C")]), ["A", "B2", "C"], "edited");
+        assert_eq!(send(&mut world, 4, 4, &[(10, "A"), (11, "B2"), (12, "C"), (13, "D")]), ["A", "B2", "C", "D"], "new");
+        assert_eq!(send(&mut world, 5, 3, &[(10, "A")]), ["A", "B2", "C", "D"], "the list is not complete yet");
+        assert_eq!(send(&mut world, 5, 3, &[(12, "C"), (13, "D")]), ["A", "C", "D"], "deleted");
+        assert_eq!(send(&mut world, 6, 1, &[(13, "D")]), ["D"], "two deletions, the first list was lost");
+        assert_eq!(send(&mut world, 6, 1, &[(20, "E")]), ["E"], "the next list may repeat the revision");
+        let list = SendMacroList { flag: 7, revision: 0, total_count: 0, macros: Vec::new() };
+        world.apply_world(&WorldEvent::SendMacroList(list));
+        assert!(world.macros.macros.is_empty(), "the last one deleted");
     }
 
     #[test]
