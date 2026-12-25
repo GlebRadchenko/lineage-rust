@@ -1,4 +1,4 @@
-use crate::characters::{self, CharacterCache, LoadedCharacter};
+use crate::characters::{self, CharacterCache};
 use crate::loader::{LoadResult, Shared, load_character};
 use crate::lobby::{Lobby, LoadedLobby, scene::SceneBook};
 use killer_assets::client::{Client, DatTables};
@@ -129,16 +129,7 @@ impl WebLobby {
         for key in self.cache.take_wanted(1) {
             let Some(look)=characters::look(key,&self.tables) else {self.cache.fail(key);continue;};
             match load_character(&mut self.client,&mut self.shared,key,&look.appearance,look.draw_scale) {
-                LoadResult::Character {parts,animation,draw_scale,weapon_type,mut bank,render_defaults,effects,..}=>{
-                    let parts=parts.into_iter().map(|mesh| {
-                        let id=renderer.upload_character(&mesh,&mut BankSource {bank:&mut bank,catalog:self.client.catalog()});
-                        (id,Arc::new(mesh))
-                    }).collect();
-                    if let Some(mut character)=LoadedCharacter::new(parts,animation,draw_scale,weapon_type) {
-                        character.render_defaults=render_defaults;
-                        self.cache.insert(key,character.with_effects(effects.effects,effects.bank));
-                    } else {self.cache.fail(key);}
-                }
+                loaded @ LoadResult::Character {..}=>self.cache.install(loaded,renderer,self.client.catalog()),
                 _=>self.cache.fail(key),
             }
             self.client.catalog().release_files();
