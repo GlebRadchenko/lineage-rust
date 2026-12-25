@@ -2,6 +2,7 @@ use glam::Vec3;
 
 use std::collections::HashMap;
 
+use crate::walk::MAX_STEP_HEIGHT;
 use crate::world::{Entity, Follow};
 
 pub const POSITION_TICK_MS: u64 = 1200;
@@ -143,6 +144,66 @@ pub fn validate_me(entity: &mut Entity, position: Vec3, heading: i32) -> Option<
     entity.position = position;
     entity.set_heading(heading);
     Some(delta)
+}
+
+/// The player's own fall, for as long as the server may hold a place above it. The server learns of a fall from the
+/// validations the client sends, and it may answer one with the place it still holds: that place is above the player,
+/// on the way its fall has come, and taking it would put the player back up to fall again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OwnFall {
+    /// A place of the server's up to this height is one the fall has passed.
+    passed: f32,
+    landed: bool,
+    /// The lowest place the server has answered with since the last validation.
+    answered: Option<f32>,
+    /// A validation sent after the landing has had no answer.
+    quiet: bool,
+}
+
+impl OwnFall {
+    pub fn began(height: f32) -> Self {
+        Self { passed: height + MAX_STEP_HEIGHT, landed: false, answered: None, quiet: false }
+    }
+
+    pub fn land(&mut self) {
+        self.landed = true;
+    }
+
+    pub fn landed(&self) -> bool {
+        self.landed
+    }
+
+    /// Whether the server's `place` for a player at the height `at` is one that its fall has passed. A place that is
+    /// no lower than the one the server answered the validation before with is not: the server holds it, and with it
+    /// the player is in its fall again.
+    pub fn passed(&mut self, at: f32, place: f32) -> bool {
+        if place <= at + MAX_STEP_HEIGHT {
+            return false;
+        }
+        if place > self.passed {
+            self.landed = false;
+            return false;
+        }
+        self.answered = Some(self.answered.map_or(place, |lowest| lowest.min(place)));
+        true
+    }
+
+    /// A validation has gone to the server. Returns whether the server has the fall: it has ended, and the validation
+    /// sent after its end had no answer either.
+    pub fn validated(&mut self) -> bool {
+        match self.answered.take() {
+            Some(place) => {
+                self.passed = self.passed.min(place - MAX_STEP_HEIGHT);
+                self.quiet = false;
+                false
+            }
+            None if self.landed && self.quiet => true,
+            None => {
+                self.quiet = self.landed;
+                false
+            }
+        }
+    }
 }
 
 pub const VALIDATE_CATCH_UP_SECONDS: f32 = 3.0;
@@ -502,6 +563,38 @@ mod tests {
         assert_eq!(e.position, Vec3::new(97.0, 4.0, 0.0));
         assert_eq!(e.heading, 123);
         assert_eq!(e.dest, Some(Vec3::new(1000.0, 0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_place_the_players_own_fall_has_passed_is_not_one_to_go_back_to() {
+        // It left the ground at 1000 and is at 400 now.
+        let mut fall = OwnFall::began(1000.0);
+        assert!(fall.passed(400.0, 1000.0));
+        assert!(fall.passed(400.0, 700.0));
+        // Its own height, as in a correction in the plane; a lower place; a place above where it fell from.
+        assert!(!fall.passed(400.0, 400.0 + MAX_STEP_HEIGHT));
+        assert!(!fall.passed(400.0, 100.0));
+        assert!(!fall.passed(400.0, 1000.0 + MAX_STEP_HEIGHT + 1.0));
+        // After the next validation the server answers lower: it follows the fall. The same place once more is one
+        // that it holds, and with it the player falls again.
+        assert!(!fall.validated());
+        assert!(fall.passed(0.0, 600.0));
+        fall.land();
+        assert!(!fall.validated());
+        assert!(!fall.passed(0.0, 600.0));
+        assert!(!fall.landed());
+    }
+
+    #[test]
+    fn the_servers_knowledge_of_a_fall_is_taken_from_two_validations_without_an_answer() {
+        let mut fall = OwnFall::began(1000.0);
+        assert!(!fall.validated() && !fall.validated());
+        fall.land();
+        assert!(!fall.validated());
+        assert!(fall.passed(0.0, 500.0) && fall.passed(0.0, 500.0));
+        assert!(!fall.validated());
+        assert!(!fall.validated());
+        assert!(fall.validated());
     }
 
     #[test]

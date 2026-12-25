@@ -689,6 +689,20 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
             state.left.insert(object_id, pawn.position);
         }
     }
+    if let Some(me) = world.me.as_ref().filter(|me| handled.contains(&me.object_id)) {
+        let id = me.object_id;
+        if me.anim.falling {
+            if world.own_fall.is_none_or(|fall| fall.landed()) {
+                world.own_fall = state.fell_from.get(&id).map(|&height| killer_world::movement::OwnFall::began(height));
+            }
+        } else if state.swimming.contains(&id) {
+            world.own_fall = None;
+        } else if state.grounded.contains(&id)
+            && let Some(fall) = world.own_fall.as_mut()
+        {
+            fall.land();
+        }
+    }
     state.calls.append(&mut sweep.calls);
     (handled, sweep.error.take())
 }
@@ -829,5 +843,192 @@ mod tests {
         let mut rolled = false;
         assert_eq!(step_sound_name(None, || { rolled = true; 0 }), None);
         assert!(!rolled);
+    }
+
+    /// What an L2J Mobius server does with the places a player reports while it walks to where the client asked to go:
+    /// `ValidatePosition.runImpl` with `Player.isFalling`, and the height part of `Creature.updatePosition`.
+    struct Server {
+        geodata: bool,
+        at: [i32; 3],
+        accurate: [f64; 2],
+        dest: Option<[i32; 3]>,
+        client_z: i32,
+        /// Validations are dropped until then: one second after the server has seen a fall.
+        pause_until: f64,
+        ticked: i64,
+        speed: f64,
+    }
+
+    impl Server {
+        const SAFE_FALL: i32 = 250;
+        const RADIUS: f64 = 9.0;
+
+        /// Once in a game tick of 100 ms: the height goes in a line to the one the client asked for.
+        fn tick(&mut self, now: f64) {
+            let tick = (now * 10.0) as i64;
+            if let Some(dest) = self.dest.filter(|_| tick != self.ticked) {
+                let (dx, dy) = (f64::from(dest[0]) - self.accurate[0], f64::from(dest[1]) - self.accurate[1]);
+                let dz = f64::from(dest[2] - self.at[2]);
+                let planar = dx * dx + dy * dy;
+                let left = if planar < 10000.0 && dz * dz > 2500.0 { planar.sqrt() } else { (planar + dz * dz).sqrt() };
+                let left = (left - Self::RADIUS).max(0.00001);
+                let fraction = if left > 1.0 { self.speed * (tick - self.ticked) as f64 / 10.0 / left } else { f64::MAX };
+                if fraction > 1.0 {
+                    (self.at, self.dest) = (dest, None);
+                } else {
+                    self.accurate = [self.accurate[0] + dx * fraction, self.accurate[1] + dy * fraction];
+                    self.at = [self.accurate[0] as i32, self.accurate[1] as i32, self.at[2] + (dz * fraction + 0.5) as i32];
+                }
+            }
+            self.ticked = tick;
+        }
+
+        /// The `ValidateLocation` packets that answer a reported place; `floor` is the geodata height under it.
+        fn validate(&mut self, now: f64, [x, y, z]: [i32; 3], floor: i32) -> Vec<[i32; 3]> {
+            let mut answers = Vec::new();
+            if self.pause_until != 0.0 && now < self.pause_until {
+                return answers;
+            }
+            self.pause_until = 0.0;
+            if self.at[2] - z > Self::SAFE_FALL && self.geodata {
+                answers.push(self.at);
+                self.pause_until = now + 1.0;
+            }
+            let mut real_z = self.at[2];
+            let (dx, dy, dz) = (f64::from(x - self.at[0]), f64::from(y - self.at[1]), z - real_z);
+            let planar = dx * dx + dy * dy;
+            if planar < 360000.0 && (planar > 250000.0 || dz.abs() > 200) {
+                if dz.abs() > 200 && dz.abs() < 1500 && (z - self.client_z).abs() < 800 {
+                    (self.at[2], real_z) = (z, z);
+                } else {
+                    answers.push(self.at);
+                }
+            }
+            if (planar + f64::from(z - self.at[2]).powi(2)).sqrt() > self.speed {
+                self.at = [x, y, if real_z <= z { z } else if self.geodata { floor } else { real_z }];
+            }
+            self.client_z = z;
+            answers
+        }
+    }
+
+    struct Fall {
+        height: f32,
+        walks_on: bool,
+        geodata: bool,
+        frames: f32,
+        /// How far the 1.2 s of the timed validation have run when the fall begins.
+        phase: f32,
+        /// Without it the server's answers are taken as before.
+        rule: bool,
+    }
+
+    /// The player walks off a ledge and falls `height`; it walks on, or stands and walks on nine seconds later. Returns
+    /// how often an answer of the server put it back up, and the server's height less its own at the end.
+    fn fall(client: &mut Client, resources: &mut Resources, views: &[View], ground: Vec3, case: &Fall) -> (u32, f32) {
+        use killer_world::{NetCommand, SessionEvent, WorldEvent};
+        const LAG: f64 = 0.05;
+        let options = killer_assets::options::ClientOptions::default();
+        let floor = |client: &mut Client, resources: &mut Resources, x: f32, y: f32, z: f32| {
+            let from = Vec3::new(x, y, z);
+            let hit = WorldSweep::new(client, resources, views).line_check(from, from - Vec3::Z * 6000.0, Vec3::new(9.0, 9.0, 23.0), 0);
+            hit.map_or(z, |(_, point)| point.z)
+        };
+        let start = Vec3::new(ground.x, ground.y, floor(client, resources, ground.x, ground.y, ground.z + 200.0) + case.height);
+        let ahead = if case.walks_on { 600.0 } else { 40.0 };
+        let dest = Vec3::new(start.x + ahead, start.y, floor(client, resources, start.x + ahead, start.y, ground.z + 400.0));
+        let mut world = crate::characters::demo_world(start, 0, 0);
+        let me = world.me.as_mut().unwrap();
+        (me.position, me.collision_radius, me.collision_height, me.running, me.dest) = (start, 9.0, 23.0, true, Some(dest));
+        let (id, speed) = (me.object_id, me.speed());
+        let mut state = WalkState::default();
+        state.falling.insert(id, Vec3::X * speed);
+        state.left.insert(id, start);
+        let at = packet_coords(start);
+        let mut server =
+            Server { geodata: case.geodata, at, accurate: [at[0].into(), at[1].into()], dest: Some(packet_coords(dest)), client_z: at[2], pause_until: 0.0, ticked: 0, speed: speed.into() };
+        let mut pacer = crate::pace::ValidatePacer::new();
+        pacer.poll(case.phase, true);
+        let (mut to_server, mut to_client) = (std::collections::VecDeque::new(), std::collections::VecDeque::new());
+        let (mut ups, mut now, mut walked_later) = (0, 0.0_f64, case.walks_on);
+        let dt = 1.0 / case.frames;
+        for _ in 0..(18.0 * case.frames) as usize {
+            now += f64::from(dt);
+            if !walked_later && now >= 9.0 {
+                walked_later = true;
+                let me = world.me.as_mut().unwrap();
+                let later = me.position + Vec3::X * 400.0;
+                let later = later.with_z(floor(client, resources, later.x, later.y, later.z + 400.0));
+                me.dest = Some(later);
+                (server.accurate, server.dest) = ([server.at[0].into(), server.at[1].into()], Some(packet_coords(later)));
+            }
+            server.tick(now);
+            while to_server.front().is_some_and(|&(due, _)| due <= now) {
+                let (_, place): (f64, [i32; 3]) = to_server.pop_front().unwrap();
+                let under = floor(client, resources, place[0] as f32, place[1] as f32, place[2] as f32 + 50.0);
+                to_client.extend(server.validate(now, place, under.round() as i32).into_iter().map(|answer| (now + LAG, answer)));
+            }
+            while to_client.front().is_some_and(|&(due, _)| due <= now) {
+                let (_, [x, y, z]) = to_client.pop_front().unwrap();
+                let was = world.me.as_ref().unwrap().position.z;
+                world.apply(&SessionEvent::World(WorldEvent::ValidateLocation(l2_net::game::packets::ValidateLocation { object_id: id, x, y, z, heading: 0 })));
+                ups += u32::from(world.me.as_ref().unwrap().position.z > was + killer_world::walk::MAX_STEP_HEIGHT);
+            }
+            let before = state.snapshot(&world);
+            let me_before = world.me.as_ref().map(|me| me.position);
+            world.tick(dt);
+            let frame = Frame { before: &before, views, spawned: &[], dt, options: &options };
+            assert_eq!(walk_entities(client, resources, &mut state, &mut world, frame).1, None);
+            if !case.rule {
+                world.own_fall = None;
+            }
+            let calls = std::mem::take(&mut state.calls);
+            let (mut commands, _) = controller_commands(&mut world, &calls);
+            let me = world.me.as_ref().unwrap();
+            if pacer.poll(dt, crate::pace::moved(me_before, Some(me.position)) || world.owes_validation()) {
+                commands.extend(validate(&world, me, me.position));
+                world.validated();
+            }
+            for command in commands {
+                if let NetCommand::Validate { position, .. } = command {
+                    to_server.push_back((now + LAG, position));
+                }
+            }
+        }
+        server.tick(now);
+        (ups, server.at[2] as f32 - world.me.as_ref().unwrap().position.z)
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_answers_of_a_server_to_a_fall_of_the_player_do_not_put_it_back_up() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let level = Arc::new(client.load_level("21_21").unwrap().level);
+        let views = [View { name: "21_21".into(), level, poses: Default::default() }];
+        let mut resources = Resources::default();
+        // A gentle slope of the terrain.
+        let ground = Vec3::new(35775.0, 125110.0, -1920.0);
+        let mut before = 0;
+        for height in [150.0_f32, 300.0, 700.0, 1000.0, 2000.0] {
+            for (walks_on, geodata) in [(false, true), (true, true), (false, false), (true, false)] {
+                for (frames, part) in [(60.0_f32, 0), (60.0, 1), (60.0, 2), (60.0, 3), (144.0, 0), (144.0, 1), (144.0, 2), (144.0, 3)] {
+                    let mut case = Fall { height, walks_on, geodata, frames, phase: part as f32 * 0.3, rule: true };
+                    let name = format!("{height} down, walks on {walks_on}, geodata {geodata}, {frames} frames a second, phase {}", case.phase);
+                    let (ups, apart) = fall(&mut client, &mut resources, &views, ground, &case);
+                    // A server without geodata does not take a fall of 1500 or more, and the player that stands under
+                    // the ledge then has no walk of the server's to bring the two together.
+                    let held = !geodata && !walks_on && height >= 1500.0;
+                    assert!(ups == 0 || held, "{name}: put back up {ups} times");
+                    assert!(apart.abs() < 64.0, "{name}: the server is {apart} above the player at the end");
+                    case.rule = false;
+                    let (ups, _) = fall(&mut client, &mut resources, &views, ground, &case);
+                    assert!(ups > 0 || !(geodata && walks_on && height >= 700.0), "{name}: not put back up without the rule");
+                    before += u32::from(ups > 0);
+                }
+            }
+        }
+        // Of the 160 falls, without the rule.
+        assert_eq!(before, 64);
     }
 }

@@ -3849,11 +3849,12 @@ impl App {
                 log::info!("texture banks: {dropped} CPU copies released");
             }
         }
-        let walking = pace::moved(me_before, self.world.me.as_ref().map(|me| me.position));
+        let walking = pace::moved(me_before, self.world.me.as_ref().map(|me| me.position)) || self.world.owes_validation();
         if self.validate.poll(dt, walking)
             && let Some(command) = self.world.me.as_ref().and_then(|me| crate::walk_world::validate(&self.world, me, me.position))
         {
             self.send(command);
+            self.world.validated();
         }
         if let Some(view) = self.world_view.as_mut() {
             if view.use_free {

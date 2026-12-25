@@ -1204,6 +1204,7 @@ pub struct World {
     pub music_reset: bool,
     pub attack_intend: bool,
     pub walk_unanswered: bool,
+    pub own_fall: Option<movement::OwnFall>,
     pub cast_over: Option<Instant>,
     pub entities: rustc_hash::FxHashMap<i32, Entity>,
     pub spawn_sequence: u64,
@@ -1354,6 +1355,19 @@ impl World {
         self.walk_unanswered = true;
     }
 
+    /// Whether the server is owed the player's place though it stands: its fall has ended, and the server may not
+    /// have it yet.
+    pub fn owes_validation(&self) -> bool {
+        self.own_fall.is_some_and(|fall| fall.landed())
+    }
+
+    /// The player's place has gone to the server.
+    pub fn validated(&mut self) {
+        if self.own_fall.as_mut().is_some_and(movement::OwnFall::validated) {
+            self.own_fall = None;
+        }
+    }
+
     fn track_walk_ahead(&mut self, event: &WorldEvent) {
         if !self.walk_unanswered {
             return;
@@ -1457,6 +1471,7 @@ impl World {
                 let position = Vec3::new(v.x as f32, v.y as f32, v.z as f32);
                 if self.is_me(v.object_id) {
                     if let Some(me) = self.me.as_mut()
+                        && !self.own_fall.as_mut().is_some_and(|fall| fall.passed(me.position.z, position.z))
                         && let Some(delta) = movement::validate_me(me, position, v.heading)
                     {
                         log::debug!("ValidateLocation corrects the character by {delta:.1} u (xy)");
@@ -1477,6 +1492,7 @@ impl World {
                     self.observer.cancel_teleport();
                     self.teleport_announce = false;
                     self.teleport_start(t.target_id);
+                    self.own_fall = None;
                     self.forget_surroundings();
                 }
                 self.update(t.target_id, |e| {
@@ -3736,6 +3752,47 @@ mod tests {
         assert_eq!(world.entity_mut(268481001).map(|e| e.object_id), Some(268481001));
         assert_eq!(world.entity_mut(1).map(|e| e.object_id), Some(1));
         assert!(world.entity_mut(9).is_none());
+    }
+
+    #[test]
+    fn a_validate_location_that_puts_the_player_back_into_its_own_fall_does_not_move_it() {
+        let mut world = World::default();
+        world.apply(&SessionEvent::UserInfo(Box::new(head())));
+        let (id, at) = world.me.as_ref().map(|me| (me.object_id, me.position)).unwrap();
+        let answer = |aside: f32, up: f32| {
+            let place = (at + Vec3::new(aside, 0.0, up)).as_ivec3();
+            WorldEvent::ValidateLocation(ValidateLocation { object_id: id, x: place.x, y: place.y, z: place.z, heading: 0 })
+        };
+        let place = |world: &World| world.me.as_ref().unwrap().position - at;
+        // It fell 500 and has landed: the place it fell from, and one on the way, are not taken.
+        world.own_fall = Some(movement::OwnFall::began(at.z + 500.0));
+        world.apply_world(&answer(30.0, 500.0));
+        world.apply_world(&answer(30.0, 200.0));
+        assert_eq!(place(&world), Vec3::ZERO);
+        assert!(!world.owes_validation());
+        world.own_fall.as_mut().unwrap().land();
+        assert!(world.owes_validation());
+        // A correction in the plane and a lower place are.
+        world.apply_world(&answer(30.0, 0.0));
+        assert_eq!(place(&world), Vec3::new(30.0, 0.0, 0.0));
+        world.apply_world(&answer(30.0, -80.0));
+        assert_eq!(place(&world), Vec3::new(30.0, 0.0, -80.0));
+        // The server holds the place it answered the validation before with: it is taken.
+        world.validated();
+        world.apply_world(&answer(0.0, 200.0));
+        assert_eq!(place(&world), Vec3::new(0.0, 0.0, 200.0));
+        // Two validations without an answer, or a teleport, end it; without a fall every place is taken.
+        world.own_fall = Some(movement::OwnFall::began(at.z + 500.0));
+        world.own_fall.as_mut().unwrap().land();
+        world.validated();
+        assert!(world.own_fall.is_some());
+        world.validated();
+        assert!(world.own_fall.is_none());
+        world.apply_world(&answer(0.0, 400.0));
+        assert_eq!(place(&world), Vec3::new(0.0, 0.0, 400.0));
+        world.own_fall = Some(movement::OwnFall::began(at.z + 500.0));
+        world.apply_world(&WorldEvent::TeleportToLocation(TeleportToLocation { target_id: id, x: 9, y: 9, z: 9, instant: 0 }));
+        assert!(world.own_fall.is_none());
     }
 
     #[test]

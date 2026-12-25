@@ -867,9 +867,11 @@ impl WebClient {
             if runtime.online && runtime.world.me.is_some() {
                 for command in commands {self.network.command(command).map_err(error)?;}
             }
-            if runtime.online && let Some(me)=&runtime.world.me && self.validate.poll(dt,crate::pace::moved(me_before,Some(me.position)))
+            if runtime.online && let Some(me)=&runtime.world.me
+                && self.validate.poll(dt,crate::pace::moved(me_before,Some(me.position))||runtime.world.owes_validation())
                 && let Some(command)=crate::walk_world::validate(&runtime.world,me,me.position) {
                 self.network.command(command).map_err(error)?;
+                runtime.world.validated();
             }
         }
         if let Some(lobby)=&mut self.lobby {
