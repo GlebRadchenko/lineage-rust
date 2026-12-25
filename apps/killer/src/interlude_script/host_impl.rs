@@ -566,8 +566,16 @@ impl UiApi for ScriptHost {
     fn radar_delete_all_target(&mut self, _name: &str) {
         self.skip("radar_delete_all_target");
     }
-    fn radar_set_color(&mut self, _name: &str, _color: Argb, _seconds: f32) {
-        self.skip("radar_set_color");
+    fn radar_set_color(&mut self, _name: &str, color: Argb, seconds: f32) {
+        let to = [16, 8, 0].map(|shift| (color.0 >> shift & 0xFF) as i32);
+        let from = self.overlay.radar_tint;
+        if seconds > 0.0 {
+            let fade = std::array::from_fn(|channel| Glide::new(from[channel], to[channel], seconds));
+            self.overlay.radar_fade = Some(fade);
+        } else {
+            self.overlay.radar_fade = None;
+            self.overlay.radar_tint = to;
+        }
     }
     fn minimap_adjust_map_view(&mut self, _name: &str, loc: Vector, _zoom_to_town: bool, _use_grid_location: bool) {
         self.queue.push(HostEvent::MinimapView((loc.x as i32, loc.y as i32)));

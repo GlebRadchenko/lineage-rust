@@ -1074,6 +1074,7 @@ impl Runtime {
         }
         let steps=if self.ui.radar_visible(&self.world) {killer_render::radar::radar_steps(&views.radar,|mesh|renderer.radar_mesh_ready(mesh),&mut self.radar_toggle)} else {Vec::new()};
         renderer.set_radar(steps);
+        renderer.set_radar_tint(self.ui.radar_tint());
         renderer.set_view_target(self.world.me.as_ref().map(|me|me.position));
         renderer.set_character_visibility(crate::stealth::visibilities(&self.world));
         let veil=match killer_assets::collision::world::physics_volume_at(&mut self.client,&mut self.shared.collision,&camera_views,camera.eye) {
