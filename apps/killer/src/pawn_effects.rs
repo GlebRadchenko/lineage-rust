@@ -128,6 +128,12 @@ impl Firecracker {
         }
         Self { owner, origin: None, elapsed: 0.0, count, rockets }
     }
+
+    fn remove_rockets(&self, renderer: &mut Renderer) {
+        for effect in self.rockets.iter().filter_map(|rocket| rocket.effect) {
+            renderer.remove_effect(effect);
+        }
+    }
 }
 
 const ARROW_CLASS: &str = "LineageEffect.NArrow";
@@ -523,9 +529,7 @@ impl Effects {
         let mut firecrackers = std::mem::take(&mut self.firecrackers);
         firecrackers.retain_mut(|show| {
             let Some(owner) = world.me.as_ref().filter(|me| me.object_id == show.owner).or_else(|| world.entity(show.owner)) else {
-                for effect in show.rockets.iter().filter_map(|rocket| rocket.effect) {
-                    renderer.remove_effect(effect);
-                }
+                show.remove_rockets(renderer);
                 return false;
             };
             let origin = *show.origin.get_or_insert(owner.position);
@@ -745,6 +749,12 @@ impl Effects {
         for (_, cubic) in self.cubics.drain() {renderer.remove_effect(cubic.effect);}
         for (_, _, id) in self.cast_loose.drain(..) {renderer.remove_effect(id);}
         if let Some(id) = self.quest_arrow.take() {renderer.remove_effect(id);}
+        for id in self.enter_events.drain(..) {
+            renderer.remove_effect(id);
+        }
+        for show in self.firecrackers.drain(..) {
+            show.remove_rockets(renderer);
+        }
         self.assets.clear();
         self.bank=TextureBank::new();
     }
@@ -1114,6 +1124,49 @@ mod tests {
         effects.cast_trailing.push((7, 1204, 3));
         effects.clear(gpu.renderer_mut());
         assert_eq!(effects.cast_trailing, [(7, 1204, 3)]);
+    }
+
+    #[test]
+    fn clearing_the_effects_takes_every_one_out_of_the_renderer() {
+        struct NoTextures;
+        impl killer_render::textures::TextureSource for NoTextures {
+            fn texture(&mut self, _: &str) -> std::sync::Arc<killer_assets::textures::TextureData> { unreachable!() }
+        }
+        let Ok(mut gpu) = killer_render::headless::Headless::new(16, 16) else { return };
+        let mut add = || gpu.renderer_mut().add_effect(&EmitterAsset::default(), &mut NoTextures);
+        let mut effects = Effects::default();
+        effects.weapons.insert((1, 0), (AppearanceKey::Mount { npc_id: 1, ride_type: 1 }, 0, add()));
+        effects.active.insert(3, add());
+        effects.loose.push(add());
+        effects.cast_loose.push((1, 1204, add()));
+        effects.camera.push(add());
+        effects.flights.push(Flight {
+            projectile: Projectile::new(glam::Vec3::ZERO, [0; 3], 3000.0, false),
+            effect: add(),
+            shot: characters::ProjectileSpawn {
+                target: 2,
+                caster: 1,
+                skill_id: 56,
+                level: 1,
+                area: Vec::new(),
+                flying_time: None,
+            },
+            target: 2,
+            explodes: false,
+            zone: 0,
+            launched: false,
+            arrow: None,
+        });
+        let mut show = Firecracker::new(1, Show::Random, || 0);
+        show.rockets[0].effect = Some(add());
+        effects.firecrackers.push(show);
+        effects.enter_events.push(add());
+        effects.quest_arrow = Some(add());
+        effects.cubics.insert((1, 0), Cubic { id: 1, effect: add() });
+        assert_eq!(gpu.renderer_mut().effect_count(), 10);
+        effects.clear(gpu.renderer_mut());
+        assert_eq!(gpu.renderer_mut().effect_count(), 0);
+        assert!(effects.firecrackers.is_empty() && effects.enter_events.is_empty());
     }
 
     fn arrow_at(victim: i32) -> ArrowFlight {
