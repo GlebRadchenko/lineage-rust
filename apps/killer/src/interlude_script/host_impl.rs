@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use killer_ui::color::Argb;
 
-use super::host::{EventRegistry, Overlay};
+use super::host::{EventRegistry, Glide, Overlay};
 use super::*;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -278,11 +278,23 @@ impl UiApi for ScriptHost {
     fn set_always_on_top(&mut self, name: &str, on: bool) {
         self.control_set_style(name, super::vm_host_controls::STYLE_ALWAYS_ON_TOP, on);
     }
-    fn set_alpha(&mut self, name: &str, alpha: i32, _seconds: f32) {
-        self.overlay.alphas.insert(name.to_string(), alpha);
+    fn set_alpha(&mut self, name: &str, alpha: i32, seconds: f32) {
+        if seconds > 0.0 {
+            let from = self.overlay.alphas.get(name).copied().unwrap_or(255);
+            self.overlay.fades.insert(name.to_string(), Glide::new(from, alpha, seconds));
+        } else {
+            self.overlay.fades.remove(name);
+            self.overlay.alphas.insert(name.to_string(), alpha);
+        }
     }
-    fn move_by(&mut self, _name: &str, _dx: i32, _dy: i32, _seconds: f32) {
-        self.skip("move_by");
+    fn move_by(&mut self, name: &str, dx: i32, dy: i32, seconds: f32) {
+        let (x, y) = self.overlay.offsets.get(name).copied().unwrap_or_default();
+        if seconds > 0.0 {
+            self.overlay.slides.insert(name.to_string(), (Glide::new(x, x + dx, seconds), Glide::new(y, y + dy, seconds)));
+        } else {
+            self.overlay.slides.remove(name);
+            self.overlay.offsets.insert(name.to_string(), (x + dx, y + dy));
+        }
     }
     fn move_to(&mut self, name: &str, x: i32, y: i32) {
         self.overlay.moves.insert(name.to_string(), (x, y));
@@ -306,6 +318,8 @@ impl UiApi for ScriptHost {
         self.skip("set_frame_size");
     }
     fn set_anchor(&mut self, name: &str, anchor_window: &str, relative_point: &str, anchor_point: &str, x: i32, y: i32) {
+        self.overlay.slides.remove(name);
+        self.overlay.offsets.remove(name);
         self.overlay.anchors.insert(name.to_string(), (anchor_window.to_string(), relative_point.to_string(), anchor_point.to_string(), x, y));
     }
     fn clear_anchor(&mut self, name: &str) {
@@ -948,8 +962,10 @@ impl UiApi for ScriptHost {
     fn is_key_down(&self, _key: i32) -> bool {
         false
     }
-    fn make_cost_string(&self, _text: &str) -> String {
-        String::new()
+    fn make_cost_string(&self, text: &str) -> String {
+        let (sign, digits) = text.strip_prefix('-').map_or(("", text), |digits| ("-", digits));
+        let digits: Vec<u16> = digits.encode_utf16().collect();
+        format!("{sign}{}", String::from_utf16_lossy(&killer_ui::edit_box::group_thousands(&digits)))
     }
     fn convert_num_to_text(&self, _text: &str) -> String {
         String::new()

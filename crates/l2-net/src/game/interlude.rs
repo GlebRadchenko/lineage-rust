@@ -449,6 +449,7 @@ pub fn read_ex_enchant_skill_info(body: &[u8]) -> Result<c4::EnchantSkillInfo> {
 pub const EX_CURSED_WEAPON_LIST: u16 = 0x45;
 pub const EX_CURSED_WEAPON_LOCATION: u16 = 0x46;
 pub const EX_SHOW_SCREEN_MESSAGE: u16 = 0x38;
+pub const EX_PC_CAFE_POINT_INFO: u16 = 0x31;
 pub const EX_SET_COMPASS_ZONE_CODE: u16 = 0x32;
 pub const EX_USE_SHARED_GROUP_ITEM: u16 = 0x49;
 pub const EX_DUEL_ASK_START: u16 = 0x4b;
@@ -587,6 +588,27 @@ pub fn read_ex_set_compass_zone_code(body: &[u8]) -> Result<i32> {
     r.read_c()?;
     r.read_h()?;
     r.read_d()
+}
+
+/// The points of the PC cafe event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PcCafePoints {
+    pub total: i32,
+    /// How many came or went just now.
+    pub added: i32,
+    /// 0 = no event, 1 = points are given, 2 = points can be spent.
+    pub period: u8,
+    pub hours_left: i32,
+    /// The color of `added`: 0 = usual, 1 = bonus, 2 = spent.
+    pub kind: u8,
+}
+
+/// `ExPCCafePointInfo`. The number after these is not read by the window.
+pub fn read_ex_pc_cafe_point_info(body: &[u8]) -> Result<PcCafePoints> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    Ok(PcCafePoints { total: r.read_d()?, added: r.read_d()?, period: r.read_c()?, hours_left: r.read_d()?, kind: r.read_c()? })
 }
 
 /// Somebody on the other side of a duel.
@@ -1572,6 +1594,21 @@ mod tests {
         w.write_s("Blue: 3");
         let message = ScreenMessage { kind: 1, message_id: -1, window: 8, font: 1, background: 1, life_time_ms: 5000, animation: 11, text: "Blue: 3".into(), ..Default::default() };
         assert_eq!(read_ex_show_screen_message(&w.into_bytes()).unwrap(), message);
+    }
+
+    #[test]
+    fn the_points_of_the_pc_cafe_are_read() {
+        let mut w = Writer::new();
+        w.write_c(0xfe);
+        w.write_h(EX_PC_CAFE_POINT_INFO);
+        w.write_d(1250);
+        w.write_d(-50);
+        w.write_c(1);
+        w.write_d(42);
+        w.write_c(2);
+        w.write_d(9);
+        let points = PcCafePoints { total: 1250, added: -50, period: 1, hours_left: 42, kind: 2 };
+        assert_eq!(read_ex_pc_cafe_point_info(&w.into_bytes()), Ok(points));
     }
 
     #[test]

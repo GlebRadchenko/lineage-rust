@@ -2448,9 +2448,10 @@ impl GameUi {
 
     /// The scripts outlive the session: a duel that the player leaves is over for them too, and so are the texts on the screen.
     pub fn end_script_session(&mut self) {
-        use crate::interlude_script::events::EVENT_DUEL_END;
+        use crate::interlude_script::events::{EVENT_DUEL_END, EVENT_PC_CAFE_POINTS};
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
             interlude.deliver(EVENT_DUEL_END, "");
+            interlude.deliver(EVENT_PC_CAFE_POINTS, "TotalPoint=0 AddPoint=0 PeriodType=0");
             interlude.finish_script_frames(Instant::now());
         }
     }
@@ -2458,13 +2459,15 @@ impl GameUi {
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
         use crate::interlude_script::events::{
             EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,
-            EVENT_ZONE_CHANGED,
+            EVENT_ZONE_CHANGED, EVENT_PC_CAFE_POINTS,
         };
         // the classic HUD runs scripts only for what it opens beside its own windows: the waiting list takes just its events
         let waiting_list = matches!(event_id, EVENT_PARTY_WAIT_LIST_START | EVENT_PARTY_WAIT_LIST);
         // and the windows that have no native one; `sync_windows` takes what their scripts ask for
-        if matches!(event_id, EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO | EVENT_SHOW_SCREEN_MESSAGE | EVENT_SYSTEM_MESSAGE | EVENT_ZONE_CHANGED)
-            && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
+        if matches!(
+            event_id,
+            EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO | EVENT_SHOW_SCREEN_MESSAGE | EVENT_SYSTEM_MESSAGE | EVENT_ZONE_CHANGED | EVENT_PC_CAFE_POINTS
+        ) && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
         {
             interlude.runtime.load();
             if interlude.runtime.host.tables.is_none()
@@ -4252,6 +4255,9 @@ impl GameUi {
         {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name: self.chat.party_match_tooltip.clone(), ..Default::default() });
         }
+        if !dragging && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(x, y)) {
+            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
+        }
         let interlude_hud = self.interlude.as_ref().is_some_and(|interlude| interlude.enabled);
         if let Some((id, lx, ly)) = over
             && interlude_hud
@@ -5715,6 +5721,67 @@ pub(crate) mod tests {
         assert!(!ui.mouse_down_at(512, 160, now, &world), "a press goes through the text");
         ui.end_script_session();
         assert!(letters(&ui).is_empty());
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_points_of_the_pc_cafe_rise_and_fade_in_their_window() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        let world = World { me: Some(me()), ..Default::default() };
+        let send = |ui: &mut GameUi, added: i32, period: u8| {
+            let points = l2_net::game::interlude::PcCafePoints { total: 1250, added, period, hours_left: 42, kind: 0 };
+            for (id, param) in crate::interlude_script::events::bridge(&killer_world::WorldEvent::PcCafePoints(points), &world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+        };
+        let window = |ui: &GameUi| {
+            let interlude = ui.interlude.as_ref().unwrap();
+            let index = interlude.generic.iter().position(|entry| entry.name == "PCCafeEventWnd").unwrap();
+            interlude.generic_shown(index).then(|| interlude.generic[index].rect)
+        };
+        // the yellow number: its top and how much of it is seen
+        let added = |ui: &GameUi| {
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            let letter = list.quads.iter().find(|quad| quad.texture == ui.small.atlas && quad.color[..3] == [1.0, 1.0, 0.0] && quad.color[3] > 0.0);
+            letter.map(|quad| (quad.y, quad.color[3]))
+        };
+        assert_eq!(window(&ui), None);
+        for step in [1.0 / 30.0, 1.0 / 144.0] {
+            let mut now = Instant::now();
+            ui.tick_script_frames(now);
+            send(&mut ui, 50, 1);
+            let rect = window(&ui).expect("the window is shown while the event lasts");
+            let overlay = &ui.interlude.as_ref().unwrap().runtime.host.overlay;
+            assert_eq!((overlay.texts["PCCafeEventWnd.PointTextBox"].as_str(), overlay.texts["PCCafeEventWnd.PointAddTextBox"].as_str()), ("1,250", "+50"));
+            let (top, seen) = added(&ui).unwrap();
+            assert!(seen > 0.99);
+            now += Duration::from_millis(400);
+            ui.tick_script_frames(now);
+            let (higher, half) = added(&ui).unwrap();
+            assert!((top - higher - 7.0).abs() <= 1.0 && (half - 0.5).abs() < 0.02, "{top} {higher} {half}");
+            let mut left = 0.4;
+            while added(&ui).is_some() {
+                now += Duration::from_secs_f32(step);
+                ui.tick_script_frames(now);
+                left -= step;
+                assert!(left > -0.1, "the number stays");
+            }
+            let tip = ui.interlude.as_ref().unwrap().generic_tooltip_at(rect.x + 10, rect.y + 28).unwrap();
+            assert!(tip.contains("42"), "{tip}");
+        }
+        send(&mut ui, -1500, 2);
+        assert_eq!(ui.interlude.as_ref().unwrap().runtime.host.overlay.texts["PCCafeEventWnd.PointAddTextBox"], "-1,500");
+        send(&mut ui, 0, 0);
+        assert_eq!(window(&ui), None);
+        send(&mut ui, 0, 2);
+        assert!(window(&ui).is_some());
+        ui.end_script_session();
+        assert_eq!(window(&ui), None, "the next character has its own points");
     }
 
     #[test]
