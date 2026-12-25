@@ -1,3 +1,4 @@
+use l2_net::game::interlude::VariationRequest;
 use l2_uscript::vm::Value;
 
 use super::host_impl::{HostEvent, ScriptHost, ScriptRequest};
@@ -293,13 +294,29 @@ impl ScriptHost {
                 self.request(ScriptRequest::RecipeShopListSet { items: counted_pairs(&param, "Max", "ServerID_", "Price_") })
             }
             ("RecipeAPI", "RequestRecipeShopManageQuit") => self.request(ScriptRequest::RecipeShopManageQuit),
-            ("RefineryAPI", "RequestRefine") => self.request(ScriptRequest::Refine {
-                target_item: int(0),
-                refiner_item: int(1),
-                gem_stone: int(2),
-                gem_stone_count: int(3),
-            }),
-            ("RefineryAPI", "RequestRefineCancel") => self.request(ScriptRequest::RefineCancel { cancel_item: int(0) }),
+            ("RefineryAPI", "ConfirmTargetItem") => self.request(ScriptRequest::Variation(VariationRequest::ConfirmTarget { target: int(0) })),
+            ("RefineryAPI", "ConfirmRefinerItem") => {
+                self.request(ScriptRequest::Variation(VariationRequest::ConfirmRefiner { target: int(0), refiner: int(1) }))
+            }
+            ("RefineryAPI", "ConfirmGemStone") => self.request(ScriptRequest::Variation(VariationRequest::ConfirmGemstone {
+                target: int(0),
+                refiner: int(1),
+                gemstone: int(2),
+                count: int(3),
+            })),
+            ("RefineryAPI", "RequestRefine") => {
+                let (target, refiner, gemstone, count) = (int(0), int(1), int(2), int(3));
+                let carried = |id: i32| self.carried.get(&id).copied().unwrap_or(0);
+                if carried(target) > 0 && carried(refiner) > 0 && carried(gemstone) >= count {
+                    self.request(ScriptRequest::Variation(VariationRequest::Make { target, refiner, gemstone, count }))
+                } else {
+                    // L2J Mobius does not answer for an item that is gone, and the script would wait with its buttons off
+                    self.queue.push(HostEvent::ExecuteEvent(super::events::EVENT_VARIATION_MADE, "Result=0".into()));
+                    Some(Value::None)
+                }
+            }
+            ("RefineryAPI", "ConfirmCancelItem") => self.request(ScriptRequest::Variation(VariationRequest::ConfirmCancel { target: int(0) })),
+            ("RefineryAPI", "RequestRefineCancel") => self.request(ScriptRequest::Variation(VariationRequest::Cancel { target: int(0) })),
             ("SSQAPI", "RequestSSQStatus") => self.request(ScriptRequest::SsqStatus { status_id: int(0) }),
             ("SiegeAPI", "RequestCastleSiegeAttackerList") => self.request(ScriptRequest::CastleSiegeAttackerList { castle_id: int(0) }),
             ("SiegeAPI", "RequestCastleSiegeDefenderList") => self.request(ScriptRequest::CastleSiegeDefenderList { castle_id: int(0) }),

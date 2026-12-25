@@ -325,6 +325,8 @@ impl ComboState {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EditState {
     pub text: String,
+    /// `SetEditType("number")`: the keyboard writes only digits in it.
+    pub digits: bool,
     pub max_length: i32,
     pub highlight: bool,
 }
@@ -460,8 +462,9 @@ pub struct HtmlState {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProgressState {
+    /// The whole time and how much of it has passed, in milliseconds.
     pub time: i32,
-    pub pos: i32,
+    pub pos: f32,
     pub running: bool,
     pub starts: u32,
 }
@@ -471,6 +474,8 @@ pub struct AnimState {
     pub playing: bool,
     pub paused: bool,
     pub loop_count: Option<i32>,
+    /// Seconds since the first frame of the first round.
+    pub passed: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1274,6 +1279,10 @@ impl ScriptHost {
             ("UIAPI_EDITBOX" | "EditBoxHandle", "GetMaxLength") => {
                 Value::Int(self.controls.edit(&name).map_or(0, |edit| edit.max_length))
             }
+            ("UIAPI_EDITBOX" | "EditBoxHandle", "SetEditType") => {
+                self.edit_mut(&name).digits = arg_str(args, 1).eq_ignore_ascii_case("number");
+                Value::None
+            }
             ("UIAPI_EDITBOX" | "EditBoxHandle", "SetHighLight") => {
                 self.edit_mut(&name).highlight = arg_bool(args, 1);
                 Value::None
@@ -1307,6 +1316,7 @@ impl ScriptHost {
                 let anim = self.controls.anims.entry(name).or_default();
                 anim.playing = true;
                 anim.paused = false;
+                anim.passed = 0.0;
                 Value::None
             }
             ("UIAPI_ANIMTEXTURECTRL" | "AnimTextureHandle", "Pause") => {
@@ -1364,7 +1374,9 @@ impl ScriptHost {
                 Value::None
             }
             ("UIAPI_PROGRESSCTRL" | "ProgressCtrlHandle", "SetPos") => {
-                self.controls.progress.entry(name).or_default().pos = arg_int(args, 1);
+                // the script gives the time that is left
+                let progress = self.controls.progress.entry(name).or_default();
+                progress.pos = (progress.time - arg_int(args, 1)) as f32;
                 Value::None
             }
             ("UIAPI_PROGRESSCTRL" | "ProgressCtrlHandle", "Start") => {
@@ -1384,7 +1396,7 @@ impl ScriptHost {
             ("UIAPI_PROGRESSCTRL" | "ProgressCtrlHandle", "Reset") => {
                 let progress = self.controls.progress.entry(name).or_default();
                 progress.running = false;
-                progress.pos = 0;
+                progress.pos = 0.0;
                 Value::None
             }
             ("UIAPI_SLIDERCTRL" | "SliderHandle", "SetCurrentTick") => {

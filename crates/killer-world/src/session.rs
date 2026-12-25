@@ -419,6 +419,12 @@ impl Session {
             }
             l2_net::game::OP_EX_PACKET
                 if in_world
+                    && matches!(l2_net::game::read_ex_subopcode(body), Ok(il::EX_SHOW_VARIATION_MAKE_WINDOW..=il::EX_VARIATION_CANCEL_RESULT)) =>
+            {
+                world(il::read_ex_variation(body).map(WorldEvent::Variation))
+            }
+            l2_net::game::OP_EX_PACKET
+                if in_world
                     && matches!(l2_net::game::read_ex_subopcode(body), Ok(il::EX_DUEL_ASK_START..=il::EX_DUEL_UPDATE_USER_INFO)) =>
             {
                 world(il::read_ex_duel(body).map(WorldEvent::Duel))

@@ -3061,6 +3061,20 @@ impl KeyWindows {
         bar.tick(delta);
     }
 
+    /// The item of the inventory that the pointer lets go of over a script window, which lies above the native ones.
+    pub fn take_dragged_item(&mut self, world: &World) -> Option<l2_net::game::InventoryItem> {
+        if !self.drag_moved {
+            return None;
+        }
+        let dragged = self.press.take_if(|press| matches!(press.source, Some(DragSource::Grid { .. } | DragSource::Paperdoll { .. })))?;
+        let Some(DragSource::Grid { object_id, .. } | DragSource::Paperdoll { object_id, .. }) = dragged.source else { return None };
+        world.inventory.items.iter().find(|item| item.object_id == object_id).cloned()
+    }
+
+    pub fn carried_item_tooltip(&self, object_id: i32) -> Option<Tooltip> {
+        self.inventory.items.iter().find(|item| item.object_id == object_id).map(|item| self.item_tooltip(item))
+    }
+
     pub fn dragged_item_id(&self) -> i32 {
         let Some(Press { source: Some(DragSource::Grid { object_id, .. } | DragSource::Paperdoll { object_id, .. }), .. }) = self.press else { return 0 };
         if !self.drag_moved {

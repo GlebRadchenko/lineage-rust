@@ -2342,6 +2342,7 @@ impl GameUi {
         };
         let map_rect = self.desktop.window(WindowId::MAP_COVER).filter(|window| window.visible).map(|window| window.rect);
         let mut classic_requests = Vec::new();
+        let mut open_inventory = false;
         let mut chat_strings = Vec::new();
         if let Some((name, level)) = self.interlude.as_mut().and_then(|interlude| interlude.invite_request.take()) {
             self.keys.begin_room_invite(&mut self.desktop, name, level, world.me.as_ref().map(|me| me.level));
@@ -2402,6 +2403,10 @@ impl GameUi {
                         self.keys.push_command(crate::ui_keys::UiCommand::InterfaceSoundNamed(name));
                     }
                     crate::interlude_script::host_impl::HostEvent::Request(request) => classic_requests.push(request),
+                    // the window of the augmentation opens the bag beside it
+                    crate::interlude_script::host_impl::HostEvent::ShowWindow(name) if name == "InventoryWnd" => {
+                        open_inventory = true;
+                    }
                     crate::interlude_script::host_impl::HostEvent::ExecuteEvent(crate::interlude_script::vm_host_script::EVENT_SET_CHAT_STRING, param) => {
                         if let Some(text) = crate::interlude_script::parse_string(&param, "String") {
                             chat_strings.push(text);
@@ -2413,6 +2418,9 @@ impl GameUi {
             for event in &minimap_events {
                 Self::apply_minimap_to(&mut self.keys, event);
             }
+        }
+        if open_inventory {
+            self.show_window(WindowId::INVENTORY, true);
         }
         for request in classic_requests {
             self.apply_script_request(request);
@@ -2446,12 +2454,14 @@ impl GameUi {
         }
     }
 
-    /// The scripts outlive the session: a duel that the player leaves is over for them too, and so are the texts on the screen.
+    /// The scripts outlive the session: a duel that the player leaves is over for them too, and so are the texts on the screen
+    /// and the augmentation of a weapon.
     pub fn end_script_session(&mut self) {
         use crate::interlude_script::events::{EVENT_DUEL_END, EVENT_PC_CAFE_POINTS};
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
             interlude.deliver(EVENT_DUEL_END, "");
             interlude.deliver(EVENT_PC_CAFE_POINTS, "TotalPoint=0 AddPoint=0 PeriodType=0");
+            interlude.close_augmentation();
             interlude.finish_script_frames(Instant::now());
         }
     }
@@ -2459,14 +2469,22 @@ impl GameUi {
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
         use crate::interlude_script::events::{
             EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,
-            EVENT_ZONE_CHANGED, EVENT_PC_CAFE_POINTS,
+            EVENT_VARIATION_CANCELLED, EVENT_VARIATION_MAKE_WINDOW, EVENT_ZONE_CHANGED, EVENT_PC_CAFE_POINTS,
         };
+        if self.interlude.as_ref().is_some_and(|interlude| interlude.answer_is_late(event_id)) {
+            return;
+        }
         // the classic HUD runs scripts only for what it opens beside its own windows: the waiting list takes just its events
         let waiting_list = matches!(event_id, EVENT_PARTY_WAIT_LIST_START | EVENT_PARTY_WAIT_LIST);
         // and the windows that have no native one; `sync_windows` takes what their scripts ask for
         if matches!(
             event_id,
-            EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO | EVENT_SHOW_SCREEN_MESSAGE | EVENT_SYSTEM_MESSAGE | EVENT_ZONE_CHANGED | EVENT_PC_CAFE_POINTS
+            EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO
+                | EVENT_VARIATION_MAKE_WINDOW..=EVENT_VARIATION_CANCELLED
+                | EVENT_SHOW_SCREEN_MESSAGE
+                | EVENT_SYSTEM_MESSAGE
+                | EVENT_ZONE_CHANGED
+                | EVENT_PC_CAFE_POINTS
         ) && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
         {
             interlude.runtime.load();
@@ -2690,6 +2708,7 @@ impl GameUi {
                 self.keys.push_command(UiCommand::ScriptCommand(command));
                 return;
             }
+            ScriptRequest::Variation(request) => NetCommand::Variation(request),
             other => {
                 log::info!("script: request without a bridge in the app: {other:?}");
                 return;
@@ -4255,6 +4274,9 @@ impl GameUi {
         {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name: self.chat.party_match_tooltip.clone(), ..Default::default() });
         }
+        if !dragging && let Some(tooltip) = self.interlude.as_ref().and_then(|interlude| interlude.generic_item_at(x, y)).and_then(|id| self.keys.carried_item_tooltip(id)) {
+            self.keys.tooltip = Some(tooltip);
+        }
         if !dragging && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(x, y)) {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
         }
@@ -4387,6 +4409,17 @@ impl GameUi {
         {
             self.shortcut.press_page_button(button);
             self.fit_shortcut_window();
+        }
+        let (x, y) = self.cursor;
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
+            && let Some(index) = interlude.generic_at(x, y)
+            && let Some(item) = self.keys.take_dragged_item(world)
+        {
+            interlude.drop_item(index, x, y, &item);
+            if interlude.edit_focus.is_some() {
+                self.blur_fields(None);
+                self.chat.focused = false;
+            }
         }
         let over = self.window_under(self.cursor.0, self.cursor.1);
         if self.drop_shortcut_on_macro_line(over, world) {
@@ -4874,8 +4907,13 @@ impl GameUi {
         {
             return Some(KeyAction::Consumed);
         }
+        let before = interlude.edit_input.clone();
         interlude.edit_input.key(key);
         let text = interlude.edit_input.text.clone();
+        if host.controls.edit(&name).is_some_and(|edit| edit.digits) && !text.bytes().all(|byte| byte.is_ascii_digit()) {
+            interlude.edit_input = before;
+            return Some(KeyAction::Consumed);
+        }
         host.control_edit_set(&name, &text);
         Some(KeyAction::Consumed)
     }
@@ -5721,6 +5759,215 @@ pub(crate) mod tests {
         assert!(!ui.mouse_down_at(512, 160, now, &world), "a press goes through the text");
         ui.end_script_session();
         assert!(letters(&ui).is_empty());
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn a_weapon_is_augmented_and_the_augmentation_removed_in_the_windows_of_the_client() {
+        use killer_ui::inventory::{GRID_RECT, grid_slot_pos};
+        use l2_net::game::interlude::{VariationEvent, VariationRequest};
+        const WEAPON: i32 = 101;
+        const LIFE_STONE: i32 = 102;
+        const GEMSTONES: i32 = 103;
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        let mut world = World { me: Some(me()), ..Default::default() };
+        let item = |object_id, item_id, count| l2_net::game::InventoryItem {
+            type1: 0, object_id, item_id, count, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0,
+            augmentation: 0, mana: None,
+        };
+        world.inventory.items = vec![item(WEAPON, 6364, 1), item(LIFE_STONE, 8723, 1), item(GEMSTONES, 2130, 500), item(104, 57, 1_000_000)];
+        let mut now = Instant::now();
+        ui.sync_windows(&world, Some(&tables), now);
+        ui.take_commands();
+
+        fn shown(ui: &GameUi, name: &str) -> bool {
+            let interlude = ui.interlude.as_ref().unwrap();
+            interlude.generic_shown(interlude.generic.iter().position(|entry| entry.name == name).unwrap())
+        }
+        fn sent(ui: &mut GameUi) -> Vec<VariationRequest> {
+            let commands = ui.take_commands().into_iter();
+            commands.filter_map(|command| if let UiCommand::Net(NetCommand::Variation(request)) = command { Some(request) } else { None }).collect()
+        }
+        let point = |ui: &GameUi, window: &str, control: &str| {
+            let entry = ui.interlude.as_ref().unwrap().generic.iter().find(|entry| entry.name == window).unwrap();
+            let part = entry.layout.placed.iter().find(|part| part.name == control).unwrap();
+            (entry.rect.x + part.rect.x + part.rect.w / 2, entry.rect.y + part.rect.y + part.rect.h / 2)
+        };
+        let send = |ui: &mut GameUi, world: &World, event: VariationEvent| {
+            for (id, param) in crate::interlude_script::events::bridge(&killer_world::WorldEvent::Variation(event), world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+            ui.sync_windows(world, Some(&tables), Instant::now());
+        };
+        let click = |ui: &mut GameUi, world: &World, window: &str, control: &str| {
+            let (x, y) = point(ui, window, control);
+            ui.mouse_move(x, y);
+            ui.mouse_down_at(x, y, Instant::now(), world);
+            ui.mouse_up_in(world);
+            ui.sync_windows(world, Some(&tables), Instant::now());
+        };
+        // far enough apart not to be a double click
+        let pressed = std::cell::Cell::new(now);
+        let drag = |ui: &mut GameUi, world: &World, object_id: i32, window: &str, control: &str| {
+            pressed.set(pressed.get() + Duration::from_secs(1));
+            let bag = ui.desktop.window(WindowId::INVENTORY).unwrap().rect;
+            let index = (0..).find(|index| ui.keys.inventory.grid_item(*index).unwrap().object_id == object_id).unwrap();
+            let (sx, sy) = grid_slot_pos(index);
+            assert!(ui.mouse_down_at(bag.x + GRID_RECT.x + sx + 10, bag.y + GRID_RECT.y + sy + 10, pressed.get(), world));
+            let (x, y) = point(ui, window, control);
+            ui.mouse_move(x, y);
+            ui.mouse_up_in(world);
+            ui.sync_windows(world, Some(&tables), Instant::now());
+        };
+        let pictures = |ui: &GameUi| {
+            let shown = &ui.interlude.as_ref().unwrap().runtime.host.overlay.shown;
+            (1..=3).filter(|picture| shown[&format!("RefineryWnd.RefineResultAnimation0{picture}")]).collect::<Vec<_>>()
+        };
+        let mut run = |ui: &mut GameUi, world: &World, seconds: f32, step: f32| {
+            for _ in 0..(seconds / step).ceil() as i32 {
+                now += Duration::from_secs_f32(step);
+                ui.tick_script_frames(now);
+            }
+            ui.sync_windows(world, Some(&tables), Instant::now());
+        };
+        let target = |result| VariationEvent::Target { object_id: WEAPON, item_id: 6364, result };
+        let refiner = |result| VariationEvent::Refiner { object_id: LIFE_STONE, item_id: 8723, gemstone_item_id: 2130, gemstone_count: 25, result };
+        let gemstone = |result| VariationEvent::Gemstone { object_id: GEMSTONES, item_id: 0, count: 25, missing: 0, result };
+        let capture = |ui: &mut GameUi, client: &mut killer_assets::client::Client, world: &World, name: &str| {
+            let Some(folder) = std::env::var_os("KILLER_CAPTURE_DIR") else { return };
+            use killer_assets::textures::{BankSource, write_png};
+            use killer_render::{camera::Camera, environment::Environment, headless::Headless};
+            let list = ui.frame(world, &[], &[], None, &WorldViews::default());
+            let mut headless = Headless::new(1024, 768).unwrap();
+            headless.renderer_mut().set_ui(&list, &mut BankSource { bank: &mut ui.texture_bank, catalog: client.catalog() });
+            let camera = Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
+            let rgba = headless.render(&camera, &Environment::default()).unwrap();
+            write_png(&std::path::Path::new(&folder).join(name), 1024, 768, &rgba).unwrap();
+        };
+        // beside the windows of the scripts
+        let bag = ui.desktop.window_mut(WindowId::INVENTORY).unwrap();
+        (bag.rect.x, bag.rect.y) = (20, 110);
+        // each quality has its own picture at the end, and the second opening after a success goes through the same steps
+        for (quality, step) in [(1, 1.0 / 30.0), (2, 1.0 / 144.0), (3, 1.0 / 30.0), (4, 1.0 / 30.0)] {
+            send(&mut ui, &world, VariationEvent::MakeWindow);
+            assert!(shown(&ui, "RefineryWnd"), "quality {quality}");
+            assert!(ui.desktop.window(WindowId::INVENTORY).unwrap().visible);
+            drag(&mut ui, &world, LIFE_STONE, "RefineryWnd", "ItemDragBox2");
+            assert_eq!(sent(&mut ui), [], "the weapon comes first");
+            drag(&mut ui, &world, WEAPON, "RefineryWnd", "ItemDragBox1");
+            assert_eq!(sent(&mut ui), [VariationRequest::ConfirmTarget { target: WEAPON }]);
+            capture(&mut ui, &mut client, &world, "refinery-0.png");
+            send(&mut ui, &world, target(1));
+            // L2J Mobius answers a wrong life stone with a system message alone
+            for _ in 0..2 {
+                drag(&mut ui, &world, LIFE_STONE, "RefineryWnd", "ItemDragBox2");
+                assert_eq!(sent(&mut ui), [VariationRequest::ConfirmRefiner { target: WEAPON, refiner: LIFE_STONE }]);
+            }
+            send(&mut ui, &world, refiner(1));
+            capture(&mut ui, &mut client, &world, "refinery-1.png");
+            drag(&mut ui, &world, GEMSTONES, "RefineryWnd", "ItemDragBox3");
+            assert!(shown(&ui, "DialogBox"));
+            assert_eq!(sent(&mut ui), []);
+            assert_eq!(ui.script_edit_key(InputKey::Char('x')), Some(KeyAction::Consumed));
+            ui.script_edit_key(InputKey::Char('2'));
+            click(&mut ui, &world, "DialogBox", "num5");
+            capture(&mut ui, &mut client, &world, "refinery-2.png");
+            assert_eq!(ui.interlude.as_ref().unwrap().edit_input.text, "25");
+            click(&mut ui, &world, "DialogBox", "OKButton");
+            assert!(!shown(&ui, "DialogBox"));
+            assert_eq!(sent(&mut ui), [VariationRequest::ConfirmGemstone { target: WEAPON, refiner: LIFE_STONE, gemstone: GEMSTONES, count: 25 }]);
+            send(&mut ui, &world, gemstone(1));
+            capture(&mut ui, &mut client, &world, "refinery-3.png");
+            click(&mut ui, &world, "RefineryWnd", "btnRefine");
+            assert_eq!(sent(&mut ui), []);
+            run(&mut ui, &world, 1.0, step);
+            capture(&mut ui, &mut client, &world, "refinery-4.png");
+            click(&mut ui, &world, "RefineryWnd", "btnClose");
+            assert!(shown(&ui, "RefineryWnd"), "the button is off while it melts");
+            run(&mut ui, &world, 3.0, step);
+            let make = VariationRequest::Make { target: WEAPON, refiner: LIFE_STONE, gemstone: GEMSTONES, count: 25 };
+            assert_eq!(sent(&mut ui), [make]);
+            let option = (1..).find(|id| tables.weapon_variations.option(*id).is_some_and(|option| option.level == quality)).unwrap();
+            send(&mut ui, &world, VariationEvent::Made { options: [1, option as i32], result: 1 });
+            assert_eq!(pictures(&ui), if quality == 4 { vec![1, 2, 3] } else { vec![quality] });
+            run(&mut ui, &world, 0.5, step);
+            capture(&mut ui, &mut client, &world, "refinery-5.png");
+            run(&mut ui, &world, 3.0, step);
+            capture(&mut ui, &mut client, &world, "refinery-6.png");
+            assert_eq!(pictures(&ui), Vec::<u32>::new(), "each picture goes when it has played");
+            click(&mut ui, &world, "RefineryWnd", "btnClose");
+            assert!(!shown(&ui, "RefineryWnd"));
+        }
+
+        // an answer for a closed window does not keep it from opening
+        send(&mut ui, &world, VariationEvent::MakeWindow);
+        drag(&mut ui, &world, WEAPON, "RefineryWnd", "ItemDragBox1");
+        click(&mut ui, &world, "RefineryWnd", "btnClose");
+        send(&mut ui, &world, target(1));
+        send(&mut ui, &world, VariationEvent::MakeWindow);
+        assert!(shown(&ui, "RefineryWnd"));
+        drag(&mut ui, &world, WEAPON, "RefineryWnd", "ItemDragBox1");
+        send(&mut ui, &world, target(1));
+        drag(&mut ui, &world, LIFE_STONE, "RefineryWnd", "ItemDragBox2");
+        send(&mut ui, &world, refiner(1));
+        // the question about the number goes with its window
+        drag(&mut ui, &world, GEMSTONES, "RefineryWnd", "ItemDragBox3");
+        click(&mut ui, &world, "RefineryWnd", "btnClose");
+        assert!(!shown(&ui, "RefineryWnd") && !shown(&ui, "DialogBox"));
+
+        // the life stone is gone before the end: the window does not wait for an answer that does not come
+        send(&mut ui, &world, VariationEvent::MakeWindow);
+        for (object_id, control, answer) in [(WEAPON, "ItemDragBox1", target(1)), (LIFE_STONE, "ItemDragBox2", refiner(1))] {
+            drag(&mut ui, &world, object_id, "RefineryWnd", control);
+            send(&mut ui, &world, answer);
+        }
+        drag(&mut ui, &world, GEMSTONES, "RefineryWnd", "ItemDragBox3");
+        ui.script_edit_key(InputKey::Char('9'));
+        click(&mut ui, &world, "DialogBox", "OKButton");
+        send(&mut ui, &world, gemstone(1));
+        sent(&mut ui);
+        click(&mut ui, &world, "RefineryWnd", "btnRefine");
+        let life_stone = world.inventory.items.remove(1);
+        ui.sync_windows(&world, Some(&tables), Instant::now());
+        run(&mut ui, &world, 4.0, 1.0 / 30.0);
+        assert_eq!(sent(&mut ui), []);
+        assert!(!shown(&ui, "RefineryWnd"));
+        world.inventory.items.push(life_stone);
+
+        for step in [1.0 / 30.0, 1.0 / 144.0] {
+            send(&mut ui, &world, VariationEvent::CancelWindow);
+            assert!(shown(&ui, "UnrefineryWnd"));
+            drag(&mut ui, &world, WEAPON, "UnrefineryWnd", "ItemUnrefine");
+            assert_eq!(sent(&mut ui), [VariationRequest::ConfirmCancel { target: WEAPON }]);
+            let item = |price| VariationEvent::CancelItem { object_id: WEAPON, item_id: 6364, options: [1, 14_562], price, result: 1 };
+            send(&mut ui, &world, item(2_000_000));
+            click(&mut ui, &world, "UnrefineryWnd", "btnUnRefine");
+            run(&mut ui, &world, 3.0, step);
+            assert_eq!(sent(&mut ui), [], "too expensive");
+            send(&mut ui, &world, item(440_000));
+            capture(&mut ui, &mut client, &world, "unrefinery-0.png");
+            click(&mut ui, &world, "UnrefineryWnd", "btnUnRefine");
+            run(&mut ui, &world, 1.0, step);
+            capture(&mut ui, &mut client, &world, "unrefinery-1.png");
+            run(&mut ui, &world, 1.5, step);
+            assert_eq!(sent(&mut ui), [VariationRequest::Cancel { target: WEAPON }]);
+            send(&mut ui, &world, VariationEvent::Cancelled { result: 1 });
+            capture(&mut ui, &mut client, &world, "unrefinery-2.png");
+            click(&mut ui, &world, "UnrefineryWnd", "btnClose");
+            assert!(!shown(&ui, "UnrefineryWnd"));
+        }
+
+        send(&mut ui, &world, VariationEvent::MakeWindow);
+        send(&mut ui, &world, VariationEvent::CancelWindow);
+        ui.end_script_session();
+        assert!(!shown(&ui, "RefineryWnd") && !shown(&ui, "UnrefineryWnd"));
+        send(&mut ui, &world, VariationEvent::MakeWindow);
+        assert!(shown(&ui, "RefineryWnd"));
     }
 
     #[test]

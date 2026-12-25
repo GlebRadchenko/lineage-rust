@@ -457,6 +457,14 @@ pub const EX_DUEL_READY: u16 = 0x4c;
 pub const EX_DUEL_START: u16 = 0x4d;
 pub const EX_DUEL_END: u16 = 0x4e;
 pub const EX_DUEL_UPDATE_USER_INFO: u16 = 0x4f;
+pub const EX_SHOW_VARIATION_MAKE_WINDOW: u16 = 0x50;
+pub const EX_SHOW_VARIATION_CANCEL_WINDOW: u16 = 0x51;
+pub const EX_PUT_ITEM_RESULT_FOR_VARIATION_MAKE: u16 = 0x52;
+pub const EX_PUT_INTENSIVE_RESULT_FOR_VARIATION_MAKE: u16 = 0x53;
+pub const EX_PUT_COMMISSION_RESULT_FOR_VARIATION_MAKE: u16 = 0x54;
+pub const EX_VARIATION_RESULT: u16 = 0x55;
+pub const EX_PUT_ITEM_RESULT_FOR_VARIATION_CANCEL: u16 = 0x56;
+pub const EX_VARIATION_CANCEL_RESULT: u16 = 0x57;
 
 pub fn request_cursed_weapon_list() -> Vec<u8> {
     vec![0xd0, 0x22, 0x00]
@@ -676,6 +684,90 @@ pub fn request_duel_answer_start(party: bool, refusing: bool, accept: bool) -> V
 
 pub fn request_duel_surrender() -> Vec<u8> {
     vec![0xd0, 0x30, 0x00]
+}
+
+/// What the server answers to the two windows that augment a weapon and take its augmentation away. A `result` of 0 is a
+/// refusal; L2J Mobius sends no answer at all for an item that does not fit, only a system message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VariationEvent {
+    MakeWindow,
+    CancelWindow,
+    Target { object_id: i32, item_id: i32, result: i32 },
+    /// The life stone, and the gemstones that it takes.
+    Refiner { object_id: i32, item_id: i32, gemstone_item_id: i32, gemstone_count: i32, result: i32 },
+    /// `item_id` and `missing` are 0 from L2J Mobius.
+    Gemstone { object_id: i32, item_id: i32, count: i32, missing: i32, result: i32 },
+    Made { options: [i32; 2], result: i32 },
+    /// L2J Mobius fills in only the price; the object id is where the item id belongs.
+    CancelItem { object_id: i32, item_id: i32, options: [i32; 2], price: i64, result: i32 },
+    Cancelled { result: i32 },
+}
+
+pub fn read_ex_variation(body: &[u8]) -> Result<VariationEvent> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    Ok(match r.read_h()? {
+        EX_SHOW_VARIATION_MAKE_WINDOW => VariationEvent::MakeWindow,
+        EX_SHOW_VARIATION_CANCEL_WINDOW => VariationEvent::CancelWindow,
+        EX_PUT_ITEM_RESULT_FOR_VARIATION_MAKE => {
+            VariationEvent::Target { object_id: r.read_d()?, item_id: r.read_d()?, result: r.read_d()? }
+        }
+        EX_PUT_INTENSIVE_RESULT_FOR_VARIATION_MAKE => VariationEvent::Refiner {
+            object_id: r.read_d()?,
+            item_id: r.read_d()?,
+            gemstone_item_id: r.read_d()?,
+            gemstone_count: r.read_d()?,
+            result: r.read_d()?,
+        },
+        EX_PUT_COMMISSION_RESULT_FOR_VARIATION_MAKE => VariationEvent::Gemstone {
+            object_id: r.read_d()?,
+            item_id: r.read_d()?,
+            count: r.read_d()?,
+            missing: r.read_d()?,
+            result: r.read_d()?,
+        },
+        EX_VARIATION_RESULT => VariationEvent::Made { options: [r.read_d()?, r.read_d()?], result: r.read_d()? },
+        EX_PUT_ITEM_RESULT_FOR_VARIATION_CANCEL => VariationEvent::CancelItem {
+            object_id: r.read_d()?,
+            item_id: r.read_d()?,
+            options: [r.read_d()?, r.read_d()?],
+            price: r.read_q()?,
+            result: r.read_d()?,
+        },
+        _ => {
+            r.read_d()?;
+            VariationEvent::Cancelled { result: r.read_d()? }
+        }
+    })
+}
+
+/// What the player asks for in these windows. Items are given by their object ids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VariationRequest {
+    ConfirmTarget { target: i32 },
+    ConfirmRefiner { target: i32, refiner: i32 },
+    ConfirmGemstone { target: i32, refiner: i32, gemstone: i32, count: i32 },
+    Make { target: i32, refiner: i32, gemstone: i32, count: i32 },
+    ConfirmCancel { target: i32 },
+    Cancel { target: i32 },
+}
+
+pub fn request_variation(request: VariationRequest) -> Vec<u8> {
+    let (sub, values) = match request {
+        VariationRequest::ConfirmTarget { target } => (0x29, vec![target]),
+        VariationRequest::ConfirmRefiner { target, refiner } => (0x2a, vec![target, refiner]),
+        VariationRequest::ConfirmGemstone { target, refiner, gemstone, count } => (0x2b, vec![target, refiner, gemstone, count]),
+        VariationRequest::Make { target, refiner, gemstone, count } => (0x2c, vec![target, refiner, gemstone, count]),
+        VariationRequest::ConfirmCancel { target } => (0x2d, vec![target]),
+        VariationRequest::Cancel { target } => (0x2e, vec![target]),
+    };
+    let mut w = Writer::new();
+    w.write_c(0xd0);
+    w.write_h(sub);
+    for value in values {
+        w.write_d(value);
+    }
+    w.into_bytes()
 }
 
 /// The items of a group cannot be used again before the time of the one that was used is over. Times are in seconds.
@@ -1609,6 +1701,51 @@ mod tests {
         w.write_d(9);
         let points = PcCafePoints { total: 1250, added: -50, period: 1, hours_left: 42, kind: 2 };
         assert_eq!(read_ex_pc_cafe_point_info(&w.into_bytes()), Ok(points));
+    }
+
+    #[test]
+    fn the_packets_of_an_augmentation_are_read_and_written() {
+        let packet = |sub: u16, before: &[i32], price: Option<i64>, after: &[i32]| {
+            let mut w = Writer::new();
+            w.write_c(0xfe);
+            w.write_h(sub);
+            before.iter().for_each(|value| w.write_d(*value));
+            price.into_iter().for_each(|price| w.write_q(price));
+            after.iter().for_each(|value| w.write_d(*value));
+            read_ex_variation(&w.into_bytes()).unwrap()
+        };
+        assert_eq!(packet(0x50, &[], None, &[]), VariationEvent::MakeWindow);
+        assert_eq!(packet(0x51, &[], None, &[]), VariationEvent::CancelWindow);
+        assert_eq!(packet(0x52, &[7, 6364, 1], None, &[]), VariationEvent::Target { object_id: 7, item_id: 6364, result: 1 });
+        assert_eq!(
+            packet(0x53, &[8, 8723, 2131, 25, 1], None, &[]),
+            VariationEvent::Refiner { object_id: 8, item_id: 8723, gemstone_item_id: 2131, gemstone_count: 25, result: 1 }
+        );
+        assert_eq!(
+            packet(0x54, &[9, 0, 25, 0, 1], None, &[]),
+            VariationEvent::Gemstone { object_id: 9, item_id: 0, count: 25, missing: 0, result: 1 }
+        );
+        assert_eq!(packet(0x55, &[3000, 16341, 1], None, &[]), VariationEvent::Made { options: [3000, 16341], result: 1 });
+        assert_eq!(
+            packet(0x56, &[1, 7, 39, 8198], Some(480_000), &[1]),
+            VariationEvent::CancelItem { object_id: 1, item_id: 7, options: [39, 8198], price: 480_000, result: 1 }
+        );
+        assert_eq!(packet(0x57, &[1, 0], None, &[]), VariationEvent::Cancelled { result: 0 });
+
+        let (target, refiner, gemstone, count) = (7, 8, 9, 25);
+        let requests = [
+            VariationRequest::ConfirmTarget { target },
+            VariationRequest::ConfirmRefiner { target, refiner },
+            VariationRequest::ConfirmGemstone { target, refiner, gemstone, count },
+            VariationRequest::Make { target, refiner, gemstone, count },
+            VariationRequest::ConfirmCancel { target },
+            VariationRequest::Cancel { target },
+        ];
+        for (request, (sub, items)) in requests.into_iter().zip([(0x29, 1), (0x2a, 2), (0x2b, 4), (0x2c, 4), (0x2d, 1), (0x2e, 1)]) {
+            let mut expected = vec![0xd0, sub, 0];
+            expected.extend([7, 8, 9, 25][..items].iter().flat_map(|value: &i32| value.to_le_bytes()));
+            assert_eq!(request_variation(request), expected);
+        }
     }
 
     #[test]

@@ -22,7 +22,7 @@ use killer_ui::xdat_view::{
     MinimapState, State, TOWN_MAP_GROUP, TownMap,
 };
 use killer_world::World;
-use l2_xdat::{Kind, TextAlign, TextureLayer, Window, Xdat};
+use l2_xdat::{Alignment, Anchor, Kind, TextAlign, TextureLayer, Window, Xdat};
 use std::collections::HashMap;
 
 pub const XDAT_FILE: &str = "interface.xdat";
@@ -212,6 +212,8 @@ pub struct GenericWindow {
     pub rect: Rect,
     pub grip: Rect,
     pub placed: bool,
+    /// Where on the screen its script put it.
+    anchor: Option<Anchor>,
 }
 
 pub const EVENT_RAID_RECORD: i32 = 120;
@@ -226,8 +228,11 @@ pub fn raid_record_param(record: &l2_net::game::interlude::RaidRecord) -> String
 }
 
 /// Script windows without a native one: in every HUD their script shows, fills and hides them.
-pub const SCRIPT_ONLY_WINDOWS: [&str; 12] = [
+pub const SCRIPT_ONLY_WINDOWS: [&str; 15] = [
     "DuelManager",
+    REFINERY_WINDOW,
+    UNREFINERY_WINDOW,
+    DIALOG_WINDOW,
     PC_CAFE_WINDOW,
     ZONE_SCRIPT,
     ZONE_TEXT_WINDOW,
@@ -247,6 +252,12 @@ pub const PC_CAFE_WINDOW: &str = "PCCafeEventWnd";
 /// Writes the kind of the zone below the radar when it changes.
 pub const ZONE_SCRIPT: &str = "RadarWnd";
 const ZONE_TEXT_WINDOW: &str = "movingtext";
+/// Augments a weapon.
+pub const REFINERY_WINDOW: &str = "RefineryWnd";
+/// Takes the augmentation away.
+pub const UNREFINERY_WINDOW: &str = "UnrefineryWnd";
+/// The one window in which all scripts ask something.
+pub const DIALOG_WINDOW: &str = "DialogBox";
 /// The scripts fade a text by a step at each frame of the client; here a frame has a fixed length.
 const SCRIPT_FRAME: f32 = 1.0 / 60.0;
 const LONGEST_SCRIPT_PAUSE: f32 = 0.25;
@@ -258,6 +269,42 @@ fn is_screen_message(window: &str) -> bool {
 /// Windows that only tell something: no mouse takes hold of them.
 fn is_notice(window: &str) -> bool {
     is_screen_message(window) || matches!(window, ZONE_SCRIPT | ZONE_TEXT_WINDOW)
+}
+
+/// The pictures of an `AnimTexture`, one after the other.
+struct Animation {
+    frames: Vec<String>,
+    seconds: f32,
+}
+
+impl Animation {
+    fn load(client: &mut Client, file: &str) -> Self {
+        let material = client.catalog().material(file);
+        let texture = material.as_ref().and_then(|material| material.first_texture()).filter(|texture| texture.animated());
+        let mut frames = vec![file.to_string()];
+        frames.extend(texture.iter().flat_map(|texture| texture.frames.iter().cloned()));
+        let seconds = texture.map_or(0.0, |texture| frames.len() as f32 / texture.rate);
+        Self { frames, seconds }
+    }
+
+    fn frame(&self, passed: f32) -> &str {
+        let index = if self.seconds > 0.0 { (passed / self.seconds * self.frames.len() as f32) as usize } else { 0 };
+        &self.frames[index % self.frames.len()]
+    }
+}
+
+fn alignment(name: &str) -> Alignment {
+    match name {
+        "TopCenter" => Alignment::TopCenter,
+        "TopRight" => Alignment::TopRight,
+        "CenterLeft" => Alignment::CenterLeft,
+        "CenterCenter" => Alignment::Center,
+        "CenterRight" => Alignment::CenterRight,
+        "BottomLeft" => Alignment::BottomLeft,
+        "BottomCenter" => Alignment::BottomCenter,
+        "BottomRight" => Alignment::BottomRight,
+        _ => Alignment::TopLeft,
+    }
 }
 
 pub const DRAWER_SLIDE_SECONDS: f32 = 0.2;
@@ -312,6 +359,8 @@ pub struct InterludeUi {
     script_clock: Option<killer_platform::time::Instant>,
     /// The timers of the screen message script: id, milliseconds, the next time.
     script_timers: Vec<(i32, i32, killer_platform::time::Instant)>,
+    /// By the name of the control in the overlay.
+    animations: HashMap<String, Animation>,
     pub runtime: crate::interlude_script::runtime::Runtime,
 }
 
@@ -571,9 +620,34 @@ impl InterludeUi {
             };
             let placed = rect.x >= 0;
             let grip = grip_of(window, &layout);
-            generic.push(GenericWindow { name: name.to_string(), layout, rect, grip, placed });
+            generic.push(GenericWindow { name: name.to_string(), layout, rect, grip, placed, anchor: None });
         }
         log::info!("interface.xdat: {} generic windows ready for scripts", generic.len());
+        // both sorts keep the order of the file
+        generic.sort_by_key(|entry: &GenericWindow| xdat.window(&entry.name).is_some_and(|window| window.base.always_on_top > 0));
+        let mut animations = HashMap::new();
+        for entry in generic.iter().filter(|entry| SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str())) {
+            let Some(window) = xdat.window(&entry.name) else { continue };
+            let names = &mut runtime.host.control_names;
+            names.insert(entry.name.to_ascii_lowercase(), entry.name.clone());
+            for part in &entry.layout.placed {
+                let key = format!("{}.{}", entry.name, xdat_view::key_of(window, &part.path, &part.name));
+                let mut path = entry.name.clone();
+                for end in 1..=part.path.len() {
+                    if let Some(node) = xdat_view::node_at(window, &part.path[..end]) {
+                        path = format!("{path}.{}", node.base.name);
+                    }
+                }
+                for name in [&key, &path, &format!("{}.{}", entry.name, part.name)] {
+                    names.entry(name.to_ascii_lowercase()).or_insert_with(|| key.clone());
+                }
+                if let Some(Kind::Texture(texture)) = xdat_view::node_at(window, &part.path).map(|node| &node.kind)
+                    && texture.anim_tex == 1
+                {
+                    animations.insert(key, Animation::load(client, &texture.file));
+                }
+            }
+        }
         let mut extra = Vec::new();
         for name in MAIN_TARGETS {
             let Some(window) = xdat.window(name) else { continue };
@@ -632,12 +706,15 @@ impl InterludeUi {
             script_clock: None,
             script_frame: 0.0,
             script_timers: Vec::new(),
+            animations,
             runtime,
         })
     }
 
     pub fn sync(&mut self, world: &World) {
         let host = &mut self.runtime.host;
+        host.adena = world.inventory.adena();
+        host.carried = world.inventory.items.iter().map(|item| (item.object_id, item.count)).collect();
         host.party_members = world.party.members.iter().map(|member| member.object_id).collect();
         host.party_locations = world
             .party
@@ -730,17 +807,166 @@ impl InterludeUi {
         }
         self.runtime.event(event_id, param);
         if sizes_itself {
-            for entry in self.generic.iter_mut().filter(|entry| SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str())) {
-                if let Some(&size) = self.runtime.host.overlay.sizes.get(&entry.name)
-                    && size != entry.layout.size
-                    && let Some(window) = self.xdat.window(&entry.name)
-                {
-                    entry.layout = xdat_view::layout_sized(window, size);
-                    entry.grip = grip_of(window, &entry.layout);
-                    (entry.rect.w, entry.rect.h) = size;
-                }
+            self.settle_script_windows();
+        }
+    }
+
+    /// Takes over what the scripts asked of their windows: the size, the place on the screen and the keyboard.
+    fn settle_script_windows(&mut self) {
+        let host = &mut self.runtime.host;
+        for entry in self.generic.iter_mut().filter(|entry| SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str())) {
+            if let Some(&size) = host.overlay.sizes.get(&entry.name)
+                && size != entry.layout.size
+                && let Some(window) = self.xdat.window(&entry.name)
+            {
+                entry.layout = xdat_view::layout_sized(window, size);
+                entry.grip = grip_of(window, &entry.layout);
+                (entry.rect.w, entry.rect.h) = size;
+            }
+            if host.overlay.anchors.get(&entry.name).is_some_and(|(window, ..)| window.is_empty())
+                && let Some((_, relative, own, x, y)) = host.overlay.anchors.remove(&entry.name)
+            {
+                entry.anchor = Some(Anchor { parent: alignment(&own), this: alignment(&relative), ctrl: String::new(), x, y });
+                entry.placed = false;
             }
         }
+        if let Some(name) = host.focus.take_if(|name| host.controls.edits.contains_key(name))
+            && host.control_name(&name).is_some()
+        {
+            self.edit_focus = Some(name);
+        }
+        let shown = |window: &str| host.overlay.shown.get(window).copied().unwrap_or(false);
+        if let Some(name) = &self.edit_focus {
+            let text = host.controls.edit(name).map(|edit| edit.text.as_str()).unwrap_or_default();
+            if !shown(name.split('.').next().unwrap_or(name)) {
+                self.edit_focus = None;
+            } else if self.edit_input.text != text {
+                self.edit_input = killer_ui::chat::TextInput::new(text);
+            }
+        }
+        // the question goes away with the window that asked it
+        if shown(DIALOG_WINDOW)
+            && !shown(REFINERY_WINDOW)
+            && self.runtime.script_text(DIALOG_WINDOW, "m_strTargetScript").is_some_and(|name| name.ends_with(REFINERY_WINDOW))
+        {
+            self.runtime.click(DIALOG_WINDOW, "CancelButton");
+            self.edit_focus = None;
+        }
+    }
+
+    /// The answer came after the player closed the window that asked. Its script would go on, and not open again later.
+    pub fn answer_is_late(&self, event_id: i32) -> bool {
+        use crate::interlude_script::events::{EVENT_VARIATION_CANCEL_ITEM, EVENT_VARIATION_CANCELLED, EVENT_VARIATION_MADE, EVENT_VARIATION_TARGET};
+        let window = match event_id {
+            EVENT_VARIATION_TARGET..=EVENT_VARIATION_MADE => REFINERY_WINDOW,
+            EVENT_VARIATION_CANCEL_ITEM..=EVENT_VARIATION_CANCELLED => UNREFINERY_WINDOW,
+            _ => return false,
+        };
+        !self.runtime.host.overlay.shown.get(window).copied().unwrap_or(false)
+    }
+
+    /// Presses the button that closes the window, so that its script starts anew the next time.
+    pub fn close_augmentation(&mut self) {
+        for (window, button) in [(DIALOG_WINDOW, "CancelButton"), (REFINERY_WINDOW, "btnClose"), (UNREFINERY_WINDOW, "btnClose")] {
+            if self.runtime.host.overlay.shown.get(window).copied().unwrap_or(false) {
+                self.runtime.click(window, button);
+            }
+        }
+        self.runtime.host.queue.retain(|event| !matches!(event, crate::interlude_script::host_impl::HostEvent::Sound(_)));
+        self.settle_script_windows();
+    }
+
+    /// An item of the inventory was let go at a point of the screen over a script window.
+    pub fn drop_item(&mut self, index: usize, x: i32, y: i32, item: &l2_net::game::InventoryItem) {
+        let Some(entry) = self.generic.get(index) else { return };
+        let Some(window) = self.xdat.window(&entry.name) else { return };
+        let state = State::default();
+        let Some(hit) = self.shown_layout(window, entry).hit(window, &state, x - entry.rect.x, y - entry.rect.y).filter(|hit| hit.class == "ItemWindow").cloned() else {
+            return;
+        };
+        let known = u32::try_from(item.item_id).ok().and_then(|id| self.runtime.host.item_info_of(id)).unwrap_or_default();
+        let [first, second] = l2_dat::optiondata::options(item.augmentation);
+        let info = crate::interlude_script::ItemInfo {
+            server_id: item.object_id,
+            class_id: item.item_id,
+            item_num: item.count,
+            enchanted: i32::from(item.enchant),
+            equipped: item.equipped,
+            refinery_op1: first as i32,
+            refinery_op2: second as i32,
+            ..known
+        };
+        let name = entry.name.clone();
+        self.measure_script_windows();
+        self.runtime.drop_item(&name, &hit.name, &info, x, y);
+        self.settle_script_windows();
+    }
+
+    /// The object id of the item in the slot of a script window at a point of the screen.
+    pub fn generic_item_at(&self, x: i32, y: i32) -> Option<i32> {
+        let entry = &self.generic[self.generic_at(x, y)?];
+        let window = self.xdat.window(&entry.name)?;
+        let layout = self.shown_layout(window, entry);
+        let hit = layout.hit(window, &self.state, x - entry.rect.x, y - entry.rect.y).filter(|hit| hit.class == "ItemWindow")?;
+        let key = format!("{}.{}", entry.name, xdat_view::key_of(window, &hit.path, &hit.name));
+        self.runtime.host.controls.item_window(&key)?.get(0).map(|item| item.server_id)
+    }
+
+    /// Without what the script of the window hides: the mouse does not find it.
+    fn shown_layout(&self, window: &Window, entry: &GenericWindow) -> Layout {
+        let mut layout = entry.layout.clone();
+        let hidden = |part: &xdat_view::Placed| {
+            let key = format!("{}.{}", entry.name, xdat_view::key_of(window, &part.path, &part.name));
+            self.runtime.host.overlay.shown.get(&key) == Some(&false)
+        };
+        let hidden: Vec<Vec<usize>> = layout.placed.iter().filter(|part| hidden(part)).map(|part| part.path.clone()).collect();
+        layout.placed.retain(|part| !hidden.iter().any(|path| part.path.starts_with(path)));
+        layout
+    }
+
+    /// The gauges and the moving pictures of the windows on the screen. Their scripts go on when one is at its end.
+    fn advance_script_clocks(&mut self, seconds: f32) {
+        let host = &mut self.runtime.host;
+        let shown = |key: &str| host.overlay.shown.get(key.split('.').next().unwrap_or(key)).copied().unwrap_or(false);
+        let mut times_up = Vec::new();
+        for (key, progress) in host.controls.progress.iter_mut().filter(|(key, progress)| progress.running && shown(key)) {
+            progress.pos += seconds * 1000.0;
+            if progress.pos >= progress.time as f32 {
+                progress.pos = progress.time as f32;
+                progress.running = false;
+                times_up.push(key.clone());
+            }
+        }
+        let mut played = Vec::new();
+        for (key, anim) in host.controls.anims.iter_mut().filter(|(key, anim)| anim.playing && !anim.paused && shown(key)) {
+            let Some(animation) = self.animations.get(key) else { continue };
+            anim.passed += seconds;
+            let rounds = anim.loop_count.unwrap_or(0).max(0) as f32;
+            if rounds > 0.0 && anim.passed >= animation.seconds * rounds {
+                anim.playing = false;
+                played.push(key.clone());
+            }
+        }
+        for (key, anim) in host.controls.anims.iter().filter(|(_, anim)| anim.playing) {
+            if let Some(animation) = self.animations.get(key) {
+                host.overlay.textures.insert(key.clone(), animation.frame(anim.passed).to_string());
+            }
+        }
+        if times_up.is_empty() && played.is_empty() {
+            return;
+        }
+        self.measure_script_windows();
+        for key in times_up {
+            if let Some((window, _)) = key.split_once('.') {
+                self.runtime.progress_time_up(window, leaf(&key));
+            }
+        }
+        for key in played {
+            if let Some((window, _)) = key.split_once('.') {
+                self.runtime.texture_anim_end(window, &key);
+            }
+        }
+        self.settle_script_windows();
     }
 
     fn screen_message_shown(&self) -> bool {
@@ -769,6 +995,7 @@ impl InterludeUi {
         use crate::interlude_script::host_impl::HostEvent;
         let since = self.script_clock.replace(now).map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32());
         self.runtime.host.overlay.advance(since);
+        self.advance_script_clocks(since);
         for index in 0..self.script_timers.len() {
             let Some(&(id, period, due)) = self.script_timers.get(index) else { break };
             if now >= due {
@@ -801,14 +1028,16 @@ impl InterludeUi {
         });
     }
 
-    /// `GetRect` answers from here: the window on the screen and the windows inside it.
+    /// `GetRect` answers from here: the window on the screen and the windows inside it, where `Move` took them.
     fn measure_script_windows(&mut self) {
-        let rects = &mut self.runtime.host.overlay.rects;
+        let crate::interlude_script::host::Overlay { rects, offsets, .. } = &mut self.runtime.host.overlay;
         for entry in self.generic.iter().filter(|entry| SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str())) {
             let script_rect = |rect: Rect| crate::interlude_script::Rect { x: rect.x, y: rect.y, width: rect.w, height: rect.h };
             rects.insert(entry.name.clone(), script_rect(entry.rect));
             for part in entry.layout.placed.iter().filter(|part| part.class == "Window") {
-                rects.insert(format!("{}.{}", entry.name, part.name), script_rect(part.rect.offset(entry.rect.x, entry.rect.y)));
+                let name = format!("{}.{}", entry.name, part.name);
+                let (x, y) = offsets.get(&name).copied().unwrap_or_default();
+                rects.insert(name, script_rect(part.rect.offset(entry.rect.x + x, entry.rect.y + y)));
             }
         }
     }
@@ -980,8 +1209,8 @@ impl InterludeUi {
             }
             let Some(window) = self.xdat.window(&self.generic[index].name) else { continue };
             let size = self.generic[index].layout.size;
-            let (x, y) = xdat_view::place(window.base.anchor.as_ref(), screen, size);
             let entry = &mut self.generic[index];
+            let (x, y) = xdat_view::place(entry.anchor.as_ref().or(window.base.anchor.as_ref()), screen, size);
             entry.rect.x = x;
             entry.rect.y = y;
             entry.placed = true;
@@ -1077,6 +1306,17 @@ impl InterludeUi {
     }
 
     pub fn mouse_down_generic(&mut self, index: usize, x: i32, y: i32, double: bool, font: &BitmapFont) {
+        let keyboard = self.edit_focus.clone().filter(|name| self.generic.get(index).is_some_and(|entry| entry.name == DIALOG_WINDOW) && name.starts_with(DIALOG_WINDOW));
+        self.measure_script_windows();
+        self.press_generic(index, x, y, double, font);
+        // the number pad writes in the same field as the keyboard
+        if self.edit_focus.is_none() {
+            self.edit_focus = keyboard;
+        }
+        self.settle_script_windows();
+    }
+
+    fn press_generic(&mut self, index: usize, x: i32, y: i32, double: bool, font: &BitmapFont) {
         let Some(entry) = self.generic.get(index) else { return };
         let name = entry.name.clone();
         let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
@@ -1086,13 +1326,14 @@ impl InterludeUi {
             self.runtime.hide(&name);
             return;
         }
-        let hit = entry.layout.hit(window, &self.state, lx, ly).cloned();
+        let layout = self.shown_layout(window, entry);
+        let hit = layout.hit(window, &self.state, lx, ly).cloned();
         let previous = self.edit_focus.take();
         self.edit_drag = false;
         if hit.is_none()
-            && let Some(edit) = entry.layout.hit_edit(window, &self.state, lx, ly).cloned()
+            && let Some(edit) = layout.hit_edit(window, &self.state, lx, ly).cloned()
         {
-            let full = format!("{name}.{}", edit.name);
+            let full = self.script_key(&name, &edit.name);
             if previous.as_deref() == Some(full.as_str()) {
                 self.edit_input.press_at(lx - edit.rect.x - xdat_view::EDIT_TEXT_INSET, font, double);
                 self.edit_drag = !double;
@@ -1108,7 +1349,7 @@ impl InterludeUi {
             return;
         }
         if hit.is_none()
-            && let Some(list) = entry.layout.hit_list(window, &self.state, lx, ly).cloned()
+            && let Some(list) = layout.hit_list(window, &self.state, lx, ly).cloned()
             && let Some(node) = xdat_view::node_at(window, &list.path)
             && let Kind::ListCtrl(ctrl) = &node.kind
         {
@@ -1137,7 +1378,7 @@ impl InterludeUi {
                         return;
                     }
                     // a script disables a button by its whole name (the waiting list's Next on its last page)
-                    if self.runtime.host.overlay.disabled.get(&format!("{name}.{}", hit.name)).copied().unwrap_or(false) {
+                    if self.runtime.host.overlay.disabled.get(&self.script_key(&name, &hit.name)).copied().unwrap_or(false) {
                         return;
                     }
                     self.state.pressed = Some(hit.name.clone());
@@ -1170,8 +1411,13 @@ impl InterludeUi {
         if entry.grip.contains(lx, ly) && !glued {
             self.generic_drag = Some((index, lx, ly));
         }
-        self.measure_script_windows();
         self.runtime.press(&name, x, y);
+    }
+
+    /// The name under which the overlay keeps a control of a script window.
+    fn script_key(&self, window: &str, control: &str) -> String {
+        let name = format!("{window}.{control}");
+        self.runtime.host.control_name(&name).cloned().unwrap_or(name)
     }
 
     /// The wheel over a list control of a script window moves its first visible row.
@@ -1751,6 +1997,16 @@ impl Data for WindowData<'_> {
         self.set(&self.overlay.textures, key).cloned()
     }
 
+    fn script_text(&self, key: &str) -> Option<String> {
+        let full = self.scripted.then(|| format!("{}.{key}", self.window))?;
+        let button = || self.controls.button_names.get(&full).map(|(_, text)| text);
+        self.overlay.texts.get(&full).or_else(button).cloned()
+    }
+
+    fn disabled(&self, key: &str) -> bool {
+        self.scripted && self.overlay.disabled.get(&format!("{}.{key}", self.window)).copied().unwrap_or(false)
+    }
+
     fn offset(&self, key: &str) -> (i32, i32) {
         self.set(&self.overlay.offsets, key).copied().unwrap_or_default()
     }
@@ -1899,6 +2155,11 @@ impl Data for WindowData<'_> {
         if let Some((current, max)) = self.set(&self.overlay.points, key) {
             return Some(BarPoint::point(*current, *max));
         }
+        if self.scripted
+            && let Some(progress) = self.controls.progress.get(&format!("{}.{key}", self.window))
+        {
+            return Some(BarPoint::point(progress.pos as i32, progress.time));
+        }
         let point = |value: (i32, i32)| BarPoint::point(value.0, value.1);
         if let Some((index, ctrl)) = party_member(key) {
             let member = self.party.members.get(index)?;
@@ -1944,7 +2205,8 @@ impl Data for WindowData<'_> {
     }
 
     fn items(&self, key: &str) -> Vec<Cell> {
-        if let Some(window) = self.controls.item_window(key) {
+        let own = self.scripted.then(|| self.controls.item_window(&format!("{}.{key}", self.window))).flatten();
+        if let Some(window) = own.or_else(|| self.controls.item_window(key)) {
             return window.cells();
         }
         let ctrl = leaf(key);

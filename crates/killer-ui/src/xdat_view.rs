@@ -86,6 +86,13 @@ pub trait Data {
     fn texture_override(&self, _ctrl: &str) -> Option<String> {
         None
     }
+    /// The text that a script gave this very control. `text` finds one by the name of the control alone.
+    fn script_text(&self, _ctrl: &str) -> Option<String> {
+        None
+    }
+    fn disabled(&self, _ctrl: &str) -> bool {
+        false
+    }
     /// How far a script moved the control from its place.
     fn offset(&self, _ctrl: &str) -> (i32, i32) {
         (0, 0)
@@ -472,6 +479,12 @@ pub fn scope_of(window: &Window, path: &[usize]) -> String {
         }
     }
     scope
+}
+
+/// The name of a control in its window: with the innermost window that holds it, when that is not the window itself.
+pub fn key_of(window: &Window, path: &[usize], name: &str) -> String {
+    let scope = scope_of(window, path);
+    if scope.is_empty() { name.to_string() } else { format!("{scope}.{name}") }
 }
 
 pub fn node_at<'a>(window: &'a Window, path: &[usize]) -> Option<&'a Node> {
@@ -961,14 +974,20 @@ pub fn paint(
 ) {
     paint_frame_ctrl(list, data, window, x, y, layout.size, font, alpha);
     paint_window_back(list, data, window, Rect::new(x, y, layout.size.0, layout.size.1), alpha);
-    let key_of = |placed: &Placed| {
-        let scope = scope_of(window, &placed.path);
-        if scope.is_empty() { placed.name.clone() } else { format!("{scope}.{}", placed.name) }
-    };
+    let key_of = |placed: &Placed| key_of(window, &placed.path, &placed.name);
     let mut hidden = layout.hidden_paths(window, state);
-    // the backgrounds are painted before the windows that hold them are reached
-    let nested = layout.placed.iter().filter(|placed| placed.class == "Window");
-    hidden.extend(nested.filter(|placed| data.hidden(&key_of(placed))).map(|placed| placed.path.clone()));
+    let mut moved: Vec<(&[usize], (i32, i32))> = Vec::new();
+    for placed in layout.placed.iter().filter(|placed| placed.class == "Window") {
+        let key = key_of(placed);
+        // the backgrounds are painted before the windows that hold them are reached
+        if data.hidden(&key) {
+            hidden.push(placed.path.clone());
+        }
+        let offset = data.offset(&key);
+        if offset != (0, 0) {
+            moved.push((&placed.path, offset));
+        }
+    }
     let background = |placed: &Placed| matches!(node_at(window, &placed.path).map(|node| &node.kind), Some(Kind::Texture(texture)) if texture.layer == TextureLayer::Background);
     let ordered = layout
         .placed
@@ -986,6 +1005,9 @@ pub fn paint(
             hidden_extra.push(placed.path.clone());
             continue;
         }
+        // a window takes along what it holds
+        let holders = moved.iter().filter(|(path, _)| path.len() < placed.path.len() && placed.path.starts_with(path));
+        let (x, y) = holders.fold((x, y), |at, (_, offset)| (at.0 + offset.0, at.1 + offset.1));
         let (dx, dy) = data.offset(&key);
         let rect = placed.rect.offset(x + dx, y + dy);
         let hovered = state.cursor.is_some_and(|(cx, cy)| placed.rect.contains(cx, cy));
@@ -1037,7 +1059,10 @@ pub fn paint(
             }
             Kind::Button(button) => {
                 let start = list.quads.len();
-                let face = if pressed && hovered {
+                let disabled = data.disabled(&key);
+                let face = if disabled {
+                    None
+                } else if pressed && hovered {
                     defined(&button.pushed_tex)
                 } else if hovered {
                     defined(&button.highlight_tex)
@@ -1045,12 +1070,14 @@ pub fn paint(
                     None
                 };
                 if let Some(face) = face.or_else(|| defined(&button.normal_tex)).filter(|face| data.has_texture(face)) {
-                    list.draw_button_texture(rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h, face, alpha, true);
+                    list.draw_button_texture(rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h, face, alpha, !disabled);
                 }
-                let label = if button.button_name >= 0 { data.sysstring(button.button_name) } else { data.text(&placed.name) };
+                let own = || if button.button_name >= 0 { data.sysstring(button.button_name) } else { data.text(&placed.name) };
+                let label = data.script_text(&key).or_else(own);
                 if let Some(label) = label.filter(|label| !label.is_empty()) {
                     let (tx, ty) = centered_text(rect.w, rect.h, font.measure(&label) as i32, font.line_height as i32);
-                    list.draw_text(rect.x + tx, rect.y + ty, BUTTON_TEXT, &label, font);
+                    let color = if disabled { crate::color::BUTTON_TEXT_DISABLED } else { BUTTON_TEXT };
+                    list.draw_text(rect.x + tx, rect.y + ty, color, &label, font);
                 }
                 clip(list, start, rect);
             }
@@ -1060,13 +1087,18 @@ pub fn paint(
                     list.draw_texture(rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h, back, alpha);
                 }
                 let text = data
-                    .text(&placed.name)
+                    .script_text(&key)
+                    .or_else(|| data.text(&placed.name))
                     .or_else(|| (text_box.sysstring >= 0).then(|| data.sysstring(text_box.sysstring)).flatten())
                     .or_else(|| defined(&text_box.text).map(str::to_string));
                 if let Some(text) = text.filter(|text| !text.is_empty()) {
                     let color = data.text_color(&key).unwrap_or(Argb(text_box.text_color));
-                    let lines: Vec<&str> = text.split("\\n").collect();
                     let line_height = font.line_height as i32;
+                    let mut lines: Vec<String> = text.split("\\n").map(str::to_string).collect();
+                    // a box with room for a second line breaks a long text at its width
+                    if text_box.autosize != 1 && rect.w >= MIN_CLIPPING_TEXT_BOX && rect.h >= 2 * line_height {
+                        lines = lines.iter().flat_map(|line| crate::xdat_paint_html::wrap_text(line, rect.w, font)).collect();
+                    }
                     for (row, line) in lines.iter().enumerate() {
                         let tx = text_x(text_box.align, rect.w, font.measure(line) as i32 + 1);
                         let ty = rect.y + if lines.len() > 1 { line_height * row as i32 } else { 0 };
@@ -2068,6 +2100,7 @@ mod tests {
         }
         let right = text_box("Right", (40, 12), (10, 30), TextAlign::Right, "ab");
         let level = text_box("Level", (22, 20), (60, 10), TextAlign::Left, "undefined");
+        let tall = text_box("Tall", (16 + 20, 100), (10, 100), TextAlign::Left, "ab ab ab ab ab");
         let mut digits = text_box("Digits", (40, 12), (60, 30), TextAlign::Left, "12");
         if let Kind::TextBox(text_box) = &mut digits.kind {
             text_box.font_type = 10;
@@ -2076,7 +2109,7 @@ mod tests {
         if let Kind::TextBox(text_box) = &mut sys.kind {
             text_box.sysstring = 7;
         }
-        let wnd = window("W", (120, 80), vec![back, right, level, digits, sys]);
+        let wnd = window("W", (120, 80), vec![back, right, level, digits, sys, tall]);
         let layout = layout(&wnd);
         let mut list = DrawList { capture_text: true, ..Default::default() };
         paint(&mut list, &wnd, &layout, 0, 0, &State::default(), &TextData, &font, 1.0);
@@ -2087,6 +2120,7 @@ mod tests {
         assert_eq!(runs[2], ("42", 60.0, 10.0));
         assert_eq!(runs[3], ("12", 60.0, 33.0));
         assert_eq!(runs[4], ("Inventory", 10.0, 50.0));
+        assert!(runs[5..].len() > 1 && runs[5..].iter().enumerate().all(|(row, run)| run.2 == 100.0 + (row * font.line_height as usize) as f32), "{runs:?}");
         assert_eq!(list.text_runs[0].color, Argb(0xFF112233).rgba());
     }
 
