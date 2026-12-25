@@ -804,8 +804,7 @@ fn sync_weapon_effects(renderer: &mut Renderer, cache: &mut CharacterCache, acti
             match &loaded.effect {
                 PawnEffect::Weapon(weapon) => killer_assets::weapon_effects::apply_weapon_scale(&mut asset.definition, weapon, frame.weapon_scale),
                 PawnEffect::HeroAura => killer_assets::weapon_effects::set_size_scale(&mut asset.definition, frame.collision_radius * killer_assets::weapon_effects::HERO_AURA_SIZE_PER_RADIUS),
-                // The class emitter keeps the size its exporter gave it: no pawn scaling.
-                PawnEffect::Class => {},
+                PawnEffect::Script(_) => {},
             }
             let id = renderer.add_effect(&asset, &mut BankSource { bank: &mut character.effect_bank, catalog: client.catalog() });
             vacant.insert((frame.key, id));
@@ -1435,7 +1434,7 @@ mod tests {
         let mut client = Client::open(&root).unwrap();
         let pawns = ["Monster.mimic_even", "Monster2.tomb_guard_a", "Monster2.anakim", "Monster.baium"];
         let pawns = pawns.map(|pawn| format!("Lineage{pawn}"));
-        let shown = pawns.iter().flat_map(|pawn| killer_assets::pawn_script::death_effects(&mut client, pawn).unwrap());
+        let shown = pawns.iter().flat_map(|pawn| killer_assets::pawn_script::script_effects(&mut client, pawn).unwrap().death);
         let mut classes: Vec<_> = shown.map(|effect| effect.class).collect();
         classes.push("LineageEffect.e_u005_d".to_owned());
         for class in classes {

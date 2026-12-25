@@ -606,23 +606,31 @@ impl Client {
         }
     }
 
-    /// The classes from `path` up to the parent below `base`, when one of them has one of `functions` in its script.
-    pub fn scripted_classes(&mut self, path: &str, base: &str, functions: &[&str]) -> Result<Option<Vec<String>>, AssetError> {
+    /// The class and all its parents, when one of them below `bases` (names without package) has one of `functions` in
+    /// its script.
+    pub fn scripted_classes(
+        &mut self,
+        path: &str,
+        bases: &[&str],
+        functions: &[&str],
+    ) -> Result<Option<Vec<String>>, AssetError> {
         let mut classes: Vec<String> = Vec::new();
-        let mut scripted = false;
-        let mut current = path.to_owned();
-        while !current.eq_ignore_ascii_case(base) {
+        let (mut scripted, mut below) = (false, true);
+        let mut next = Some(path.to_owned());
+        while let Some(current) = next {
             if classes.contains(&current) {
                 return Err(AssetError::Package(format!("cyclic inheritance: {current}")));
             }
             let (package, class) = self.class_export(&current)?;
-            scripted |= package.exports().iter().any(|export| {
-                package.class_name(export) == "Function"
-                    && matches!(export.outer, ObjectRef::Export(outer) if std::ptr::eq(&package.exports()[outer], class))
-                    && functions.iter().any(|name| package.name(export.name).eq_ignore_ascii_case(name))
-            });
-            let Some(parent) = parent_class(&current, package, class) else { return Ok(None) };
-            classes.push(std::mem::replace(&mut current, parent));
+            below &= !bases.iter().any(|base| package.name(class.name).eq_ignore_ascii_case(base));
+            scripted |= below
+                && package.exports().iter().any(|export| {
+                    package.class_name(export) == "Function"
+                        && matches!(export.outer, ObjectRef::Export(outer) if std::ptr::eq(&package.exports()[outer], class))
+                        && functions.iter().any(|name| package.name(export.name).eq_ignore_ascii_case(name))
+                });
+            next = parent_class(&current, package, class);
+            classes.push(current);
         }
         Ok(scripted.then_some(classes))
     }
