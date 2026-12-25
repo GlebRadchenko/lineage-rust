@@ -6,7 +6,10 @@ use crate::bytecode::{Disassembly, Expr};
 use ue2_package::ObjectRef;
 
 pub struct Frame {
+    /// The object of a member: for a time that of `object.member`.
     pub this: ObjId,
+    /// The object whose function runs.
+    owner: ObjId,
     pub function: GlobalRef,
     pub package: usize,
     pub locals: Vec<Value>,
@@ -60,7 +63,7 @@ pub fn invoke(
             locals[param.local] = coerce(value.clone(), &kind);
         }
     }
-    let mut frame = Frame { this, function, package: function.package, locals, switch: None, offset: 0 };
+    let mut frame = Frame { this, owner: this, function, package: function.package, locals, switch: None, offset: 0 };
     vm.depth += 1;
     let result = run(vm, host, &mut frame, &meta.body);
     vm.depth -= 1;
@@ -217,7 +220,7 @@ pub fn place(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) -
             Place::Field(Box::new(base), prop_name(vm, frame.package, *property))
         }
         Expr::ArrayElement { index, array } | Expr::DynArrayElement { index, array } => {
-            let index = eval(vm, host, frame, index)?.as_int();
+            let index = in_own_object(vm, host, frame, index, eval)?.as_int();
             let base = place(vm, host, frame, array)?;
             Place::Element(Box::new(base), usize::try_from(index).unwrap_or(usize::MAX))
         }
@@ -604,6 +607,20 @@ pub fn cast_value(vm: &Vm, cast: u8, value: Value) -> Value {
     }
 }
 
+/// The arguments of a call and the index of an array belong to the function that runs, also in `object.member`.
+fn in_own_object<T>(
+    vm: &mut Vm,
+    host: &mut dyn Host,
+    frame: &mut Frame,
+    expr: &Expr,
+    read: fn(&mut Vm, &mut dyn Host, &mut Frame, &Expr) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let context = std::mem::replace(&mut frame.this, frame.owner);
+    let result = read(vm, host, frame, expr);
+    frame.this = context;
+    result
+}
+
 fn call_by_name(
     vm: &mut Vm,
     host: &mut dyn Host,
@@ -686,11 +703,11 @@ fn call_host(
     for (index, arg) in args.iter().enumerate() {
         let out = meta.and_then(|meta| meta.params.get(index)).is_some_and(|param| param.out);
         if out {
-            let target = place(vm, host, frame, arg)?;
+            let target = in_own_object(vm, host, frame, arg, place)?;
             values.push(read_place(vm, frame, &target));
             places.push(Some(target));
         } else {
-            values.push(eval(vm, host, frame, arg)?);
+            values.push(in_own_object(vm, host, frame, arg, eval)?);
             places.push(None);
         }
     }
@@ -737,11 +754,11 @@ pub fn call_function(
     for (index, arg) in args.iter().enumerate() {
         let out = meta.params.get(index).is_some_and(|param| param.out);
         if out {
-            let target = place(vm, host, frame, arg)?;
+            let target = in_own_object(vm, host, frame, arg, place)?;
             values.push(read_place(vm, frame, &target));
             places.push(Some(target));
         } else {
-            values.push(eval(vm, host, frame, arg)?);
+            values.push(in_own_object(vm, host, frame, arg, eval)?);
             places.push(None);
         }
     }
@@ -757,7 +774,7 @@ pub fn call_function(
         return Err(fail(frame, vm, "recursion too deep"));
     }
     let mut callee =
-        Frame { this: callee_this, function: target, package: target.package, locals, switch: None, offset: 0 };
+        Frame { this: callee_this, owner: callee_this, function: target, package: target.package, locals, switch: None, offset: 0 };
     vm.depth += 1;
     let result = run(vm, host, &mut callee, &meta.body);
     vm.depth -= 1;
