@@ -363,7 +363,11 @@ impl Client {
         let (package_name, class) = path.split_once('.')?;
         let key = package_name.to_ascii_lowercase();
         if !self.script_packages.contains_key(&key) {
+            let abandoned = killer_platform::deferred_io::abandoned_reads();
             let loaded = self.read_system_file(&format!("{package_name}.u")).ok().and_then(|file| Package::parse(&file).ok().map(|package| (file, package)));
+            if loaded.is_none() && killer_platform::deferred_io::abandoned_reads() != abandoned {
+                return None;
+            }
             self.script_packages.insert(key.clone(), loaded);
         }
         let (file, package) = self.script_packages.get(&key)?.as_ref()?;
