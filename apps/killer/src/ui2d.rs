@@ -1029,6 +1029,12 @@ impl GameUi {
         }
     }
 
+    /// What the scripts add to the back of the radar.
+    pub fn radar_tint(&self) -> [u8; 3] {
+        let tint = self.interlude.as_ref().map_or([0; 3], |interlude| interlude.runtime.host.overlay.radar_tint);
+        tint.map(|channel| channel as u8)
+    }
+
     pub fn radar_visible(&self, world: &World) -> bool {
         world.me.is_some() && self.desktop.window(WindowId::RADAR).is_some_and(|window| window.visible)
     }
@@ -2514,6 +2520,8 @@ impl GameUi {
         use crate::interlude_script::events::{EVENT_DUEL_END, EVENT_PC_CAFE_POINTS, EVENT_PLEDGE_MEMBER_LIST};
         if let Some(interlude) = self.interlude.as_mut() {
             interlude.runtime.host.controls.minimized.clear();
+            interlude.runtime.host.overlay.radar_fade = None;
+            interlude.runtime.host.overlay.radar_tint = [0; 3];
         }
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
             interlude.deliver(EVENT_DUEL_END, "");
@@ -6418,7 +6426,8 @@ pub(crate) mod tests {
             let letter = list.quads.iter().find(|quad| quad.texture == ui.small.atlas && quad.x > 850.0 && (80.0..110.0).contains(&quad.y));
             letter.map(|quad| (overlay.texts["movingtext.textboxmove"].clone(), quad.color[3]))
         };
-        for (zone, text) in [(12, "Peaceful Zone"), (14, "PvP Zone"), (15, "General Field")] {
+        let zones = [(12, "Peaceful Zone", [0, 0, 50]), (14, "PvP Zone", [0, 50, 0]), (15, "General Field", [30; 3])];
+        for (zone, text, tint) in zones {
             for step in [1.0 / 30.0, 1.0 / 144.0] {
                 enter(&mut ui, zone);
                 let (mut seen, mut most) = (0.0, 0.0f32);
@@ -6433,14 +6442,17 @@ pub(crate) mod tests {
                 }
                 // 85 steps in and 127 out
                 assert!((seen - 212.0 / 60.0).abs() < 0.1 && most > 0.97, "{step}: {most} in {seen}");
+                assert_eq!(ui.radar_tint(), tint);
             }
         }
         enter(&mut ui, 11);
         now += Duration::from_millis(200);
         ui.tick_script_frames(now);
         assert!(shown(&ui).is_some());
+        assert_eq!(ui.radar_tint(), [33, 30, 27], "a tenth of the way from grey to orange");
         ui.end_script_session();
         assert!(shown(&ui).is_none());
+        assert_eq!(ui.radar_tint(), [0; 3]);
     }
 
     #[test]

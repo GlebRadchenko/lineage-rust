@@ -27,6 +27,9 @@ pub struct Overlay {
     pub cleared_anchors: Vec<String>,
     pub timers: Vec<(String, i32, i32)>,
     pub rects: HashMap<String, Rect>,
+    /// The red, green and blue that `SetRadarColor` gave to the back of the radar, black before the first call.
+    pub radar_tint: [i32; 3],
+    pub radar_fade: Option<[Glide; 3]>,
 }
 
 /// A number that goes evenly from one value to another.
@@ -85,6 +88,10 @@ impl Overlay {
             self.offsets.insert(name.clone(), (x.advance(seconds), y.advance(seconds)));
         }
         self.slides.retain(|_, (x, _)| !x.done());
+        if let Some(mut fade) = self.radar_fade.take() {
+            self.radar_tint = fade.each_mut().map(|channel| channel.advance(seconds));
+            self.radar_fade = Some(fade).filter(|fade| !fade[0].done());
+        }
     }
 
     pub fn lookup<'a, T>(map: &'a HashMap<String, T>, key: &str) -> Option<&'a T> {

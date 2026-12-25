@@ -2005,21 +2005,17 @@ mod tests {
         frames
     }
 
-    #[test]
-    fn the_radar_is_the_same_with_every_scene_target() {
-        use crate::radar::{RadarClear, RadarMesh, RadarStep, VIEWPORT, orbit_camera};
+    /// A mesh that covers the viewport of the radar.
+    fn radar_quad() -> CharacterMesh {
         use killer_assets::characters::CharacterSection;
         use ue2_assets::{Bone, SkinVertex};
-        // The window is as large as the viewport of the radar.
-        let Ok(mut gpu) = Headless::new(VIEWPORT.0, VIEWPORT.1) else { return };
-        gpu.upload(&quad([0.2, 0.1, 0.1, 1.0]), &mut White);
         let corner = |x: f32, y: f32| {
             let weights = [1.0, 0.0, 0.0, 0.0];
             SkinVertex { position: [x, y, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0; 2], bones: [0; 4], weights }
         };
-        let material = texture_material("");
+        let material = texture_material("Radar.Back");
         let section = CharacterSection { first_index: 0, index_count: 6, material, pass: Pass::Opaque };
-        let back = CharacterMesh {
+        CharacterMesh {
             bones: vec![Bone { name: "Bip01".into(), parent: 0, rotation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] }],
             vertices: vec![corner(-30.0, -30.0), corner(30.0, -30.0), corner(30.0, 30.0), corner(-30.0, 30.0)],
             indices: vec![0, 1, 2, 0, 2, 3],
@@ -2027,8 +2023,16 @@ mod tests {
             bind: vec![glam::Mat4::IDENTITY],
             inverse_bind: vec![glam::Mat4::IDENTITY],
             ..CharacterMesh::empty()
-        };
-        gpu.renderer.set_radar_meshes(&[(RadarMesh::Back, back)], &mut White);
+        }
+    }
+
+    #[test]
+    fn the_radar_is_the_same_with_every_scene_target() {
+        use crate::radar::{RadarClear, RadarMesh, RadarStep, VIEWPORT, orbit_camera};
+        // The window is as large as the viewport of the radar.
+        let Ok(mut gpu) = Headless::new(VIEWPORT.0, VIEWPORT.1) else { return };
+        gpu.upload(&quad([0.2, 0.1, 0.1, 1.0]), &mut White);
+        gpu.renderer.set_radar_meshes(&[(RadarMesh::Back, radar_quad())], &mut White);
         let orbit = orbit_camera([-0x1800, 0, 0]);
         let draw = RadarStep::Draw { mesh: RadarMesh::Back, location: Vec3::ZERO, rotation: [0; 3], camera: orbit };
         let center = |rgba: &[u8]| -> [u8; 4] {
@@ -2047,6 +2051,32 @@ mod tests {
                 assert_eq!(center(with), plain, "{name} {veil:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_tint_of_the_radar_is_added_to_its_back_only() {
+        use crate::radar::{RadarClear, RadarMesh, RadarStep, VIEWPORT, orbit_camera};
+        let Ok(mut gpu) = Headless::new(VIEWPORT.0, VIEWPORT.1) else { return };
+        let meshes = [RadarMesh::Back, RadarMesh::Center].map(|mesh| (mesh, radar_quad()));
+        gpu.renderer.set_radar_meshes(&meshes, &mut Gray);
+        let center = |gpu: &mut Headless, mesh: RadarMesh, tint: [u8; 3]| -> [u8; 3] {
+            let orbit = orbit_camera([-0x1800, 0, 0]);
+            let draw = RadarStep::Draw { mesh, location: Vec3::ZERO, rotation: [0; 3], camera: orbit };
+            gpu.renderer.set_radar(vec![RadarStep::Clear(RadarClear::Depth), draw]);
+            gpu.renderer.set_radar_tint(tint);
+            let rgba = gpu.render(&camera(), &noon()).unwrap();
+            let at = (VIEWPORT.1 / 2 * VIEWPORT.0 + VIEWPORT.0 / 2) as usize * 4;
+            rgba[at..at + 3].try_into().unwrap()
+        };
+        assert_eq!(center(&mut gpu, RadarMesh::Back, [0; 3]), [GRAY; 3]);
+        assert_eq!(center(&mut gpu, RadarMesh::Back, [60, 30, 0]), [GRAY + 60, GRAY + 30, GRAY]);
+        assert_eq!(center(&mut gpu, RadarMesh::Center, [60, 30, 0]), [GRAY; 3]);
+        // A tile with more materials than there is room for moves them all to a larger buffer.
+        let mut tile = quad([1.0; 4]);
+        tile.draws = vec![tile.draws[0].clone(); 2000];
+        gpu.upload(&tile, &mut Gray);
+        assert_eq!(center(&mut gpu, RadarMesh::Back, [60, 30, 0]), [GRAY + 60, GRAY + 30, GRAY]);
+        assert_eq!(center(&mut gpu, RadarMesh::Back, [0, 0, 50]), [GRAY, GRAY, GRAY + 50]);
     }
 
     #[test]

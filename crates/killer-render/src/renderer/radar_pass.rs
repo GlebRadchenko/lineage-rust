@@ -1,13 +1,24 @@
-use super::{GpuCharacter, ObjectBuffers, Renderer, object_buffers};
+use super::{GpuCharacter, GpuMaterial, ObjectBuffers, Renderer, object_buffers};
 use crate::environment::EnvironmentUniform;
-use crate::pipeline::{COLOR_FORMAT, CameraUniform, DEPTH_FORMAT};
+use crate::pipeline::{COLOR_FORMAT, CameraUniform, DEPTH_FORMAT, MaterialGpu};
 use crate::radar::{RadarClear, RadarMesh, RadarStep, actor_matrix, projection, view_matrix, viewport};
 use crate::skinned::ObjectUniform;
 use crate::textures::TextureSource;
 use glam::Mat4;
 use killer_assets::characters::CharacterMesh;
+use l2_catalog::{AlphaOp, ColorOp, CoordSource, Material, Stage, StageSource};
 
 const SHADER: &str = include_str!("../radar_clear.wgsl");
+
+/// Adds the factor of the pass to the picture and leaves its alpha.
+const ADDED_TINT: Stage = Stage {
+    source: StageSource::Factor,
+    uv: Vec::new(),
+    coord_source: CoordSource::Stream(0),
+    color_op: ColorOp::Add,
+    alpha_op: AlphaOp::Current,
+    swapped: false,
+};
 
 struct ClearPipelines {
     samples: u32,
@@ -75,6 +86,12 @@ impl Renderer {
                     pass.lit = false;
                     pass.two_sided = true;
                 }
+                let Material { stages, passes, .. } = &mut section.material;
+                if let Some(pass) = passes.last_mut().filter(|_| *mesh == RadarMesh::Back) {
+                    stages.push(ADDED_TINT);
+                    pass.stages.end = stages.len();
+                    pass.tfactor = Some([0; 4]);
+                }
             }
             let character = self.gpu_character(&unlit, textures);
             for pass in character.sections.iter().flat_map(|section| &section.material.passes) {
@@ -88,6 +105,21 @@ impl Renderer {
 
     pub fn set_radar(&mut self, steps: Vec<RadarStep>) {
         self.radar.steps = steps;
+    }
+
+    /// The colour that is added to the back of the radar.
+    pub fn set_radar_tint(&mut self, [red, green, blue]: [u8; 3]) {
+        let tint = Some([red, green, blue, 0]);
+        for section in self.radar.meshes[RadarMesh::Back.index()].iter_mut().flat_map(|back| &mut back.sections) {
+            let GpuMaterial { material, context, passes } = &mut section.material;
+            for gpu in passes {
+                if material.passes[gpu.pass].tfactor != tint {
+                    material.passes[gpu.pass].tfactor = tint;
+                    let state = MaterialGpu::new(material, &material.passes[gpu.pass], context, self.time);
+                    self.materials.write(&self.queue, gpu.slot, &state);
+                }
+            }
+        }
     }
 
     pub(super) fn render_radar(&mut self, pass: &mut wgpu::RenderPass<'_>, size: (u32, u32), environment: &EnvironmentUniform) {

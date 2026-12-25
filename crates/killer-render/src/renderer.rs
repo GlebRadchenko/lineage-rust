@@ -1302,7 +1302,7 @@ impl Renderer {
         for draw in self.particle_actors.iter_mut().flat_map(|a| a.draws.iter_mut().flatten()) {
             refresh(&self.device, &self.queue, &self.pipelines.material_layout, &self.materials, &self.samplers, &mut draw.material);
         }
-        for character in self.characters.iter_mut().flatten() {
+        for character in self.characters.iter_mut().chain(&mut self.radar.meshes).flatten() {
             for section in &mut character.sections {
                 refresh(&self.device, &self.queue, &self.pipelines.material_layout, &self.materials, &self.samplers, &mut section.material);
             }

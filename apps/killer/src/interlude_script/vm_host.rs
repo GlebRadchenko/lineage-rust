@@ -1311,7 +1311,7 @@ impl ScriptHost {
                 self.radar_delete_all_target(&s0);
                 Value::None
             }
-            ("UIAPI_RADAR" | "RadarHandle", "SetColor") => {
+            ("UIAPI_RADAR" | "RadarHandle", "SetRadarColor") => {
                 let a0 = args.first().cloned().unwrap_or_default();
                 let s0 = a0.as_str();
                 let a1 = args.get(1).cloned().unwrap_or_default();

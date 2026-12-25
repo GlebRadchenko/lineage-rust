@@ -4215,6 +4215,7 @@ impl App {
                     let renderer = &stage.renderer;
                     let steps = killer_render::radar::radar_steps(&views.radar, |mesh| renderer.radar_mesh_ready(mesh), &mut self.radar_toggle);
                     stage.renderer.set_radar(steps);
+                    stage.renderer.set_radar_tint(ui.radar_tint());
                 }
                 self.profile.lap("set_ui", Instant::now());
             }
