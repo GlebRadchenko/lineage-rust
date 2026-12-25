@@ -322,12 +322,13 @@ mod tests {
 
     /// How much darker the shadow of two flat plates, at the heights -15 and 15 of an actor at zero, makes points.
     fn shadow_on(hour: f32, draws: Vec<killer_assets::scene::MeshDraw>, points: &[Vec3]) -> Option<Vec<i32>> {
-        shadow_in_a_crowd(&[], hour, draws, points)
+        shadow_in_a_crowd(&[], None, hour, draws, points)
     }
 
-    /// `shadow_on` with other actors at `crowd`, which come before the actor of the plates.
+    /// `shadow_on` in `fog`, with other actors at `crowd`, which come before the actor of the plates.
     fn shadow_in_a_crowd(
         crowd: &[Vec3],
+        fog: Option<killer_assets::scene::FogParams>,
         hour: f32,
         draws: Vec<killer_assets::scene::MeshDraw>,
         points: &[Vec3],
@@ -335,10 +336,10 @@ mod tests {
         use killer_assets::scene::{Scene, ZoneLighting};
         const SIZE: u32 = 256;
         let mut headless = Headless::new(SIZE, SIZE).ok()?;
-        let zones = vec![ZoneLighting { sun_affect: false, ..ZoneLighting::default() }];
+        let zones = vec![ZoneLighting { sun_affect: false, fog, ..ZoneLighting::default() }];
         headless.upload(&Scene { zones, draws, ..Default::default() }, &mut Checker);
         let id = headless.renderer_mut().upload_character(&two_quads_two_bones(), &mut Checker);
-        headless.renderer_mut().set_viewer(crate::renderer::Viewer { zone: 0, position: Vec3::ZERO, dt: 0.0, veil: None });
+        headless.renderer_mut().set_viewer(crate::renderer::Viewer { zone: 0, position: Vec3::ZERO, dt: 1.0, veil: None });
         let camera = Camera { eye: vec3(40.0, -200.0, 260.0), target: vec3(40.0, 20.0, -25.0), ..camera() };
         let environment = Environment::from_time(&TimeEnv::parse(TIMEENV_FIXTURE), hour);
         let mut draw = |shadow_caster: bool| {
@@ -359,6 +360,8 @@ mod tests {
             headless.renderer_mut().set_instances(&instances);
             headless.render(&camera, &environment).unwrap()
         };
+        // The first frame starts with the fog of the terrain, and the next ones change to the fog of the zone.
+        draw(false);
         let (plain, shadowed) = (draw(false), draw(true));
         Some(points.iter().map(|point| {
             let clip = camera.view_proj(1.0) * point.extend(1.0);
@@ -389,6 +392,19 @@ mod tests {
         let tilted = drop(vec3(0.0, 0.866, 0.5)).unwrap();
         assert!(tilted > 20 && flat > tilted + 20, "{flat} {tilted}");
         assert_eq!(drop(Vec3::NEG_Z), Some(0));
+    }
+
+    #[test]
+    fn a_shadow_fades_with_its_ground_into_the_fog() {
+        let drop = |end| {
+            let fog = killer_assets::scene::FogParams { color: [0.8; 3], start: 0.0, end, blend_time: 1.0 };
+            let ground = vec![floor(-25.0, Vec3::Z)];
+            shadow_in_a_crowd(&[], Some(fog), 3.0, ground, &[vec3(80.0, 0.0, -25.0)]).map(|drops| drops[0])
+        };
+        let Some(near) = drop(100_000.0) else { return };
+        let half = drop(700.0).unwrap();
+        assert!(near > 20 && half > 0 && half < near, "{near} {half}");
+        assert_eq!(drop(100.0), Some(0));
     }
 
     #[test]
@@ -424,7 +440,7 @@ mod tests {
         for place in [in_view, behind_the_camera] {
             let crowd = [place; crate::shadow::SHADOW_TARGETS];
             let ground = vec![floor(-25.0, Vec3::Z)];
-            let Some(drops) = shadow_in_a_crowd(&crowd, 3.0, ground, &[vec3(80.0, 0.0, -25.0)]) else { return };
+            let Some(drops) = shadow_in_a_crowd(&crowd, None, 3.0, ground, &[vec3(80.0, 0.0, -25.0)]) else { return };
             assert!(drops[0] > 20, "a crowd at {place}: {drops:?}");
         }
     }

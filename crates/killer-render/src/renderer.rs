@@ -1905,7 +1905,7 @@ impl Renderer {
             pass.alpha_blend = true;
             pass.z_write = false;
             pass.z_test = true;
-            pass.fog = FogMode::Black;
+            pass.fog = FogMode::Zone;
             pass.lit = false;
             pass.light_after = 1;
         }
