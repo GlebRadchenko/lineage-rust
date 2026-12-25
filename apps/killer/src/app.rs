@@ -1088,9 +1088,9 @@ impl App {
                 }
                 NetEvent::Session(event @ SessionEvent::Time(_)) => self.world.apply(&event),
                 NetEvent::Session(event @ (SessionEvent::UserInfo(_) | SessionEvent::UserInfoHighFive { .. })) => {
-                    self.world.apply(&event);
-                    if let Some(me) = &self.world.me {
-                        self.settle(me.object_id, None);
+                    let created = crate::ground::apply_raising_new_player(&mut self.world, &event);
+                    if let Some(me) = self.world.me.as_ref().map(|me| me.object_id) {
+                        if created { self.place(me) } else { self.settle(me, None) }
                     }
                     self.follow_tile();
                     if let Some(ui) = self.game_ui.as_mut() {
@@ -1144,7 +1144,14 @@ impl App {
                         }
                     }
                     if let Some(object_id) = event.placed_object() {
-                        if event.is_about_a_present_object(placed_from.is_some()) { self.settle(object_id, placed_from) } else { self.place(object_id) }
+                        if event.is_about_a_present_object(placed_from.is_some()) {
+                            self.settle(object_id, placed_from)
+                        } else if matches!(event, WorldEvent::TeleportToLocation(_)) {
+                            // Raised above the height of the server already.
+                            self.place(object_id)
+                        } else {
+                            self.place_spawned(object_id)
+                        }
                     }
                     if teleported && !deferred {
                         self.teleported();
@@ -1405,6 +1412,16 @@ impl App {
     fn place(&mut self, object_id: i32) {
         if let (Some(view), Some(entity)) = (&self.world_view, self.world.entity_mut(object_id)) {
             view.ground_for(entity.position).place(entity);
+        }
+    }
+
+    fn place_spawned(&mut self, object_id: i32) {
+        let Some(entity) = self.world.entity_mut(object_id) else { return };
+        match &self.world_view {
+            Some(view) => {
+                view.ground_for(entity.position).place_spawned(entity);
+            }
+            None => entity.position.z += entity.collision_height,
         }
     }
 
@@ -5577,6 +5594,29 @@ mod tests {
         assert_eq!(actor_glow(&level, &first), 12);
         first.owner = None;
         assert_eq!(actor_glow(&level, &first), 12);
+    }
+
+    #[test]
+    fn the_player_a_user_info_creates_stands_at_its_centre_and_a_later_one_leaves_it_there() {
+        let info = |object_id: i32, z: i32| SessionEvent::UserInfo(Box::new(UserInfoHead { object_id, z, ..head() }));
+        let apply = crate::ground::apply_raising_new_player;
+        let height_of = |world: &killer_world::World| world.me.as_ref().map(|me| (me.position.z, me.collision_height)).unwrap();
+        let mut world = killer_world::World::default();
+        assert!(apply(&mut world, &info(1, -3400)));
+        let (z, height) = height_of(&world);
+        assert!(height > 0.0);
+        assert_eq!(z, -3400.0 + height, "the server gives the feet");
+        // The server sends it again for every change of the character: the player is not raised a second time.
+        assert!(!apply(&mut world, &info(1, -3400)));
+        assert_eq!(height_of(&world).0, z);
+        // A relog: another character, or the same one in a world that was dropped.
+        assert!(apply(&mut world, &info(2, 500)));
+        assert_eq!(height_of(&world).0, 500.0 + height);
+        let mut world = killer_world::World::default();
+        assert!(apply(&mut world, &info(1, -3400)));
+        assert_eq!(height_of(&world).0, z);
+        // Another event creates no player.
+        assert!(!apply(&mut killer_world::World::default(), &SessionEvent::Selected { minutes: None }));
     }
 
     fn head() -> UserInfoHead {

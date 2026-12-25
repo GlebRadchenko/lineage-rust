@@ -16,6 +16,21 @@ const EDGE_TOLERANCE: f32 = -1e-5;
 /// planes of the maps (±327680 x ±262144) stretched it to 21M cells and ~290 MB.
 const LARGE_TRIANGLE_CELLS: usize = 256;
 
+/// Applies a session event and tells whether it created the player. A `UserInfo` creates it at login and after a
+/// relog, at the height the server gave, that of its feet: the player is raised to its centre like any pawn that
+/// appears. A later `UserInfo` leaves the player where it stands.
+pub fn apply_raising_new_player(world: &mut killer_world::World, event: &killer_world::session::SessionEvent) -> bool {
+    let known = world.me.as_ref().map(|me| me.object_id);
+    world.apply(event);
+    match world.me.as_mut().filter(|me| known != Some(me.object_id)) {
+        Some(me) => {
+            me.position.z += me.collision_height;
+            true
+        }
+        None => false,
+    }
+}
+
 /// Floor of a tile: its statics (BSP, meshes) and its terrain apart, so a re-seam replaces only the terrain.
 #[derive(Debug, Default, Clone)]
 pub struct GroundGrid {
@@ -178,6 +193,15 @@ impl GroundGrid {
             }
             None => false,
         }
+    }
+
+    /// Places a pawn that has just appeared. Its position is the one the server gave, at the height of its feet, and
+    /// its centre is its collision height above: taken for the centre as it came, the search for its floor began
+    /// that much too low, and a tall pawn was put on the floor under its own. Without a floor it stands at the
+    /// height the server gave.
+    pub fn place_spawned(&self, entity: &mut Entity) -> bool {
+        entity.position.z += entity.collision_height;
+        self.place(entity)
     }
 
     /// `placement_floor` for a pawn already in the world: downward only, from its head (the server puts a swimmer on the
@@ -559,6 +583,22 @@ mod tests {
         let mut e = entity(Vec3::new(10.0, 10.0, 100.0 + 24.0 + 150.0));
         assert!(grid.settle(&mut e, 0.0));
         assert_eq!(e.position.z, 124.0 + FLOOR_HOVER);
+    }
+
+    #[test]
+    fn a_pawn_that_appears_on_a_floor_is_not_put_on_the_floor_under_it() {
+        let draws = vec![plane(0.0, 1000.0, Pass::Opaque, 0), plane(-100.0, 1000.0, Pass::Opaque, 0)];
+        let grid = GroundGrid::build(&Scene { draws, zones: vec![ZoneLighting::default()], ..Default::default() });
+        for height in [24.0, 75.0, 174.0] {
+            let mut pawn = entity(Vec3::ZERO);
+            pawn.collision_height = height;
+            assert!(grid.place_spawned(&mut pawn));
+            assert_eq!(pawn.position.z, height + FLOOR_HOVER, "a pawn {height} high");
+        }
+        // Where there is no floor it stands at the height the server gave.
+        let mut pawn = entity(Vec3::new(5000.0, 0.0, 0.0));
+        assert!(!grid.place_spawned(&mut pawn));
+        assert_eq!(pawn.position.z, pawn.collision_height);
     }
 
     #[test]
