@@ -94,14 +94,14 @@ mod tests {
         load(&mut ui, &WindowsInfo::default());
         let interlude = ui.interlude.as_mut().unwrap();
         interlude.place_generic((1024, 768));
-        for entry in interlude.generic.iter_mut().filter(|entry| ["HennaListWnd", "SystemMenuWnd"].contains(&entry.name.as_str())) {
+        for entry in interlude.generic.iter_mut().filter(|entry| ["HennaListWnd", "SSQMainEventWnd"].contains(&entry.name.as_str())) {
             (entry.rect.x, entry.rect.y) = (1024 - entry.rect.w, 30);
         }
         let left = rect(&ui, "HennaListWnd");
         ui.desktop.window_mut(WindowId::MAIN).unwrap().rect.x = 321;
 
         let info = WindowsInfo::from_ini(&parse_ini(&crate::ui_option_config::edit_ini("", &edits(&ui))));
-        assert_eq!(info.saved("SystemMenuWnd").position, None, "the file does not ask for its place");
+        assert_eq!(info.saved("SSQMainEventWnd").position, None, "the file does not ask for its place");
         load(&mut ui, &info);
         assert_eq!(rect(&ui, "HennaListWnd"), left);
         ui.resized((800, 600));

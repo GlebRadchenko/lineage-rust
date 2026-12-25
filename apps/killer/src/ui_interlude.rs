@@ -174,6 +174,7 @@ pub const SHORTCUT_SLOT: &str = "Shortcut";
 pub const PAGE_TEXT: &str = "PageNumTextBox";
 pub const CHAT_INPUT: &str = "ChatEditBox";
 pub const PARTY_MATCH_BUTTON: &str = "PartyMatchingBtn";
+pub const SYSTEM_MENU_BUTTON: &str = "BtnSystemMenu";
 pub const CHAT_TABS: &str = "ChatTabCtrl";
 pub const CHAT_WINDOWS: [&str; 5] = ["NormalChat", "TradeChat", "PartyChat", "ClanChat", "AllyChat"];
 pub const SYSTEM_MSG_LIST: &str = "SystemMsgList";
@@ -195,9 +196,9 @@ const SCRIPT_WINDOW_IDS: u32 = 0x1_0000;
 /// frame, tabs and place for a page and takes the presses.
 pub const MAIN_TARGETS: [&str; 5] = ["DetailStatusWnd", "MagicSkillWnd", "ActionWnd", "ClanWnd", "QuestTreeWnd"];
 const STATUS_PAGE: &str = MAIN_TARGETS[0];
-/// Script windows that stay shut, because a native window answers the same packet and does more: it paints the items in its
+/// Script windows that stay shut, because a native window answers the same packet or key and does more: it paints the items in its
 /// cells, follows links, and sends what a press on a flashing button asks for.
-const NATIVE_WINDOWS: [&str; 17] = [
+const NATIVE_WINDOWS: [&str; 25] = [
     "RecipeBookWnd",
     "RecipeManufactureWnd",
     "RecipeTreeWnd",
@@ -215,6 +216,15 @@ const NATIVE_WINDOWS: [&str; 17] = [
     "PartyMatchRoomWnd",
     "UnionWnd",
     "UnionDetailWnd",
+    // the menu that the key opens too, and what its buttons open
+    "SystemMenuWnd",
+    "BoardWnd",
+    "HelpHtmlWnd",
+    "MacroListWnd",
+    "MacroEditWnd",
+    "MacroInfoWnd",
+    "OptionWnd",
+    "UserPetitionWnd",
 ];
 /// The list of dyes or drawn symbols and the card of one: with the Interlude HUD the script windows stand in for the native ones.
 pub const HENNA_WINDOWS: [&str; 2] = ["HennaListWnd", "HennaInfoWnd"];
