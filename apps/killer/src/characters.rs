@@ -7800,23 +7800,26 @@ mod tests {
         let Some(root) = std::env::var_os("KILLER_CLIENT_DIR").map(PathBuf::from) else { return };
         let mut client = Client::open(&root).unwrap();
         let tables = client.tables().unwrap();
+        // npc 1 in a C4 client and 20001 in an Interlude one.
+        let gremlin = tables.npcgrp.iter().filter(|npc| npc.class.eq_ignore_ascii_case("LineageMonster.gremlin")).map(|npc| npc.id).min();
+        let npc_id = i32::try_from(gremlin.unwrap()).unwrap();
         let mut cache = CharacterCache::default();
         let mut world = World::default();
         world.entities.insert(
             1,
-            entity(EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: false }, Vec3::ZERO),
+            entity(EntityKind::Npc { npc_id, rhand: 0, chest: 0, lhand: 0, attackable: false }, Vec3::ZERO),
         );
         let mut me = entity(player_kind(0, 0, 0, 0), Vec3::new(100.0, 0.0, 0.0));
         me.object_id = 2;
         world.me = Some(me);
         assert!(instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true).is_empty());
         assert_eq!(cache.take_wanted(usize::MAX).len(), 2);
-        cache.wanted = vec![npc_key(1), player_key(0, 0)];
+        cache.wanted = vec![npc_key(npc_id), player_key(0, 0)];
         let mut shared = Shared::default();
         let mut next_id = 0usize;
         load_into(&mut client, &mut shared, &mut cache, &tables, &mut next_id);
         assert_eq!(shared.animations.len(), 2);
-        let gremlin = cache.get(npc_key(1)).unwrap();
+        let gremlin = cache.get(npc_key(npc_id)).unwrap();
         let fighter = cache.get(player_key(0, 0)).unwrap();
         assert_eq!((gremlin.parts.len(), fighter.parts.len()), (1, 7));
         assert_eq!((gremlin.draw_scale, fighter.draw_scale), (1.0, 1.0));
@@ -7872,7 +7875,7 @@ mod tests {
         let front = body.world.transform_vector3(Vec3::Y);
         assert!(front.x > 1.0 && front.y.abs() < 1e-3, "{front}");
         let gremlin_instance = shown.iter().find(|i| i.mesh == gremlin_id).unwrap();
-        let gremlin = cache.get(npc_key(1)).unwrap();
+        let gremlin = cache.get(npc_key(npc_id)).unwrap();
         assert_eq!(gremlin_instance.palette.len(), gremlin.parts[0].1.bones.len());
         let channel = &world.entities[&1].anim.channel;
         assert_eq!(channel.sequence.as_deref(), Some("wait"));
