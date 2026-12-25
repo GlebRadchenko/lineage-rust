@@ -127,6 +127,7 @@ pub struct Actor {
     pub draw_scale: f32,
     pub mesh_origin_z: Option<f32>,
     pub mover: Option<Vec3>,
+    pub npc: bool,
 }
 
 impl Actor {
@@ -332,6 +333,15 @@ pub fn pre_pivot(mode: i32, vector: Vec3, parent: &Actor) -> Vec3 {
 /// 0x104fa28f, 0x104f4f11). Their emitters are those of `su_summon_a_ca` and `wh_heal_ca`, which skill.usk puts at the feet.
 const CIRCLES_WITHOUT_A_PLACE: [&str; 2] = ["LineageEffect.e_u011_a", "LineageEffect.m_u030_a"];
 
+/// The effect on the target of the skills that drain. It is spawned without a place too, and its `TrailerPrePivot.Z` is the
+/// origin of the mesh upwards (Interlude 0x1050bbcd, 0x104e0ab7).
+const OVER_THE_OWNER: &str = "LineageEffect.m_u003_c";
+
+/// The casting circles that stand a part of the collision radius behind a caster that is no NPC (Interlude 0x104f4d3e,
+/// 0x104f7055, 0x104f4134, 0x104f4519).
+const CIRCLES_BEHIND_THE_CASTER: [&str; 3] = ["LineageEffect.m_u037_a", "LineageEffect.m_u038_a", "LineageEffect.m_u039_a"];
+const RADII_BEHIND: f32 = 1.0 / 1.5;
+
 fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site, context: &Context) -> Option<Planned> {
     let Site::Known { kind, parent, instigator, mode, flags, .. } = site else { return None };
     let values = evaluate_site_in(nodes, site, context)?;
@@ -353,6 +363,9 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
         (false, _, Some(owner)) if CIRCLES_WITHOUT_A_PLACE.contains(&class) => {
             Vec3::new(0.0, 0.0, -owner.mesh_origin_z.unwrap_or(owner.height))
         }
+        (false, _, Some(owner)) if class == OVER_THE_OWNER => {
+            Vec3::new(0.0, 0.0, owner.mesh_origin_z.unwrap_or(owner.height))
+        }
         // The caller computes a place on the owner; a class that trails keeps that distance. A zero vector is no place,
         // and an explosion sets the trailing of its emitters itself (`Step::TrailerPhysics`).
         (false, _, Some(owner)) if phase != Phase::Explosion && location != Vec3::ZERO => {
@@ -361,6 +374,10 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
             // origin of the mesh into `TrailerPrePivot.Z`, without the scale of the pawn (Interlude 0x104f4d1d).
             if let (false, Some(origin), true) = (by_spawn_skill_effect, owner.mesh_origin_z, distance.z < 0.0) {
                 distance.z = -origin;
+            }
+            if CIRCLES_BEHIND_THE_CASTER.contains(&class) && !owner.npc {
+                let behind = Vec3::from(ue2_level::rotator_vector([0, owner.rotation[1], 0])) * owner.radius * RADII_BEHIND;
+                (distance.x, distance.y) = (-behind.x, -behind.y);
             }
             distance
         }
@@ -646,7 +663,7 @@ mod tests {
     use super::*;
 
     fn actor(radius: f32) -> Actor {
-        Actor { position: Vec3::new(100.0, 200.0, 300.0), rotation: [0, 16384, 0], radius, height: 40.0, aim: [0, 0, 0], skill_rate: 1.3, draw_scale: 1.0, mesh_origin_z: Some(-20.0), mover: None }
+        Actor { position: Vec3::new(100.0, 200.0, 300.0), rotation: [0, 16384, 0], radius, height: 40.0, aim: [0, 0, 0], skill_rate: 1.3, draw_scale: 1.0, mesh_origin_z: Some(-20.0), mover: None, npc: false }
     }
 
     fn context(radius: f32) -> Context {
@@ -681,9 +698,12 @@ mod tests {
         ] {
             let planned = plan(Phase::Cast, steps(Phase::Cast, skill, 0), &context);
             let effect = planned.iter().find(|planned| planned.class == class).unwrap();
-            assert_eq!((effect.owner, effect.pre_pivot), (Party::Caster, Vec3::new(0.0, 0.0, z)), "{skill}");
+            // the caster looks along Y
+            let behind = if CIRCLES_BEHIND_THE_CASTER.contains(&class) { -6.0 } else { 0.0 };
+            assert_eq!(effect.owner, Party::Caster, "{skill}");
+            assert!(effect.pre_pivot.abs_diff_eq(Vec3::new(0.0, behind, z), 1e-4), "{skill}: {}", effect.pre_pivot);
         }
-        context.caster = Some(Actor { mesh_origin_z: Some(20.0), draw_scale: 1.5, ..caster });
+        context.caster = Some(Actor { mesh_origin_z: Some(20.0), draw_scale: 1.5, npc: true, ..caster });
         for (skill, class, z) in [
             (1287, "LineageEffect.m_u038_a", -20.0),
             (4078, "LineageEffect.m_u006_b", 23.0),
@@ -694,6 +714,15 @@ mod tests {
             let effect = planned.iter().find(|planned| planned.class == class).unwrap();
             assert_eq!(effect.pre_pivot, Vec3::new(0.0, 0.0, z), "{skill}");
         }
+    }
+
+    #[test]
+    fn a_drain_shows_over_the_middle_of_its_target() {
+        let mut context = context(9.0);
+        context.target = Some(Actor { mesh_origin_z: Some(20.0), draw_scale: 1.5, ..actor(9.0) });
+        let planned: Vec<_> = [Phase::Shot, Phase::Explosion].into_iter().flat_map(|phase| plan(phase, steps(phase, 1147, 0), &context)).collect();
+        let effect = planned.iter().find(|planned| planned.class == OVER_THE_OWNER).unwrap();
+        assert_eq!((effect.owner, effect.pre_pivot), (Party::Target, Vec3::new(0.0, 0.0, 20.0)));
     }
 
     /// The classes of 1178 (`m_u026_a`) and 4689 do not trail, so the place of their spawn is where they stay.

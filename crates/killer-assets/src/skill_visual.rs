@@ -810,6 +810,7 @@ mod tests {
             draw_scale: 1.0,
             mesh_origin_z: None,
             mover: None,
+            npc: false,
         }
     }
 

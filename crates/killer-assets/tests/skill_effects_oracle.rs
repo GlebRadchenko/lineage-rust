@@ -37,6 +37,7 @@ fn context(geometry: &Value, bits: u8) -> Context {
         draw_scale: 1.0,
         mesh_origin_z: None,
         mover: None,
+        npc: false,
     };
     let own = bits & SELF_TARGET != 0;
     let target = Actor {
@@ -49,6 +50,7 @@ fn context(geometry: &Value, bits: u8) -> Context {
         draw_scale: 1.0,
         mesh_origin_z: None,
         mover: None,
+        npc: false,
     };
     Context {
         caster: Some(caster),

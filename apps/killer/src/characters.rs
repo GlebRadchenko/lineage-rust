@@ -1349,6 +1349,7 @@ fn skill_actor(cache: &CharacterCache, entity: &Entity) -> Option<killer_assets:
         draw_scale: character.draw_scale,
         mesh_origin_z: character.master_mesh().map(|master| master.origin.z),
         mover: None,
+        npc: matches!(entity.kind, EntityKind::Npc { .. }),
     })
 }
 

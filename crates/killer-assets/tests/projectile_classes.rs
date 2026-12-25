@@ -4,7 +4,7 @@ use killer_assets::skill_effects::{Actor, Context, NPC, Phase, SELF_TARGET, SHOT
 use std::collections::BTreeSet;
 
 fn actor(position: Vec3) -> Actor {
-    Actor { position, rotation: [0; 3], radius: 8.0, height: 23.0, aim: [0; 3], skill_rate: 1.0, draw_scale: 1.0, mesh_origin_z: Some(4.0), mover: None }
+    Actor { position, rotation: [0; 3], radius: 8.0, height: 23.0, aim: [0; 3], skill_rate: 1.0, draw_scale: 1.0, mesh_origin_z: Some(4.0), mover: None, npc: false }
 }
 
 #[test]
