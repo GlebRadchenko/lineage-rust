@@ -32,8 +32,11 @@ struct Chunks {
 impl Chunks {
     fn insert(&mut self, key: (Rc<str>, u64), data: Rc<Vec<u8>>) {
         self.bytes += data.len();
-        self.order.push_back(key.clone());
-        self.map.insert(key, data);
+        // A chunk can arrive twice, because reading ahead does not look at what is there already.
+        match self.map.insert(key.clone(), data) {
+            Some(old) => self.bytes -= old.len(),
+            None => self.order.push_back(key),
+        }
         while self.bytes > CACHE_LIMIT {
             let Some(old) = self.order.pop_front() else { break };
             if let Some(data) = self.map.remove(&old) { self.bytes -= data.len(); }
