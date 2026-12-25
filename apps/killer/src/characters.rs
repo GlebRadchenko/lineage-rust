@@ -433,6 +433,12 @@ pub struct OwnerFollow {
     pub radii_ahead: f32,
 }
 
+impl OwnerFollow {
+    fn location(&self, owner: Vec3, heading: i32, radius: f32) -> Vec3 {
+        owner + self.pre_pivot.unwrap_or(Vec3::ZERO) + rotator_matrix([0, heading, 0]) * (Vec3::X * self.radii_ahead * radius)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OwnerSpawn {
     pub object_id: i32,
@@ -1254,13 +1260,17 @@ pub fn light_actor(
     trailers: &HashMap<String, killer_assets::client::TrailerClass>,
     light: &killer_assets::pawn_light::PawnLight,
     pawn: killer_assets::pawn_light::Actor,
+    radius: f32,
 ) -> killer_assets::pawn_light::Actor {
     let Some(actor) = &light.actor else { return pawn };
-    let follow = trailers
-        .get(actor.class)
-        .filter(|trailer| trailer.physics == killer_assets::client::PHYS_TRAILER && !trailer.relative_trail)
-        .map(|trailer| killer_assets::pawn_light::TrailerFollow { pre_pivot: trailer.pre_pivot, same_rotation: trailer.same_rotation });
-    killer_assets::pawn_light::follow_actor(actor, pawn, follow)
+    let Some(trailer) = trailers.get(actor.class).filter(|trailer| trailer.physics == killer_assets::client::PHYS_TRAILER) else {
+        return killer_assets::pawn_light::Actor { location: actor.location, rotation: actor.rotation };
+    };
+    let follow = crate::pawn_effects::owner_follow(actor.class, *trailer, actor.pre_pivot.into(), actor.rotation);
+    killer_assets::pawn_light::Actor {
+        location: follow.location(pawn.location.into(), pawn.rotation[1], radius).to_array(),
+        rotation: follow.rotation.unwrap_or(pawn.rotation),
+    }
 }
 
 fn skill_actor(cache: &CharacterCache, entity: &Entity) -> Option<killer_assets::skill_effects::Actor> {
@@ -2936,9 +2946,9 @@ pub fn instances_drawn(
         let (light_center, light_radius) = character.light_sphere(entity.position, entity.heading);
         let lighting = lights_of(Query { position: entity.position, center: light_center, radius: light_radius, bounds: character.light_bounds(entity.position, entity.heading) });
         let pawn_actor = killer_assets::pawn_light::Actor { location: entity.position.to_array(), rotation: [0, entity.heading, 0] };
-        let trailers = &cache.trailer_classes;
+        let (trailers, radius) = (&cache.trailer_classes, entity.collision_radius);
         let pawn_lights: Vec<_> = killer_assets::pawn_light::hardware_lights_with(cache.pawn_lights.get(&entity.object_id).map_or(&[], Vec::as_slice), 0, move |light| {
-            Some(light_actor(trailers, light, pawn_actor))
+            Some(light_actor(trailers, light, pawn_actor, radius))
         })
         .collect();
         let collision = Collision { radius: entity.collision_radius, height: entity.collision_height };
@@ -2965,9 +2975,7 @@ pub fn instances_drawn(
                 if let Some(follow) = transient.follow {
                     cache.transient_frames.push(TransientFrame {
                         handle: transient.handle,
-                        location: entity.position
-                            + follow.pre_pivot.unwrap_or(Vec3::ZERO)
-                            + rotator_matrix([0, entity.heading, 0]) * (Vec3::X * follow.radii_ahead * entity.collision_radius),
+                        location: follow.location(entity.position, entity.heading, entity.collision_radius),
                         rotation: follow.rotation.unwrap_or([0, entity.heading, 0]),
                         keep_rotation: follow.rotation.is_some(),
                         zone,
@@ -4663,14 +4671,19 @@ mod tests {
         let pawn = Actor { location: [100.0, 200.0, 300.0], rotation: [0, 16384, 0] };
         let effect = LightActor { class: "LineageEffect.e_u031_a", location: [0.0; 3], rotation: [0, 8192, 0], pre_pivot: [0.0, 0.0, -40.0] };
         let light = PawnLight { actor: Some(effect), ..PawnLight::default() };
+        let light_actor = |trailers: &_, light: &_, pawn| light_actor(trailers, light, pawn, 10.0);
         assert_eq!(light_actor(&cache.trailer_classes, &PawnLight::default(), pawn), pawn);
         assert_eq!(light_actor(&cache.trailer_classes, &light, pawn), Actor { location: [0.0; 3], rotation: [0, 8192, 0] });
         let trailer = killer_assets::client::TrailerClass { physics: killer_assets::client::PHYS_TRAILER, pre_pivot: true, same_rotation: true, ..Default::default() };
         cache.note_trailer_class(effect.class, trailer);
         cache.note_trailer_class(effect.class, killer_assets::client::TrailerClass::default());
         assert_eq!(light_actor(&cache.trailer_classes, &light, pawn), Actor { location: [100.0, 200.0, 260.0], rotation: [0, 16384, 0] });
-        cache.trailer_classes.insert(effect.class.to_owned(), killer_assets::client::TrailerClass { relative_trail: true, ..trailer });
-        assert_eq!(light_actor(&cache.trailer_classes, &light, pawn).location, [0.0; 3]);
+        // Fear shines at the caster from its effect, two collision radii in front of the caster
+        let effect = LightActor { class: "LineageEffect.m_u025_a", ..effect };
+        let light = PawnLight { actor: Some(effect), ..PawnLight::default() };
+        cache.note_trailer_class(effect.class, killer_assets::client::TrailerClass { relative_trail: true, ..trailer });
+        let ahead = Vec3::from(light_actor(&cache.trailer_classes, &light, pawn).location);
+        assert!(ahead.distance(Vec3::new(100.0, 220.0, 300.0)) < 1e-3, "{ahead}");
     }
 
     #[test]
