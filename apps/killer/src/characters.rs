@@ -1419,8 +1419,8 @@ fn run_visual_explosion(
     visual: &killer_assets::skill_visual::SkillVisualEffect,
     arrival: &Arrival,
     caster_entity: Option<&Entity>,
-    hit_entity: &Entity,
-    hit: killer_assets::skill_effects::Actor,
+    hit_entity: Option<&Entity>,
+    hit: Option<killer_assets::skill_effects::Actor>,
     area: &[(&Entity, killer_assets::skill_effects::Actor)],
     zone_of: &impl Fn(Vec3) -> u8,
     tables: &DatTables,
@@ -1428,9 +1428,9 @@ fn run_visual_explosion(
     use killer_assets::skill_effects::Actor;
     use killer_assets::skill_visual::Cast;
     let ctx = Actor { position: arrival.location, rotation: arrival.rotation, ..Actor::default() };
-    let aim = Cast { ctx, aim: Some(hit), self_aim: false, projectile: true };
+    let aim = Cast { ctx, aim: hit, self_aim: false, projectile: true };
     let area_casts: Vec<Cast> = area.iter().map(|(_, actor)| Cast { ctx, aim: Some(*actor), self_aim: false, projectile: true }).collect();
-    let hit_host = host_of(hit_entity);
+    let hit_host = hit_entity.and_then(host_of);
     for (target, placement) in killer_assets::skill_visual::explosion(visual, &aim, &area_casts) {
         let host = match placement.on_target {
             true => match target {
@@ -1442,7 +1442,7 @@ fn run_visual_explosion(
         spawn_visual_placement(cache, zone_of, host, &placement, visual_modifiers(&placement), None);
     }
     // the sound plays from the caster against a pawn that took the hit (CONFIRMED)
-    if is_pawn(&hit_entity.kind)
+    if hit_entity.is_some_and(|entity| is_pawn(&entity.kind))
         && let Some(caster) = caster_entity
     {
         let mode = crate::skill_sound::Mode::Explosion;
@@ -1479,8 +1479,14 @@ pub fn add_explosion_light(list: &mut Vec<killer_assets::pawn_light::PawnLight>,
 
 fn run_explosion<'a>(cache: &mut CharacterCache, find: &impl Fn(i32) -> Option<&'a Entity>, arrival: &Arrival, zone_of: &impl Fn(Vec3) -> u8, tables: &DatTables) {
     use killer_assets::skill_effects::{Actor, Context, Party, Step, explosion};
-    let Some(hit_entity) = find(arrival.shot.target) else { return };
-    let Some(hit) = skill_actor(cache, hit_entity) else { return };
+    let hit_entity = find(arrival.shot.target);
+    let hit = match hit_entity {
+        Some(entity) => match skill_actor(cache, entity) {
+            Some(actor) => Some(actor),
+            None => return,
+        },
+        None => None,
+    };
     let caster_entity = find(arrival.shot.caster);
     let area_ids = match caster_entity {
         Some(caster) if arrival.shot.area.is_empty() => caster.anim.launched_targets(arrival.shot.skill_id),
@@ -1498,8 +1504,11 @@ fn run_explosion<'a>(cache: &mut CharacterCache, find: &impl Fn(i32) -> Option<&
         },
         None => None,
     };
-    let damage_effect = entity_key(hit_entity).and_then(|key| cache.get(key)).and_then(|character| character.damage_effect.clone());
+    let damage_effect = hit_entity.and_then(entity_key).and_then(|key| cache.get(key)).and_then(|character| character.damage_effect.clone());
     let mut env = if caster.is_none() { explosion::EXPLOSION_OWNER_NULL } else { 0 };
+    if hit.is_none() {
+        env |= explosion::EXPLOSION_HIT_NULL;
+    }
     if damage_effect.is_some() {
         env |= explosion::EXPLOSION_DAMAGE_EFFECT;
     }
@@ -1513,9 +1522,9 @@ fn run_explosion<'a>(cache: &mut CharacterCache, find: &impl Fn(i32) -> Option<&
     let randoms = if steps.iter().any(|step| matches!(step, Step::ViewShake { .. })) { [cache.fraction(), cache.fraction()] } else { [0.0; 2] };
     let context = Context {
         caster,
-        target: Some(hit),
+        target: hit,
         projectile: Some(Actor { position: arrival.location, rotation: arrival.rotation, ..Actor::default() }),
-        hit: Some(hit),
+        hit,
         normal: arrival.normal,
         randoms,
         ..Context::default()
@@ -1524,7 +1533,7 @@ fn run_explosion<'a>(cache: &mut CharacterCache, find: &impl Fn(i32) -> Option<&
     let explosion = explosion::plan(steps, &context, &actors);
     let party_entity = |party: Party, index: Option<usize>| match party {
         Party::Caster => caster_entity,
-        Party::Target | Party::Hit => Some(hit_entity),
+        Party::Target | Party::Hit => hit_entity,
         Party::Area => index.and_then(|index| area.get(index)).map(|(entity, _)| *entity),
         Party::Null | Party::Projectile => None,
     };
@@ -2263,6 +2272,13 @@ impl CharacterCache {
 
     pub fn push_arrow_impact(&mut self, victim: i32, hit: AnimHit) {
         self.arrow_impacts.push((victim, hit));
+    }
+
+    /// Drops what was shot and has not started to fly, and the hits that have not exploded.
+    pub fn drop_projectiles(&mut self) {
+        self.arrow_spawns.clear();
+        self.arrivals.clear();
+        self.world_spawns.retain(|spawn| spawn.projectile.is_none());
     }
 
     pub fn take_arrow_spawns(&mut self) -> Vec<ArrowSpawn> {
@@ -4464,6 +4480,51 @@ mod tests {
             assert_eq!(spawn_classes(&spawns), ["LineageEffect.visual_boom"]);
             assert_eq!(spawns[0].location, target.position, "the rest takes it to the pawn it hit");
             assert_eq!(sound_names(&mut cache), ["SkillSound.boom"]);
+        }
+
+        #[test]
+        fn a_teleport_drops_the_shots_and_the_hits_that_wait() {
+            let mut cache = CharacterCache::default();
+            let shot = ProjectileSpawn { target: 8, caster: 7, skill_id: 1177, level: 1, area: Vec::new(), flying_time: None };
+            cache.push_arrival(Arrival { shot: shot.clone(), location: Vec3::ZERO, rotation: [0; 3], normal: Vec3::Z });
+            let spawn = |projectile| WorldSpawn {
+                class: "LineageEffect.a".into(),
+                location: Vec3::ZERO,
+                rotation: [0; 3],
+                zone: 0,
+                modifiers: EffectModifiers::default(),
+                owner: None,
+                projectile,
+                trailer_physics: None,
+                cast: None,
+            };
+            cache.push_world_spawn(spawn(Some(shot)));
+            cache.push_world_spawn(spawn(None));
+            cache.drop_projectiles();
+            assert!(cache.arrivals.is_empty());
+            assert_eq!(cache.take_world_spawns(), [spawn(None)], "an effect that stands somewhere stays");
+        }
+
+        #[test]
+        fn a_shot_whose_target_is_gone_explodes_where_it_was() {
+            use killer_assets::skill_effects::{Step, explosion};
+            let caster = demo_entity(7, gremlin_kind(), Vec3::ZERO, 0, 24.0);
+            let find = |id: i32| (id == 7).then_some(&caster);
+            let place = Vec3::new(0.0, 500.0, 0.0);
+            let mut exploded = 0;
+            for skill_id in explosion::skills() {
+                let mut cache = cache_with(&[npc_key(1)]);
+                let shot = ProjectileSpawn { target: 8, caster: 7, skill_id, level: 1, area: Vec::new(), flying_time: None };
+                let arrival = Arrival { shot, location: place, rotation: [0; 3], normal: Vec3::Z };
+                run_explosion(&mut cache, &find, &arrival, &|_| 0, &empty_tables());
+                let spawns = cache.take_world_spawns();
+                let steps = explosion::steps(explosion::EXPLOSION_HIT_NULL, skill_id);
+                assert_eq!(!spawns.is_empty(), steps.iter().any(|step| matches!(step, Step::Spawn { .. })), "{skill_id}");
+                exploded += usize::from(!spawns.is_empty());
+                assert!(spawns.iter().all(|spawn| spawn.location.distance(place) < 100.0), "{skill_id}: {spawns:?}");
+                assert!(cache.damage_acts.is_empty());
+            }
+            assert!(exploded > 0);
         }
 
         #[test]

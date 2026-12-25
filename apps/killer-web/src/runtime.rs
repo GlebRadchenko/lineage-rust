@@ -395,6 +395,10 @@ impl Runtime {
         Ok(())
     }
 
+    pub fn left_the_place(&mut self,renderer:&mut Renderer) {
+        self.effects.left_the_place(renderer,&mut self.cache);
+    }
+
     pub fn teleported(&mut self) {
         let Some(me)=&self.world.me else {return;};
         let server=me.position-Vec3::Z*(me.collision_height+crate::input::TELEPORT_RAISE);
@@ -813,6 +817,7 @@ impl Runtime {
         for op in std::mem::take(&mut self.ui.keys.broadcast.marks) {self.world.apply_appendix(op);}
         if let Some(done)=self.fade.update(dt) && done.id==killer_world::observer::TELEPORT_FADE_ID {
             if self.world.observer_fade_done() {
+                self.left_the_place(renderer);
                 if std::mem::take(&mut self.world.teleport_announce) {
                     if let Some(me)=self.world.me.as_mut() {self.neighbours.ground_at(me.position,&self.ground).place(me);}
                     self.teleported();

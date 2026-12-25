@@ -1162,6 +1162,9 @@ impl App {
                         self.world.enter_placed(object_id);
                     }
                     if teleported && !deferred {
+                        if let Some(stage) = self.stage.as_mut() {
+                            self.effects.left_the_place(&mut stage.renderer, &mut self.cache);
+                        }
                         self.teleported();
                     }
                     if let (WorldEvent::NpcHtmlMessage(message), Some(ui)) = (&event, self.game_ui.as_mut()) {
@@ -2672,6 +2675,9 @@ impl App {
             && done.id == killer_world::observer::TELEPORT_FADE_ID
         {
             observer_moved = self.world.observer_fade_done();
+            if observer_moved {
+                self.effects.left_the_place(&mut stage.renderer, &mut self.cache);
+            }
             if self.world.teleport_announce {
                 self.fade_in_after_load = true;
             } else {
