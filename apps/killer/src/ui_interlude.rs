@@ -9,7 +9,9 @@ use killer_ui::detail_status::DetailStatusView;
 use killer_ui::draw::DrawList;
 use killer_ui::font::BitmapFont;
 use killer_ui::inventory::{InventoryView, body_part_to_slot, thousands};
+use killer_ui::keys::MainTab;
 use killer_ui::list_scroll::TailScroll;
+use killer_ui::mainwnd::{MAIN_SIZE, MainWndView};
 use killer_ui::party::PartyView;
 use killer_ui::shortcut::{SLOTS, ShortcutView};
 use killer_ui::status::StatusView;
@@ -185,8 +187,10 @@ pub const CHAT_TRANSPARENT_CTRLS: [&str; 7] = [
     "SystemMsgWnd.ChatWndHeadTex",
     "SystemMsgWnd.ChatWndBottomTex2",
 ];
-pub const MAIN_TABS: &str = "MainTabCtrl";
+/// The pages of the character window. The status page is painted here, the others by the native window, which has the same
+/// frame, tabs and place for a page and takes the presses.
 pub const MAIN_TARGETS: [&str; 5] = ["DetailStatusWnd", "MagicSkillWnd", "ActionWnd", "ClanWnd", "QuestTreeWnd"];
+const STATUS_PAGE: &str = MAIN_TARGETS[0];
 pub const PARTY_MEMBER: &str = "PartyStatusWnd";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -368,7 +372,7 @@ pub struct InterludeUi {
     xdat: Xdat,
     nested: Vec<(WindowId, Window)>,
     layouts: Vec<(WindowId, Layout)>,
-    extra: Vec<(String, Layout)>,
+    status_page: Option<Layout>,
     missing: Vec<String>,
     pub saved: Vec<(WindowId, Rect, Rect, bool)>,
     pub state: State,
@@ -672,9 +676,7 @@ impl InterludeUi {
                 }
             }
         }
-        let mut extra = Vec::new();
-        for name in MAIN_TARGETS {
-            let Some(window) = xdat.window(name) else { continue };
+        let status_page = xdat.window(STATUS_PAGE).map(|window| {
             let textures = textures_of(window);
             register_system_packages(client, &textures);
             for file in textures {
@@ -683,20 +685,8 @@ impl InterludeUi {
                     missing.push(file);
                 }
             }
-            let layout = xdat_view::layout(window);
-            log::info!(
-                "interface.xdat: tab target {name} {}x{} with {} controls{}",
-                layout.size.0,
-                layout.size.1,
-                layout.placed.len(),
-                if layout.unsupported.is_empty() {
-                    String::new()
-                } else {
-                    format!(" (no painter for {:?})", layout.unsupported)
-                }
-            );
-            extra.push((name.to_string(), layout));
-        }
+            xdat_view::layout(window)
+        });
         let nested: Vec<(WindowId, Window)> = nested.into_iter().map(|(id, window)| (id, window.clone())).collect();
         Ok(InterludeUi {
             script,
@@ -726,7 +716,7 @@ impl InterludeUi {
             xdat,
             nested,
             layouts,
-            extra,
+            status_page,
             missing,
             saved: Vec::new(),
             state: State::default(),
@@ -1707,7 +1697,7 @@ impl InterludeUi {
         x: i32,
         y: i32,
         cursor: (i32, i32),
-        viewport: (i32, i32),
+        main: &MainWndView,
         world: &World,
         target: Option<&TargetView>,
         party: &PartyView,
@@ -1724,8 +1714,11 @@ impl InterludeUi {
         font: &BitmapFont,
         alpha: f32,
     ) -> bool {
-        let Some((window, layout)) = entry(&self.xdat, &self.nested, &self.layouts, id) else { return false };
-        let state = State { cursor: Some(cursor), ..self.state.clone() };
+        let page = self.xdat.window(STATUS_PAGE).zip(self.status_page.as_ref()).filter(|_| main.tab == MainTab::Status);
+        let painted = if id == WindowId::MAIN { page } else { entry(&self.xdat, &self.nested, &self.layouts, id) };
+        let Some((window, layout)) = painted else { return false };
+        let (left, top) = if id == WindowId::MAIN { page_place(window, layout) } else { (0, 0) };
+        let state = State { cursor: Some((cursor.0 - left, cursor.1 - top)), ..self.state.clone() };
         let status = world.me.as_ref().map(|me| StatusView { regen: world.regen_fill.amount, ..crate::ui2d::status_view(me) });
         let target = target.filter(|_| id == WindowId::TARGET);
         let detail = (id == WindowId::MAIN).then(|| crate::ui_keys::detail_status_view(world));
@@ -1758,22 +1751,14 @@ impl InterludeUi {
             chat_input,
             chat_focused,
             detail,
-            window: &window.base.name,
+            // the values of the status page come from `detail`: its script is not told the stats of the player
+            window: if id == WindowId::MAIN { "MainWnd" } else { &window.base.name },
             scripted: false,
         };
-        xdat_view::paint(list, window, layout, x, y, &state, &data, font, alpha);
-        if id == WindowId::MAIN
-            && let Some(name) = MAIN_TARGETS.get(self.state.tab(MAIN_TABS))
-            && let Some((_, extra)) = self.extra.iter().find(|(known, _)| known == name)
-            && let Some(target_window) = self.xdat.window(name)
-        {
-            let (tx, ty) = xdat_view::place(
-                target_window.base.anchor.as_ref(),
-                Rect::new(0, 0, viewport.0, viewport.1),
-                extra.size,
-            );
-            xdat_view::paint(list, target_window, extra, tx, ty, &state, &data, font, alpha);
+        if id == WindowId::MAIN {
+            main.paint_chrome(list, x, y, font, alpha);
         }
+        xdat_view::paint(list, window, layout, x + left, y + top, &state, &data, font, alpha);
         true
     }
 
@@ -2234,6 +2219,11 @@ fn merge_combos(found: &[(Vec<String>, Option<usize>)]) -> Option<(Vec<String>, 
     let items = found.iter().map(|(items, _)| items).find(|items| !items.is_empty()).or(found.first().map(|(items, _)| items))?.clone();
     let selected = found.iter().filter_map(|(_, selected)| *selected).find(|index| *index < items.len());
     Some((items, selected))
+}
+
+/// The place of a page in the character window.
+fn page_place(page: &Window, layout: &Layout) -> (i32, i32) {
+    xdat_view::place(page.base.anchor.as_ref(), Rect::new(0, 0, MAIN_SIZE.0, MAIN_SIZE.1), layout.size)
 }
 
 fn chat_scroll_bar(script: Script, list: &str) -> (i32, i32, i32) {
