@@ -13,8 +13,6 @@ use crate::pace;
 use crate::ui2d::GameUi;
 use config::ServerConfig;
 use glam::Vec3;
-#[cfg(not(target_arch = "wasm32"))]
-use killer_assets::cache::SceneCache;
 #[cfg(test)]
 use killer_assets::cache::SourceStamp;
 use killer_assets::client::{Client, DatTables};
@@ -275,7 +273,7 @@ pub fn load_lobby(
         }
     };
     let stamp = crate::scene_cache::stamp(&mut client, &raw);
-    let cache = SceneCache::default_dir();
+    let cache = crate::scene_cache::of_the_player();
     let cached = cache.as_ref().and_then(|cache| cache.read(&path, &stamp));
     lap(&format!("scene cache ({})", if cached.is_some() { "hit" } else { "miss" }));
     let loaded = match client.parse_level(lobby_name, &path, &raw) {
@@ -1572,7 +1570,7 @@ mod client_tests {
         let referenced = prefetch_textures(&mut client, &scene, &mut bank);
         let built = started.elapsed();
         let dir = std::env::temp_dir().join(format!("killer-lobby-cache-{}", std::process::id()));
-        let cache = SceneCache::at(dir.clone());
+        let cache = killer_assets::cache::SceneCache::at(dir.clone());
         let snapshot = CachedScene::from_bank(scene.clone(), &bank);
         let started = Instant::now();
         let file = cache.write(&path, &stamp, &snapshot).unwrap();

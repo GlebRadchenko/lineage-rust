@@ -18,7 +18,6 @@ use crate::ui2d::{self, DialogAnswer, GameUi, KeyAction};
 use crate::ui_keys::{self, UiCommand};
 use egui_wgpu::{Renderer as EguiRenderer, RendererOptions, ScreenDescriptor};
 use glam::{Mat4,Vec3};
-use killer_assets::cache::SceneCache;
 use killer_assets::client::{Client, DatTables};
 use killer_assets::scene::actor_lighting::{LightMap, Query, Sample};
 use killer_assets::options::ClientOptions;
@@ -439,7 +438,6 @@ impl App {
         let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
         let default_root = if cfg!(target_os = "ios") { home.join("Documents").join("L2Killer") } else { home.join("L2Killer") };
         let client_root = client.unwrap_or(default_root);
-        killer_platform::config::set_client_root(client_root.clone());
         let screen = if tile.is_some() { Screen::World } else { Screen::Login };
         Self {
             walk: crate::walk_world::WalkPhysics::new(client_root.clone()),
@@ -584,6 +582,11 @@ impl App {
             let _ = tx.send(load_tile(&root, &tile, anchor, want_tables, ui_size));
         });
         self.pending = Some(rx);
+    }
+
+    /// Gives the settings store the folder of the client. Not in `new`: a test has an app without a client.
+    pub fn adopt_client_root(&self) {
+        killer_platform::config::set_client_root(self.client_root.clone());
     }
 
     pub fn adopt_detected_chronicle(&self) {
@@ -5245,7 +5248,7 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
     let level_path = client.level_path(tile).map_err(|e| e.to_string())?;
     let level_raw = std::fs::read(&level_path).map_err(|e| e.to_string())?;
     let level_stamp = crate::scene_cache::stamp(&mut client, &level_raw);
-    let cache = SceneCache::default_dir();
+    let cache = crate::scene_cache::of_the_player();
     let cached_scene = cache.as_ref().and_then(|cache| cache.read(&level_path, &level_stamp));
     log::info!("scene cache {tile}: {}", if cached_scene.is_some() { "hit" } else { "miss" });
     let loaded = client.parse_level(tile, &level_path, &level_raw).map_err(|e| e.to_string())?;
