@@ -327,6 +327,10 @@ pub fn pre_pivot(mode: i32, vector: Vec3, parent: &Actor) -> Vec3 {
     pivot
 }
 
+/// The casting circles that the engine spawns without a place, for the skills that summon and for Repose and Requiem.
+/// Their emitters are those of `su_summon_a_ca` and `wh_heal_ca`, which skill.usk puts at the feet.
+const CIRCLES_WITHOUT_A_PLACE: [&str; 2] = ["LineageEffect.e_u011_a", "LineageEffect.m_u030_a"];
+
 fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site, context: &Context) -> Option<Planned> {
     let Site::Known { kind, parent, instigator, mode, flags, .. } = site else { return None };
     let values = evaluate_site_in(nodes, site, context)?;
@@ -344,6 +348,7 @@ fn spawn_planned(nodes: &[Node], phase: Phase, class: &'static str, site: &Site,
     let owner = if by_spawn_skill_effect { *instigator } else { *parent };
     let pivot = match (relative, context.actor(*parent), context.actor(owner)) {
         (true, Some(actor), _) => pre_pivot(*mode, values.vector, actor),
+        (false, _, Some(owner)) if CIRCLES_WITHOUT_A_PLACE.contains(&class) => pre_pivot(1, Vec3::ZERO, owner),
         // The caller computes a place on the owner; a class that trails keeps that distance. A zero vector is no place,
         // and an explosion sets the trailing of its emitters itself (`Step::TrailerPhysics`).
         (false, _, Some(owner)) if phase != Phase::Explosion && location != Vec3::ZERO => {
@@ -667,7 +672,8 @@ mod tests {
             (1175, "LineageEffect.m_u039_a", -23.0),
             (4078, "LineageEffect.m_u006_b", 23.0),
             // no place in the call
-            (1111, "LineageEffect.e_u011_a", 0.0),
+            (1111, "LineageEffect.e_u011_a", -23.0),
+            (1034, "LineageEffect.m_u030_a", -23.0),
         ] {
             let planned = plan(Phase::Cast, steps(Phase::Cast, skill, 0), &context);
             let effect = planned.iter().find(|planned| planned.class == class).unwrap();
