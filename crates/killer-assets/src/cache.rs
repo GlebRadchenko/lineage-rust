@@ -1071,7 +1071,7 @@ fn read_named_texture<I: Read>(r: &mut Reader<I>) -> R<(String, Option<TextureDa
     let data = match r.u8()? {
         TEXTURE_INLINE => Some(read_texture(r)?),
         TEXTURE_FROM_PACK => None,
-        _ => return Err(CacheError::Invalid("origem de textura")),
+        _ => return Err(CacheError::Invalid("texture source")),
     };
     Ok((name, data))
 }

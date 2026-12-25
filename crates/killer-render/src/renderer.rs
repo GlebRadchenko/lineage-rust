@@ -693,7 +693,7 @@ impl Renderer {
         let veil = crate::veil::VeilRenderer::new(&device);
         let sample_masks = [COLOR_FORMAT, HDR_FORMAT].map(|format| crate::video::sample_count_mask(None, &device, format));
         let blank_depth = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("profundidade vazia"),
+            label: Some("blank depth"),
             size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -704,7 +704,7 @@ impl Renderer {
         })
         .create_view(&Default::default());
         let sun_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("amostrador da sombra do sol"),
+            label: Some("sun shadow sampler"),
             // The map stores the depth of what stood in front of the light: a receiver is lit where the stored
             // texel is no closer than its own depth less the slope bias, hence this ordering for
             // `textureSampleCompareLevel`.
@@ -2093,7 +2093,7 @@ impl Renderer {
     fn soft_depth_view(&mut self, size: (u32, u32)) -> wgpu::TextureView {
         if self.soft_depth.as_ref().is_none_or(|(_, known)| *known != size) {
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("profundidade da cena"),
+                label: Some("scene depth"),
                 size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
@@ -2165,7 +2165,7 @@ impl Renderer {
         let side = crate::sun_shadow::SUN_SHADOW_MAP.min(self.device.limits().max_texture_dimension_2d);
         if self.sun_map.is_none() {
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("sombra do sol"),
+                label: Some("sun shadow"),
                 size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
@@ -2183,7 +2183,7 @@ impl Renderer {
         let (_, sun_view) = self.sun_map.as_ref()?;
         let group0 = self.slot_group(&CameraUniform { view_proj: light.view_proj.to_cols_array_2d(), view: light.view.to_cols_array_2d(), eye: light.eye.extend(1.0).to_array(), soft: [0.0; 4], relative_view_proj: CameraUniform::relative(light.view_proj, light.eye) }, None, false);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("sombra do sol"),
+            label: Some("sun shadow"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: sun_view,

@@ -264,7 +264,7 @@ fn init_logging() {
     };
     let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"));
     builder.target(env_logger::Target::Pipe(Box::new(file))).init();
-    std::panic::set_hook(Box::new(|info| log::error!("pânico: {info}")));
+    std::panic::set_hook(Box::new(|info| log::error!("panic: {info}")));
 }
 
 #[cfg(not(target_os = "android"))]

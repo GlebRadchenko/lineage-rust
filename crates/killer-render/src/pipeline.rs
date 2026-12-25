@@ -702,14 +702,14 @@ impl Pipelines {
             multiview_mask: None,
             cache: None,
         });
-        let sun_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sombra do sol"), source: wgpu::ShaderSource::Wgsl(SUN_SHADOW_SHADER.into()) });
+        let sun_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sun shadow"), source: wgpu::ShaderSource::Wgsl(SUN_SHADOW_SHADER.into()) });
         let sun_static_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sombra do sol"),
+            label: Some("sun shadow"),
             bind_group_layouts: &[Some(&group0_layout)],
             immediate_size: 0,
         });
         let sun_skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sombra do silhueta"),
+            label: Some("sun shadow of a silhouette"),
             bind_group_layouts: &[Some(&group0_layout), Some(&object_layout)],
             immediate_size: 0,
         });
@@ -718,7 +718,7 @@ impl Pipelines {
         // `shader_common.wgsl`'s `sun_shadow` instead.
         let sun_depth = || wgpu::DepthStencilState { format: DEPTH_FORMAT, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::LessEqual), stencil: Default::default(), bias: Default::default() };
         let sun_static = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sombra do sol"),
+            label: Some("sun shadow"),
             layout: Some(&sun_static_layout),
             vertex: wgpu::VertexState { module: &sun_shader, entry_point: Some("vs_static"), buffers: &[Some(vertex_layout())], compilation_options: Default::default() },
             fragment: None,
@@ -729,7 +729,7 @@ impl Pipelines {
             cache: None,
         });
         let sun_skinned = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sombra do silhueta"),
+            label: Some("sun shadow of a silhouette"),
             layout: Some(&sun_skinned_layout),
             vertex: wgpu::VertexState { module: &sun_shader, entry_point: Some("vs_skinned"), buffers: &[Some(skinned_vertex_layout())], compilation_options: Default::default() },
             fragment: None,

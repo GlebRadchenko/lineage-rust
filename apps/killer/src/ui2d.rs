@@ -5672,7 +5672,7 @@ fn install_sharp_fonts(client: &mut Client, fonts: [&BitmapFont; 2]) {
         let source = killer_font::sharp::Source { atlas: atlas.into(), size: (image.width, image.height), rgba: image.rgba, cells, digits };
         match killer_font::sharp::install(source, file.clone()) {
             Some(size) => log::info!("{atlas}: Tahoma de {size} px"),
-            None => log::info!("{atlas}: não é Tahoma; letras do cliente ampliadas"),
+            None => log::info!("{atlas}: not Tahoma; the client's letters are enlarged"),
         }
     }
 }

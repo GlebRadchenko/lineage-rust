@@ -154,7 +154,7 @@ impl ConfigStore for LegacyConfig {
     }
 
     fn set_item_order(&mut self, file: &str, bytes: &[u8]) -> io::Result<()> {
-        let root = self.client_root().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "sem pasta do cliente"))?;
+        let root = self.client_root().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no client folder"))?;
         let dir = root.join("iwo");
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join(file), bytes)
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn parses_host_and_port_and_leaves_the_rest_to_the_defaults() {
-        let parsed = parse_login("# comentário\n[login]\nhost = \"127.0.0.1\"\nport = 2107\n");
+        let parsed = parse_login("# comment\n[login]\nhost = \"127.0.0.1\"\nport = 2107\n");
         assert_eq!(parsed, Login { host: Some("127.0.0.1".into()), port: Some(2107) });
         assert_eq!(parse_login(""), Login::default());
         assert_eq!(parse_login("[login]\nport = abc\nhost = \"\"\n"), Login::default());
