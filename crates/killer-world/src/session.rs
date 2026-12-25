@@ -390,6 +390,9 @@ impl Session {
             l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(l2_net::game::EX_RECEIVE_ENCHANT_SKILL_INFO) => {
                 world(il::read_ex_enchant_skill_info(body).map(WorldEvent::EnchantSkillInfo))
             }
+            l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_GET_BOSS_RECORD) => {
+                world(il::read_ex_get_boss_record(body).map(WorldEvent::RaidRecord))
+            }
             l2_net::game::OP_EX_PACKET if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_USE_SHARED_GROUP_ITEM) => {
                 world(il::read_ex_use_shared_group_item(body).map(WorldEvent::UseSharedGroupItem))
             }

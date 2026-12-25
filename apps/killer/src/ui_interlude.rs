@@ -215,8 +215,15 @@ pub struct GenericWindow {
 }
 
 pub const EVENT_RAID_RECORD: i32 = 120;
-/// Sent until ExGetBossRecord is read; it still lets the guide window list every raid boss.
-pub const EMPTY_RAID_RECORD: &str = "RaidRank=0 SeasonPoint=0 Count=0";
+
+/// The parameters of [`EVENT_RAID_RECORD`]. The guide window lists every raid boss when it comes, also without points.
+pub fn raid_record_param(record: &l2_net::game::interlude::RaidRecord) -> String {
+    let mut param = format!("RaidRank={} SeasonPoint={} Count={}", record.rank, record.season_points, record.bosses.len());
+    for (i, boss) in record.bosses.iter().enumerate() {
+        param += &format!(" MonsterID{i}={} CurrentPoint{i}={} TotalPoint{i}={}", boss.npc_id, boss.season, boss.total);
+    }
+    param
+}
 
 /// Script windows without a native one: in every HUD their script shows, fills and hides them.
 pub const SCRIPT_ONLY_WINDOWS: [&str; 11] = [
@@ -2180,5 +2187,15 @@ mod tests {
         assert!(data.hidden("PartyStatusWnd1"));
         assert_eq!(data.text("Container.Title").as_deref(), None);
         assert_eq!(data.text("InventoryWnd.Title").as_deref(), Some("Inventory"));
+    }
+
+    #[test]
+    fn the_raid_record_goes_to_the_guide_window_with_every_boss() {
+        use l2_net::game::interlude::{RaidPoints, RaidRecord};
+        let mut record = RaidRecord { rank: 3, season_points: 520, bosses: Vec::new() };
+        assert_eq!(raid_record_param(&record), "RaidRank=3 SeasonPoint=520 Count=0");
+        record.bosses.push(RaidPoints { npc_id: 25001, season: 120, total: 7 });
+        let boss = " MonsterID0=25001 CurrentPoint0=120 TotalPoint0=7";
+        assert_eq!(raid_record_param(&record), format!("RaidRank=3 SeasonPoint=520 Count=1{boss}"));
     }
 }

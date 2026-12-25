@@ -2378,7 +2378,7 @@ impl GameUi {
             }
             self.apply_script_events(pending);
         } else if let Some(interlude) = self.interlude.as_mut().filter(|interlude| !script_clicks.is_empty() || interlude.scripts_on_screen() || !interlude.runtime.host.queue.is_empty()) {
-            // classic HUD: the script runs only for its drawer; only its sounds and the raid record are kept
+            // classic HUD: the script runs only for its drawer; only its sounds and requests are kept
             interlude.runtime.load();
             interlude.sync(world);
             if interlude.runtime.host.tables.is_none()
@@ -2395,15 +2395,11 @@ impl GameUi {
             for error in interlude.runtime.errors.drain(..) {
                 log::warn!("interface.u: {error}");
             }
-            let mut raid_record = false;
             let mut minimap_events = Vec::new();
             for item in pending {
                 match item {
                     crate::interlude_script::host_impl::HostEvent::Sound(name) => {
                         self.keys.push_command(crate::ui_keys::UiCommand::InterfaceSoundNamed(name));
-                    }
-                    crate::interlude_script::host_impl::HostEvent::Request(crate::interlude_script::host_impl::ScriptRequest::RaidRecord) => {
-                        raid_record = true;
                     }
                     crate::interlude_script::host_impl::HostEvent::Request(request) => classic_requests.push(request),
                     crate::interlude_script::host_impl::HostEvent::ExecuteEvent(crate::interlude_script::vm_host_script::EVENT_SET_CHAT_STRING, param) => {
@@ -2416,9 +2412,6 @@ impl GameUi {
             }
             for event in &minimap_events {
                 Self::apply_minimap_to(&mut self.keys, event);
-            }
-            if raid_record {
-                interlude.script_event(crate::ui_interlude::EVENT_RAID_RECORD, crate::ui_interlude::EMPTY_RAID_RECORD);
             }
         }
         for request in classic_requests {
@@ -2618,6 +2611,7 @@ impl GameUi {
             ScriptRequest::AddTradeItem { server_id, num } => NetCommand::AddTradeItem { trade_id: killer_ui::trade::TRADE_ID, object_id: server_id, count: num },
             ScriptRequest::CursedWeaponList => NetCommand::CursedWeaponList,
             ScriptRequest::CursedWeaponLocation => NetCommand::CursedWeaponLocation,
+            ScriptRequest::RaidRecord => NetCommand::RaidRecord,
             ScriptRequest::OpenPartyMatch => NetCommand::PartyMatchList { level: 1, location: -1, mode: 1 },
             ScriptRequest::PartyRoomList { page, location_filter, level_filter } => NetCommand::PartyMatchList { level: page, location: location_filter, mode: level_filter },
             ScriptRequest::AskJoinPartyRoom { name } => NetCommand::AskJoinPartyRoom { name },
@@ -2693,12 +2687,6 @@ impl GameUi {
                 self.keys.push_command(UiCommand::ScriptCommand(command));
                 return;
             }
-            ScriptRequest::RaidRecord => {
-                if let Some(interlude) = self.interlude.as_mut() {
-                    interlude.script_event(crate::ui_interlude::EVENT_RAID_RECORD, crate::ui_interlude::EMPTY_RAID_RECORD);
-                }
-                return;
-            }
             other => {
                 log::info!("script: request without a bridge in the app: {other:?}");
                 return;
@@ -2733,6 +2721,13 @@ impl GameUi {
     pub fn world_event(&mut self, event: &killer_world::WorldEvent, world: &World) {
         self.keys.messenger.me_name = world.me.as_ref().map(|me| me.name.clone()).unwrap_or_default();
         self.keys.messenger.world_event(event, world, &mut self.desktop, &self.small);
+        // the guide window is a script window in the classic HUD too
+        if let killer_world::WorldEvent::RaidRecord(record) = event
+            && let Some(interlude) = self.interlude.as_mut()
+        {
+            let param = crate::ui_interlude::raid_record_param(record);
+            interlude.script_event(crate::ui_interlude::EVENT_RAID_RECORD, &param);
+        }
         if let killer_world::WorldEvent::ShowBoard(board) = event {
             self.show_board(board.as_ref().map(|board| (board.links.as_slice(), board.html.as_str())));
         }
