@@ -476,14 +476,6 @@ async fn paced_decoration(
     draws
 }
 
-pub fn decoration_points(client: &mut Client, level: &Level, options: &ClientOptions) -> deco::GrassField {
-    let mut points = Vec::new();
-    for terrain in &level.terrains {
-        points.extend(deco::points(client, terrain, options.render_deco));
-    }
-    deco::GrassField::new(&points)
-}
-
 /// The terrain draws of a level, stitched to `neighbours`, with the same lightmap indices `build_scene_with` gives them.
 pub fn terrain_draws(client: &mut Client, level: &Level, zones: &[ZoneLighting], neighbours: Neighbours<'_>) -> Vec<MeshDraw> {
     at_once(async |pace| paced_terrain_draws(pace, client, level, zones, neighbours).await)
