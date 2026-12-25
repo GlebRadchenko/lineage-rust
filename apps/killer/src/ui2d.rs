@@ -8193,6 +8193,8 @@ pub(crate) mod tests {
         killer_ui::keys::ShortcutKeys::key_down(&mut ui.shortcut, killer_ui::keys::VK_F1);
         ui.keys.drain_bar(&mut ui.shortcut, &world);
         assert_eq!(heard(&mut ui), ["itemsound.click_failed"]);
+        assert!(killer_ui::shortcut::empty_slot_is_heard(Some(l2_dat::Chronicle::C4)));
+        assert!(!killer_ui::shortcut::empty_slot_is_heard(Some(l2_dat::Chronicle::Interlude)));
     }
 
     #[test]

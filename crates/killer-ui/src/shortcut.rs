@@ -76,6 +76,12 @@ pub const MACRO_TEXT_STEP: i32 = 13;
 pub const DRAG_OUT_MARGIN: i32 = 30;
 pub const SOUND_EMPTY_SLOT: usize = crate::interface_sound::CLICK_FAILED;
 pub const SOUND_COOLTIME_END: i32 = 9;
+
+/// The Interlude client is silent on an empty slot: `NConsoleWnd::UseShortcut` (nwindow.dll 0x101716bf) for the key and
+/// `NCShortcutItemWnd::OnClickButton` (0x10047eb1) for the mouse just return.
+pub fn empty_slot_is_heard(chronicle: Option<l2_dat::Chronicle>) -> bool {
+    chronicle != Some(l2_dat::Chronicle::Interlude)
+}
 pub const TOTAL_SLOTS: usize = SLOTS * PAGES as usize;
 pub const SLOT_OUTLINE: &str = "L2UI_CH3.Etc.menu_outline";
 pub const SLOT_OUTLINE_DOWN: &str = "L2UI_CH3.Etc.menu_outline_down";

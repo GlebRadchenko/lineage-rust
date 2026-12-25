@@ -3163,7 +3163,11 @@ impl KeyWindows {
         for event in bar.take_events() {
             match event {
                 BarEvent::Use(slot) => self.use_shortcut(world, slot),
-                BarEvent::Sound(index) => self.sound(index),
+                BarEvent::Sound(index) => {
+                    if killer_ui::shortcut::empty_slot_is_heard(l2_dat::Chronicle::forced()) {
+                        self.sound(index);
+                    }
+                }
                 BarEvent::Register { kind, slot, id } => {
                     self.send(NetCommand::ShortcutReg { kind, slot: slot as i32, id, character_type: 1 })
                 }
