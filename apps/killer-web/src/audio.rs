@@ -771,6 +771,26 @@ mod tests {
         assert_eq!(plays(&audio.drain()),1);
     }
     #[test]
+    fn a_track_that_arrives_while_muted_starts_at_zero_and_comes_back() {
+        let ((mut audio,files),mut music)=(remote_audio(),crate::zone_music::ZoneMusic::default());
+        music.reset();
+        audio.set_muted(true);
+        music_frame(&mut audio,&mut music,0.0,1);
+        files.0.borrow_mut().here.push("track1".into());
+        music_frame(&mut audio,&mut music,0.1,1);
+        assert!(matches!(&audio.drain()[..],[Command::Play {id:1,gain:0.0,..}]));
+        audio.set_muted(false);
+        assert!(matches!(&audio.drain()[..],[Command::Gain {id:1,value:0.5}]));
+
+        audio.set_muted(true);
+        for step in 2..40 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,2);}
+        audio.set_muted(false);
+        audio.drain();
+        files.0.borrow_mut().here.push("track2".into());
+        music_frame(&mut audio,&mut music,4.0,2);
+        assert!(matches!(&audio.drain()[..],[Command::Play {id:2,gain:0.5,..}]));
+    }
+    #[test]
     fn the_fade_in_of_the_lobby_music_begins_when_the_track_does() {
         let (mut audio,files)=remote_audio();
         audio.console=Some(lobby::LobbyConsole::new(std::array::from_fn(|index|format!("lobby{index}"))));
