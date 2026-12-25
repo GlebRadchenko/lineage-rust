@@ -425,6 +425,14 @@ pub struct CustomTooltip {
     pub draw_list: Vec<DrawItemInfo>,
 }
 
+impl CustomTooltip {
+    /// What the `ToolTip` script makes of a mere text (`ReturnTooltip_NTT_TEXT`).
+    pub fn of_text(text: &str) -> Self {
+        let line = DrawItemInfo { kind: DrawItemType::Text, text: text.to_string(), draw_one_line: true, ..Default::default() };
+        Self { draw_list: vec![line], ..Default::default() }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TreeNodeInfo {
     pub name: String,

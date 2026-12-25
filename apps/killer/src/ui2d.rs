@@ -6054,6 +6054,16 @@ pub(crate) mod tests {
             ui.mouse_up_in(world);
             ui.sync_windows(world, Some(&tables), Instant::now());
         };
+        let tip = |ui: &mut GameUi, window: &str, control: &str| -> Vec<String> {
+            let (x, y) = point(ui, window, control);
+            ui.mouse_move(x, y);
+            let items = ui.keys.tooltip.as_ref().and_then(|tooltip| tooltip.script.as_ref()).map_or(&[][..], |script| &script.items);
+            let text = |item: &killer_ui::script_tooltip::Item| match &item.kind {
+                killer_ui::script_tooltip::Kind::Text { text, .. } => Some(text.trim().to_string()),
+                _ => None,
+            };
+            items.iter().filter_map(text).collect()
+        };
         // far enough apart not to be a double click
         let pressed = std::cell::Cell::new(now);
         let drag = |ui: &mut GameUi, world: &World, object_id: i32, window: &str, control: &str| {
@@ -6112,6 +6122,7 @@ pub(crate) mod tests {
                 assert_eq!(sent(&mut ui), [VariationRequest::ConfirmRefiner { target: WEAPON, refiner: LIFE_STONE }]);
             }
             send(&mut ui, &world, refiner(1));
+            assert_eq!(tip(&mut ui, "RefineryWnd", "txtGemstoneCount"), ["25"]);
             capture(&mut ui, &mut client, &world, "refinery-1.png");
             drag(&mut ui, &world, GEMSTONES, "RefineryWnd", "ItemDragBox3");
             assert!(shown(&ui, "DialogBox"));
@@ -6194,7 +6205,11 @@ pub(crate) mod tests {
             click(&mut ui, &world, "UnrefineryWnd", "btnUnRefine");
             run(&mut ui, &world, 3.0, step);
             assert_eq!(sent(&mut ui), [], "too expensive");
+            send(&mut ui, &world, item(900));
+            assert_eq!(tip(&mut ui, "UnrefineryWnd", "txtAdenaInstruction"), ["900  Adena"]);
             send(&mut ui, &world, item(440_000));
+            // the script hands over the price with its comma, and `ConvertNumToText` has no words for that
+            assert!(tip(&mut ui, "UnrefineryWnd", "txtAdenaInstruction").is_empty());
             capture(&mut ui, &mut client, &world, "unrefinery-0.png");
             click(&mut ui, &world, "UnrefineryWnd", "btnUnRefine");
             run(&mut ui, &world, 1.0, step);
