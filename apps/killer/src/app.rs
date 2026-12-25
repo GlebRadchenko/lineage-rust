@@ -4880,7 +4880,7 @@ fn text_shortcut(code: KeyCode, clipboard: &mut clipboard::Clipboard, mut send: 
         }
         KeyCode::KeyV => {
             let text = clipboard.get().unwrap_or_default();
-            let mut chars = pasted_chars(&text).peekable();
+            let mut chars = killer_ui::text_edit::pasted_chars(&text).peekable();
             if chars.peek().is_none() {
                 // Nothing to paste still reaches the field as the control character Ctrl+V makes, which no field types.
                 return send(InputKey::Char(PASTE_NOTHING));
@@ -4915,19 +4915,6 @@ fn vk_of(key: &PhysicalKey) -> Option<u32> {
 }
 
 const PASTE_NOTHING: char = '\u{16}';
-
-/// Above the longest field limit, the messenger line's 0x12c0 (4800). Each typed character is inserted into a
-/// text that is scanned again, so a huge clipboard would freeze the interface.
-const MAX_PASTE_CHARS: usize = 0x2000;
-
-fn pasted_chars(text: &str) -> impl Iterator<Item = char> {
-    let next = text.chars().skip(1).map(Some).chain([None]);
-    text.chars()
-        .zip(next)
-        .filter(|pair| *pair != ('\r', Some('\n')))
-        .map(|(c, _)| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c })
-        .take(MAX_PASTE_CHARS)
-}
 
 /// The system clipboard. Phones and the browser have none we can reach from here.
 mod clipboard {
@@ -5225,14 +5212,6 @@ mod tests {
     }
     use super::*;
     use l2_net::game::packets::CHAT_ALL;
-
-    #[test]
-    fn a_paste_types_at_most_the_paste_limit_and_turns_line_breaks_into_spaces() {
-        const { assert!(MAX_PASTE_CHARS >= 0x12c0, "the messenger line takes 4800 characters") };
-        assert_eq!(pasted_chars(&"x".repeat(MAX_PASTE_CHARS * 3)).count(), MAX_PASTE_CHARS);
-        assert_eq!(pasted_chars("a\r\nb\tc").collect::<String>(), "a b c");
-        assert_eq!(pasted_chars("a\rb\nc\r\r\nd").collect::<String>(), "a b c  d");
-    }
 
     #[test]
     fn ctrl_v_with_nothing_to_paste_still_reaches_the_field_as_a_control_character() {

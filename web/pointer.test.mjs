@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PointerDelta,decodeCursor,CursorBank,TouchGestures} from './pointer.mjs';
+import {PointerDelta,decodeCursor,CursorBank,TouchGestures,copyShortcut} from './pointer.mjs';
 
 const recorder=()=>{
     const sent=[];
@@ -88,4 +88,13 @@ test('all resources, drag, disabling and restoration preserve the last cursor on
     assert.equal(bank.select('system'),'default');
     assert.equal(bank.select('0'),'1:0,0');
     assert.equal(renders,8);
+});
+
+test('Ctrl+C and Cmd+C copy on every layout, and the shortcut of the developer tools does not',()=>{
+    assert.equal(copyShortcut({code:'KeyC',key:'c',ctrlKey:true}),true);
+    assert.equal(copyShortcut({code:'KeyC',key:'c',metaKey:true}),true);
+    assert.equal(copyShortcut({code:'KeyC',key:'\u0441',ctrlKey:true}),true);
+    assert.equal(copyShortcut({code:'KeyC',key:'C',ctrlKey:true,shiftKey:true}),false);
+    assert.equal(copyShortcut({code:'KeyC',key:'c',ctrlKey:false,metaKey:false}),false);
+    assert.equal(copyShortcut({code:'KeyV',key:'v',ctrlKey:true}),false);
 });

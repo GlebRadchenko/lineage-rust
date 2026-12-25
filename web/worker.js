@@ -372,6 +372,7 @@ function handle(data) {
         else if (data.type === 'wheel') client.wheel(...data.values);
         else if (data.type === 'keyboard') client.keyboard(...data.values);
         else if (data.type === 'paste') client.paste(data.text);
+        else if (data.type === 'copy') {const text=client.copy();if (text) postMessage({type:'copied',text});}
         else if (data.type === 'focus') client.focus(data.focused);
         else if (data.type === 'login') {
             const url = new URL(data.gateway);
