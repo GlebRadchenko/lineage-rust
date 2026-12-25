@@ -1,13 +1,15 @@
 #[path = "options.rs"]
 pub(crate) mod options;
 use crate::characters::{self, CharacterCache, DisplaySettings, Frame};
-use crate::loader::{LoadResult, Shared};
+use crate::loader::{LoadRequest, LoadResult, Shared};
+use crate::sound_loads::{Moment, SoundLoads};
 use crate::ui2d::{self, GameUi};
 use crate::ui_modern::ModernHud;
 use glam::Vec3;
 use killer_assets::client::{Client, DatTables};
 use killer_assets::scene::actor_lighting::LightMap;
 use killer_assets::textures::{BankSource, TextureBank};
+use killer_platform::deferred_io::{self, Ticket};
 use killer_platform::time::Instant;
 use killer_render::camera::Camera;
 use killer_render::renderer::Renderer;
@@ -44,7 +46,9 @@ pub struct Runtime {
     items: crate::items::Items,
     fences: crate::server_objects::Fences,
     vehicles: crate::vehicles::Vehicles,
-    sound_bank: crate::world_sound::SoundBank,
+    sounds: SoundLoads,
+    waiting_voice: Option<String>,
+    item_loads: std::collections::HashMap<u32,Ticket>,
     voice_suffix: String,
     wav_voices: std::collections::HashMap<String,Vec<u8>>,
     ambient_sounds: crate::ambient_sound::AmbientSounds,
@@ -102,7 +106,7 @@ pub struct Runtime {
     pub load_worst: f64,
     pub load_total: f64,
     pub loads: u32,
-    inflight: Vec<(characters::AppearanceKey,killer_platform::deferred_io::Ticket)>,
+    inflight: Vec<(characters::AppearanceKey,Ticket)>,
 }
 
 impl Runtime {
@@ -175,7 +179,7 @@ impl Runtime {
         let voice_suffix=client.client_language().voice_suffix();
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("tile collision: {error}");}
-        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sound_bank:Default::default(),voice_suffix,wav_voices:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,arriving:None,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
+        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sounds:Default::default(),waiting_voice:None,item_loads:Default::default(),voice_suffix,wav_voices:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,arriving:None,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
             bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),water_rings:Default::default(),fishing_target:None,appendix:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
@@ -343,7 +347,7 @@ impl Runtime {
                 if !to_channel && let Some(line)=self.ui.route_system_line(line) {self.push_chat(ui2d::chat_entry(&line));}
             }
             if let Some(name)=sound {self.interface_sound(&name);}
-            if let Some(name)=voice {self.request_system_voice(&name);}
+            if voice.is_some() && self.world.me.is_some() && self.audio.available() {self.waiting_voice=voice;}
             if self.chat.len()>killer_world::chat::CHAT_HISTORY {self.chat.remove(0);}
         }
         self.follow_tile(renderer,entering)?;
@@ -381,6 +385,8 @@ impl Runtime {
                 self.ground=crate::ground::GroundGrid::build(&scene);
                 self.trace=crate::trace::TraceMesh::from_owned_scene(scene);
                 self.items.clear(renderer);
+                self.item_loads.clear();
+                self.sounds.left_the_place();
                 self.fences.clear();
                 self.vehicles.clear();
                 self.clear_marks(renderer);
@@ -406,6 +412,8 @@ impl Runtime {
 
     pub fn left_the_place(&mut self,renderer:&mut Renderer) {
         self.effects.left_the_place(renderer,&mut self.cache);
+        self.sounds.left_the_place();
+        self.waiting_voice=None;
     }
 
     pub fn teleported(&mut self) {
@@ -419,19 +427,31 @@ impl Runtime {
     }
 
     fn interface_sound(&mut self,name: &str) {
-        if self.audio.available() && self.audio_frame.is_some() && !name.is_empty() && name!="NAME_None"
-            && let Some((format,encoded))=self.client.sound(name) {
-            if format.eq_ignore_ascii_case("WAV") {self.audio.interface(encoded,self.audio_frame);}
-            else {log::warn!("USound {name}: format {format} not available");}
+        if self.audio.available() && self.audio_frame.is_some() && !name.is_empty() && name!="NAME_None" {
+            self.sounds.push(Moment::Interface(name.to_owned()));
         }
     }
 
-    fn request_system_voice(&mut self,name: &str) {
-        if self.world.me.is_none() || !self.audio.available() {return;}
-        let Some((format,encoded))=self.client.sound(name) else {return;};
-        if !format.eq_ignore_ascii_case("WAV") {log::warn!("USound {name}: format {format} not available");return;}
-        self.wav_voices.insert(name.to_owned(),encoded);
-        self.zone_music.request_server_voice(name,0.0,false);
+    fn play_ready_sounds(&mut self) {
+        if let Some(name)=self.waiting_voice.take() {
+            match self.sounds.get(&mut self.client,&name) {
+                Some(Some(encoded))=>{
+                    self.zone_music.request_server_voice(&name,0.0,false);
+                    self.wav_voices.insert(name,encoded.to_vec());
+                }
+                Some(None)=>{}
+                None=>self.waiting_voice=Some(name),
+            }
+        }
+        for (moment,encoded) in self.sounds.take_ready(&mut self.client,self.audio_time) {
+            match moment {
+                Moment::Interface(_)=>{self.audio.interface(encoded.to_vec(),self.audio_frame);}
+                Moment::World(plan)=>{
+                    let sound=plan.with(encoded);
+                    if !(sound.skip_if_playing && self.audio.is_playing(sound.actor,sound.key)) && let Err(error)=self.audio.world(&sound,self.audio_frame) {log::warn!("sound {}: {error}",sound.name);}
+                }
+            }
+        }
     }
 
     pub fn resize(&mut self, size: (u32,u32), scale: f32) {
@@ -859,9 +879,9 @@ impl Runtime {
         if let Err(error)=self.audio.update_spatial(self.audio_frame,camera.view().inverse(),&{let mut positions=self.items.audio_positions(&self.world);positions.extend(crate::world_sound::pawn_positions(&self.world));positions.extend(crate::ambient_sound::positions(&audible));positions.extend(crate::world_sound::door_positions(renderer));positions}) {log::warn!("spatial audio: {error}");}
         self.audio.update(self.audio_frame);
         if let Some(frame)=self.audio_frame {
-            let (client,bank,cache)=(&mut self.client,&mut self.sound_bank,&mut self.cache);
+            let (client,sounds,cache)=(&mut self.client,&mut self.sounds,&mut self.cache);
             let mut out=crate::audio::AmbientDevice {audio:&mut self.audio,frame};
-            self.ambient_sounds.play(audible,frame.time,|name|bank.load(client,name),||cache.crt_rand(),&mut out);
+            self.ambient_sounds.play(audible,frame.time,|name|sounds.get(client,name).flatten(),||cache.crt_rand(),&mut out);
             if std::mem::take(&mut self.world.music_stop) {self.audio.stop_channel(killer_ui::option_audio::AudioChannel::Music);}
             if std::mem::take(&mut self.world.music_reset) {self.audio.controller.reset_music_controll();self.zone_music.reset();}
             let pawn=self.world.me.as_ref().map(|me|crate::zone_music::Pawn {location:[me.position.x,me.position.y,me.position.z],zone:self.music_zone.clone(),on_vehicle:me.vehicle.is_some()});
@@ -897,16 +917,31 @@ impl Runtime {
         self.profile[1]+=started.elapsed().as_secs_f64()*1000.0;
         let started=Instant::now();
         self.items.sync(&self.world,renderer);
+        self.item_loads.retain(|&item_id,_|self.items.has_asset(item_id));
         let view=crate::items::GeometryView {neighbours:&self.neighbours,lighting:&self.lights,bsp_tree:&self.level.bsp_tree,zones:self.zones};
         let mut requests=Vec::new();
-        self.items.request_with(&self.tables,&view,renderer,|request|{requests.push(request);true});
+        self.items.request_with(&self.tables,&view,renderer,|request|{
+            let waits=matches!(request,LoadRequest::Item {item_id,..} if self.item_loads.get(&item_id).is_some_and(|ticket|!deferred_io::ready(ticket)));
+            if !waits {requests.push(request);}
+            !waits
+        });
+        let mut blocked=false;
         for request in requests {
-            match crate::loader::handle(&mut self.client,&mut self.shared,request) {
-                LoadResult::Item {item_id,asset}=>self.items.install_asset(item_id,asset,renderer,&mut self.client),
-                LoadResult::PlaceItem {ticket,pieces}=>self.items.install_placement(ticket,pieces),
-                _=>{},
+            if let LoadRequest::Item {item_id,..}=request {
+                if self.item_loads.remove(&item_id).is_some_and(|ticket|deferred_io::incomplete(&ticket)) {
+                    self.items.install_asset(item_id,Err("its files did not arrive".into()),renderer,&mut self.client);
+                    continue;
+                }
+                match crate::loader::try_load_item(&mut self.client,&mut self.shared,request) {
+                    Ok(LoadResult::Item {asset,..})=>self.items.install_asset(item_id,asset,renderer,&mut self.client),
+                    Ok(_)=>{},
+                    Err(ticket)=>{self.item_loads.insert(item_id,ticket);blocked=true;}
+                }
+                continue;
             }
+            if let LoadResult::PlaceItem {ticket,pieces}=crate::loader::handle(&mut self.client,&mut self.shared,request) {self.items.install_placement(ticket,pieces);}
         }
+        if blocked {self.items.retry_pending();}
         self.fences.sync(&self.world,renderer);
         let mut fence_requests=Vec::new();
         self.fences.request_with(&self.world,&view,renderer,self.options.clipping,|request|{fence_requests.push(request);true});
@@ -936,10 +971,8 @@ impl Runtime {
         for sound in self.world.effects.take_enter_sounds() {
             self.cache.push_sound_plan(crate::world_sound::SoundPlan {actor:sound.object_id,name:sound.name,position:Vec3::from(sound.position),volume:sound.volume*crate::world_sound::VOLUME_SCALE,radius:sound.radius,skip_if_playing:false});
         }
-        for plan in self.cache.take_sound_plans() {
-            let Some(sound)=self.sound_bank.resolve(&mut self.client,&plan) else {continue;};
-            if !(sound.skip_if_playing && self.audio.is_playing(sound.actor,sound.key)) && let Err(error)=self.audio.world(&sound,self.audio_frame) {log::warn!("sound {}: {error}",sound.name);}
-        }
+        for plan in self.cache.take_sound_plans() {self.sounds.push(Moment::World(plan));}
+        self.play_ready_sounds();
         let clear=|a,b|self.neighbours.nearest(a,b,&self.trace).is_none() && self.moving_trace.nearest(a,b).is_none();
         renderer.update_sun_visibility(frame.viewer,environment.sun_dir,&instances,clear);
         renderer.update_coronas(&camera,self.ui.desktop.size.0 as f32/self.ui.desktop.size.1.max(1) as f32,dt,clear);
@@ -955,8 +988,8 @@ impl Runtime {
         let fresh=self.cache.take_wanted(CHARACTER_INFLIGHT.saturating_sub(queued.len()));
         for (key,ticket) in queued.into_iter().chain(fresh.into_iter().map(|key|(key,Default::default()))) {
             if !self.cache.is_pending(key) {continue;}
-            if loading_started.elapsed().as_secs_f64()*1000.0>=CHARACTER_BUDGET_MS || !killer_platform::deferred_io::ready(&ticket) {waiting.push((key,ticket));continue;}
-            if killer_platform::deferred_io::incomplete(&ticket) {self.cache.forget(key);continue;}
+            if loading_started.elapsed().as_secs_f64()*1000.0>=CHARACTER_BUDGET_MS || !deferred_io::ready(&ticket) {waiting.push((key,ticket));continue;}
+            if deferred_io::incomplete(&ticket) {self.cache.forget(key);continue;}
             let load_started=Instant::now();
             let Some(look) = characters::look(key,&self.tables) else { self.cache.fail(key); continue };
             match crate::loader::try_load_character(&mut self.client,&mut self.shared,key,&look.appearance,look.draw_scale) {
@@ -974,7 +1007,7 @@ impl Runtime {
             self.loads+=1;
         }
         self.inflight=waiting;
-        killer_platform::deferred_io::dispatch();
+        deferred_io::dispatch();
         self.effects.set_viewer(camera.eye,killer_assets::scene::transform::vector_rotation(camera.target-camera.eye),self.neighbours.zone_at(camera.eye).unwrap_or_else(||{let zone=self.level.bsp_tree.zone_at(camera.eye.to_array());if usize::from(zone)<self.zones {zone}else{0}}));
         self.abnormal.sync(&mut self.cache,&mut self.world,&drawn,&mut self.client,&self.tables,dt);
         self.effects.sync(renderer,&mut self.cache,&mut self.client,&self.world,&self.options);

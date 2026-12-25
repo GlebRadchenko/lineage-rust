@@ -136,6 +136,23 @@ pub struct SoundPlan {
     pub skip_if_playing: bool,
 }
 
+impl SoundPlan {
+    pub fn with(&self, encoded: Arc<[u8]>) -> WorldSound {
+        WorldSound {
+            actor: pawn_actor(self.actor),
+            key: sound_key(&self.name),
+            name: self.name.clone(),
+            encoded,
+            position: self.position,
+            volume: self.volume,
+            radius: self.radius,
+            pitch: 1.0,
+            skip_if_playing: self.skip_if_playing,
+            flags: 0,
+        }
+    }
+}
+
 /// `TransientSoundVolume` of `Mover` and `TransientSoundRadius` of `Actor` (Engine.u), with which a script plays a sound.
 const MOVER_VOLUME: f32 = 1.0;
 const MOVER_RADIUS: f32 = 300.0;
@@ -191,35 +208,29 @@ impl SoundBank {
     }
 
     pub fn load(&mut self, client: &mut Client, name: &str) -> Option<Arc<[u8]>> {
-        let key = name.to_ascii_lowercase();
-        if !self.loaded.contains_key(&key) && self.bytes > SOUND_BANK_BYTES {
+        if let Some(known) = self.known(name) {
+            return known;
+        }
+        let encoded = client.sound(name).map(|(_, encoded)| Arc::<[u8]>::from(encoded));
+        self.insert(name, encoded.clone());
+        encoded
+    }
+
+    /// `Some(None)` for a sound that is known to be missing.
+    pub fn known(&self, name: &str) -> Option<Option<Arc<[u8]>>> {
+        self.loaded.get(&name.to_ascii_lowercase()).cloned()
+    }
+
+    pub fn insert(&mut self, name: &str, encoded: Option<Arc<[u8]>>) {
+        if self.bytes > SOUND_BANK_BYTES {
             self.trim();
         }
-        let bytes = &mut self.bytes;
-        self.loaded
-            .entry(key)
-            .or_insert_with(|| {
-                let encoded = client.sound(name).map(|(_, encoded)| Arc::<[u8]>::from(encoded));
-                *bytes += encoded.as_ref().map_or(0, |encoded| encoded.len());
-                encoded
-            })
-            .clone()
+        self.bytes += encoded.as_ref().map_or(0, |encoded| encoded.len());
+        self.loaded.insert(name.to_ascii_lowercase(), encoded);
     }
 
     pub fn resolve(&mut self, client: &mut Client, plan: &SoundPlan) -> Option<WorldSound> {
-        let encoded = self.load(client, &plan.name)?;
-        Some(WorldSound {
-            actor: pawn_actor(plan.actor),
-            key: sound_key(&plan.name),
-            name: plan.name.clone(),
-            encoded,
-            position: plan.position,
-            volume: plan.volume,
-            radius: plan.radius,
-            pitch: 1.0,
-            skip_if_playing: plan.skip_if_playing,
-            flags: 0,
-        })
+        Some(plan.with(self.load(client, &plan.name)?))
     }
 }
 
