@@ -1637,7 +1637,7 @@ pub struct LoadedCharacter {
     effects: Vec<LoadedEffect>,
     pub effect_bank: TextureBank,
     parts: Vec<(CharacterId, Arc<CharacterMesh>)>,
-    animation: Option<Arc<MeshAnimation>>,
+    animation: Option<Arc<AnimationSet>>,
     bone_tracks: HashMap<usize, Vec<Option<usize>>>,
     sequences: HashMap<String, Option<usize>>,
     draw_scale: f32,
@@ -1654,7 +1654,7 @@ pub struct LoadedCharacter {
 impl LoadedCharacter {
     pub fn new(
         parts: Vec<(CharacterId, Arc<CharacterMesh>)>,
-        animation: Option<Arc<MeshAnimation>>,
+        animation: Option<Arc<AnimationSet>>,
         draw_scale: f32,
         weapon_type: usize,
     ) -> Option<Self> {
@@ -1795,13 +1795,18 @@ impl LoadedCharacter {
     }
 
     #[cfg(test)]
-    pub fn animation(&self) -> Option<&Arc<MeshAnimation>> {
+    pub fn animation(&self) -> Option<&Arc<AnimationSet>> {
         self.animation.as_ref()
     }
 
     pub fn sequence(&mut self, name: &str) -> Option<usize> {
         let animation = self.animation.as_deref()?;
-        *self.sequences.entry(name.to_ascii_lowercase()).or_insert_with(|| sequence_index(animation, name))
+        if let Some(&known) = self.sequences.get(name) {
+            return known;
+        }
+        let index = sequence_index(animation, name);
+        self.sequences.insert(name.to_owned(), index);
+        index
     }
 
     /// The size from the server, or the reach of the meshes where that is more: a banner that hangs 500 units up has a
@@ -2083,21 +2088,45 @@ impl PoseMemory {
     }
 }
 
+/// The animations of a mesh and what `AnimTables` says of each. The loader builds one for all characters that play it.
+pub struct AnimationSet {
+    mesh: MeshAnimation,
+    /// In the order of `mesh.sequences`.
+    infos: Vec<SeqInfo>,
+}
+
+impl AnimationSet {
+    pub fn new(mesh: MeshAnimation) -> Self {
+        let infos = mesh.sequences.iter().map(seq_info).collect();
+        Self { mesh, infos }
+    }
+}
+
+impl std::ops::Deref for AnimationSet {
+    type Target = MeshAnimation;
+
+    fn deref(&self) -> &MeshAnimation {
+        &self.mesh
+    }
+}
+
+fn seq_info(sequence: &Sequence) -> SeqInfo {
+    let timing = sequence_timing(sequence);
+    let frames = sequence.frames as f32;
+    let notifies = crate::notifies::seq_notifies(&sequence.notifies, sequence.frames.max(1) as f32);
+    SeqInfo::with_notifies(timing.frames, timing.rate, notifies)
+        .with_attack_frames(sequence.attack_eff / frames, sequence.attack_end_eff / frames)
+}
+
 pub struct AnimTables<'a> {
-    pub animation: Option<&'a MeshAnimation>,
+    pub animation: Option<&'a AnimationSet>,
     pub tables: &'a DatTables,
 }
 
 impl Sequences for AnimTables<'_> {
     fn seq(&self, name: &str) -> Option<SeqInfo> {
         let animation = self.animation?;
-        let sequence = animation.sequences.get(sequence_index(animation, name)?)?;
-        let timing = sequence_timing(sequence);
-        let frames = sequence.frames as f32;
-        Some(
-            SeqInfo::with_notifies(timing.frames, timing.rate, crate::notifies::seq_notifies(&sequence.notifies, sequence.frames.max(1) as f32))
-                .with_attack_frames(sequence.attack_eff / frames, sequence.attack_end_eff / frames),
-        )
+        animation.infos.get(sequence_index(animation, name)?).cloned()
     }
 }
 
@@ -2899,6 +2928,7 @@ pub fn instances_drawn(
     let mut magic_stops = Vec::new();
     let mut notifies: Vec<(i32, AppearanceKey, killer_world::anim::NotifyKind)> = Vec::new();
     let mut mount_wants: Vec<AppearanceKey> = Vec::new();
+    let no_section = AnimSet::default();
     for entity in world.me.iter_mut().chain(world.entities.values_mut()) {
         let Some(key) = entity_key(entity) else {
             if !matches!(entity.kind, EntityKind::Item { .. }) && cache.unknown_appearance(entity.object_id) {
@@ -2911,7 +2941,7 @@ pub fn instances_drawn(
             continue;
         }
         let npc = npc_record(tables, &entity.kind);
-        let set = anim_section(&entity.kind, npc.map(|n| n.class.as_str())).and_then(|s| tables.anim_names.get(&s));
+        let set = anim_section(&entity.kind, npc.map(|n| n.class.as_str())).and_then(|s| tables.anim_names.get(&*s));
         killer_world::anim::ride::sync(&mut cache.mounts, entity.object_id, entity.mount, &mut entity.anim);
         let mount_key = mount_key(entity);
         let (rider_slot, mut mount_slot) = match mount_key {
@@ -2942,7 +2972,6 @@ pub fn instances_drawn(
         let anim_tables = AnimTables { animation: animation.as_deref(), tables };
         entity.anim.npc_speed = npc.map_or(0.0, |n| n.speed);
         let weapon = anim_weapon_type(character.weapon_type, npc.is_some(), set);
-        let no_section = AnimSet::default();
         if me_id == Some(entity.object_id)
             && let Some(set) = set
         {
@@ -2950,8 +2979,9 @@ pub fn instances_drawn(
             // (`APawn::GetSocialAnimDuration` in the original, see `MACRO_ACTION_SOCIAL_ANIM`).
             let view = entity.pawn_view(weapon);
             let seconds = |name: &str| anim_tables.seq(name).map(|seq| seq.seconds());
-            cache.social_durations =
-                (0..MACRO_SOCIAL_ANIMS).map(|id| social_anim_duration(seconds, set, &view, id)).collect();
+            let durations = (0..MACRO_SOCIAL_ANIMS).map(|id| social_anim_duration(seconds, set, &view, id));
+            cache.social_durations.clear();
+            cache.social_durations.extend(durations);
         }
         if set.is_none()
             && entity.anim.channel.sequence.is_none()
@@ -3014,7 +3044,7 @@ pub fn instances_drawn(
         if let (Some(state), Some(mount_character)) = (cache.mounts.get_mut(&entity.object_id), mount_slot.as_deref_mut()) {
             let mount_kind = EntityKind::Npc { npc_id: killer_world::anim::ride::mount_npc_id(state.mount), rhand: 0, chest: 0, lhand: 0, attackable: false };
             let mount_npc = npc_record(tables, &mount_kind);
-            let mount_set = anim_section(&mount_kind, mount_npc.map(|n| n.class.as_str())).and_then(|s| tables.anim_names.get(&s)).unwrap_or(&no_section);
+            let mount_set = anim_section(&mount_kind, mount_npc.map(|n| n.class.as_str())).and_then(|s| tables.anim_names.get(&*s)).unwrap_or(&no_section);
             let mount_tables = AnimTables { animation: mount_character.animation.as_deref(), tables };
             let rider_view = entity.pawn_view(weapon);
             if let Some(kind) = entity.anim.ride_attack.take() {
@@ -6721,7 +6751,7 @@ mod tests {
             (CharacterId(1), Arc::new(sword)),
             (CharacterId(2), Arc::new(shield)),
         ];
-        LoadedCharacter::new(parts, Some(Arc::new(synthetic_animation())), 1.0, weapon_type).unwrap()
+        LoadedCharacter::new(parts, Some(Arc::new(AnimationSet::new(synthetic_animation()))), 1.0, weapon_type).unwrap()
     }
 
     fn synthetic_set() -> AnimSet {
@@ -6769,7 +6799,7 @@ mod tests {
 
     #[test]
     fn anim_tables_read_sequence_timing_skillgrp_and_mobskillanimgrp() {
-        let animation = synthetic_animation();
+        let animation = AnimationSet::new(synthetic_animation());
         let tables = synthetic_tables();
         let anim_tables = AnimTables { animation: Some(&animation), tables: &tables };
         assert_eq!(anim_tables.seq("WAIT"), Some(SeqInfo::new(10, 5.0)));
@@ -7053,11 +7083,26 @@ mod tests {
     }
 
     #[test]
+    fn every_look_up_of_a_sequence_and_the_channel_that_plays_it_share_its_notifies() {
+        let mut animation = synthetic_animation();
+        animation.sequences[0].notifies = vec![sound_notify(0.05, "ChrSound.Test_1")];
+        let animation = AnimationSet::new(animation);
+        let tables = synthetic_tables();
+        let look_up = || AnimTables { animation: Some(&animation), tables: &tables }.seq("wait").unwrap();
+        let (first, second) = (look_up(), look_up());
+        assert_eq!(first.notifies.len(), 1);
+        assert!(Arc::ptr_eq(&first.notifies, &second.notifies));
+        let mut channel = Channel::default();
+        channel.play("wait", &first, 1.0, 0.0, true);
+        assert!(Arc::ptr_eq(&channel.notifies, &first.notifies));
+    }
+
+    #[test]
     fn a_sound_notify_in_the_playing_sequence_queues_a_sound_plan_at_the_pawn() {
         let mut animation = synthetic_animation();
         animation.sequences[0].notifies = vec![sound_notify(0.05, "ChrSound.Test_1")];
         let mut character = synthetic_character(0);
-        character.animation = Some(Arc::new(animation));
+        character.animation = Some(Arc::new(AnimationSet::new(animation)));
         let tables = synthetic_tables();
         let mut cache = CharacterCache::default();
         cache.insert(npc_key(1), character);
@@ -7093,7 +7138,7 @@ mod tests {
         let mut animation = synthetic_animation();
         animation.sequences[0].notifies = vec![shake];
         let mut character = synthetic_character(0);
-        character.animation = Some(Arc::new(animation));
+        character.animation = Some(Arc::new(AnimationSet::new(animation)));
         let tables = synthetic_tables();
         let mut cache = CharacterCache::default();
         cache.insert(npc_key(1), character);
@@ -7128,7 +7173,7 @@ mod tests {
         let mut animation = synthetic_animation();
         animation.sequences[0].notifies = vec![fade];
         let mut character = synthetic_character(0);
-        character.animation = Some(Arc::new(animation));
+        character.animation = Some(Arc::new(AnimationSet::new(animation)));
         let tables = synthetic_tables();
         let mut cache = CharacterCache::default();
         cache.insert(npc_key(1), character);
@@ -7157,7 +7202,7 @@ mod tests {
         let mut animation = synthetic_animation();
         animation.sequences[0].notifies = vec![effect];
         let mut character = synthetic_character(0);
-        character.animation = Some(Arc::new(animation));
+        character.animation = Some(Arc::new(AnimationSet::new(animation)));
         let tables = synthetic_tables();
         let mut cache = CharacterCache::default();
         cache.insert(npc_key(1), character);
@@ -7194,7 +7239,7 @@ mod tests {
         let mut animation = synthetic_animation();
         animation.sequences[0].notifies = vec![effect_notify(true), effect_notify(false)];
         let mut character = synthetic_character(0);
-        character.animation = Some(Arc::new(animation));
+        character.animation = Some(Arc::new(AnimationSet::new(animation)));
         let tables = synthetic_tables();
         let mut cache = CharacterCache::default();
         cache.insert(npc_key(1), character);
@@ -7234,7 +7279,7 @@ mod tests {
             let mut character = synthetic_character(0);
             let mut animation = synthetic_animation();
             animation.sequences[0].notifies = notifies;
-            character.animation = Some(Arc::new(animation));
+            character.animation = Some(Arc::new(AnimationSet::new(animation)));
             Arc::make_mut(&mut character.parts[0].1).bones[1].position = [spine, 0.0, 0.0];
             character
         };

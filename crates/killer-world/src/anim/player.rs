@@ -585,8 +585,7 @@ impl AnimPlayer {
 
     fn current_is_attack(&mut self, view: &PawnView, set: &AnimSet) -> bool {
         let random = self.random();
-        let atk = cur_atk_anim_name(set, view, self.current(), random).map(str::to_string);
-        self.is_current(atk.as_deref())
+        self.is_current(cur_atk_anim_name(set, view, self.current(), random))
     }
 
     fn attack_stop(&mut self, view: &PawnView, set: &AnimSet, seqs: &dyn Sequences) {

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use l2_dat::animnames::{AnimKind, AnimSet};
 use l2_dat::chargrp;
 use l2_dat::equipment::weapon_anim_type;
@@ -30,19 +32,34 @@ const PLAYER_SUFFIXES: [&str; 14] = [
     "FOrc", "MShaman", "FShaman",
 ];
 
-pub fn player_suffix(class_id: i32, race: i32, sex: i32) -> &'static str {
-    chargrp::index_for(race, sex, class_id)
-        .and_then(|row| PLAYER_SUFFIXES.get(row))
-        .copied()
-        .unwrap_or(PLAYER_SUFFIXES[0])
+/// `PLAYER_SUFFIXES` in the case of the keys of the animation names.
+const PLAYER_SECTIONS: [&str; 14] = [
+    "mfighter", "ffighter", "mdarkelf", "fdarkelf", "mdwarf", "fdwarf", "melf", "felf", "mmagic", "fmagic", "morc",
+    "forc", "mshaman", "fshaman",
+];
+
+fn player_name(names: &[&'static str; 14], class_id: i32, race: i32, sex: i32) -> &'static str {
+    chargrp::index_for(race, sex, class_id).and_then(|row| names.get(row)).copied().unwrap_or(names[0])
 }
 
-pub fn anim_section(kind: &EntityKind, npc_class: Option<&str>) -> Option<String> {
+pub fn player_suffix(class_id: i32, race: i32, sex: i32) -> &'static str {
+    player_name(&PLAYER_SUFFIXES, class_id, race, sex)
+}
+
+/// Asked for every pawn in every frame: only a class name with capitals is copied.
+pub fn anim_section<'a>(kind: &EntityKind, npc_class: Option<&'a str>) -> Option<Cow<'a, str>> {
     match kind {
         EntityKind::Player { class_id, race, sex, .. } => {
-            Some(player_suffix(*class_id, *race, *sex).to_ascii_lowercase())
+            Some(Cow::Borrowed(player_name(&PLAYER_SECTIONS, *class_id, *race, *sex)))
         }
-        EntityKind::Npc { .. } => npc_class.map(|class| class.rsplit('.').next().unwrap_or(class).to_ascii_lowercase()),
+        EntityKind::Npc { .. } => npc_class.map(|class| {
+            let name = class.rsplit('.').next().unwrap_or(class);
+            if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+                Cow::Owned(name.to_ascii_lowercase())
+            } else {
+                Cow::Borrowed(name)
+            }
+        }),
         EntityKind::Item { .. } => None,
     }
 }
@@ -119,6 +136,7 @@ mod tests {
         assert_eq!(anim_section(&player(53, 4, 0), None).as_deref(), Some("mdwarf"));
         assert_eq!(anim_section(&player(31, 2, 0), None).as_deref(), Some("mdarkelf"));
         assert_eq!(player_suffix(0, 9, 0), "MFighter");
+        assert_eq!(PLAYER_SUFFIXES.map(str::to_ascii_lowercase), PLAYER_SECTIONS);
     }
 
     #[test]

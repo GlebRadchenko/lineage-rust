@@ -1,4 +1,4 @@
-use crate::characters::AppearanceKey;
+use crate::characters::{AnimationSet, AppearanceKey};
 use killer_assets::characters::{Appearance, CharacterMesh, Part, load_part};
 use killer_assets::client::{ClassRenderDefaults, Client};
 use killer_assets::options::ClientOptions;
@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 use std::thread;
-use ue2_assets::MeshAnimation;
 
 pub struct PickRequest {
     pub views: Vec<killer_assets::collision::world::View>,
@@ -56,7 +55,7 @@ fn script_of(
     scripts: &mut HashMap<(String, Option<String>), ScriptEffects>,
     class: &str,
     path: Option<String>,
-    animation: Option<&MeshAnimation>,
+    animation: Option<&AnimationSet>,
 ) -> ScriptEffects {
     let key = (class.to_ascii_lowercase(), path);
     if let Some(known) = scripts.get(&key) {
@@ -98,7 +97,7 @@ pub enum LoadResult {
         render_defaults: Option<ClassRenderDefaults>,
         pawn: Box<PawnLoad>,
         parts: Vec<CharacterMesh>,
-        animation: Option<Arc<MeshAnimation>>,
+        animation: Option<Arc<AnimationSet>>,
         draw_scale: f32,
         weapon_type: usize,
         bank: Box<TextureBank>,
@@ -124,7 +123,7 @@ impl Loader {
     }
 }
 
-type Animations = HashMap<String, Weak<MeshAnimation>>;
+type Animations = HashMap<String, Weak<AnimationSet>>;
 
 #[derive(Default)]
 pub struct Shared {
@@ -203,12 +202,12 @@ pub(crate) fn handle(client: &mut Client, shared: &mut Shared, request: LoadRequ
     }
 }
 
-fn animation(client: &mut Client, animations: &mut Animations, path: &str) -> Option<Arc<MeshAnimation>> {
+fn animation(client: &mut Client, animations: &mut Animations, path: &str) -> Option<Arc<AnimationSet>> {
     let name = path.to_lowercase();
     if let Some(shared) = animations.get(&name).and_then(Weak::upgrade) {
         return Some(shared);
     }
-    let loaded = Arc::new(client.catalog().mesh_animation(path)?);
+    let loaded = Arc::new(AnimationSet::new(client.catalog().mesh_animation(path)?));
     animations.retain(|_, animation| animation.strong_count() > 0);
     animations.insert(name, Arc::downgrade(&loaded));
     Some(loaded)

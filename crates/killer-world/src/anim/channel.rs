@@ -1,18 +1,21 @@
+use std::sync::Arc;
+
 use super::notify::{NotifyKind, SeqNotify};
 
+/// The lists are shared: a clone is what the look-up of a sequence gives, and a channel that plays it keeps one.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SeqInfo {
     pub frames: u32,
     pub rate: f32,
-    pub shots: Vec<f32>,
-    pub notifies: Vec<SeqNotify>,
+    pub shots: Arc<[f32]>,
+    pub notifies: Arc<[SeqNotify]>,
     pub attack_eff: f32,
     pub attack_end_eff: f32,
 }
 
 impl SeqInfo {
     pub fn new(frames: u32, rate: f32) -> Self {
-        SeqInfo { frames, rate, shots: Vec::new(), notifies: Vec::new(), attack_eff: 0.0, attack_end_eff: 0.0 }
+        SeqInfo { frames, rate, shots: Arc::default(), notifies: Arc::default(), attack_eff: 0.0, attack_end_eff: 0.0 }
     }
 
     pub fn with_attack_frames(mut self, eff: f32, end: f32) -> Self {
@@ -36,12 +39,12 @@ impl SeqInfo {
 
     pub fn with_shots(frames: u32, rate: f32, shots: &[f32]) -> Self {
         let notifies = shots.iter().map(|&time| SeqNotify { time, kind: NotifyKind::AttackShot }).collect();
-        SeqInfo { frames, rate, shots: shots.to_vec(), notifies, attack_eff: 0.0, attack_end_eff: 0.0 }
+        SeqInfo { frames, rate, shots: shots.into(), notifies, attack_eff: 0.0, attack_end_eff: 0.0 }
     }
 
     pub fn with_notifies(frames: u32, rate: f32, notifies: Vec<SeqNotify>) -> Self {
         let shots = notifies.iter().filter(|notify| notify.kind == NotifyKind::AttackShot).map(|notify| notify.time).collect();
-        SeqInfo { frames, rate, shots, notifies, attack_eff: 0.0, attack_end_eff: 0.0 }
+        SeqInfo { frames, rate, shots, notifies: notifies.into(), attack_eff: 0.0, attack_end_eff: 0.0 }
     }
 
     pub fn seconds(&self) -> f32 {
@@ -81,8 +84,8 @@ pub struct Channel {
     pub base_rate: f32,
     pub looping: bool,
     pub finished: bool,
-    pub shots: Vec<f32>,
-    pub notifies: Vec<SeqNotify>,
+    pub shots: Arc<[f32]>,
+    pub notifies: Arc<[SeqNotify]>,
     pub attack_eff_frame: f32,
     pub attack_end_eff_frame: f32,
     pub pre_shot_time: f32,
