@@ -771,16 +771,16 @@ impl UiApi for ScriptHost {
         false
     }
     fn get_class_type(&self, class_id: i32) -> String {
+        let sysstring = u32::try_from(class_id).ok().map(killer_ui::detail_status::class_name_sysstring);
+        sysstring.and_then(|id| self.sysstrings.get(&id)).cloned().unwrap_or_default()
+    }
+    fn get_class_str(&self, class_id: i32) -> String {
         usize::try_from(killer_ui::party::class_group(class_id))
             .ok()
             .and_then(|group| killer_ui::party::CLASS_GROUP_SYSSTRINGS.get(group))
             .and_then(|id| self.sysstrings.get(id))
             .cloned()
             .unwrap_or_default()
-    }
-    fn get_class_str(&self, class_id: i32) -> String {
-        let id = u32::try_from(class_id).unwrap_or(u32::MAX);
-        self.sysstrings.get(&killer_ui::detail_status::class_name_sysstring(id)).cloned().unwrap_or_default()
     }
     fn get_class_icon_name(&self, class_id: i32) -> String {
         killer_ui::class_icon::texture(class_id).unwrap_or_default().to_string()
@@ -1118,6 +1118,14 @@ impl UiApi for ScriptHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_type_of_a_class_is_its_name_and_the_str_its_group() {
+        let mut host = ScriptHost::default();
+        host.sysstrings.insert(killer_ui::detail_status::class_name_sysstring(88), "Duelist".into());
+        host.sysstrings.insert(874, "Warrior".into());
+        assert_eq!((host.get_class_type(88), host.get_class_str(88)), ("Duelist".into(), "Warrior".into()));
+    }
 
     #[test]
     fn the_host_keeps_script_changes_in_the_overlay_and_queues_what_the_app_must_do() {
