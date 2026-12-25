@@ -6,6 +6,7 @@ use crate::particles::{
 };
 use killer_assets::ribbon_point::{self, Bone, Trailer};
 use crate::textures::TextureSource;
+use crate::uploads::Uploads;
 use glam::{Mat3, Vec3};
 use killer_assets::scene::emitters::EmitterAsset;
 use killer_assets::scene::{Pass, Vertex};
@@ -500,7 +501,7 @@ impl Renderer {
             self.particle_seeded_random = actor.system.seeded_random;
         }
         materials.sort_unstable_by_key(|&(slot, _)| slot);
-        let mut emit = |first, blocks: &[u8]| self.materials.write_batch(&self.queue, first, blocks);
+        let mut emit = |first, blocks: &[u8]| self.materials.upload(&self.uploads, first, blocks);
         for (slot, material) in &materials {
             self.material_upload.push(*slot, material, &mut emit);
         }
@@ -511,8 +512,8 @@ impl Renderer {
     fn upload_particle_geometry(&mut self) {
         let ParticleGeometry { vertices, indices, vertex_buffer, index_buffer } = &mut self.particle_geometry;
         if indices.is_empty() { return; }
-        write_buffer(&self.device, &self.queue, vertex_buffer, bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX);
-        write_buffer(&self.device, &self.queue, index_buffer, bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX);
+        write_buffer(&self.device, &self.uploads, vertex_buffer, bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX);
+        write_buffer(&self.device, &self.uploads, index_buffer, bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX);
         vertices.clear();
         indices.clear();
         let draws = self.particle_actors.iter_mut().flat_map(|actor| actor.draws.iter_mut().flatten());
@@ -530,11 +531,11 @@ fn dynamic_buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -
     device.create_buffer(&wgpu::BufferDescriptor { label: Some("particles"), size, usage, mapped_at_creation: false })
 }
 
-fn write_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &mut wgpu::Buffer, bytes: &[u8], usage: wgpu::BufferUsages) {
+fn write_buffer(device: &wgpu::Device, uploads: &Uploads, buffer: &mut wgpu::Buffer, bytes: &[u8], usage: wgpu::BufferUsages) {
     if buffer.size() < bytes.len() as u64 {
         *buffer = dynamic_buffer(device, bytes.len() as u64, usage);
     }
-    queue.write_buffer(buffer, 0, bytes);
+    uploads.write(buffer, 0, bytes);
 }
 
 #[cfg(test)]

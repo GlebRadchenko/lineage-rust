@@ -24,6 +24,7 @@ pub mod skinned;
 pub mod sky;
 pub mod textures;
 pub mod ui;
+mod uploads;
 pub mod veil;
 pub mod video;
 pub mod viewport;

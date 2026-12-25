@@ -10,6 +10,7 @@ use crate::sky::{QUAD_INDICES, body_quad, flare_quad, flare_visible, lens_flare,
 use crate::textures::{GpuTextures, SharedView, TextureSource};
 pub use crate::viewport::ViewportTarget;
 use crate::ui::UiRenderer;
+use crate::uploads::Uploads;
 use glam::Mat4;
 use killer_assets::characters::CharacterMesh;
 use killer_assets::scene::sky::{Flare, SkyBodyDraw, SkyTint, flare_material};
@@ -500,13 +501,14 @@ impl MaterialSlots {
     }
 
     fn write(&self, queue: &wgpu::Queue, slot: u32, material: &MaterialGpu) {
-        self.write_batch(queue, slot, bytemuck::bytes_of(material));
+        let (buffer, offset) = self.place(slot);
+        queue.write_buffer(buffer, offset, bytemuck::bytes_of(material));
     }
 
-    /// Writes the blocks of consecutive slots of one buffer.
-    fn write_batch(&self, queue: &wgpu::Queue, first: u32, blocks: &[u8]) {
+    /// Writes the blocks of consecutive slots of one buffer, while a frame is drawn.
+    fn upload(&self, uploads: &Uploads, first: u32, blocks: &[u8]) {
         let (buffer, offset) = self.place(first);
-        queue.write_buffer(buffer, offset, blocks);
+        uploads.write(buffer, offset, blocks);
     }
 }
 
@@ -628,6 +630,8 @@ pub struct Renderer {
     zones: Vec<ZoneLighting>,
     zone_buffer: wgpu::Buffer,
     env_buffer: wgpu::Buffer,
+    /// Every buffer that is written while a frame is drawn is written through these.
+    uploads: Uploads,
     uniform_slots: std::cell::RefCell<UniformSlots>,
     /// The 1x1 depth that stands in for the scene depth in every group-0 bind group without one.
     blank_depth: wgpu::TextureView,
@@ -720,6 +724,7 @@ impl Renderer {
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
+        let uploads = Uploads::new(&device, &queue);
         Self {
             device,
             queue,
@@ -785,6 +790,7 @@ impl Renderer {
             zones: Vec::new(),
             zone_buffer,
             env_buffer,
+            uploads,
             uniform_slots: Default::default(),
             blank_depth,
             sun_map: None,
@@ -1126,14 +1132,14 @@ impl Renderer {
                 self.fade_capacity = self.fade_values.len().next_power_of_two();
                 self.fade_buffer = fade_buffer(&self.device, self.fade_capacity);
             }
-            self.queue.write_buffer(&self.fade_buffer, 0, bytemuck::cast_slice(&self.fade_values));
+            self.uploads.write(&self.fade_buffer, 0, bytemuck::cast_slice(&self.fade_values));
         }
         if !self.turn_values.is_empty() {
             if self.turn_values.len() > self.turn_capacity {
                 self.turn_capacity = self.turn_values.len().next_power_of_two();
                 self.turn_buffer = turn_buffer(&self.device, self.turn_capacity);
             }
-            self.queue.write_buffer(&self.turn_buffer, 0, bytemuck::cast_slice(&self.turn_values));
+            self.uploads.write(&self.turn_buffer, 0, bytemuck::cast_slice(&self.turn_values));
         }
     }
 
@@ -1991,14 +1997,14 @@ impl Renderer {
         if self.instances.is_empty() {
             return;
         }
-        self.queue.write_buffer(&self.object_buffers.objects, 0, &self.object_bytes);
-        self.queue.write_buffer(&self.object_buffers.palette, 0, bytemuck::cast_slice(&self.palette_matrices));
+        self.uploads.write(&self.object_buffers.objects, 0, &self.object_bytes);
+        self.uploads.write(&self.object_buffers.palette, 0, bytemuck::cast_slice(&self.palette_matrices));
     }
 
     /// The state of this frame for the materials of `draws` and of the characters.
     fn animate_materials(&mut self, draws: &[usize]) {
         let mut upload = std::mem::take(&mut self.material_upload);
-        let mut emit = |first, blocks: &[u8]| self.materials.write_batch(&self.queue, first, blocks);
+        let mut emit = |first, blocks: &[u8]| self.materials.upload(&self.uploads, first, blocks);
         let time = self.time;
         let mut refresh = |material: &GpuMaterial| {
             for pass in material.passes.iter().filter(|pass| pass.animated) {
@@ -2193,7 +2199,7 @@ impl Renderer {
             self.sun_turn_capacity = turns.len().next_power_of_two();
             self.sun_turn_buffer = turn_buffer(&self.device, self.sun_turn_capacity);
         }
-        self.queue.write_buffer(&self.sun_turn_buffer, 0, bytemuck::cast_slice(&turns));
+        self.uploads.write(&self.sun_turn_buffer, 0, bytemuck::cast_slice(&turns));
         let (_, sun_view) = self.sun_map.as_ref()?;
         let group0 = self.slot_group(&CameraUniform { view_proj: light.view_proj.to_cols_array_2d(), view: light.view.to_cols_array_2d(), eye: light.eye.extend(1.0).to_array(), soft: [0.0; 4], relative_view_proj: CameraUniform::relative(light.view_proj, light.eye) }, None, false);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2266,7 +2272,7 @@ impl Renderer {
             slots.suns.push(sun);
         }
         let (buffer, group) = &slots.groups[index];
-        self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(uniform));
+        self.uploads.write(buffer, 0, bytemuck::bytes_of(uniform));
         let group = group.clone();
         slots.next = index + 1;
         group
@@ -2350,7 +2356,7 @@ impl Renderer {
             self.shadow_bindings[target] = Some(ShadowBinding { slot, key, bind_group, views, target: target_view });
         }
         let binding = self.shadow_bindings[target].as_ref()?;
-        self.materials.write(&self.queue, binding.slot, &gpu);
+        self.materials.upload(&self.uploads, binding.slot, bytemuck::bytes_of(&gpu));
         Some(GpuMaterial { material, context, passes: vec![GpuPass { key, bind_group: binding.bind_group.clone(), views: binding.views.clone(), slot: binding.slot, animated: false, pass: 0, fades: false }] })
     }
 
@@ -2671,7 +2677,7 @@ impl Renderer {
         // The texture-relief flag: only the main view carries the enhancements (a viewport render takes the default
         // ones), and the radar zeroes the lane again for its own copy.
         env_uniform.bump = [f32::from(overlay && self.enhancements.normal_maps), 0.0, 0.0, 0.0];
-        self.queue.write_buffer(&self.env_buffer, 0, bytemuck::bytes_of(&env_uniform));
+        self.uploads.write(&self.env_buffer, 0, bytemuck::bytes_of(&env_uniform));
         if !skipped("shadows") {
             self.render_shadows(encoder, environment, &frustum);
         }
@@ -2807,6 +2813,7 @@ impl Renderer {
         if let Some(present) = &self.present {
             present.blit(encoder, output);
         }
+        self.uploads.finish();
         if overlay {
             self.tick_actor_views(dt);
         }
@@ -2858,7 +2865,7 @@ impl Renderer {
             self.draw_characters(pass, true, camera.eye);
         }
         for corona in self.coronas.iter().filter(|c| !skipped("coronas") && c.state.fade > 0.0 && self.tiles.get(c.tile).is_some_and(|t| t.visible)) {
-            self.queue.write_buffer(&corona.vertices, 0, bytemuck::cast_slice(&crate::coronas::quad(&corona.light, camera, aspect, corona.state.fade)));
+            self.uploads.write(&corona.vertices, 0, bytemuck::cast_slice(&crate::coronas::quad(&corona.light, camera, aspect, corona.state.fade)));
             pass.set_vertex_buffer(0, corona.vertices.slice(..));
             pass.set_index_buffer(corona.indices.slice(..), wgpu::IndexFormat::Uint32);
             for gpu_pass in &corona.material.passes {
@@ -2880,7 +2887,7 @@ impl Renderer {
         for body in self.bodies.iter().filter(|body| body.zone == zone && self.tiles.get(body.tile).is_none_or(|tile| tile.visible)) {
             let Some(placement) = place_body(&body.body, &self.sky) else { continue };
             let quad = body_quad(placement.center, placement.half, view, placement.color);
-            self.queue.write_buffer(&body.vertices, 0, bytemuck::cast_slice(&quad));
+            self.uploads.write(&body.vertices, 0, bytemuck::cast_slice(&quad));
             pass.set_vertex_buffer(0, body.vertices.slice(..));
             pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
             for gpu_pass in &body.material.passes {
@@ -2914,7 +2921,7 @@ impl Renderer {
         let group0 = self.slot_group(&CameraUniform { view_proj: pixel_projection(width, height).to_cols_array_2d(), view: Mat4::IDENTITY.to_cols_array_2d(), eye: [0.0, 0.0, 0.0, 1.0], soft: [0.0; 4], relative_view_proj: pixel_projection(width, height).to_cols_array_2d() }, None, false);
         let drawn = || self.flares.iter().zip(&quads).filter(|(_, quad)| flare_visible(quad));
         for (flare, quad) in drawn() {
-            self.queue.write_buffer(&flare.vertices, 0, bytemuck::cast_slice(&flare_quad(*quad)));
+            self.uploads.write(&flare.vertices, 0, bytemuck::cast_slice(&flare_quad(*quad)));
         }
         // In front of the whole world, whose depth the names still need
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 0.0);

@@ -145,7 +145,7 @@ impl Renderer {
         quiet.sun_shadow = [0.0; 4];
         quiet.sun_map = Mat4::IDENTITY.to_cols_array_2d();
         quiet.bump = [0.0; 4];
-        self.queue.write_buffer(&self.radar.environment, 0, bytemuck::bytes_of(&quiet));
+        self.uploads.write(&self.radar.environment, 0, bytemuck::bytes_of(&quiet));
         let stride = self.object_buffers.stride;
         let mut objects = Vec::new();
         let mut draws = Vec::new();
@@ -185,7 +185,7 @@ impl Renderer {
             self.radar.cameras.push((buffer, group));
         }
         for (uniform, (buffer, _)) in cameras.iter().zip(&self.radar.cameras) {
-            self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(uniform));
+            self.uploads.write(buffer, 0, bytemuck::bytes_of(uniform));
         }
         let samples = self.pipelines.overlay_samples();
         if self.radar.clears.as_ref().is_none_or(|clears| clears.samples != samples) {
@@ -193,9 +193,9 @@ impl Renderer {
         }
         let (Some(buffers), Some(clears)) = (self.radar.objects.as_ref(), self.radar.clears.as_ref()) else { return };
         if !objects.is_empty() {
-            self.queue.write_buffer(&buffers.objects, 0, &objects);
+            self.uploads.write(&buffers.objects, 0, &objects);
         }
-        self.queue.write_buffer(&buffers.palette, 0, bytemuck::cast_slice(&[Mat4::IDENTITY.to_cols_array_2d()]));
+        self.uploads.write(&buffers.palette, 0, bytemuck::cast_slice(&[Mat4::IDENTITY.to_cols_array_2d()]));
         pass.set_viewport(rect[0], rect[1], rect[2], rect[3], 0.0, 1.0);
         pass.set_scissor_rect(rect[0] as u32, rect[1] as u32, (rect[2] as u32).max(1), (rect[3] as u32).max(1));
         let mut next = draws.iter();
