@@ -1918,8 +1918,12 @@ impl World {
             WorldEvent::PlaySound(s) => self.effects.push_sound(s.clone()),
             WorldEvent::PetStatusShow(p) => self.pet_window = Some(p.summon_type),
             WorldEvent::PetInfo(p) => {
+                let fresh = !self.is_me(p.object_id) && !self.entities.contains_key(&p.object_id);
                 self.see(Entity::from_pet_info(p));
                 self.appendix.set_team(p.object_id, i32::from(p.team));
+                if fresh && p.spawn_animation == crate::enter_event::SPAWN_ANIMATION_ENTER_EVENT {
+                    self.entering.insert(p.object_id);
+                }
                 let mine = self.me.as_ref().is_some_and(|me| p.title == me.name);
                 if mine || self.pet.as_ref().is_some_and(|pet| pet.info.object_id == p.object_id) {
                     let window_shown = self.pet.as_ref().is_some_and(|pet| pet.info.summon_type == p.summon_type);
@@ -3361,6 +3365,35 @@ mod tests {
         info.object_id = 10;
         world.apply_world(&WorldEvent::NpcInfo(info));
         world.enter_placed(10);
+        assert!(world.effects.take_enter_effects().is_empty() && world.effects.take_enter_sounds().is_empty());
+    }
+
+    #[test]
+    fn the_own_summon_runs_its_enter_event_once_it_is_placed_and_only_when_it_is_new() {
+        let enter_events = l2_dat::entereventgrp::by_npc(vec![enter_event_row(1, 1)]);
+        let mut world = World { enter_events, ..World::default() };
+        let pet = |spawn_animation| PetInfo {
+            object_id: 700,
+            npc_id: 20001,
+            collision_radius: 8.0,
+            collision_height: 24.0,
+            spawn_animation,
+            ..Default::default()
+        };
+        let mut shown = |event: Option<WorldEvent>| {
+            event.iter().for_each(|event| world.apply_world(event));
+            assert!(world.effects.take_enter_effects().is_empty(), "not before it is placed");
+            world.enter_placed(700);
+            (world.effects.take_enter_effects().len(), world.effects.take_enter_sounds().len())
+        };
+        let info = |spawn_animation| Some(WorldEvent::PetInfo(Box::new(pet(spawn_animation))));
+        assert_eq!(shown(info(2)), (1, 1));
+        // the same pet again: new values, or the first packet twice
+        assert_eq!([shown(info(1)), shown(info(0)), shown(info(2)), shown(None)], [(0, 0); 4]);
+        // out of view and back, as after a teleport
+        world.apply_world(&WorldEvent::DeleteObject(DeleteObject { object_id: 700 }));
+        world.apply_world(&WorldEvent::PetInfo(Box::new(pet(0))));
+        world.enter_placed(700);
         assert!(world.effects.take_enter_effects().is_empty() && world.effects.take_enter_sounds().is_empty());
     }
 
