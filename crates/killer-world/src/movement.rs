@@ -154,7 +154,10 @@ pub fn validate_other(entity: &mut Entity, position: Vec3) {
         entity.speed_bonus = (planar_distance(dest, entity.position) - planar_distance(dest, position)) / VALIDATE_CATCH_UP_SECONDS;
         return;
     }
-    if planar_distance(entity.position, position) > VALIDATE_WALK_DISTANCE {
+    // A walk ends within the collision radius of its destination. One that starts inside it would move nothing and
+    // only turn the pawn towards the spot it already stands on.
+    let arrived = VALIDATE_WALK_DISTANCE.max(entity.collision_radius.min(REACHED_RADIUS_CAP));
+    if planar_distance(entity.position, position) > arrived {
         add_move_to(entity, position, position);
     }
 }
@@ -549,6 +552,18 @@ mod tests {
         assert_eq!(e.position, Vec3::ZERO);
         assert_eq!(e.dest, Some(Vec3::new(30.0, 0.0, 0.0)));
         assert_eq!((e.speed_bonus, e.speed_bonus_left), (0.0, 0.0));
+    }
+
+    #[test]
+    fn validate_other_leaves_an_idle_pawn_that_has_arrived_as_it_stands() {
+        let mut e = walker(0.0, 0.0);
+        assert_eq!(e.collision_radius, 8.0);
+        validate_other(&mut e, Vec3::new(0.0, 5.0, 0.0));
+        assert!(e.dest.is_none());
+        step(&mut e, 0.1);
+        assert_eq!((e.position, e.heading, e.desired_heading), (Vec3::ZERO, 0, 0));
+        validate_other(&mut e, Vec3::new(0.0, 9.0, 0.0));
+        assert_eq!(e.dest, Some(Vec3::new(0.0, 9.0, 0.0)));
     }
 
     #[test]
