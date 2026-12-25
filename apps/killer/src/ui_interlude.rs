@@ -1,6 +1,7 @@
 use killer_ui::text_input::TextField;
 use killer_assets::client::Client;
 use killer_assets::textures::TextureBank;
+use killer_ui::abnormal::{AbnormalHit, AbnormalView, BuffIcon};
 use killer_ui::chat::ChatEntry;
 use killer_ui::color::Argb;
 use killer_ui::detail_status::DetailStatusView;
@@ -1143,9 +1144,24 @@ impl InterludeUi {
         (content_height(&Self::html_frame(body, font)) - content.h).max(0)
     }
 
-    pub fn abnormal_size(&self, abnormal: &killer_ui::abnormal::AbnormalView) -> (i32, i32) {
+    /// Gives the window the size of its icons and of the bar in front of them, as its script does.
+    pub fn fit_abnormal(&mut self, abnormal: &AbnormalView) -> (i32, i32) {
         let rows = buff_rows(self.script, self.song_dance_row, abnormal);
-        xdat_view::status_icon_size(&rows, self.buff_size, &|name| self.has_texture(name))
+        let (width, height) = xdat_view::status_icon_size(&rows, self.buff_size, &|name| self.has_texture(name));
+        let size = (width + crate::interlude_script::abnormal_status_wnd::STATUS_ICON_FRAME_SIZE, height);
+        if let Some((_, layout)) = self.layouts.iter_mut().find(|(id, _)| *id == WindowId::ABNORMAL_STATUS) {
+            layout.size = size;
+        }
+        size
+    }
+
+    /// The buff under the point (`x`, `y`) of `AbnormalStatusWnd`.
+    pub fn abnormal_hit(&self, abnormal: &AbnormalView, x: i32, y: i32) -> Option<AbnormalHit> {
+        let (_, layout) = entry(&self.xdat, &self.nested, &self.layouts, WindowId::ABNORMAL_STATUS)?;
+        let icons = layout.placed.iter().find(|placed| placed.name == BUFF_ICONS)?.rect;
+        let rows = buff_rows(self.script, self.song_dance_row, abnormal);
+        let (row, column) = xdat_view::status_icon_at(&rows, self.buff_size, &|name| self.has_texture(name), x - icons.x, y - icons.y)?;
+        Some(buff_entries(self.script, self.song_dance_row, abnormal)[row][column].1)
     }
 
     pub fn html_close_button() -> Rect {
@@ -1470,7 +1486,7 @@ impl InterludeUi {
         party: &PartyView,
         inventory: &InventoryView,
         shortcut: &ShortcutView,
-        abnormal: &killer_ui::abnormal::AbnormalView,
+        abnormal: &AbnormalView,
         minimap: MinimapState,
         chat_lists: &[Vec<ChatEntry>; 5],
         system: &[ChatEntry],
@@ -1550,7 +1566,7 @@ impl InterludeUi {
         party: &PartyView,
         inventory: &InventoryView,
         shortcut: &ShortcutView,
-        abnormal: &killer_ui::abnormal::AbnormalView,
+        abnormal: &AbnormalView,
         mut minimap: MinimapState,
         zone_id: Option<u32>,
         chat_lists: &[Vec<ChatEntry>; 5],
@@ -1692,28 +1708,44 @@ impl InterludeUi {
 
 const STATUS_NAME_ORANGE: Argb = Argb(0xFFE6994D);
 
-pub fn buff_rows(script: Script, song_dance_row: bool, abnormal: &killer_ui::abnormal::AbnormalView) -> Vec<Vec<BuffCell>> {
-    let cell = |buff: &killer_ui::abnormal::BuffIcon, back: &str| BuffCell {
+pub fn buff_rows(script: Script, song_dance_row: bool, abnormal: &AbnormalView) -> Vec<Vec<BuffCell>> {
+    let cells = |row: Vec<(BuffCell, AbnormalHit)>| row.into_iter().map(|(cell, _)| cell).collect();
+    buff_entries(script, song_dance_row, abnormal).into_iter().map(cells).collect()
+}
+
+/// The rows of icons as the script of the window builds them. The one of the client keeps the order of the server
+/// (`HandleAddNormalStatus`); the Silent one puts songs and debuffs in rows of their own. Both end with one row of the
+/// short buff (`HandleAddShortStatus`) and the charges, weight and the like (`HandleAddEtcStatus`).
+fn buff_entries(script: Script, song_dance_row: bool, abnormal: &AbnormalView) -> Vec<Vec<(BuffCell, AbnormalHit)>> {
+    let silent = script == Script::Silent;
+    let is_debuff = |buff: &BuffIcon| silent && (buff.debuff || SILENT_DEBUFFS.contains(&buff.skill_id));
+    let is_song = |buff: &BuffIcon| silent && song_dance_row && SILENT_SONG_DANCE.contains(&buff.skill_id);
+    let cell = |buff: &BuffIcon, back: &str| BuffCell {
         icon: buff.icon.clone().unwrap_or_default(),
         back: back.to_string(),
         remaining: buff.remaining,
         short_item: false,
         etc_item: false,
+        debuff: buff.debuff,
+        alpha: buff.alpha(),
     };
-    let silent = script == Script::Silent;
-    let is_debuff = |buff: &killer_ui::abnormal::BuffIcon| buff.debuff || (silent && SILENT_DEBUFFS.contains(&buff.skill_id));
-    let is_song = |buff: &killer_ui::abnormal::BuffIcon| silent && song_dance_row && SILENT_SONG_DANCE.contains(&buff.skill_id);
-    let buffs: Vec<BuffCell> =
-        abnormal.buffs.iter().filter(|buff| !is_debuff(buff) && !is_song(buff)).map(|buff| cell(buff, BUFF_BACK)).collect();
-    let mut rows: Vec<Vec<BuffCell>> = buffs.chunks(BUFFS_PER_ROW).map(<[BuffCell]>::to_vec).collect();
-    let songs: Vec<BuffCell> = abnormal.buffs.iter().filter(|buff| is_song(buff)).map(|buff| cell(buff, BUFF_BACK)).collect();
-    if !songs.is_empty() {
-        rows.push(songs);
+    let (mut buffs, mut songs, mut debuffs) = (Vec::new(), Vec::new(), Vec::new());
+    for (index, buff) in abnormal.buffs.iter().enumerate() {
+        let (row, back) = match (is_debuff(buff), is_song(buff)) {
+            (true, _) => (&mut debuffs, DEBUFF_BACK),
+            (_, true) => (&mut songs, BUFF_BACK),
+            _ => (&mut buffs, BUFF_BACK),
+        };
+        row.push((cell(buff, back), AbnormalHit::Buff(index)));
     }
-    let debuffs: Vec<BuffCell> = abnormal.buffs.iter().filter(|buff| is_debuff(buff)).map(|buff| cell(buff, DEBUFF_BACK)).collect();
-    if !debuffs.is_empty() {
-        rows.push(debuffs);
-    }
+    let short = abnormal.short_buff.iter().map(|buff| (BuffCell { short_item: true, ..cell(buff, BUFF_BACK) }, AbnormalHit::ShortBuff));
+    let etc = abnormal.etc.iter().enumerate().map(|(index, icon)| {
+        let buff = BuffIcon { icon: icon.clone(), ..Default::default() };
+        (BuffCell { etc_item: true, ..cell(&buff, BUFF_BACK) }, AbnormalHit::Etc(index))
+    });
+    let last = short.chain(etc).collect();
+    let mut rows: Vec<_> = buffs.chunks(BUFFS_PER_ROW).map(<[_]>::to_vec).collect();
+    rows.extend([songs, debuffs, last].into_iter().filter(|row| !row.is_empty()));
     rows
 }
 
@@ -1724,7 +1756,7 @@ struct WindowData<'a> {
     buff_size: i32,
     song_dance_row: bool,
     minimap: MinimapState,
-    abnormal: &'a killer_ui::abnormal::AbnormalView,
+    abnormal: &'a AbnormalView,
     inventory: &'a InventoryView,
     sysstrings: Option<&'a HashMap<u32, String>>,
     missing: &'a [String],
@@ -2413,7 +2445,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let abnormal = killer_ui::abnormal::AbnormalView::default();
+        let abnormal = AbnormalView::default();
         let controls = crate::interlude_script::vm_host_controls::ControlState::default();
         let data = WindowData {
             edit_focus: None,
@@ -2493,5 +2525,23 @@ mod tests {
         record.bosses.push(RaidPoints { npc_id: 25001, season: 120, total: 7 });
         let boss = " MonsterID0=25001 CurrentPoint0=120 TotalPoint0=7";
         assert_eq!(raid_record_param(&record), format!("RaidRank=3 SeasonPoint=520 Count=1{boss}"));
+    }
+
+    #[test]
+    fn the_script_of_the_client_keeps_the_order_of_the_server_and_both_end_with_the_short_buff_and_the_charges() {
+        let buff = |skill_id: i32, debuff: bool| BuffIcon { skill_id, level: 1, icon: Some(format!("icon{skill_id}")), remaining: Some(100), debuff, fade_ticks: 0 };
+        let mut buffs: Vec<BuffIcon> = (0..13).map(|index| buff(2000 + index, false)).collect();
+        buffs[1] = buff(1069, true);
+        let abnormal = AbnormalView { buffs, short_buff: Some(buff(2031, false)), etc: vec![Some("icon4270".into())], etc_skills: vec![(4270, 1)] };
+        let hits = |script| buff_entries(script, false, &abnormal).iter().map(|row| row.iter().map(|(_, hit)| *hit).collect()).collect::<Vec<Vec<_>>>();
+        let last = vec![AbnormalHit::ShortBuff, AbnormalHit::Etc(0)];
+        assert_eq!(hits(Script::Stock), [(0..12).map(AbnormalHit::Buff).collect(), vec![AbnormalHit::Buff(12)], last.clone()]);
+        assert_eq!(hits(Script::Silent), [(0..13).filter(|index| *index != 1).map(AbnormalHit::Buff).collect(), vec![AbnormalHit::Buff(1)], last]);
+        let rows = buff_rows(Script::Stock, false, &abnormal);
+        assert_eq!((rows[0][1].back.as_str(), rows[0][1].debuff, rows[2][0].short_item, rows[2][1].etc_item), (BUFF_BACK, true, true, true));
+        // 26 pixels with a frame, 24 without
+        assert_eq!(xdat_view::status_icon_at(&rows, 24, &|_| true, 27, 53), Some((2, 1)));
+        assert_eq!(xdat_view::status_icon_at(&rows, 24, &|_| false, 25, 49), Some((2, 1)));
+        assert_eq!(xdat_view::status_icon_at(&rows, 24, &|_| true, 53, 53), None);
     }
 }

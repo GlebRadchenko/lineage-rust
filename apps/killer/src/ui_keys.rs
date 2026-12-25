@@ -5106,6 +5106,17 @@ impl KeyWindows {
         self.abnormal_tooltip(&killer_ui::abnormal::BuffIcon { skill_id, level: i32::try_from(level).ok()?, ..Default::default() })
     }
 
+    pub(crate) fn abnormal_hit_tooltip(&self, hit: AbnormalHit) -> Option<Tooltip> {
+        match hit {
+            AbnormalHit::Buff(index) => self.abnormal_tooltip(self.abnormal.buffs.get(index)?),
+            AbnormalHit::ShortBuff => self.abnormal_tooltip(self.abnormal.short_buff.as_ref()?),
+            AbnormalHit::Etc(index) => {
+                let &(skill_id, level) = self.abnormal.etc_skills.get(index)?;
+                self.abnormal_tooltip(&killer_ui::abnormal::BuffIcon { skill_id, level, ..Default::default() })
+            }
+        }
+    }
+
     /// Unlike `skill_tooltip` (which looks in the skills the player knows, `self.skills.skills`), buffs on
     /// the status bar may come from another class or from an enemy (debuffs) and be missing there, so the
     /// name comes straight from the table `skillname-e.dat` (`self.skillname`, id+level), as `sync_skills`
@@ -5378,11 +5389,7 @@ impl KeyWindows {
                 })
             }),
             Some((WindowId::ABNORMAL_STATUS, x, y)) => match if bar.modern.is_some() {crate::ui_modern_buffs::hit(&self.abnormal,x,y)}else{abnormal::hit(&self.abnormal, x, y)} {
-                Some(AbnormalHit::Buff(index)) => self.abnormal.buffs.get(index).and_then(|b| self.abnormal_tooltip(b)),
-                Some(AbnormalHit::ShortBuff) => self.abnormal.short_buff.as_ref().and_then(|b| self.abnormal_tooltip(b)),
-                Some(AbnormalHit::Etc(index)) => self.abnormal.etc_skills.get(index).and_then(|&(skill_id, level)| {
-                    self.abnormal_tooltip(&killer_ui::abnormal::BuffIcon { skill_id, level, ..Default::default() })
-                }),
+                Some(hit) => self.abnormal_hit_tooltip(hit),
                 None => None,
             },
             Some((WindowId::SHORTCUT, x, y)) => bar.slot_row_at(x, y).and_then(|(row, index)| bar.slot(index).map(|slot| (row, index, slot))).and_then(|(row, index, slot)| (match slot.kind {
