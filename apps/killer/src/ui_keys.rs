@@ -560,7 +560,7 @@ pub struct KeyWindows {
     pub gm_inventory: killer_ui::gm_inventory::GmInventoryView,
     pub gm_status: killer_ui::gm_status::GmStatusView,
     pub gm_skills: killer_ui::gm_skills::GmSkillsView,
-    pub target_skills: Vec<i32>,
+    pub target_skills: Vec<(i32, i32)>,
     pub gm_quest: killer_ui::gm_quest::GmQuestView,
     pub gm_clan: killer_ui::gm_clan::GmClanView,
     pub broadcast: crate::ui_broadcast::BroadcastWindows,
@@ -5099,11 +5099,13 @@ impl KeyWindows {
         }
     }
 
-    /// The NPC list names no skill level, so the lowest one the client knows is shown.
-    fn npc_skill_tooltip(&self, skill_id: i32) -> Option<Tooltip> {
+    /// The C4 list names no level. When the client has no text for the level given, the lowest one it knows is shown.
+    fn npc_skill_tooltip(&self, (skill_id, level): (i32, i32)) -> Option<Tooltip> {
         let id = u32::try_from(skill_id).ok()?;
-        let level = self.skillname.keys().filter(|(known, _)| *known == id).map(|(_, level)| *level).min()?;
-        self.abnormal_tooltip(&killer_ui::abnormal::BuffIcon { skill_id, level: i32::try_from(level).ok()?, ..Default::default() })
+        let named = u32::try_from(level).is_ok_and(|level| self.skillname.contains_key(&(id, level)));
+        let lowest = || self.skillname.keys().filter(|(known, _)| *known == id).map(|(_, level)| *level).min();
+        let level = if named { level } else { i32::try_from(lowest()?).ok()? };
+        self.abnormal_tooltip(&killer_ui::abnormal::BuffIcon { skill_id, level, ..Default::default() })
     }
 
     /// Unlike `skill_tooltip` (which looks in the skills the player knows, `self.skills.skills`), buffs on
