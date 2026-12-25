@@ -342,6 +342,21 @@ impl ScriptHost {
             ("UIScript", "RequestClanAskJoin") => self.request(ScriptRequest::ClanAskJoin { id: int(0), clan_type: int(1) }),
             ("UIScript", "RequestClanDeclareWar") => self.request(ScriptRequest::ClanDeclareWar),
             ("UIScript", "RequestClanWithdrawWar") => self.request(ScriptRequest::ClanWithdrawWar),
+            // the misspelled name is the client's
+            ("UIScript", "RequestClanDeclareWarWidhClanName") => {
+                self.request(ScriptRequest::ClanDeclareWarOn { clan_name: text(0) })
+            }
+            ("UIScript", "RequestClanWithdrawWarWithClanName") => {
+                self.request(ScriptRequest::ClanWithdrawWarFrom { clan_name: text(0) })
+            }
+            ("UIScript", "RequestClanAuth") => self.request(ScriptRequest::ClanAuth { grade: int(0) }),
+            ("UIScript", "RequestEditClanAuth") => {
+                let Some(Value::Array(powers)) = args.get(1) else { return Some(Value::None) };
+                let given = (0..u32::BITS).zip(powers).filter(|(_, power)| power.as_int() != 0);
+                let rights = given.fold(0, |all, (bit, _)| all | 1 << bit);
+                self.request(ScriptRequest::ClanEditAuth { grade: int(0), rights })
+            }
+            ("UIScript", "RequestClanMemberAuth") => self.request(ScriptRequest::ClanMemberAuth { name: text(1) }),
             ("UIScript", "RequestClanWarList") => self.request(ScriptRequest::ClanWarList { page: int(0), state: int(1) }),
             ("UIScript", "RequestClanReorganizeMember") => self.request(ScriptRequest::ClanReorganizeMember {
                 kind: int(0),

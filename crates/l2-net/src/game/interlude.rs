@@ -245,7 +245,7 @@ const PRIVILEGE_BITS: [(u32, usize); 11] =
 /// The privileges without a C4 bit are kept here, so that they survive a change of the others.
 const OTHER_PRIVILEGES: std::ops::Range<usize> = 4..8;
 
-pub(super) fn powers_of_privileges(privileges: u32) -> [u8; c4::PLEDGE_POWER_BYTES] {
+pub fn powers_of_privileges(privileges: u32) -> [u8; c4::PLEDGE_POWER_BYTES] {
     let mut powers = [0; c4::PLEDGE_POWER_BYTES];
     let mut others = privileges;
     for (bit, power) in PRIVILEGE_BITS {
@@ -369,8 +369,18 @@ pub fn request_pledge_rank_power(rank: i32, powers: &[u8; c4::PLEDGE_POWER_BYTES
     w.into_bytes()
 }
 
+/// In the C4 window's bits, as [`PledgeMemberPower`].
+pub fn read_manage_pledge_power(body: &[u8]) -> Result<c4::ManagePledgePower> {
+    let power = c4::read_manage_pledge_power(body)?;
+    let privileges = u32::from_le_bytes([power.powers[0], power.powers[1], power.powers[2], power.powers[3]]);
+    Ok(c4::ManagePledgePower { powers: powers_of_privileges(privileges), ..power })
+}
+
 pub const EX_PLEDGE_SKILL_LIST: u16 = 0x39;
 pub const EX_PLEDGE_SKILL_LIST_ADD: u16 = 0x3a;
+pub const EX_PLEDGE_POWER_GRADE_LIST: u16 = 0x3b;
+pub const EX_PLEDGE_RECEIVE_MEMBER_INFO: u16 = 0x3d;
+pub const EX_PLEDGE_RECEIVE_WAR_LIST: u16 = 0x3e;
 pub const EX_PLEDGE_RECEIVE_SUB_PLEDGE_CREATED: u16 = 0x3f;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,11 +389,26 @@ pub struct PledgeSkill {
     pub level: i32,
 }
 
+/// `kind` is 0 for a war that only the clan declared, 1 for one that was only declared on it and 2 for both. L2J Mobius
+/// writes the side of the list into both numbers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PledgeWar {
+    pub clan: String,
+    pub kind: i32,
+    pub period: i32,
+}
+
 /// What the server says about the clan beside its members and the powers of a rank.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PledgeEvent {
     Skills(Vec<PledgeSkill>),
     SkillAdded(PledgeSkill),
+    /// Each rank with the number of its members.
+    Ranks(Vec<[i32; 2]>),
+    /// `partner` is the apprentice or the sponsor.
+    Member { pledge_type: i32, name: String, title: String, rank: i32, unit: String, partner: String },
+    /// `side` is 0 for the wars that the clan declared and 1 for those declared on it.
+    Wars { side: i32, page: i32, clans: Vec<PledgeWar> },
     /// L2J Mobius writes 1 in place of the clan id.
     Unit { pledge_id: i32, pledge_type: i32, name: String, leader: String },
 }
@@ -399,6 +424,25 @@ pub fn read_ex_pledge(body: &[u8]) -> Result<PledgeEvent> {
             PledgeEvent::Skills(skills.collect::<Result<_>>()?)
         }
         EX_PLEDGE_SKILL_LIST_ADD => PledgeEvent::SkillAdded(PledgeSkill { id: r.read_d()?, level: r.read_d()? }),
+        EX_PLEDGE_POWER_GRADE_LIST => {
+            let declared = r.read_d()?;
+            let ranks = (0..counted(&r, declared, 8)?).map(|_| Ok([r.read_d()?, r.read_d()?]));
+            PledgeEvent::Ranks(ranks.collect::<Result<_>>()?)
+        }
+        EX_PLEDGE_RECEIVE_MEMBER_INFO => PledgeEvent::Member {
+            pledge_type: r.read_d()?,
+            name: r.read_s()?,
+            title: r.read_s()?,
+            rank: r.read_d()?,
+            unit: r.read_s()?,
+            partner: r.read_s()?,
+        },
+        EX_PLEDGE_RECEIVE_WAR_LIST => {
+            let (side, page, declared) = (r.read_d()?, r.read_d()?, r.read_d()?);
+            let clans = (0..counted(&r, declared, 10)?)
+                .map(|_| Ok(PledgeWar { clan: r.read_s()?, kind: r.read_d()?, period: r.read_d()? }));
+            PledgeEvent::Wars { side, page, clans: clans.collect::<Result<_>>()? }
+        }
         _ => PledgeEvent::Unit {
             pledge_id: r.read_d()?,
             pledge_type: r.read_d()?,
@@ -406,6 +450,65 @@ pub fn read_ex_pledge(body: &[u8]) -> Result<PledgeEvent> {
             leader: r.read_s()?,
         },
     })
+}
+
+/// What the clan windows ask for. A `rank` is 1 to 9.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PledgeRequest {
+    /// `set` makes the two members sponsor and apprentice; without it they part.
+    Partner { set: bool, member: String, partner: String },
+    Ranks,
+    RankPowers { rank: i32 },
+    SetRank { member: String, rank: i32 },
+    Member { pledge_type: i32, name: String },
+    Wars { page: i32, side: i32 },
+    /// `chosen` is 0 when no member of the other unit is chosen to change places with.
+    ChangeUnit { chosen: i32, member: String, pledge_type: i32, other: String },
+}
+
+pub fn request_pledge(request: &PledgeRequest) -> Vec<u8> {
+    let mut w = Writer::new();
+    let mut ex = |sub: u16| {
+        w.write_c(0xd0);
+        w.write_h(sub);
+    };
+    match request {
+        PledgeRequest::Partner { set, member, partner } => {
+            ex(0x19);
+            w.write_d(i32::from(*set));
+            w.write_s(member);
+            w.write_s(partner);
+        }
+        PledgeRequest::Ranks => ex(0x1a),
+        PledgeRequest::RankPowers { rank } => {
+            w.write_c(c4::OP_REQUEST_PLEDGE_POWER);
+            w.write_d(*rank);
+            w.write_d(1);
+        }
+        PledgeRequest::SetRank { member, rank } => {
+            ex(0x1c);
+            w.write_s(member);
+            w.write_d(*rank);
+        }
+        PledgeRequest::Member { pledge_type, name } => {
+            ex(0x1d);
+            w.write_d(*pledge_type);
+            w.write_s(name);
+        }
+        PledgeRequest::Wars { page, side } => {
+            ex(0x1e);
+            w.write_d(*page);
+            w.write_d(*side);
+        }
+        PledgeRequest::ChangeUnit { chosen, member, pledge_type, other } => {
+            ex(0x24);
+            w.write_d(*chosen);
+            w.write_s(member);
+            w.write_d(*pledge_type);
+            w.write_s(other);
+        }
+    }
+    w.into_bytes()
 }
 
 pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
@@ -2269,12 +2372,29 @@ mod tests {
         }
         let packet = |sub: u8, fields: &[Vec<u8>]| [vec![0xfe, sub, 0], fields.concat()].concat();
         let skill = |id, level| PledgeSkill { id, level };
+        let war = PledgeWar { clan: "Falcons".into(), kind: 1, period: 3 };
         let cases = [
             (
                 packet(0x39, &[d(2), d(370), d(1), d(371), d(3)]),
                 PledgeEvent::Skills(vec![skill(370, 1), skill(371, 3)]),
             ),
             (packet(0x3a, &[d(372), d(2)]), PledgeEvent::SkillAdded(skill(372, 2))),
+            (packet(0x3b, &[d(2), d(1), d(4), d(9), d(0)]), PledgeEvent::Ranks(vec![[1, 4], [9, 0]])),
+            (
+                packet(0x3d, &[d(-1), s("Alice"), s("Title"), d(9), s("Academy"), s("Bob")]),
+                PledgeEvent::Member {
+                    pledge_type: -1,
+                    name: "Alice".into(),
+                    title: "Title".into(),
+                    rank: 9,
+                    unit: "Academy".into(),
+                    partner: "Bob".into(),
+                },
+            ),
+            (
+                packet(0x3e, &[d(1), d(2), d(1), s("Falcons"), d(1), d(3)]),
+                PledgeEvent::Wars { side: 1, page: 2, clans: vec![war] },
+            ),
             (
                 packet(0x3f, &[d(1), d(100), s("Guard"), s("Bob")]),
                 PledgeEvent::Unit { pledge_id: 1, pledge_type: 100, name: "Guard".into(), leader: "Bob".into() },
@@ -2286,6 +2406,28 @@ mod tests {
             }
             assert_eq!(read_ex_pledge(&body).unwrap(), event);
         }
+    }
+
+    #[test]
+    fn the_requests_of_the_clan_windows_follow_the_server_readers() {
+        let fields = |request: PledgeRequest, sub: u8| {
+            let body = request_pledge(&request);
+            assert_eq!(body[..3], [0xd0, sub, 0]);
+            body[3..].to_vec()
+        };
+        let (member, other) = (String::from("A"), String::from("B"));
+        let (a, b) = ([65, 0, 0, 0], [66, 0, 0, 0]);
+        let int = |value: i32| value.to_le_bytes();
+        let partner = PledgeRequest::Partner { set: true, member: member.clone(), partner: other.clone() };
+        assert_eq!(fields(partner, 0x19), [int(1), a, b].concat());
+        assert_eq!(fields(PledgeRequest::Ranks, 0x1a), []);
+        assert_eq!(fields(PledgeRequest::SetRank { member: member.clone(), rank: 5 }, 0x1c), [a, int(5)].concat());
+        let info = PledgeRequest::Member { pledge_type: -1, name: member.clone() };
+        assert_eq!(fields(info, 0x1d), [int(-1), a].concat());
+        assert_eq!(fields(PledgeRequest::Wars { page: 2, side: 1 }, 0x1e), [int(2), int(1)].concat());
+        let change = PledgeRequest::ChangeUnit { chosen: 1, member, pledge_type: 100, other };
+        assert_eq!(fields(change, 0x24), [int(1), a, int(100), b].concat());
+        assert_eq!(request_pledge(&PledgeRequest::RankPowers { rank: 3 }), [0xc0, 3, 0, 0, 0, 1, 0, 0, 0]);
     }
 
     #[test]

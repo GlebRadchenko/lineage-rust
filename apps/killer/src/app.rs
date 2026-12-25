@@ -43,6 +43,7 @@ use killer_world::{
     ChatLine, ChatLog, NetCommand, NetEvent, NetHandle, SessionEvent, World, WorldEvent, spawn_choosing_for,
 };
 use l2_net::game::SystemMessage;
+use l2_net::game::interlude::PledgeRequest;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::path::{Path, PathBuf};
@@ -3513,6 +3514,9 @@ impl App {
             match command {
                 UiCommand::Net(command) => {
                     log::debug!("window: {command:?}");
+                    if let NetCommand::Pledge(PledgeRequest::RankPowers { rank }) = &command {
+                        self.world.pledge_window.asked_rank = *rank;
+                    }
                     self.send(command);
                 }
                 UiCommand::CrestFile { kind, path } => {

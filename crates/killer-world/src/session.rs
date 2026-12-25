@@ -392,13 +392,15 @@ impl Session {
                 world(il::read_gm_view_pledge_info(body).map(WorldEvent::GmViewPledgeInfo))
             }
             OP_ACQUIRE_SKILL_INFO if in_world => world(il::read_acquire_skill_info(body).map(WorldEvent::AcquireSkillInfo)),
+            OP_MANAGE_PLEDGE_POWER if in_world => {
+                world(il::read_manage_pledge_power(body).map(WorldEvent::ManagePledgePower))
+            }
             l2_net::game::OP_EX_PACKET
                 if in_world
                     && matches!(
                         l2_net::game::read_ex_subopcode(body),
-                        Ok(il::EX_PLEDGE_SKILL_LIST
-                            | il::EX_PLEDGE_SKILL_LIST_ADD
-                            | il::EX_PLEDGE_RECEIVE_SUB_PLEDGE_CREATED)
+                        Ok(il::EX_PLEDGE_SKILL_LIST..=il::EX_PLEDGE_POWER_GRADE_LIST
+                            | il::EX_PLEDGE_RECEIVE_MEMBER_INFO..=il::EX_PLEDGE_RECEIVE_SUB_PLEDGE_CREATED)
                     ) =>
             {
                 world(il::read_ex_pledge(body).map(WorldEvent::Pledge))

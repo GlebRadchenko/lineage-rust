@@ -2561,6 +2561,7 @@ impl GameUi {
         use crate::interlude_script::host_impl::ScriptRequest;
         use crate::ui_keys::UiCommand;
         use killer_world::NetCommand;
+        use l2_net::game::interlude::PledgeRequest;
         let origin = |loc: crate::interlude_script::Vector| [loc.x as i32, loc.y as i32, loc.z as i32];
         let command = match request {
             ScriptRequest::SelfTarget => {
@@ -2671,6 +2672,43 @@ impl GameUi {
             ScriptRequest::JoinCastleSiege { castle_id, is_attacker, is_register } => NetCommand::JoinCastleSiege { castle_id, attacker: is_attacker != 0, join: is_register != 0 },
             ScriptRequest::ConfirmCastleSiegeWaitingList { castle_id, clan_id, is_register } => NetCommand::ConfirmCastleSiegeWaitingList { castle_id, pledge_id: clan_id, approved: is_register != 0 },
             ScriptRequest::SetCastleSiegeTime { castle_id, time_id } => NetCommand::SetCastleSiegeTime { castle_id, time: time_id },
+            ScriptRequest::ClanMemberInfo { kind, name } => {
+                NetCommand::Pledge(PledgeRequest::Member { pledge_type: kind, name })
+            }
+            ScriptRequest::ClanGradeList => NetCommand::Pledge(PledgeRequest::Ranks),
+            ScriptRequest::ClanChangeGrade { name, grade } => {
+                NetCommand::Pledge(PledgeRequest::SetRank { member: name, rank: grade })
+            }
+            ScriptRequest::ClanAssignPupil { master, pupil } => {
+                NetCommand::Pledge(PledgeRequest::Partner { set: true, member: master, partner: pupil })
+            }
+            ScriptRequest::ClanDeletePupil { master, pupil } => {
+                NetCommand::Pledge(PledgeRequest::Partner { set: false, member: master, partner: pupil })
+            }
+            ScriptRequest::ClanWarList { page, state } => NetCommand::Pledge(PledgeRequest::Wars { page, side: state }),
+            ScriptRequest::ClanReorganizeMember { kind, member_name, clan_type, target_member_name } => {
+                NetCommand::Pledge(PledgeRequest::ChangeUnit {
+                    chosen: kind,
+                    member: member_name,
+                    pledge_type: clan_type,
+                    other: target_member_name,
+                })
+            }
+            ScriptRequest::ClanAuth { grade } => NetCommand::Pledge(PledgeRequest::RankPowers { rank: grade }),
+            ScriptRequest::ClanEditAuth { grade, rights } => NetCommand::PledgePower {
+                member_id: grade,
+                name: String::new(),
+                action: killer_ui::empower::ACTION_WRITE,
+                powers: l2_net::game::interlude::powers_of_privileges(rights),
+            },
+            ScriptRequest::ClanMemberAuth { name } => NetCommand::PledgePower {
+                member_id: 0,
+                name,
+                action: killer_ui::empower::MODE_VIEW,
+                powers: [0; killer_ui::empower::POWER_BYTES],
+            },
+            ScriptRequest::ClanDeclareWarOn { clan_name } => NetCommand::StartPledgeWar { pledge_name: clan_name },
+            ScriptRequest::ClanWithdrawWarFrom { clan_name } => NetCommand::StopPledgeWar { pledge_name: clan_name },
             ScriptRequest::ClanLeave { .. } => NetCommand::WithdrawPledge,
             ScriptRequest::ClanExpelMember { name, .. } => NetCommand::OustPledgeMember { name },
             ScriptRequest::ClanAskJoin { id, clan_type } => {

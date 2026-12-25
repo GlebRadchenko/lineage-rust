@@ -202,6 +202,7 @@ pub enum NetCommand {
     DuelAnswer { party: bool, refusing: bool, accept: bool },
     DuelSurrender,
     Variation(l2_net::game::interlude::VariationRequest),
+    Pledge(l2_net::game::interlude::PledgeRequest),
     FriendInvite { name: String },
     AnswerFriendInvite { accept: bool },
     FriendList,
@@ -294,6 +295,7 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
             }
             NetCommand::DuelSurrender => return Some(l2_net::game::interlude::request_duel_surrender()),
             NetCommand::Variation(request) => return Some(l2_net::game::interlude::request_variation(*request)),
+            NetCommand::Pledge(request) => return Some(l2_net::game::interlude::request_pledge(request)),
             NetCommand::MultiPartyChannelMembers { leader_id } => {
                 return Some(l2_net::game::interlude::request_ex_mpcc_show_party_members_info(*leader_id));
             }
@@ -674,6 +676,7 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         | NetCommand::DuelAnswer { .. }
         | NetCommand::DuelSurrender
         | NetCommand::Variation(_)
+        | NetCommand::Pledge(_)
         | NetCommand::MultiPartyChannelMembers { .. } => None,
         NetCommand::FriendInvite { name } => Some(request_friend_invite(name)),
         NetCommand::AnswerFriendInvite { accept } => Some(request_answer_friend_invite(*accept)),

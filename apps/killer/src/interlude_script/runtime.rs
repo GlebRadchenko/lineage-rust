@@ -351,11 +351,11 @@ mod tests {
 
     #[test]
     #[ignore = "reads the client's scripts (KILLER_USCRIPT_DIR)"]
-    fn the_clan_window_shows_what_the_packets_say() {
-        use crate::interlude_script::events::bridge;
+    fn the_clan_windows_take_the_packets_and_send_the_rights_of_a_rank_back() {
+        use crate::interlude_script::{events::bridge, host_impl::ScriptRequest};
         use killer_world::{World, WorldEvent};
-        use l2_net::game::interlude::{PledgeEvent, PledgeSkill};
-        use l2_net::game::{PledgeMember, PledgeShowMemberListAll};
+        use l2_net::game::interlude::{PledgeEvent, PledgeSkill, PledgeWar, powers_of_privileges};
+        use l2_net::game::{ManagePledgePower, PledgeMember, PledgeShowMemberListAll};
         let dir = packages_dir().expect("KILLER_USCRIPT_DIR");
         let windows = ["ClanWnd", "ClanDrawerWnd"].map(|name| (name.to_string(), name.to_string()));
         let mut runtime = Runtime::from_vm(Runtime::load_packages(&dir).unwrap(), &windows);
@@ -363,7 +363,11 @@ mod tests {
         runtime.host.player = Some(UserInfo { id: 5, name: "Alice".into(), clan_id: 7, ..Default::default() });
         let mut world = World::default();
         world.social.pledge_powers[0] = 1;
+        world.pledge_window.asked_rank = 9;
         let member = |name: &str, pledge_type| PledgeMember { name: name.into(), pledge_type, ..Default::default() };
+        let war = |clan: &str| PledgeWar { clan: clan.into(), kind: 0, period: 0 };
+        let wars = PledgeEvent::Wars { side: 0, page: 0, clans: vec![war("Owls"), war("Hawks")] };
+        let rights = 1 << 1 | 1 << 5 | 1 << 20;
         let events = [
             WorldEvent::PledgeShowMemberListAll(PledgeShowMemberListAll {
                 pledge_id: 7,
@@ -381,6 +385,22 @@ mod tests {
                 leader: "Bob".into(),
             }),
             WorldEvent::Pledge(PledgeEvent::Skills(vec![PledgeSkill { id: 370, level: 1 }])),
+            WorldEvent::Pledge(PledgeEvent::Ranks((1..=9).map(|rank| [rank, 0]).collect())),
+            WorldEvent::Pledge(wars.clone()),
+            WorldEvent::Pledge(wars),
+            WorldEvent::Pledge(PledgeEvent::Member {
+                pledge_type: 0,
+                name: "Alice".into(),
+                title: "Title".into(),
+                rank: 5,
+                unit: "Falcons".into(),
+                partner: String::new(),
+            }),
+            WorldEvent::ManagePledgePower(ManagePledgePower {
+                first: 0,
+                second: 0,
+                powers: powers_of_privileges(rights),
+            }),
         ];
         for (id, param) in events.iter().flat_map(|event| bridge(event, &world, None)) {
             assert!(runtime.event(id, &param) > 0, "nobody hears {id}");
@@ -390,10 +410,26 @@ mod tests {
             ("ClanWnd.ClanNameText", "Falcons"),
             ("ClanWnd.ClanMasterNameText", "Bob"),
             ("ClanWnd.ClanLevelText", "6"),
+            ("ClanDrawerWnd.Clan1_CurrentSelectedMemberSName", "Title"),
         ] {
             assert_eq!(texts.get(control).map(String::as_str), Some(text), "{control}");
         }
         assert_eq!(runtime.script_text("ClanWnd", "m_bJoin").as_deref(), Some("1"));
+        let rows = |control: &str| runtime.host.controls.list_ctrl(control).map(|list| list.records.len());
+        assert_eq!(rows("ClanDrawerWnd.Clan8_DeclaredListCtrl"), Some(2), "the second list replaces the first");
+        assert_eq!(rows("ClanDrawerWnd.Clan5_AuthListCtrl"), Some(5));
+        assert_eq!(rows("ClanDrawerWnd.Clan5_AuthListCtrl2"), Some(4));
+        let closed = runtime.host.overlay.disabled.get("ClanDrawerWnd.Clan6_Check101");
+        assert_eq!(closed, Some(&true), "an academy member cannot have this right");
+        runtime.drain();
+        runtime.host.controls.list_ctrls.get_mut("ClanDrawerWnd.Clan5_AuthListCtrl2").unwrap().selected = Some(3);
+        assert!(runtime.click("ClanDrawerWnd", "Clan5_ManageBtn2"));
+        let asked = runtime.drain();
+        assert!(asked.contains(&HostEvent::Request(ScriptRequest::ClanAuth { grade: 9 })), "{asked:?}");
+        assert!(runtime.run("ClanDrawerWnd", "ApplyEditGrade", Vec::new()));
+        let asked = runtime.drain();
+        let request = HostEvent::Request(ScriptRequest::ClanEditAuth { grade: 9, rights });
+        assert!(asked.contains(&request), "{asked:?}");
         assert!(runtime.errors.is_empty(), "{:?}", runtime.errors);
     }
 
