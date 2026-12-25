@@ -1095,6 +1095,8 @@ impl App {
                     self.follow_tile();
                     if let Some(ui) = self.game_ui.as_mut() {
                         ui.interlude_event(180, "");
+                        let rights = crate::interlude_script::events::clan_rights_param(&self.world);
+                        ui.interlude_event(crate::interlude_script::events::EVENT_PLEDGE_RIGHTS, &rights);
                     }
                 }
                 NetEvent::Session(SessionEvent::CharCreateFailed(reason)) => self.lobby.create_failed(reason),

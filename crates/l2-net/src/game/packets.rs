@@ -184,7 +184,16 @@ pub struct UserSocial {
     pub noble: bool,
     pub hero: bool,
     pub relation: i32,
-    pub pledge_rights: [bool; 4],
+    /// What the player may do in the clan, in the bits of the C4 clan window; all 0 without a clan.
+    pub pledge_powers: [u8; PLEDGE_POWER_BYTES],
+}
+
+impl UserSocial {
+    /// May invite, give titles, change the crest and declare a war.
+    pub fn pledge_rights(&self) -> [bool; 4] {
+        let [first, second, ..] = self.pledge_powers;
+        [first & 1 != 0, first >> 1 & 1 != 0, first >> 3 & 1 != 0, second >> 2 & 1 != 0]
+    }
 }
 
 impl UserInfoHead {
@@ -289,10 +298,6 @@ pub const BODY_PART_LR_HAND: i32 = 0x4000;
 pub const BODY_PART_FULL_ARMOR: i32 = 0x8000;
 pub const BODY_PART_HAIR: i32 = 0x10000;
 
-fn pledge_rights_from_block(block: &[u8; 32]) -> [bool; 4] {
-    [block[0] & 1 != 0, block[0] >> 1 & 1 != 0, block[0] >> 3 & 1 != 0, block[1] >> 2 & 1 != 0]
-}
-
 pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
     let mut r = Reader::new(body);
     r.read_c()?;
@@ -396,7 +401,7 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
     r.read_c()?;
     let abnormal_effect = r.read_d()?;
     r.read_c()?;
-    let mut privileges = [0u8; 32];
+    let mut privileges = [0; PLEDGE_POWER_BYTES];
     for chunk in privileges.chunks_exact_mut(4) {
         chunk.copy_from_slice(&r.read_d()?.to_le_bytes());
     }
@@ -434,7 +439,7 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
         noble,
         hero,
         relation,
-        pledge_rights: if clan_id > 0 { pledge_rights_from_block(&privileges) } else { [false; 4] },
+        pledge_powers: if clan_id > 0 { privileges } else { [0; PLEDGE_POWER_BYTES] },
     };
     Ok(UserInfoHead {
         abnormal_effect,
@@ -2590,16 +2595,16 @@ mod tests {
         block[1] = 0b0000_0100;
         let head = read_user_info_head(&user_info_clan_body(7, 0x40, block)).unwrap();
         assert_eq!((head.social.clan_id, head.social.relation), (7, 0x40));
-        assert_eq!(head.social.pledge_rights, [true, true, true, true]);
+        assert_eq!(head.social.pledge_rights(), [true, true, true, true]);
         block[0] = 0b0000_0100;
         block[1] = 0b0000_0011;
         let head = read_user_info_head(&user_info_clan_body(7, 0, block)).unwrap();
-        assert_eq!(head.social.pledge_rights, [false, false, false, false]);
+        assert_eq!(head.social.pledge_rights(), [false, false, false, false]);
         block[0] = 0b0000_0010;
         let head = read_user_info_head(&user_info_clan_body(7, 0, block)).unwrap();
-        assert_eq!(head.social.pledge_rights, [false, true, false, false]);
+        assert_eq!(head.social.pledge_rights(), [false, true, false, false]);
         let head = read_user_info_head(&user_info_clan_body(0, 0, [0xff; 32])).unwrap();
-        assert_eq!(head.social.pledge_rights, [false; 4]);
+        assert_eq!(head.social.pledge_rights(), [false; 4]);
     }
 
     #[test]

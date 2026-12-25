@@ -8,7 +8,7 @@ use super::packets::{
     BLOCK_ADD, BLOCK_REMOVE, Macro,
     ItemOrder, PartyMember, PartySmallWindowAdd, PartySmallWindowAll, PledgeMember, PledgeShowInfoUpdate,
     PledgeShowMemberListAll, RelationChanged, TradeAdd, TradeItem, TradeStart,
-    BuyOffer, CropProcure, CropSetting, SellToStoreItem, StoreBuyOrder, StoreOffer,
+    BuyOffer, CropProcure, CropSetting, SellToStoreItem, StoreBuyOrder, StoreOffer, PLEDGE_POWER_BYTES,
 };
 use crate::wire::{Reader, Result, WireError, Writer};
 
@@ -750,7 +750,10 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
         noble,
         hero,
         relation,
-        pledge_rights: [false; 4],
+        pledge_powers: match clan_id {
+            0 => [0; PLEDGE_POWER_BYTES],
+            _ => crate::game::interlude::powers_of_privileges(clan_privileges as u32),
+        },
     };
     let stats = UserStats {
         str_,
@@ -2800,7 +2803,7 @@ mod tests {
         assert_eq!(extras.elements, [1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!((extras.agathion, extras.fame, extras.minimap_allowed, extras.vitality), (10, 20000, true, 15000));
         assert_eq!(extras.abnormal_special, 2);
-        assert_eq!(head.social.pledge_rights, [false; 4]);
+        assert_eq!(head.social.pledge_rights(), [true, true, true, true]);
     }
 
     #[test]

@@ -788,6 +788,9 @@ impl InterludeUi {
                 cur_cp: status.cp.0,
                 max_cp: status.cp.1,
                 cur_exp: status.exp,
+                clan_id: me.clan_id,
+                hero: world.social.hero,
+                nobless: world.social.noble,
                 loc: crate::interlude_script::Vector { x: me.position.x, y: me.position.y, z: me.position.z },
                 ..Default::default()
             }

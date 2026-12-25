@@ -5962,7 +5962,7 @@ pub fn virtual_key(code: KeyCode) -> Option<u32> {
 
 fn pledge_rights(world: &World) -> Option<killer_ui::pledge::PledgeRights> {
     let me = world.me.as_ref()?;
-    let [invite, title, crest, war] = world.social.pledge_rights;
+    let [invite, title, crest, war] = world.social.pledge_rights();
     Some(killer_ui::pledge::PledgeRights {
         leader: killer_ui::empower::may_authorize(me.relation),
         invite,
@@ -8696,7 +8696,7 @@ mod tests {
         me.clan_id = 33;
         me.relation = 0;
         world.me = Some(me);
-        world.social.pledge_rights = [false, true, false, false];
+        world.social.pledge_powers[0] = 0b10;
         world.social.noble = false;
         keys.pledge_show_pending = true;
         keys.sync(&world, None, &mut bar, Instant::now());
