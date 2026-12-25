@@ -137,7 +137,12 @@ pub const OVER_FACES: &[&str] = &[
 ];
 
 pub fn hovered_quad(regions: &[(crate::window::WindowId, crate::draw::ButtonRegion)], under: crate::window::WindowId, x: i32, y: i32) -> Option<usize> {
-    regions.iter().rev().find(|(id, button)| *id == under && button.contains(x, y)).map(|(_, button)| button.quad)
+    button_at(regions, under, x, y).map(|button| button.quad)
+}
+
+/// The topmost button of the window `under` at a point of the screen.
+pub fn button_at(regions: &[(crate::window::WindowId, crate::draw::ButtonRegion)], under: crate::window::WindowId, x: i32, y: i32) -> Option<crate::draw::ButtonRegion> {
+    regions.iter().rev().find(|(id, button)| *id == under && button.contains(x, y)).map(|(_, button)| *button)
 }
 
 pub fn over_face(texture: &str) -> Option<String> {
