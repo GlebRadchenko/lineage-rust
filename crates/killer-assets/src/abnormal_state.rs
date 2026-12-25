@@ -81,7 +81,8 @@ pub trait AbnormalStatHost: AbnormalEffectHost {
     fn location_rotation(&self, owner: Self::Actor) -> ([f32; 3], [i32; 3]);
     fn collision(&self, owner: Self::Actor) -> (f32, f32);
     fn draw_scale(&self, owner: Self::Actor) -> f32;
-    fn alias_bone(&self, owner: Self::Actor, alias: &str) -> Option<Self::Name>;
+    /// The name of the bone in the alias. The skeleton may lack that bone; then `attach_to_bone` fails.
+    fn alias_bone(&mut self, owner: Self::Actor, alias: &str) -> Option<Self::Name>;
     fn alias_origin(&self, owner: Self::Actor, alias: &str) -> [f32; 3];
     fn mesh_origin_z(&self, owner: Self::Actor) -> f32;
     fn attach_to_bone(&mut self, owner: Self::Actor, emitter: Self::Emitter, bone: Self::Name, relative: [f32; 3]) -> bool;

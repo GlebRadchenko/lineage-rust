@@ -185,19 +185,21 @@ impl AbnormalStatHost for Host<'_> {
         self.key(owner).and_then(|key| self.cache.draw_scale_of(key)).unwrap_or(1.0)
     }
 
-    fn alias_bone(&self, owner: i32, alias: &str) -> Option<usize> {
-        self.cache.alias_bone(self.key(owner)?, alias).map(|(bone, _)| bone)
+    fn alias_bone(&mut self, owner: i32, alias: &str) -> Option<usize> {
+        let bone = self.cache.alias(self.key(owner)?, alias)?.bone.clone();
+        Some(self.intern(&bone))
     }
 
     fn alias_origin(&self, owner: i32, alias: &str) -> [f32; 3] {
-        self.key(owner).and_then(|key| self.cache.alias_bone(key, alias)).map_or([0.0; 3], |(_, origin)| origin.to_array())
+        self.key(owner).and_then(|key| self.cache.alias(key, alias)).map_or([0.0; 3], |alias| alias.origin)
     }
 
     fn mesh_origin_z(&self, owner: i32) -> f32 {
         self.key(owner).and_then(|key| self.cache.mesh_origin_z(key)).unwrap_or(0.0)
     }
 
-    fn attach_to_bone(&mut self, _: i32, emitter: u64, bone: usize, relative: [f32; 3]) -> bool {
+    fn attach_to_bone(&mut self, owner: i32, emitter: u64, bone: usize, relative: [f32; 3]) -> bool {
+        let Some(bone) = self.key(owner).and_then(|key| self.cache.bone_named(key, self.names.get(bone)?)) else { return false };
         self.cache.attach_transient_to_bone(emitter, bone, Vec3::from(relative))
     }
 
@@ -363,5 +365,48 @@ impl AbnormalStates {
             }
         }
         cache.set_overlays(self.overlays.iter().map(|(id, info)| (*id, info.overlay_factor())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::characters::{AppearanceKey, LoadedCharacter};
+    use crate::loader::{LoadResult, Shared, load_character};
+    use killer_assets::abnormal_state::STATE_STUN;
+    use killer_world::EntityKind;
+    use std::sync::Arc;
+
+    /// The alias `e_bone` of the Archangel names `Bip01 head`; the bone of its skeleton is `Bip01_head`.
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn a_state_whose_alias_names_a_missing_bone_shows_on_the_root_bone() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let tables = client.tables().unwrap();
+        let (mut shared, mut cache) = (Shared::default(), CharacterCache::default());
+        let mut world = characters::demo_world(Vec3::ZERO, 0, 0);
+        world.me = None;
+        let mut archangel = world.entities.values().next().unwrap().clone();
+        world.entities.clear();
+        (archangel.object_id, archangel.abnormal_effect) = (1, STATE_STUN as i32);
+        archangel.kind = EntityKind::Npc { npc_id: 25205, rhand: 0, chest: 0, lhand: 0, attackable: true };
+        let key = characters::entity_key(&archangel).unwrap();
+        assert!(matches!(key, AppearanceKey::Npc { .. }));
+        world.entities.insert(1, archangel);
+        let look = characters::look(key, &tables).unwrap();
+        let loaded = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale);
+        let LoadResult::Character { parts, animation, draw_scale, weapon_type, .. } = loaded else { panic!("load") };
+        let parts = parts.into_iter().map(|mesh| (killer_render::skinned::CharacterId(0), Arc::new(mesh))).collect();
+        cache.insert(key, LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
+
+        AbnormalStates::default().sync(&mut cache, &mut world, &HashSet::from([1]), &mut client, &tables, 0.1);
+        let on_root = cache.spawn_owner_effect(1, "LineageEffect.a_u002_a");
+        cache.attach_transient_to_bone(on_root, 0, Vec3::ZERO);
+        let frame = characters::Frame { display: Default::default(), viewer: Vec3::ZERO, dt: 0.0 };
+        characters::instances(&mut world, &mut cache, &tables, &frame, |_| 0, |_| Default::default(), |_, _| true);
+        let places: Vec<_> = cache.take_transient_frames().iter().map(|frame| (frame.location, frame.rotation)).collect();
+        assert_eq!(places.len(), 2);
+        assert_eq!(places[0], places[1]);
     }
 }
