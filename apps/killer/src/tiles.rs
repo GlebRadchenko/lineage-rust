@@ -257,7 +257,7 @@ pub async fn read_neighbour(
     let scene = paced_scene(pace, &mut client, &level, options, neighbours_of(&seam)).await;
     let bank = decode_textures(pace, &mut client, scene.material_draws()).await;
     let mut collision = killer_assets::collision::resources::Resources::default();
-    if let Err(error) = collision.load_tile(pace, &mut client, &name, &level).await {
+    if let Err(error) = collision.load_tile_with_shapes(pace, &mut client, &name, &level).await {
         log::warn!("collision of the neighbour {name}: {error}");
     }
     client.catalog().release_files();

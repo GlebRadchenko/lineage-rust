@@ -7,6 +7,7 @@ use crate::ui2d::{self, GameUi};
 use crate::ui_modern::ModernHud;
 use glam::Vec3;
 use killer_assets::client::{Client, DatTables};
+use killer_assets::pace::at_once;
 use killer_assets::scene::actor_lighting::LightMap;
 use killer_assets::textures::{BankSource, TextureBank};
 use killer_platform::deferred_io::{self, Ticket};
@@ -178,7 +179,9 @@ impl Runtime {
         let mut shared=Shared::default();
         let voice_suffix=client.client_language().voice_suffix();
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
-        if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("tile collision: {error}");}
+        let tile=killer_assets::tiles::tile_name(anchor.x,anchor.y);
+        let read=at_once(async |pace| shared.collision.load_tile_with_shapes(pace,&mut client,&tile,&level).await);
+        if let Err(error)=read {log::warn!("tile collision: {error}");}
         Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sounds:Default::default(),waiting_voice:None,item_loads:Default::default(),voice_suffix,wav_voices:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,arriving:None,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
             bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),water_rings:Default::default(),fishing_target:None,appendix:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
@@ -379,7 +382,9 @@ impl Runtime {
                 self.client.catalog().release_files();
                 self.lights=LightMap::new(&loaded.level,&scene.lights);
                 self.level=Arc::new(loaded.level);
-                if let Err(error)=self.shared.collision.tile(&mut self.client,&tile,&self.level) {log::warn!("collision of tile {tile}: {error}");}
+                let (collision,client)=(&mut self.shared.collision,&mut self.client);
+                let read=at_once(async |pace| collision.load_tile_with_shapes(pace,client,&tile,&self.level).await);
+                if let Err(error)=read {log::warn!("collision of tile {tile}: {error}");}
                 self.zones=scene.zones.len();
                 self.neighbours=crate::tiles::NeighbourSet::new(killer_assets::tiles::TileId::of(position.x,position.y),self.level.clone());
                 self.arriving=None;

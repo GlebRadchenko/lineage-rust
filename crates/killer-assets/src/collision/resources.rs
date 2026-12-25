@@ -2,11 +2,9 @@ use super::grid::Grid;
 use crate::client::Client;
 use crate::pace::{Pace,at_once};
 use l2_catalog::StaticCollision;
-use rustc_hash::FxHashMap;
-use std::{borrow::Cow, collections::HashMap, mem::size_of, sync::{Arc,Weak}};
+use rustc_hash::{FxHashMap,FxHashSet};
+use std::{borrow::Cow, collections::{BTreeSet,HashMap}, sync::{Arc,Weak}};
 use ue2_level::{BspModel,Level,Placement};
-
-const CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Bounds {
@@ -100,6 +98,7 @@ impl ClassCollision {
     }
 }
 
+#[derive(Default)]
 pub struct Tile {
     pub actors: Vec<Actor>,
     pub grid: Grid,
@@ -113,23 +112,29 @@ pub struct Tile {
     pub terrain_zones: Vec<(usize,usize)>,
 }
 
+impl Tile {
+    /// The meshes of the actors, and the models of the actors and volumes.
+    fn shapes(&self) -> (BTreeSet<&str>,BTreeSet<&str>) {
+        let volumes = self.volumes.iter().map(|volume| volume.brush.as_str());
+        let music = self.music_volumes.iter().map(|volume| volume.brush.as_str());
+        let mut models: BTreeSet<_> = volumes.chain(music).collect();
+        let mut meshes = BTreeSet::new();
+        for actor in &self.actors {
+            match &actor.primitive {
+                Primitive::Mesh(path) => drop(meshes.insert(path.as_str())),
+                Primitive::Model(path) => drop(models.insert(path.as_str())),
+                Primitive::Cylinder { .. } => {}
+            }
+        }
+        (meshes,models)
+    }
+}
+
 enum Volume {
     Physics(VolumeActor<PhysicsProps>),
     /// The level's `DefaultPhysicsVolume`, which holds wherever no other volume does.
     Default(PhysicsProps),
     Music(VolumeActor<MusicProps>),
-}
-
-struct CachedMesh {
-    mesh: Arc<StaticCollision>,
-    used: u64,
-    bytes: usize,
-}
-
-struct CachedModel {
-    model: Arc<BspModel>,
-    used: u64,
-    bytes: usize,
 }
 
 fn lowercase(path: &str) -> Cow<'_, str> {
@@ -139,12 +144,10 @@ fn lowercase(path: &str) -> Cow<'_, str> {
 #[derive(Default)]
 pub struct Resources {
     bounds: FxHashMap<String,Bounds>,
-    meshes: FxHashMap<String,CachedMesh>,
-    models: FxHashMap<String,CachedModel>,
+    meshes: FxHashMap<String,Arc<StaticCollision>>,
+    models: FxHashMap<String,Arc<BspModel>>,
     tiles: Vec<(Weak<Level>,Arc<Tile>)>,
     classes: FxHashMap<String,Option<ClassCollision>>,
-    clock: u64,
-    bytes: usize,
 }
 
 impl Resources {
@@ -154,6 +157,40 @@ impl Resources {
         at_once(async |pace| self.load_tile(pace,client,name,level).await)
     }
 
+    /// Loads a tile with the meshes and models of its actors, so that no sweep has to wait for one of them.
+    /// They stay as long as a loaded tile has them. A sweep reads any other shape when it meets it.
+    pub async fn load_tile_with_shapes(
+        &mut self,
+        pace: &Pace,
+        client: &mut Client,
+        name: &str,
+        level: &Arc<Level>,
+    ) -> Result<(),String> {
+        let tile = self.load_tile(pace,client,name,level).await?;
+        let (meshes, models) = tile.shapes();
+        let meshes: Vec<_> = meshes.into_iter().collect();
+        let simple = pace.read_each(client,&meshes,|client,path| self.mesh(client,path).ok()?.model.clone()).await;
+        let mut models: Vec<_> = models.into_iter().map(str::to_owned).chain(simple.into_iter().flatten()).collect();
+        models.sort_unstable();
+        models.dedup();
+        pace.read_each(client,&models,|client,path| drop(self.model(client,path))).await;
+        Ok(())
+    }
+
+    /// Drops the tiles whose level is gone and the shapes that none of the others has.
+    fn drop_unused(&mut self) {
+        self.tiles.retain(|(level,_)| level.strong_count() > 0);
+        let (mut meshes, mut models) = (FxHashSet::default(), FxHashSet::default());
+        for (_,tile) in &self.tiles {
+            let own = tile.shapes();
+            meshes.extend(own.0.into_iter().map(lowercase));
+            models.extend(own.1.into_iter().map(lowercase));
+        }
+        self.meshes.retain(|path,_| meshes.contains(path.as_str()));
+        models.extend(self.meshes.values().filter_map(|mesh| mesh.model.as_deref()).map(lowercase));
+        self.models.retain(|path,_| models.contains(path.as_str()));
+    }
+
     pub async fn load_tile(
         &mut self,
         pace: &Pace,
@@ -161,6 +198,7 @@ impl Resources {
         name: &str,
         level: &Arc<Level>,
     ) -> Result<Arc<Tile>,String> {
+        self.drop_unused();
         let fields = COLLISION_FIELDS;
         let mut classes = HashMap::new();
         let mut sizes = HashMap::new();
@@ -373,28 +411,17 @@ impl Resources {
 
     pub fn absorb(&mut self, other: Resources) {
         self.bounds.extend(other.bounds);
-        self.tiles.retain(|(level, _)| level.strong_count() > 0);
-        self.tiles.extend(other.tiles.into_iter().filter(|(level, _)| level.strong_count() > 0));
+        self.tiles.extend(other.tiles);
         for (key, class) in other.classes {
             self.classes.entry(key).or_insert(class);
         }
-        for (key, mut mesh) in other.meshes {
-            if !self.meshes.contains_key(&key) {
-                self.clock = self.clock.wrapping_add(1);
-                mesh.used = self.clock;
-                self.bytes += mesh.bytes;
-                self.meshes.insert(key, mesh);
-            }
+        for (key, mesh) in other.meshes {
+            self.meshes.entry(key).or_insert(mesh);
         }
-        for (key, mut model) in other.models {
-            if !self.models.contains_key(&key) {
-                self.clock = self.clock.wrapping_add(1);
-                model.used = self.clock;
-                self.bytes += model.bytes;
-                self.models.insert(key, model);
-            }
+        for (key, model) in other.models {
+            self.models.entry(key).or_insert(model);
         }
-        self.reserve(0);
+        self.drop_unused();
     }
 
     pub fn has_tile(&self, level: &Arc<Level>) -> bool {
@@ -434,30 +461,17 @@ impl Resources {
     }
 
     pub fn mesh(&mut self, client: &mut Client, path: &str) -> Result<Arc<StaticCollision>,String> {
-        self.clock = self.clock.wrapping_add(1);
         let key = lowercase(path);
-        if let Some(cached) = self.meshes.get_mut(key.as_ref()) {
-            cached.used = self.clock;
-            return Ok(cached.mesh.clone());
-        }
-        let mesh = Arc::new(client.catalog().static_mesh_collision(path).ok_or_else(|| format!("collision missing: {path}"))?);
-        let bytes = mesh.positions.capacity()*size_of::<[f32;3]>() + mesh.triangles.capacity()*size_of::<ue2_assets::CollisionTriangle>()
-            + mesh.nodes.capacity()*size_of::<ue2_assets::CollisionNode>();
-        self.reserve(bytes);
-        if bytes <= CACHE_BYTES {
-            self.bytes += bytes;
-            self.meshes.insert(key.into_owned(),CachedMesh { mesh:mesh.clone(),used:self.clock,bytes });
-        }
+        if let Some(mesh) = self.meshes.get(key.as_ref()) { return Ok(mesh.clone()); }
+        let mesh = client.catalog().static_mesh_collision(path).ok_or_else(|| format!("collision missing: {path}"))?;
+        let mesh = Arc::new(mesh);
+        self.meshes.insert(key.into_owned(),mesh.clone());
         Ok(mesh)
     }
 
     pub fn model(&mut self, client: &mut Client, path: &str) -> Result<Arc<BspModel>,String> {
-        self.clock = self.clock.wrapping_add(1);
         let key = lowercase(path);
-        if let Some(cached) = self.models.get_mut(key.as_ref()) {
-            cached.used = self.clock;
-            return Ok(cached.model.clone());
-        }
+        if let Some(model) = self.models.get(key.as_ref()) { return Ok(model.clone()); }
         let mut model = client.catalog().inspect_object(path,"Model",|package,file,export| ue2_level::read_model(package,file,export).ok().flatten())
             .ok_or_else(|| format!("collision model missing: {path}"))?;
         model.polygons = Vec::new();
@@ -469,35 +483,10 @@ impl Resources {
             linked: model.render.linked,
             ..Default::default()
         };
-        let bytes = model.tree.nodes.capacity()*size_of::<ue2_level::BspNode>()
-            + model.render.collision_bounds.capacity()*size_of::<([[f32;3];2],u8)>()
-            + model.render.leaf_hulls.capacity()*size_of::<i32>();
         let model = Arc::new(model);
-        self.reserve(bytes);
-        if bytes <= CACHE_BYTES {
-            self.bytes += bytes;
-            self.models.insert(key.into_owned(),CachedModel { model:model.clone(),used:self.clock,bytes });
-        }
+        self.models.insert(key.into_owned(),model.clone());
         Ok(model)
     }
-
-    fn reserve(&mut self, bytes: usize) {
-        while self.bytes.saturating_add(bytes) > CACHE_BYTES {
-            let mesh = self.meshes.iter().min_by_key(|(_,entry)| entry.used).map(|(key,entry)| (key.clone(),entry.used));
-            let model = self.models.iter().min_by_key(|(_,entry)| entry.used).map(|(key,entry)| (key.clone(),entry.used));
-            match (mesh,model) {
-                (Some((key,used)),model) if model.as_ref().is_none_or(|(_,other)| used <= *other) => {
-                    if let Some(old) = self.meshes.remove(&key) { self.bytes -= old.bytes; }
-                }
-                (_,Some((key,_))) => {
-                    if let Some(old) = self.models.remove(&key) { self.bytes -= old.bytes; }
-                }
-                _ => break,
-            }
-        }
-    }
-
-    pub fn cached_bytes(&self) -> usize { self.bytes }
 }
 
 #[cfg(test)]
@@ -521,23 +510,38 @@ mod tests {
     }
 
     #[test]
-    fn shared_cache_evicts_least_recent_mesh_or_model_without_invalidating_active_query() {
-        let mesh = Arc::new(StaticCollision { bounding_box:[[0.0;3];2],simple_line:false,simple_box:false,positions:vec![[1.0,2.0,3.0]],triangles:Vec::new(),nodes:Vec::new(),model:None });
-        let model = Arc::new(BspModel { bounding_box:[[0.0;3];2],polygons:Vec::new(),tree:Default::default(),zones:Vec::new(),render:Default::default() });
-        let mut cache = Resources::default();
-        let half = CACHE_BYTES/2;
-        cache.meshes.insert("old".into(),CachedMesh { mesh:mesh.clone(),used:1,bytes:half });
-        cache.models.insert("new".into(),CachedModel { model:model.clone(),used:2,bytes:half });
-        cache.bytes = CACHE_BYTES;
-        cache.reserve(1);
-        assert!(cache.meshes.is_empty());
-        assert_eq!(cache.models.len(),1);
-        assert_eq!(cache.cached_bytes(),half);
-        assert_eq!(Arc::strong_count(&mesh),1);
-        assert_eq!(mesh.positions[0],[1.0,2.0,3.0]);
-        cache.reserve(CACHE_BYTES+1);
-        assert!(cache.models.is_empty());
-        assert_eq!(cache.cached_bytes(),0);
-        assert_eq!(Arc::strong_count(&model),1);
+    fn a_shape_lives_as_long_as_a_loaded_tile_has_it() {
+        let model = |path: &str| {
+            let (bounding_box,tree,render) = ([[0.0;3];2],Default::default(),Default::default());
+            (path.to_owned(),Arc::new(BspModel { bounding_box,polygons:Vec::new(),tree,zones:Vec::new(),render }))
+        };
+        let tile = |path: &str| {
+            let actor = Actor {
+                index: 0,
+                trace_flags: 0x80,
+                primitive: Primitive::Model(path.into()),
+                pre_pivot: [0.0;3],
+                static_mesh_actor: false,
+                immediately_stop: false,
+                pushable_mass: None,
+                placed: None,
+            };
+            let level = Arc::new(Level::default());
+            let tile = Tile { actors:vec![actor],..Default::default() };
+            let tiles = vec![(Arc::downgrade(&level),Arc::new(tile))];
+            let models = FxHashMap::from_iter([model(&path.to_lowercase())]);
+            (level,Resources { tiles,models,..Default::default() })
+        };
+        let (west,loaded) = tile("West.Model1");
+        let (east,neighbour) = tile("East.Model2");
+        let mut resources = loaded;
+        resources.models.extend([model("fence.model3")]);
+        resources.absorb(neighbour);
+        let paths = |resources: &Resources| resources.models.keys().cloned().collect::<BTreeSet<_>>();
+        assert_eq!(paths(&resources),["east.model2","west.model1"].map(String::from).into());
+        drop(west);
+        resources.absorb(Resources::default());
+        assert_eq!(paths(&resources),["east.model2"].map(String::from).into());
+        drop(east);
     }
 }

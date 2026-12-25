@@ -5186,7 +5186,7 @@ fn load_tile(root: &Path, tile: &str, anchor: Option<(Vec3, i32)>, want_tables: 
     }
     let level = Arc::new(loaded.level);
     let mut collision = killer_assets::collision::resources::Resources::default();
-    if let Err(error) = collision.tile(&mut client, tile, &level) {
+    if let Err(error) = at_once(async |pace| collision.load_tile_with_shapes(pace, &mut client, tile, &level).await) {
         log::warn!("collision of tile {tile}: {error}");
     }
     Ok(LoadedTile { tile: tile.to_string(), scene, trace, weather, bsp_tree, ground, bank, camera, display, tables, ui, elapsed: started.elapsed(), level, collision, options, sky, binds })
@@ -6578,7 +6578,6 @@ mod tests {
         assert!(items.take_sounds().is_empty());
         drop(sounds);
         assert!(shared.sounds.values().all(|sound| sound.strong_count() == 0));
-        assert!(shared.collision.cached_bytes() <= 64*1024*1024);
     }
 
     #[test]
