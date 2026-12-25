@@ -276,6 +276,32 @@ fn every_label_of_a_case_with_several_labels_runs_its_code_once() {
 
 #[test]
 #[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
+fn a_variable_that_gets_its_own_postfix_counts() {
+    const CLAN_INFO: i32 = 320;
+    const ADD_MEMBERS: i32 = 410;
+    let Some(mut vm) = load_vm() else { return };
+    let mut host = RecordingHost::default();
+    let clan = vm.instantiate("ClanWnd").expect("ClanWnd");
+    let drawer = vm.instantiate("ClanDrawerWnd").expect("ClanDrawerWnd");
+    host.scripts.insert("ClanDrawerWnd".into(), Value::Object(drawer));
+    vm.call(&mut host, clan, "OnLoad", Vec::new()).expect("OnLoad");
+    let mut event = |host: &mut RecordingHost, id, param: &str| {
+        vm.call(host, clan, "OnEvent", vec![Value::Int(id), Value::Str(param.into())]).expect("OnEvent");
+    };
+    event(&mut host, CLAN_INFO, "ClanID=7 ClanType=0 ClanName=Wolves");
+    event(&mut host, ADD_MEMBERS, "Name=Alice Level=60 Class=0 Gender=0 Race=0 ID=5 ClanType=0");
+    event(&mut host, ADD_MEMBERS, "Name=Bob Level=60 Class=0 Gender=0 Race=0 ID=6 ClanType=0");
+    event(&mut host, ADD_MEMBERS, "Name=Carol Level=60 Class=0 Gender=0 Race=0 ID=0 ClanType=0");
+    host.calls.clear();
+    // `OnLineNum = OnLineNum++;` for each member in the game
+    vm.call(&mut host, clan, "AddToList", vec![Value::Int(0)]).expect("AddToList");
+    let texts: Vec<[String; 2]> =
+        host.calls_named("SetText").iter().map(|call| [call.args[0].as_str(), call.args[1].as_str()]).collect();
+    assert_eq!(texts, [["ClanWnd.ClanCurrentNum", "(2/3)"]]);
+}
+
+#[test]
+#[ignore = "reads the client's decrypted scripts (KILLER_USCRIPT_DIR)"]
 fn inventory_wnd_loads_and_reacts_to_its_events_without_vm_errors() {
     let Some(mut vm) = load_vm() else { return };
     let mut host = RecordingHost::default();
