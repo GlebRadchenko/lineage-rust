@@ -7,7 +7,6 @@ use crate::font::BitmapFont;
 use crate::frame::FrameCtrl;
 use crate::html::{self, Document, Line};
 use crate::initial_position::InitialPosition;
-use crate::tab_control::TabEvents;
 use crate::tab_strip::{TabSpec, TabStrip};
 use crate::window::Rect;
 
@@ -392,8 +391,7 @@ impl BoardView {
     }
 
     pub fn press_tab(&mut self, index: usize, host: &mut impl crate::scripted::board_wnd::BoardWndHost) {
-        let mut events = TabEvents::default();
-        self.tabs.control.press(index, true, &mut events);
+        self.tabs.press(index);
         if let Ok(index) = i32::try_from(index) {
             self.script.show_bbs_tab(host, index);
         }

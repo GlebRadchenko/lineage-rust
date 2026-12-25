@@ -11,7 +11,6 @@ use crate::draw::DrawList;
 use crate::font::BitmapFont;
 use crate::frame::{FrameCtrl, TITLE_HEIGHT};
 use crate::item_grid::{GridEntry, GridHit, ItemGrid};
-use crate::tab_control::TabEvents;
 use crate::tab_strip::{TabSpec, TabStrip};
 use crate::window::Rect;
 
@@ -225,8 +224,7 @@ impl PetWndView {
     }
 
     pub fn press_tab(&mut self, index: usize) {
-        let mut events = TabEvents::default();
-        self.tabs.control.press(index, true, &mut events);
+        self.tabs.press(index);
     }
 
     pub fn hit(&self, x: i32, y: i32) -> Option<PetHit> {
@@ -581,8 +579,7 @@ pub mod summoned {
         }
 
         pub fn press_tab(&mut self, index: usize) {
-            let mut events = TabEvents::default();
-            self.tabs.control.press(index, true, &mut events);
+            self.tabs.press(index);
         }
 
         pub fn set_actions(&mut self, all: &[crate::actions::ActionEntry], npc_id: i32) {

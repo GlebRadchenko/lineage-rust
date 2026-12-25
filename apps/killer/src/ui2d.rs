@@ -3384,6 +3384,9 @@ impl GameUi {
     }
 
     pub fn take_commands(&mut self) -> Vec<UiCommand> {
+        for index in std::mem::take(&mut self.board.tabs.sounds) {
+            self.keys.sound(index);
+        }
         self.keys.take_commands()
     }
 
@@ -8114,6 +8117,7 @@ pub(crate) mod tests {
         ui.keys.option = killer_ui::option::OptionView::with_god(|id| Some(id.to_string()), false, 0);
         ui.keys.option.set_font(&ui.small);
         ui.keys.option.press_tab(killer_ui::option::TAB_GAME);
+        ui.take_commands();
         ui.keys.option.game_page.append_choices(Some(1), 1, |id| Some(id.to_string()));
         let window = ui.desktop.window_mut(WindowId::OPTION).unwrap();
         window.visible = true;
@@ -8150,6 +8154,45 @@ pub(crate) mod tests {
         ui.take_commands();
         assert!(ui.mouse_down(1351 + 168, 781 + 40));
         assert!(!ui.take_commands().iter().any(|command| matches!(command, UiCommand::InterfaceSound(_))));
+    }
+
+    #[test]
+    fn the_tabs_of_every_window_and_an_empty_shortcut_slot_are_heard() {
+        let mut ui = game_ui((1558, 933));
+        ui.keys.option = killer_ui::option::OptionView::with_god(|id| Some(id.to_string()), false, 0);
+        let world = world();
+        let tab = |button: &killer_ui::tab_strip::StripButton, at: (i32, i32)| {
+            let rect = button.paint.rect.offset(at.0, at.1);
+            (rect.x + 2, rect.y + 2)
+        };
+        let board = tab(&ui.board.tabs.buttons[1], killer_ui::board::TABS_POS);
+        let keys = &ui.keys;
+        let option = killer_ui::option::TABS_RECT;
+        let places = [
+            (WindowId::OPTION, tab(&keys.option.tabs.buttons[1], (option.x, option.y))),
+            (WindowId::PET_WINDOW, tab(&keys.pet.view.tabs.buttons[1], killer_ui::pet_wnd::TABS_POS)),
+            (WindowId::SUMMONED_WINDOW, tab(&keys.pet.summoned.tabs.buttons[0], killer_ui::pet_wnd::summoned::TABS_POS)),
+            (killer_ui::manor_info::WINDOW_ID, tab(&keys.manor_info.tabs.buttons[1], (12, 25))),
+            (WindowId::BOARD, board),
+        ];
+        let heard = |ui: &mut GameUi| -> Vec<&str> {
+            let sound = |command| if let UiCommand::InterfaceSound(name) = command { Some(name) } else { None };
+            ui.take_commands().into_iter().filter_map(sound).collect()
+        };
+        for (id, (x, y)) in places {
+            ui.show_window(id, true);
+            ui.desktop.focus_window(id);
+            let rect = ui.desktop.window(id).unwrap().rect;
+            ui.take_commands();
+            assert!(ui.mouse_down_at(rect.x + x, rect.y + y, Instant::now(), &world));
+            assert!(heard(&mut ui).contains(&"itemsound.window_open"), "{id:?}");
+            ui.mouse_up_in(&world);
+            ui.show_window(id, false);
+        }
+        ui.take_commands();
+        killer_ui::keys::ShortcutKeys::key_down(&mut ui.shortcut, killer_ui::keys::VK_F1);
+        ui.keys.drain_bar(&mut ui.shortcut, &world);
+        assert_eq!(heard(&mut ui), ["itemsound.click_failed"]);
     }
 
     #[test]

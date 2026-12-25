@@ -21,7 +21,7 @@ pub struct TabControl {
 }
 
 pub trait TabBackend {
-    fn sound(&mut self, id: i32);
+    fn sound(&mut self, index: usize);
     fn show_page(&mut self, page: usize, shown: bool);
     fn focus_page(&mut self, page: usize);
     fn focus_button(&mut self, index: usize);
@@ -31,7 +31,7 @@ pub trait TabBackend {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TabEvent {
-    Sound(i32),
+    Sound(usize),
     ShowPage(usize, bool),
     FocusPage(usize),
     FocusButton(usize),
@@ -43,7 +43,7 @@ pub enum TabEvent {
 pub struct TabEvents(pub Vec<TabEvent>);
 
 impl TabBackend for TabEvents {
-    fn sound(&mut self, id: i32) { self.0.push(TabEvent::Sound(id)); }
+    fn sound(&mut self, index: usize) { self.0.push(TabEvent::Sound(index)); }
     fn show_page(&mut self, page: usize, shown: bool) { self.0.push(TabEvent::ShowPage(page, shown)); }
     fn focus_page(&mut self, page: usize) { self.0.push(TabEvent::FocusPage(page)); }
     fn focus_button(&mut self, index: usize) { self.0.push(TabEvent::FocusButton(index)); }
@@ -168,7 +168,7 @@ impl TabControl {
         };
         let page = entry.page;
         if self.current != page {
-            backend.sound(5);
+            backend.sound(crate::interface_sound::WINDOW_OPEN);
         }
         let detached = self.entries.iter().find(|entry| entry.page == page).is_some_and(|entry| entry.detached);
         if !detached {
@@ -194,7 +194,7 @@ impl TabControl {
         if notify {
             backend.notify_parent(index);
         }
-        backend.sound(5);
+        backend.sound(crate::interface_sound::WINDOW_OPEN);
         true
     }
 
@@ -250,7 +250,7 @@ mod tests {
     struct Backend(Vec<String>);
 
     impl TabBackend for Backend {
-        fn sound(&mut self, id: i32) { self.0.push(format!("sound {id}")); }
+        fn sound(&mut self, index: usize) { self.0.push(format!("sound {index}")); }
         fn show_page(&mut self, page: usize, shown: bool) { self.0.push(format!("show {page} {shown}")); }
         fn focus_page(&mut self, page: usize) { self.0.push(format!("page {page}")); }
         fn focus_button(&mut self, index: usize) { self.0.push(format!("button {index}")); }

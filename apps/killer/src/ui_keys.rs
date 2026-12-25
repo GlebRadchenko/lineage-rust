@@ -1322,7 +1322,7 @@ impl KeyWindows {
         }
     }
 
-    fn list_sounds(&mut self) -> Vec<usize> {
+    fn child_sounds(&mut self) -> Vec<usize> {
         let manor = &mut self.manor_info;
         let setting = &mut self.manor_setting;
         let lists = [
@@ -1335,11 +1335,18 @@ impl KeyWindows {
             &mut setting.procure_change.list,
             &mut self.quest_info.list,
         ];
-        lists.into_iter().flat_map(|list| std::mem::take(&mut list.sounds)).collect()
+        let tabs = [
+            &mut self.option.tabs,
+            &mut self.pet.view.tabs,
+            &mut self.pet.summoned.tabs,
+            &mut manor.tabs,
+        ];
+        let sounds = lists.into_iter().map(|list| &mut list.sounds).chain(tabs.into_iter().map(|tabs| &mut tabs.sounds));
+        sounds.flat_map(std::mem::take).collect()
     }
 
     pub fn take_commands(&mut self) -> Vec<UiCommand> {
-        let sounds = self.list_sounds();
+        let sounds = self.child_sounds();
         self.pending.extend(sounds.into_iter().map(|index| UiCommand::InterfaceSound(interface_sound::TABLE[index])));
         self.pending.append(&mut self.trade.commands);
         self.pending.append(&mut self.multisell.commands);
@@ -3156,7 +3163,7 @@ impl KeyWindows {
         for event in bar.take_events() {
             match event {
                 BarEvent::Use(slot) => self.use_shortcut(world, slot),
-                BarEvent::Sound(_) => {}
+                BarEvent::Sound(index) => self.sound(index),
                 BarEvent::Register { kind, slot, id } => {
                     self.send(NetCommand::ShortcutReg { kind, slot: slot as i32, id, character_type: 1 })
                 }
@@ -3937,11 +3944,7 @@ impl KeyWindows {
                     }
                 }
                 Some(killer_ui::option::OptionHit::Tab(index)) => {
-                    for event in self.option.press_tab(index) {
-                        if let killer_ui::tab_control::TabEvent::Sound(id) = event {
-                            log::debug!("Settings: UI sound {id} waits for an audio backend");
-                        }
-                    }
+                    self.option.press_tab(index);
                 }
                 _ => {}
             }
@@ -8106,7 +8109,7 @@ mod tests {
             assert_eq!(keys.option.active_page(), Some(tab as usize));
             assert_eq!(keys.option.focused_page, Some(tab as usize));
             keys.mouse_up(Some((WindowId::OPTION, x, 26)), &mut desktop, &mut bar, &world);
-            assert!(keys.take_commands().is_empty());
+            assert_eq!(keys.take_commands(), vec![UiCommand::InterfaceSound("itemsound.window_open"); 2]);
         }
         set_visible(&mut desktop, WindowId::OPTION, false);
         open_options(&mut keys, &mut desktop);
