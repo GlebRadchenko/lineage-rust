@@ -1,8 +1,10 @@
 use crate::loader::LoadResult;
 use glam::{Mat3, Mat4, Vec3};
 use killer_assets::animation::{
-    LocalPose, bind_local_pose, bone_tracks, compose_pose, local_pose, sequence_index, sequence_timing, tween_pose,
+    LocalPose, bind_local_pose, bone_tracks, compose_pose_into, local_pose_into, sequence_index, sequence_timing, tween_pose,
 };
+#[cfg(test)]
+use killer_assets::animation::{compose_pose, local_pose};
 use killer_assets::characters::{CharacterMesh, NPC_FALLBACK, fallback_npc_appearance};
 use killer_assets::client::{DatTables, LANGUAGE_KOREA};
 use killer_assets::pawn::{
@@ -35,6 +37,7 @@ use l2_net::game::packets::{
     Buff, EQUIP_CHEST, EQUIP_FEET, EQUIP_GLOVES, EQUIP_LEGS, EQUIP_LHAND, EQUIP_RHAND, PartyMember,
     ShortBuffStatusUpdate, VISIBLE_EQUIP_SLOTS,
 };
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -1858,36 +1861,47 @@ impl LoadedCharacter {
 
     #[cfg(test)]
     pub fn master_pose(&mut self, channel: &Channel, memory: &mut PoseMemory) -> Vec<Mat4> {
-        self.scaled_master_pose(channel, memory, None, None)
+        self.scaled_master_pose(channel, memory, None, None, &mut PoseBuffer::default()).to_vec()
     }
 
-    pub fn scaled_master_pose(&mut self, channel: &Channel, memory: &mut PoseMemory, scalers: Option<&killer_assets::bone_scale::BoneScalers>, damage_yaw: Option<i32>) -> Vec<Mat4> {
+    pub fn scaled_master_pose<'a>(
+        &mut self,
+        channel: &Channel,
+        memory: &mut PoseMemory,
+        scalers: Option<&killer_assets::bone_scale::BoneScalers>,
+        damage_yaw: Option<i32>,
+        buffer: &'a mut PoseBuffer,
+    ) -> &'a [Mat4] {
         if self.parts.is_empty() {
-            return Vec::new();
+            return &[];
         }
         let sequence = channel.sequence.as_deref().and_then(|name| self.sequence(name));
-        let mut local = match sequence.and_then(|index| self.tracks(index).map(|tracks| (index, tracks))) {
+        match sequence.and_then(|index| self.tracks(index).map(|tracks| (index, tracks))) {
             Some((index, (bones, sequence, tracks))) => match channel.tween_alpha() {
                 Some(alpha) => {
                     let from = memory.tween_from(index, bones);
-                    tween_pose(&from, sequence, bones, tracks, alpha)
+                    memory.local = tween_pose(&from, sequence, bones, tracks, alpha);
                 }
                 None => {
                     memory.tween_from = None;
-                    local_pose(sequence, bones, tracks, channel.key_frame(), channel.looping)
+                    local_pose_into(sequence, bones, tracks, channel.key_frame(), channel.looping, &mut memory.local);
                 }
             },
-            None => bind_local_pose(&self.parts[self.master].1.bones),
-        };
-        memory.remember(sequence, &local);
+            None => memory.local = bind_local_pose(&self.parts[self.master].1.bones),
+        }
+        memory.sequence = sequence;
+        let mut local = Cow::Borrowed(memory.local.as_slice());
         if let Some(yaw) = damage_yaw {
-            killer_assets::damage_act::apply(&mut local, &self.damage_bones, yaw);
+            killer_assets::damage_act::apply(local.to_mut(), &self.damage_bones, yaw);
         }
         let bones = &self.parts[self.master].1.bones;
         match scalers.filter(|scalers| !scalers.is_empty()) {
-            Some(scalers) => killer_assets::animation::compose_scaled_pose(bones, &local, &scalers.factors(bones.len())),
-            None => compose_pose(bones, &local),
+            Some(scalers) => {
+                buffer.pose = killer_assets::animation::compose_scaled_pose(bones, &local, &scalers.factors(bones.len()));
+            }
+            None => compose_pose_into(bones, &local, &mut buffer.world, &mut buffer.pose),
         }
+        &buffer.pose
     }
 
     #[cfg(test)]
@@ -2081,11 +2095,13 @@ impl PoseMemory {
         }
         self.tween_from.clone().unwrap_or_else(|| bind_local_pose(bones))
     }
+}
 
-    pub fn remember(&mut self, sequence: Option<usize>, local: &LocalPose) {
-        self.sequence = sequence;
-        self.local.clone_from(local);
-    }
+/// The pose of a character in the memory of the one before it: only the first pose of a frame allocates.
+#[derive(Default)]
+pub struct PoseBuffer {
+    pose: Vec<Mat4>,
+    world: LocalPose,
 }
 
 /// The animations of a mesh and what `AnimTables` says of each. The loader builds one for all characters that play it.
@@ -2929,6 +2945,7 @@ pub fn instances_drawn(
     let mut notifies: Vec<(i32, AppearanceKey, killer_world::anim::NotifyKind)> = Vec::new();
     let mut mount_wants: Vec<AppearanceKey> = Vec::new();
     let no_section = AnimSet::default();
+    let (mut pose_buffer, mut mount_buffer) = (PoseBuffer::default(), PoseBuffer::default());
     for entity in world.me.iter_mut().chain(world.entities.values_mut()) {
         let Some(key) = entity_key(entity) else {
             if !matches!(entity.kind, EntityKind::Item { .. }) && cache.unknown_appearance(entity.object_id) {
@@ -3055,9 +3072,9 @@ pub fn instances_drawn(
                 AnimEvent::Notify(kind) => Some(kind),
                 _ => None,
             }));
-            let pose = mount_character.scaled_master_pose(&state.player.channel, cache.mount_poses.entry(entity.object_id).or_default(), None, None);
+            let pose = mount_character.scaled_master_pose(&state.player.channel, cache.mount_poses.entry(entity.object_id).or_default(), None, None, &mut mount_buffer);
             if let Some(bone) = mount_character.master_mesh().and_then(|mesh| mesh.match_ref_bone(killer_world::anim::ride::ATTACH_BONE))
-                && let Some(attach) = mount_character.bone_world(bone, &pose, place, rotation)
+                && let Some(attach) = mount_character.bone_world(bone, pose, place, rotation)
             {
                 (place, rotation) = rider_seat(attach, character.master_mesh().map_or(0.0, |mesh| mesh.origin.z));
             }
@@ -3081,25 +3098,25 @@ pub fn instances_drawn(
         let keep_min_frame_rate = cache.keep_min_frame_rate;
         let damage_yaw = cache.damage_acts.get(&entity.object_id).filter(|act| act.active && !keep_min_frame_rate).map(|act| act.yaw());
         let memory = cache.poses.entry(entity.object_id).or_default();
-        let master_pose = character.scaled_master_pose(&entity.anim.channel, memory, cache.bone_scalers.get(&entity.object_id), damage_yaw);
-        if let Some(bone) = character.bone_world(EFFECT_TARGET_BONE, &master_pose, place, rotation) {
+        let master_pose = character.scaled_master_pose(&entity.anim.channel, memory, cache.bone_scalers.get(&entity.object_id), damage_yaw, &mut pose_buffer);
+        if let Some(bone) = character.bone_world(EFFECT_TARGET_BONE, master_pose, place, rotation) {
             cache.effect_targets.insert(entity.object_id, bone.transform_point3(Vec3::ZERO));
         }
         if let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_held_bone(RIGHT_HAND_BONE))
-            && let Some(bone) = character.bone_world(hand, &master_pose, place, rotation)
+            && let Some(bone) = character.bone_world(hand, master_pose, place, rotation)
         {
             let draw_hand = bone.transform_point3(Vec3::ZERO);
             cache.hand_positions.insert(entity.object_id, draw_hand);
             if entity.anim.channel.drawing_bow()
                 && let Some(hand) = character.master_mesh().and_then(|mesh| mesh.match_held_bone(LEFT_HAND_BONE))
-                && let Some(bone) = character.bone_world(hand, &master_pose, place, rotation)
+                && let Some(bone) = character.bone_world(hand, master_pose, place, rotation)
             {
                 nocked.push((entity.object_id, draw_hand, bone.transform_point3(Vec3::ZERO)));
             }
         }
         for smoke in bone_smokes.iter().filter(|smoke| smoke.object_id == entity.object_id) {
             let Some(bone) = character.master_mesh().and_then(|mesh| mesh.match_ref_bone(smoke.bone)) else { continue };
-            let Some(world) = character.bone_world(bone, &master_pose, place, rotation) else { continue };
+            let Some(world) = character.bone_world(bone, master_pose, place, rotation) else { continue };
             let origin = world.transform_point3(Vec3::ZERO);
             let point = Vec3::new(origin.x, origin.y, smoke.z);
             let random = if killer_assets::skill_smoke::shake_draws_random(smoke.skill_id) {
@@ -3110,8 +3127,8 @@ pub fn instances_drawn(
             cache.explosion_shakes.extend(killer_assets::skill_smoke::smoke_shake(smoke.skill_id, point, random).as_ref().map(smoke_view_shake));
             cache.event_smokes.push((point, smoke.radius));
         }
-        let rider_body = (&*character, key, master_pose.as_slice(), place, rotation);
-        let mount_body = match (mount_slot.as_deref(), mount_key, mount_pose.as_deref()) {
+        let rider_body = (&*character, key, master_pose, place, rotation);
+        let mount_body = match (mount_slot.as_deref(), mount_key, mount_pose) {
             (Some(mount), Some(key), Some(pose)) => Some((mount, key, pose, entity.position, [0, entity.heading, 0])),
             _ => None,
         };
@@ -3161,7 +3178,7 @@ pub fn instances_drawn(
         let scale = character.weapon_scale(collision);
         for (index, effect) in character.effects.iter().enumerate() {
             let start = effect_start(&effect.effect, &entity.anim.channel);
-            let Some((location, rotation)) = character.effect_placement(index, &master_pose, place, rotation, scale) else { continue };
+            let Some((location, rotation)) = character.effect_placement(index, master_pose, place, rotation, scale) else { continue };
             cache.effect_frames.push(EffectFrame {
                 object_id: entity.object_id,
                 key,
@@ -3218,7 +3235,7 @@ pub fn instances_drawn(
                 ribbon,
             });
         }
-        let palettes = character.palettes(&master_pose, collision);
+        let palettes = character.palettes(master_pose, collision);
         for part in 0..character.parts.len() {
             if character.hidden(part, hide) {
                 continue;
@@ -3252,7 +3269,7 @@ pub fn instances_drawn(
                 sun_affect: lighting.sun_affect,
             });
         }
-        if let (Some(pose), Some(mount_character)) = (mount_pose.as_ref(), mount_slot.as_deref()) {
+        if let (Some(pose), Some(mount_character)) = (mount_pose, mount_slot.as_deref()) {
             let (mount_center, mount_radius) = mount_character.light_sphere(entity.position, entity.heading);
             let mount_lighting = lights_of(Query { position: entity.position, center: mount_center, radius: mount_radius, bounds: mount_character.light_bounds(entity.position, entity.heading) });
             let palettes = mount_character.palettes(pose, collision);

@@ -208,6 +208,9 @@ fn animation(client: &mut Client, animations: &mut Animations, path: &str) -> Op
         return Some(shared);
     }
     let loaded = Arc::new(AnimationSet::new(client.catalog().mesh_animation(path)?));
+    if !killer_assets::animation::keys_in_order(&loaded) {
+        log::warn!("animation {path}: the times of its keys are not in order, its poses can be wrong");
+    }
     animations.retain(|_, animation| animation.strong_count() > 0);
     animations.insert(name, Arc::downgrade(&loaded));
     Some(loaded)

@@ -32,6 +32,11 @@ pub fn sequence_timing(sequence: &Sequence) -> SequenceTiming {
     SequenceTiming { frames: sequence.frames, rate: sequence.rate, attack_shots }
 }
 
+/// Whether the key times of every track rise, as the search in `segment` expects.
+pub fn keys_in_order(anim: &MeshAnimation) -> bool {
+    anim.sequences.iter().flat_map(|sequence| &sequence.tracks).all(|track| track.times.is_sorted())
+}
+
 pub fn bone_tracks(anim: &MeshAnimation, sequence: &Sequence, bones: &[Bone]) -> Vec<Option<usize>> {
     bones
         .iter()
@@ -66,21 +71,28 @@ pub fn local_pose(
     frame: f32,
     looping: bool,
 ) -> LocalPose {
+    let mut pose = Vec::new();
+    local_pose_into(sequence, bones, tracks, frame, looping, &mut pose);
+    pose
+}
+
+/// `local_pose` in the memory of an earlier pose.
+pub fn local_pose_into(
+    sequence: &Sequence,
+    bones: &[Bone],
+    tracks: &[Option<usize>],
+    frame: f32,
+    looping: bool,
+    pose: &mut LocalPose,
+) {
     let wrap = looping.then_some(sequence.frames as f32);
-    bones
-        .iter()
-        .enumerate()
-        .map(|(index, bone)| {
-            let track = tracks.get(index).copied().flatten().and_then(|t| sequence.tracks.get(t));
-            match track {
-                Some(track) => (
-                    Quat::from_array(rotation_at(track, frame, wrap).unwrap_or(bone.rotation)),
-                    Vec3::from(position_at(track, frame, wrap).unwrap_or(bone.position)),
-                ),
-                None => (Quat::from_array(bone.rotation), Vec3::from(bone.position)),
-            }
-        })
-        .collect()
+    pose.clear();
+    pose.extend(bones.iter().enumerate().map(|(index, bone)| {
+        match tracks.get(index).copied().flatten().and_then(|t| sequence.tracks.get(t)) {
+            Some(track) => sample(track, bone, frame, wrap),
+            None => (Quat::from_array(bone.rotation), Vec3::from(bone.position)),
+        }
+    }));
 }
 
 pub fn bind_local_pose(bones: &[Bone]) -> LocalPose {
@@ -105,13 +117,22 @@ pub fn compose_scaled_pose(bones: &[Bone], local: &[(Quat, Vec3)], factors: &[f3
 }
 
 pub fn compose_pose(bones: &[Bone], local: &[(Quat, Vec3)]) -> Vec<Mat4> {
-    let mut world: Vec<(Quat, Vec3)> = Vec::with_capacity(bones.len());
+    let mut pose = Vec::new();
+    compose_pose_into(bones, local, &mut Vec::new(), &mut pose);
+    pose
+}
+
+/// `compose_pose` in the memory of an earlier pose. `world` is only space to work in.
+pub fn compose_pose_into(bones: &[Bone], local: &[(Quat, Vec3)], world: &mut Vec<(Quat, Vec3)>, pose: &mut Vec<Mat4>) {
+    world.clear();
+    world.reserve(bones.len());
     for (index, bone) in bones.iter().enumerate() {
         let (rotation, position) =
             local.get(index).copied().unwrap_or((Quat::from_array(bone.rotation), Vec3::from(bone.position)));
-        world.push(compose(&world, index, bone.parent, rotation.to_array(), position.to_array()));
+        world.push(compose(world, index, bone.parent, rotation.to_array(), position.to_array()));
     }
-    world.iter().map(|&(rotation, origin)| Mat4::from_rotation_translation(rotation, origin)).collect()
+    pose.clear();
+    pose.extend(world.iter().map(|&(rotation, origin)| Mat4::from_rotation_translation(rotation, origin)));
 }
 
 pub fn pose_blend(from: &[(Quat, Vec3)], to: &[(Quat, Vec3)], alpha: f32) -> LocalPose {
@@ -139,19 +160,25 @@ pub fn palette(pose: &[Mat4], inverse_bind: &[Mat4]) -> Vec<Mat4> {
     pose.iter().zip(inverse_bind).map(|(p, b)| *p * *b).collect()
 }
 
-fn rotation_at(track: &Track, frame: f32, wrap: Option<f32>) -> Option<[f32; 4]> {
-    let (a, b, t) = segment(&track.times, track.rotations.len(), frame, wrap)?;
-    let from = Quat::from_array(track.rotations[a]);
-    let to = Quat::from_array(track.rotations[b]);
-    let to = if from.dot(to) < 0.0 { -to } else { to };
-    Some(from.lerp(to, t).normalize().to_array())
+fn sample(track: &Track, bone: &Bone, frame: f32, wrap: Option<f32>) -> (Quat, Vec3) {
+    let keys = |count: usize| segment(&track.times, count, frame, wrap);
+    let rotation_keys = keys(track.rotations.len());
+    // A track has one list of times for both, so as many positions as rotations are at the same keys.
+    let position_keys =
+        if track.positions.len() == track.rotations.len() { rotation_keys } else { keys(track.positions.len()) };
+    let rotation = rotation_keys.map_or(Quat::from_array(bone.rotation), |(a, b, t)| {
+        let from = Quat::from_array(track.rotations[a]);
+        let to = Quat::from_array(track.rotations[b]);
+        let to = if from.dot(to) < 0.0 { -to } else { to };
+        from.lerp(to, t).normalize()
+    });
+    let position = position_keys.map_or(Vec3::from(bone.position), |(a, b, t)| {
+        Vec3::from(track.positions[a]).lerp(Vec3::from(track.positions[b]), t)
+    });
+    (rotation, position)
 }
 
-fn position_at(track: &Track, frame: f32, wrap: Option<f32>) -> Option<[f32; 3]> {
-    let (a, b, t) = segment(&track.times, track.positions.len(), frame, wrap)?;
-    Some(Vec3::from(track.positions[a]).lerp(Vec3::from(track.positions[b]), t).to_array())
-}
-
+/// The two keys around `frame` and the way between them. The times are in order, see `keys_in_order`.
 fn segment(times: &[f32], keys: usize, frame: f32, wrap: Option<f32>) -> Option<(usize, usize, f32)> {
     let last = keys.checked_sub(1)?;
     let time = |i: usize| times.get(i).copied().unwrap_or(i as f32);
@@ -166,7 +193,15 @@ fn segment(times: &[f32], keys: usize, frame: f32, wrap: Option<f32>) -> Option<
             _ => Some((last, last, 0.0)),
         };
     }
-    let next = (1..=last).find(|&i| time(i) > frame)?;
+    if frame.is_nan() {
+        return None;
+    }
+    // The first key after `frame`. A key without a time is at its index.
+    let timed = &times[..times.len().min(keys)];
+    let next = match timed.partition_point(|&time| time <= frame) {
+        next if next < timed.len() => next,
+        _ => (frame as usize + 1).max(timed.len()),
+    };
     let span = time(next) - time(next - 1);
     let t = if span > 0.0 { (frame - time(next - 1)) / span } else { 0.0 };
     Some((next - 1, next, t))
@@ -355,6 +390,56 @@ mod tests {
         assert!((z(3.0, true) - 40.0).abs() < 1e-5);
         assert!((z(3.75, true) - 10.0).abs() < 1e-5);
         assert!((z(4.0, true) - 40.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_search_for_a_key_finds_what_a_walk_over_the_keys_finds() {
+        let by_walking = |times: &[f32], keys: usize, frame: f32| {
+            let time = |i: usize| times.get(i).copied().unwrap_or(i as f32);
+            let next = (1..keys).find(|&i| time(i) > frame)?;
+            Some((next - 1, next, (frame - time(next - 1)) / (time(next) - time(next - 1))))
+        };
+        let lists: [&[f32]; 7] = [
+            &[],
+            &[0.0, 0.5, 2.0, 5.0, 6.0],
+            &[0.0, 1.0, 1.0, 1.0, 3.0],
+            &[0.0, 0.0, 2.0, 2.0, 4.0],
+            &[0.0, 0.5],
+            &[-2.0, -1.0, 1.0],
+            &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        ];
+        for times in lists {
+            for keys in 2..=5 {
+                let time = |i: usize| times.get(i).copied().unwrap_or(i as f32);
+                for frame in (-10..=30).map(|step| step as f32 * 0.25) {
+                    if frame <= time(0) || frame >= time(keys - 1) {
+                        continue;
+                    }
+                    assert_eq!(segment(times, keys, frame, None), by_walking(times, keys, frame), "{times:?} {keys} {frame}");
+                }
+            }
+        }
+        assert_eq!(segment(&[0.0, 1.0, 1.0, 3.0], 4, 1.0, None), Some((2, 3, 0.0)), "the last of equal times");
+        assert_eq!(segment(&[0.0, 1.0], 2, f32::NAN, None), None);
+        let set = |times: &[f32]| walk(Track { bone: 0, rotations: vec![], positions: vec![], times: times.to_vec() });
+        assert!(keys_in_order(&set(&[0.0, 1.0, 1.0, 3.0])));
+        assert!(!keys_in_order(&set(&[0.0, 2.0, 1.0])));
+    }
+
+    #[test]
+    fn a_pose_in_the_memory_of_a_larger_skeleton_has_only_its_own_bones() {
+        let small = two_bones();
+        let mut large = two_bones();
+        large.push(bone("Bip01_Head", 1, [0.0, 0.0, 0.0, 1.0], [0.0, 3.0, 0.0]));
+        let still = sequence("Wait", 1, 30.0, vec![]);
+        let (mut local, mut world, mut pose) = (Vec::new(), Vec::new(), Vec::new());
+        for bones in [&large, &small, &large] {
+            local_pose_into(&still, bones, &[], 0.0, false, &mut local);
+            compose_pose_into(bones, &local, &mut world, &mut pose);
+            assert_eq!(local, bind_local_pose(bones));
+            assert_eq!(pose, compose_pose(bones, &local));
+            assert_eq!(pose.len(), bones.len());
+        }
     }
 
     #[test]
