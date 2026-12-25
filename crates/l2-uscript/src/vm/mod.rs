@@ -5,6 +5,7 @@ pub mod model;
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::Script;
 use crate::objects::PropertyTag;
@@ -235,7 +236,7 @@ pub struct ScriptObject {
 
 pub struct LoadedPackage {
     pub name: String,
-    pub script: Script,
+    pub script: Arc<Script>,
 }
 
 pub struct Vm {
@@ -261,16 +262,16 @@ pub const MAX_DEPTH: usize = 256;
 
 impl Vm {
     pub fn load(packages: Vec<(String, Script)>) -> Self {
-        Self::build(packages, None)
+        Self::build(packages.into_iter().map(|(name, script)| (name, Arc::new(script))).collect(), None)
     }
 
     /// `load` for a caller that needs objects of a few classes: only `classes` (paths in lower case) and their parents
     /// get their properties. That is most of the work.
-    pub fn load_classes(packages: Vec<(String, Script)>, classes: &[&str]) -> Self {
+    pub fn load_classes(packages: Vec<(String, Arc<Script>)>, classes: &[&str]) -> Self {
         Self::build(packages, Some(classes))
     }
 
-    fn build(packages: Vec<(String, Script)>, classes: Option<&[&str]>) -> Self {
+    fn build(packages: Vec<(String, Arc<Script>)>, classes: Option<&[&str]>) -> Self {
         let packages = packages.into_iter().map(|(name, script)| LoadedPackage { name, script }).collect();
         let mut vm = Vm {
             packages,

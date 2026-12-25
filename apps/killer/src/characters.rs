@@ -392,8 +392,19 @@ pub struct EffectFrame {
     pub rotation: [i32; 3],
     pub zone: u8,
     pub visible: bool,
+    /// The start of the animation that it is there with; at another one it starts anew. `None` when its animation is
+    /// over, and the same all the time for an effect that goes on.
+    pub start: Option<u32>,
     pub weapon_scale: f32,
     pub collision_radius: f32,
+}
+
+/// The start of an effect of the pawn's script, see `EffectFrame::start`. The other effects have none of an animation.
+fn effect_start(effect: &PawnEffect, channel: &killer_world::anim::Channel) -> Option<u32> {
+    let PawnEffect::Script(StandingEffect { during: Some(during), .. }) = effect else { return Some(0) };
+    let current = channel.sequence.as_deref()?;
+    let played = during.sequences.iter().any(|sequence| sequence.eq_ignore_ascii_case(current));
+    played.then_some(if during.again { channel.starts } else { 0 })
 }
 
 /// An abnormal state's effect keeps its owner's rotation: its class is drawn for an upright emitter (`a_u005_a` ring).
@@ -3119,6 +3130,7 @@ pub fn instances_drawn(
         let collision = Collision { radius: entity.collision_radius, height: entity.collision_height };
         let scale = character.weapon_scale(collision);
         for (index, effect) in character.effects.iter().enumerate() {
+            let start = effect_start(&effect.effect, &entity.anim.channel);
             let Some((location, rotation)) = character.effect_placement(index, &master_pose, place, rotation, scale) else { continue };
             cache.effect_frames.push(EffectFrame {
                 object_id: entity.object_id,
@@ -3132,6 +3144,7 @@ pub fn instances_drawn(
                     PawnEffect::HeroAura => true,
                     PawnEffect::Script(effect) => !(effect.ends_at_death && entity.dead),
                 },
+                start,
                 weapon_scale: scale,
                 collision_radius: collision.radius,
             });
@@ -6559,6 +6572,28 @@ mod tests {
         assert_eq!(rotation, [0, 0x4000, 0]);
         assert_eq!(place(1), place(0));
         assert_eq!((place(2), place(3)), (None, None), "the mesh has no such bone");
+    }
+
+    #[test]
+    fn an_effect_of_an_animation_comes_and_goes_with_it() {
+        use killer_assets::pawn_script::During;
+        use killer_world::anim::{Channel, SeqInfo};
+        let effect = |again| {
+            let during = During { sequences: vec!["wait".into(), "spatk03".into()], delay: 0.0, again };
+            PawnEffect::Script(StandingEffect { during: Some(during), ..Default::default() })
+        };
+        let mut channel = Channel::default();
+        assert_eq!(effect_start(&effect(false), &channel), None);
+        assert_eq!(effect_start(&PawnEffect::HeroAura, &channel), Some(0));
+        let mut play = |name| {
+            channel.play(name, &SeqInfo::new(10, 30.0), 1.0, 0.0, false);
+            [false, true].map(|again| effect_start(&effect(again), &channel))
+        };
+        let (first, second) = (play("SpAtk03"), play("SpAtk03"));
+        assert_eq!([first[0], second[0]], [Some(0); 2], "it goes on");
+        assert!(first[1].is_some() && second[1].is_some() && first[1] != second[1], "played twice in a row");
+        assert_eq!(play("run"), [None; 2]);
+        assert_eq!(play("Wait")[0], Some(0));
     }
 
     #[test]

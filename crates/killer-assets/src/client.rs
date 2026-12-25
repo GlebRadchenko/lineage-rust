@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use killer_platform::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use thiserror::Error;
 use ue2_level::Level;
 use ue2_package::{Export, ObjectRef, Package};
@@ -250,6 +251,7 @@ pub struct Client {
     root: PathBuf,
     catalog: Catalog,
     script_packages: HashMap<String, Option<(Vec<u8>, Package)>>,
+    scripts: HashMap<String, Arc<l2_uscript::Script>>,
     chronicle: l2_dat::Chronicle,
     base: Option<(PathBuf, l2_dat::Chronicle)>,
 }
@@ -270,7 +272,14 @@ impl Client {
             catalog.register_package("Engine", &path);
         }
         let chronicle = l2_dat::Chronicle::forced().unwrap_or_else(|| detect_chronicle(root));
-        Ok(Self { root: root.to_path_buf(), catalog, script_packages: HashMap::new(), chronicle, base })
+        Ok(Self {
+            root: root.to_path_buf(),
+            catalog,
+            script_packages: HashMap::new(),
+            scripts: HashMap::new(),
+            chronicle,
+            base,
+        })
     }
 
     pub fn chronicle(&self) -> l2_dat::Chronicle {
@@ -653,9 +662,22 @@ impl Client {
         Ok(scripted.then_some(classes))
     }
 
-    pub fn script(&mut self, package: &str) -> Result<l2_uscript::Script, AssetError> {
+    /// Kept until `release_scripts`: to parse `Engine.u` takes longer than to run a script.
+    pub fn script(&mut self, package: &str) -> Result<Arc<l2_uscript::Script>, AssetError> {
+        let key = package.to_ascii_lowercase();
+        if let Some(script) = self.scripts.get(&key) {
+            return Ok(script.clone());
+        }
         let (file, _) = self.script_package(package)?;
-        l2_uscript::Script::parse(file).map_err(|error| AssetError::Package(format!("{package}: {error}")))
+        let script = l2_uscript::Script::parse(file);
+        let script = Arc::new(script.map_err(|error| AssetError::Package(format!("{package}: {error}")))?);
+        self.scripts.insert(key, script.clone());
+        Ok(script)
+    }
+
+    /// `Engine.u` alone takes 22 MB as objects.
+    pub fn release_scripts(&mut self) {
+        self.scripts.clear();
     }
 
     fn script_package(&mut self, name: &str) -> Result<&(Vec<u8>, Package), AssetError> {

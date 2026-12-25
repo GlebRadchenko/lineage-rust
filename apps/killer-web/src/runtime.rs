@@ -1023,6 +1023,7 @@ impl Runtime {
             self.loads+=1;
         }
         self.inflight=waiting;
+        if self.inflight.is_empty() {self.client.release_scripts();}
         deferred_io::dispatch();
         self.effects.set_viewer(camera.eye,killer_assets::scene::transform::vector_rotation(camera.target-camera.eye),self.neighbours.zone_at(camera.eye).unwrap_or_else(||{let zone=self.level.bsp_tree.zone_at(camera.eye.to_array());if usize::from(zone)<self.zones {zone}else{0}}));
         self.abnormal.sync(&mut self.cache,&mut self.world,&drawn,&mut self.client,&self.tables,dt);
