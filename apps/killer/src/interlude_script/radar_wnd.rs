@@ -1,10 +1,10 @@
+use super::events::EVENT_ZONE_CHANGED;
 use super::{UiApi, WindowScript, parse_int};
 use killer_ui::color::Argb;
 
 pub const RADAR: &str = "RadarContainerWnd.Radar";
 pub const MOVING_TEXT: &str = "movingtext";
 pub const MOVING_TEXT_BOX: &str = "movingtext.textboxmove";
-pub const EVENT_ZONE_CHANGED: i32 = 110;
 pub const ICONS: [&str; 9] = [
     "RadarWnd.icon1",
     "RadarWnd.icon2",

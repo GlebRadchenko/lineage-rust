@@ -109,6 +109,7 @@ pub const EVENT_TUTORIAL_HTML: i32 = 2430;
 pub const EVENT_ITEM_LIST: i32 = 2570;
 pub const EVENT_ITEM_LIST_SHOW: i32 = 2580;
 pub const EVENT_INVENTORY_TRADE: i32 = 2590;
+pub const EVENT_ZONE_CHANGED: i32 = 110;
 pub const EVENT_SHOW_SCREEN_MESSAGE: i32 = 140;
 pub const EVENT_SYSTEM_MESSAGE: i32 = 580;
 pub const EVENT_DUEL_READY: i32 = 2710;
@@ -652,6 +653,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             param_add(&mut param, "Msg", &message.text);
             out.push((EVENT_SHOW_SCREEN_MESSAGE, param));
         }
+        WorldEvent::CompassZone(zone) => out.push((EVENT_ZONE_CHANGED, format!("ZoneCode={zone}"))),
         // only `OnScreenMessageWnd` hears it, and only a message with a text for the screen matters to it
         WorldEvent::SystemMessage(message) => {
             let Some(tables) = tables else { return out };

@@ -219,8 +219,10 @@ pub const EVENT_RAID_RECORD: i32 = 120;
 pub const EMPTY_RAID_RECORD: &str = "RaidRank=0 SeasonPoint=0 Count=0";
 
 /// Script windows without a native one: in every HUD their script shows, fills and hides them.
-pub const SCRIPT_ONLY_WINDOWS: [&str; 9] = [
+pub const SCRIPT_ONLY_WINDOWS: [&str; 11] = [
     "DuelManager",
+    ZONE_SCRIPT,
+    ZONE_TEXT_WINDOW,
     SCREEN_MESSAGE_SCRIPT,
     "OnScreenMessageWnd2",
     "OnScreenMessageWnd3",
@@ -232,12 +234,20 @@ pub const SCRIPT_ONLY_WINDOWS: [&str; 9] = [
 ];
 /// The first of the eight places of a screen message; its script writes in all of them.
 pub const SCREEN_MESSAGE_SCRIPT: &str = "OnScreenMessageWnd1";
-/// The script fades a message by a step at each frame of the client; here a frame has a fixed length.
+/// Writes the kind of the zone below the radar when it changes.
+pub const ZONE_SCRIPT: &str = "RadarWnd";
+const ZONE_TEXT_WINDOW: &str = "movingtext";
+/// The scripts fade a text by a step at each frame of the client; here a frame has a fixed length.
 const SCRIPT_FRAME: f32 = 1.0 / 60.0;
 const LONGEST_SCRIPT_PAUSE: f32 = 0.25;
 
 fn is_screen_message(window: &str) -> bool {
     window.starts_with("OnScreenMessageWnd")
+}
+
+/// Windows that only tell something: no mouse takes hold of them.
+fn is_notice(window: &str) -> bool {
+    is_screen_message(window) || matches!(window, ZONE_SCRIPT | ZONE_TEXT_WINDOW)
 }
 
 pub const DRAWER_SLIDE_SECONDS: f32 = 0.2;
@@ -727,10 +737,14 @@ impl InterludeUi {
         self.runtime.host.overlay.shown.iter().any(|(name, shown)| *shown && is_screen_message(name) && !name.contains('.'))
     }
 
-    /// Lets the script take its message away. Its counters would not fit the next message if the text were only hidden.
+    fn zone_text_shown(&self) -> bool {
+        self.runtime.host.overlay.shown.get(ZONE_TEXT_WINDOW).is_some_and(|shown| *shown)
+    }
+
+    /// Lets the scripts take their texts away. Their counters would not fit the next text if this one were only hidden.
     pub fn finish_script_frames(&mut self, mut now: killer_platform::time::Instant) {
         for _ in 0..16 {
-            if self.script_timers.is_empty() && !self.screen_message_shown() {
+            if self.script_timers.is_empty() && !self.screen_message_shown() && !self.zone_text_shown() {
                 break;
             }
             now = self.script_timers.iter().map(|(.., due)| *due).fold(now, |last, due| last.max(due)) + std::time::Duration::from_secs_f32(LONGEST_SCRIPT_PAUSE);
@@ -739,7 +753,7 @@ impl InterludeUi {
         self.script_clock = None;
     }
 
-    /// The screen message script counts its fades in frames and the time of a message with a timer, which goes on until
+    /// Both scripts count their fades in frames, and the one of the screen messages the time of a message with a timer, which goes on until
     /// the script ends it.
     pub fn advance_script_frames(&mut self, now: killer_platform::time::Instant) {
         use crate::interlude_script::host_impl::HostEvent;
@@ -756,6 +770,9 @@ impl InterludeUi {
             self.script_frame -= SCRIPT_FRAME;
             if self.screen_message_shown() {
                 self.runtime.tick_window(SCREEN_MESSAGE_SCRIPT);
+            }
+            if self.zone_text_shown() {
+                self.runtime.tick_window(ZONE_SCRIPT);
             }
         }
         let timers = &mut self.script_timers;
@@ -946,8 +963,8 @@ impl InterludeUi {
     pub fn place_generic(&mut self, viewport: (i32, i32)) {
         let screen = Rect::new(0, 0, viewport.0, viewport.1);
         for index in 0..self.generic.len() {
-            // nothing drags a screen message: it follows the size of the screen
-            if self.generic[index].placed && !is_screen_message(&self.generic[index].name) {
+            // nothing drags a notice: it follows the size of the screen
+            if self.generic[index].placed && !is_notice(&self.generic[index].name) {
                 continue;
             }
             let Some(window) = self.xdat.window(&self.generic[index].name) else { continue };
@@ -1038,7 +1055,7 @@ impl InterludeUi {
 
     pub fn generic_at(&self, x: i32, y: i32) -> Option<usize> {
         let hidden_part = |entry: &GenericWindow| self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name && x < drawer.edge);
-        (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && !is_screen_message(&self.generic[*index].name) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
+        (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && !is_notice(&self.generic[*index].name) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
     }
 
     /// Drags the selection of the focused edit box to the pointer at screen `x`.

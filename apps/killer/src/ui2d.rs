@@ -2453,7 +2453,7 @@ impl GameUi {
         }
     }
 
-    /// The scripts outlive the session: a duel that the player leaves is over for them too, and so is a screen message.
+    /// The scripts outlive the session: a duel that the player leaves is over for them too, and so are the texts on the screen.
     pub fn end_script_session(&mut self) {
         use crate::interlude_script::events::EVENT_DUEL_END;
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
@@ -2465,11 +2465,12 @@ impl GameUi {
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
         use crate::interlude_script::events::{
             EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,
+            EVENT_ZONE_CHANGED,
         };
         // the classic HUD runs scripts only for what it opens beside its own windows: the waiting list takes just its events
         let waiting_list = matches!(event_id, EVENT_PARTY_WAIT_LIST_START | EVENT_PARTY_WAIT_LIST);
         // and the windows that have no native one; `sync_windows` takes what their scripts ask for
-        if matches!(event_id, EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO | EVENT_SHOW_SCREEN_MESSAGE | EVENT_SYSTEM_MESSAGE)
+        if matches!(event_id, EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO | EVENT_SHOW_SCREEN_MESSAGE | EVENT_SYSTEM_MESSAGE | EVENT_ZONE_CHANGED)
             && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
         {
             interlude.runtime.load();
@@ -5714,6 +5715,54 @@ pub(crate) mod tests {
         assert!(!ui.mouse_down_at(512, 160, now, &world), "a press goes through the text");
         ui.end_script_session();
         assert!(letters(&ui).is_empty());
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_kind_of_a_zone_fades_in_and_out_below_the_radar() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        let world = World { me: Some(me()), ..Default::default() };
+        let mut now = Instant::now();
+        let enter = |ui: &mut GameUi, zone: i32| {
+            for (id, param) in crate::interlude_script::events::bridge(&killer_world::WorldEvent::CompassZone(zone), &world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+        };
+        // the text and how much of it is seen
+        let shown = |ui: &GameUi| {
+            let overlay = &ui.interlude.as_ref().unwrap().runtime.host.overlay;
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            let letter = list.quads.iter().find(|quad| quad.texture == ui.small.atlas && quad.x > 850.0 && (80.0..110.0).contains(&quad.y));
+            letter.map(|quad| (overlay.texts["movingtext.textboxmove"].clone(), quad.color[3]))
+        };
+        for (zone, text) in [(12, "Peaceful Zone"), (14, "PvP Zone"), (15, "General Field")] {
+            for step in [1.0 / 30.0, 1.0 / 144.0] {
+                enter(&mut ui, zone);
+                let (mut seen, mut most) = (0.0, 0.0f32);
+                loop {
+                    now += Duration::from_secs_f32(step);
+                    ui.tick_script_frames(now);
+                    let Some((written, alpha)) = shown(&ui) else { break };
+                    assert_eq!(written, text);
+                    seen += step;
+                    most = most.max(alpha);
+                    assert!(seen < 5.0, "the text never ends");
+                }
+                // 85 steps in and 127 out
+                assert!((seen - 212.0 / 60.0).abs() < 0.1 && most > 0.97, "{step}: {most} in {seen}");
+            }
+        }
+        enter(&mut ui, 11);
+        now += Duration::from_millis(200);
+        ui.tick_script_frames(now);
+        assert!(shown(&ui).is_some());
+        ui.end_script_session();
+        assert!(shown(&ui).is_none());
     }
 
     #[test]
