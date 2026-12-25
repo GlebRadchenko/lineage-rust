@@ -309,7 +309,7 @@ mod tests {
         assert!(text.iter().any(|&(x, y, c)| x == 45.0 && y == 59.0 && c == gray));
         view.clan = Some("Canastra".into());
         view.clan_crest = Some("crest.crest_5".into());
-        view.ally = Some("Baralho".into());
+        view.ally = Some("Allies".into());
         view.ally_crest = Some("crest.ally_6".into());
         let quads = painted(&view);
         let crest = with_texture(&quads, "crest.crest_5");

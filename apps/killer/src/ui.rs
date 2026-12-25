@@ -101,21 +101,21 @@ fn expanded_hud(ctx: &Context, view: &WorldView, world: &World, info: &HudInfo) 
                 let state = if me.dest.is_some() { "walking" } else { "standing" };
                 ui.monospace(format!("{}  {:.0} {:.0} {:.0}  h {}  {state}", me.name, me.position.x, me.position.y, me.position.z, me.heading));
             }
-            ui.monospace(format!("hora {:02}:{:02}", hour.floor() as u32 % 24, (hour.fract() * 60.0) as u32));
+            ui.monospace(format!("time {:02}:{:02}", hour.floor() as u32 % 24, (hour.fract() * 60.0) as u32));
             let loaded: Vec<&str> = view.neighbours.tiles.keys().map(String::as_str).collect();
             ui.monospace(format!("tile {}  neighbors {}", view.tile, loaded.join(" ")));
             let (draws, triangles) = view.total_draws();
             ui.monospace(format!("draws {draws}  triangles {triangles}"));
             ui.monospace(format!("characters {}  instances {}", view.characters, view.instances));
             if let Some(error) = tables_error {
-                ui.colored_label(Color32::LIGHT_RED, format!("tabelas: {error}"));
+                ui.colored_label(Color32::LIGHT_RED, format!("tables: {error}"));
             }
             if let Some(error) = ui_error {
                 ui.colored_label(Color32::LIGHT_RED, format!("interface: {error}"));
             }
             ui.monospace(format!("camera {:.0} {:.0} {:.0}", camera.eye.x, camera.eye.y, camera.eye.z));
             let mode = if view.use_free { "free (WASD, Shift, mouse drag)" } else { "orbit (mouse drag, scroll)" };
-            ui.monospace(format!("F alterna: {mode}"));
+            ui.monospace(format!("F toggles: {mode}"));
             ui.monospace("F12: screenshot to ~/Pictures/killer");
             ui.monospace(format!("ignored packets: {ignored_total} (distinct opcodes: {ignored_distinct})"));
             if !ignored_top.is_empty() {
@@ -130,7 +130,7 @@ fn expanded_hud(ctx: &Context, view: &WorldView, world: &World, info: &HudInfo) 
                 for (entity, distance) in world.nearest(HUD_NEAREST) {
                     ui.monospace(entity_line(entity, distance));
                 }
-                if ui.button("Sair").clicked() {
+                if ui.button("Leave").clicked() {
                     leave = true;
                 }
             }
