@@ -386,6 +386,7 @@ pub fn read_ex_enchant_skill_info(body: &[u8]) -> Result<c4::EnchantSkillInfo> {
 pub const EX_CURSED_WEAPON_LIST: u16 = 0x45;
 pub const EX_CURSED_WEAPON_LOCATION: u16 = 0x46;
 pub const EX_SHOW_SCREEN_MESSAGE: u16 = 0x38;
+pub const EX_SET_COMPASS_ZONE_CODE: u16 = 0x32;
 pub const EX_USE_SHARED_GROUP_ITEM: u16 = 0x49;
 pub const EX_DUEL_ASK_START: u16 = 0x4b;
 pub const EX_DUEL_READY: u16 = 0x4c;
@@ -476,6 +477,15 @@ pub fn read_ex_show_screen_message(body: &[u8]) -> Result<ScreenMessage> {
         animation: r.read_d()?,
         text: r.read_s()?,
     })
+}
+
+/// The kind of the place where the player stands: 8 and 9 altered, 11 siege, 12 peace, 13 Seven Signs, 14 PvP,
+/// 15 field.
+pub fn read_ex_set_compass_zone_code(body: &[u8]) -> Result<i32> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    r.read_d()
 }
 
 /// Somebody on the other side of a duel.
@@ -1430,6 +1440,17 @@ mod tests {
         w.write_s("Blue: 3");
         let message = ScreenMessage { kind: 1, message_id: -1, window: 8, font: 1, background: 1, life_time_ms: 5000, animation: 11, text: "Blue: 3".into(), ..Default::default() };
         assert_eq!(read_ex_show_screen_message(&w.into_bytes()).unwrap(), message);
+    }
+
+    #[test]
+    fn the_compass_zone_is_one_number() {
+        let mut w = Writer::new();
+        w.write_c(0xfe);
+        w.write_h(EX_SET_COMPASS_ZONE_CODE);
+        w.write_d(12);
+        let body = w.into_bytes();
+        assert_eq!(read_ex_set_compass_zone_code(&body), Ok(12));
+        assert!(read_ex_set_compass_zone_code(&body[..body.len() - 1]).is_err());
     }
 
     #[test]
