@@ -1,17 +1,31 @@
 //! The level-up of a character: the server broadcasts `SocialAction` 15 and the engine shows the particle class
-//! `LineageEffect.e_u544_levelup_ca` on it (`e_u540_levelup` is a flame, the Zariche one) and plays `SkillSound.levelup`.
+//! `LineageEffect.e_u544_levelup_ca` on it (`e_u540_levelup` is a flame, the one of a cursed weapon) and plays `SkillSound.levelup`.
 
 use crate::characters::{self, CharacterCache};
+use crate::interlude_script::minimap_wnd::ZARICHE_ID;
 use crate::world_sound::{SoundPlan, VOLUME_SCALE};
 use killer_assets::client::Client;
-use killer_world::World;
+use killer_world::{EntityKind, World};
 
 pub const EFFECT_CLASS: &str = "LineageEffect.e_u544_levelup_ca";
-/// `SocialAction` 17, sent when a character takes up a cursed weapon: the `e_u540` family (Akamanah, Zariche) is its.
-pub const CURSED_WEAPON_CLASS: &str = "LineageEffect.e_u540_levelup";
+/// `SocialAction` 17, sent when a character takes up a cursed weapon. The `e_u540` family is the one of Akamanah:
+/// `e_u540_aka_*` and `e_u540_manaf_*`, like the meshes `aka_m00_wp` and `manaf_m00_wp` of the sword in weapongrp.dat.
+pub const AKAMANAH_CLASS: &str = "LineageEffect.e_u540_levelup";
+/// The family of Zariche is `it_zariche_*` (INFERRED from the names).
+pub const ZARICHE_CLASS: &str = "LineageEffect.it_zariche_levelup";
 pub const SOUND: &str = "SkillSound.levelup";
 const SOUND_VOLUME: f32 = 250.0;
 const SOUND_RADIUS: f32 = 40.0;
+
+/// The effect class and the sound of a `SocialAction`.
+fn effect_of(action: i32, kind: &EntityKind) -> (&'static str, Option<&'static str>) {
+    if action != killer_world::world::SOCIAL_CURSED_WEAPON {
+        return (EFFECT_CLASS, Some(SOUND));
+    }
+    let held = killer_world::anim::equipped(kind);
+    let zariche = [held.rhand, held.lrhand].contains(&ZARICHE_ID);
+    (if zariche { ZARICHE_CLASS } else { AKAMANAH_CLASS }, None)
+}
 
 /// The height of the effect over the middle of the pawn, measured as in `skill_visual::place`: the offset (0, 0, -1) with
 /// which `skill.deco.5103`, the effect of a class transfer, trails `e_u544_levelup_ca`. INFERRED for the other classes.
@@ -22,11 +36,8 @@ fn feet(scaled_mesh_origin_z: Option<f32>, collision_height: f32) -> f32 {
 /// The effects end by themselves (`AutoDestroy`), so nothing here takes them off.
 pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) {
     for (id, action) in world.effects.take_social_effects() {
-        let (class, sound) = match action {
-            killer_world::world::SOCIAL_CURSED_WEAPON => (CURSED_WEAPON_CLASS, None),
-            _ => (EFFECT_CLASS, Some(SOUND)),
-        };
         let Some(entity) = world.me.as_ref().filter(|me| me.object_id == id).or_else(|| world.entities.get(&id)) else { continue };
+        let (class, sound) = effect_of(action, &entity.kind);
         if let Some(sound) = sound {
             cache.push_sound_plan(SoundPlan { actor: id, name: sound.to_owned(), position: entity.position, volume: SOUND_VOLUME * VOLUME_SCALE, radius: SOUND_RADIUS, skip_if_playing: false });
         }
@@ -47,7 +58,19 @@ pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interlude_script::minimap_wnd::AKAMANAH_ID;
     use killer_world::world::{SOCIAL_CURSED_WEAPON, SOCIAL_LEVEL_UP, WorldEvent};
+
+    fn holding(rhand: i32) -> EntityKind {
+        EntityKind::Npc { npc_id: 1, rhand, chest: 0, lhand: 0, attackable: false }
+    }
+
+    #[test]
+    fn each_cursed_weapon_has_the_effect_of_its_own_family() {
+        assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(ZARICHE_ID)), (ZARICHE_CLASS, None));
+        assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(AKAMANAH_ID)), (AKAMANAH_CLASS, None));
+        assert_eq!(effect_of(SOCIAL_LEVEL_UP, &holding(ZARICHE_ID)), (EFFECT_CLASS, Some(SOUND)));
+    }
 
     #[test]
     #[ignore = "needs KILLER_CLIENT_DIR"]
@@ -82,11 +105,16 @@ mod tests {
             near: 1.0,
             far: 1000.0,
         };
-        for (action, class) in [(SOCIAL_LEVEL_UP, EFFECT_CLASS), (SOCIAL_CURSED_WEAPON, CURSED_WEAPON_CLASS)] {
+        for (action, sword, class) in [
+            (SOCIAL_LEVEL_UP, 0, EFFECT_CLASS),
+            (SOCIAL_CURSED_WEAPON, AKAMANAH_ID, AKAMANAH_CLASS),
+            (SOCIAL_CURSED_WEAPON, ZARICHE_ID, ZARICHE_CLASS),
+        ] {
             let mut gpu = killer_render::headless::Headless::new(16, 16).unwrap();
             let mut effects = crate::pawn_effects::Effects::default();
             let mut world = characters::demo_world(glam::Vec3::ZERO, 0, 0);
-            let me = world.me.as_ref().unwrap();
+            let me = world.me.as_mut().unwrap();
+            me.kind = holding(sword);
             let object_id = me.object_id;
             let mut cache = CharacterCache::default();
             cache.insert(characters::entity_key(me).unwrap(), characters::LoadedCharacter::new(Vec::new(), None, 1.0, 0).unwrap());
