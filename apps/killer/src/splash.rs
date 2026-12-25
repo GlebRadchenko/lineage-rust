@@ -123,6 +123,12 @@ impl Splash {
             .with_transparent(true)
             .with_window_level(WindowLevel::AlwaysOnTop)
             .with_inner_size(LogicalSize::new(image.width, image.height));
+        // Windows keeps a white bitmap under every window, and it would show through the see-through part of the picture.
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attributes = attributes.with_no_redirection_bitmap(true);
+        }
         #[cfg(target_os = "macos")]
         {
             use winit::platform::macos::WindowAttributesExtMacOS;
