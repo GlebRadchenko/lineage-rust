@@ -833,7 +833,8 @@ impl AnimPlayer {
                 let Some(skill) = tables.skill(skill_id, level) else { return };
                 if skill.cast_style == 0 && !on_mover {
                     events.push(AnimEvent::TransientEffect { skill_id, level, target });
-                    if !skill.visual_effect && !crate::magic::only_spawns_an_effect(skill_id) {
+                    // The server lets the pawn go on for a skill without a cast time, and for one that is only an effect.
+                    if hit_time > 0 && !skill.visual_effect && !crate::magic::only_spawns_an_effect(skill_id) {
                         events.push(AnimEvent::MoveStop);
                         self.naction_replace(view, set, tables, events);
                     }
@@ -946,8 +947,7 @@ mod tests {
                 2 => Some(SkillData { animation: "L".into(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
                 3 => Some(SkillData { animation: "l".into(), cast_style: 3, visual_effect: false, visual_effect_lead: None }),
                 4 => Some(SkillData { animation: "M".into(), cast_style: 1, visual_effect: true, visual_effect_lead: None }),
-                2039 | 5116 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
-                2166 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect: true, visual_effect_lead: None }),
+                2039 | 2122 => Some(SkillData { animation: String::new(), cast_style: 0, visual_effect: false, visual_effect_lead: None }),
                 _ => None,
             }
         }
@@ -1481,7 +1481,7 @@ mod tests {
         let mut view = PawnView::standing(0);
         let mut player = spawned(&view, &set);
         view.dead = true;
-        player.push(Trigger::MagicSkillUse { skill_id: 2, level: 1, hit_time: 0, target: 9 });
+        player.push(Trigger::MagicSkillUse { skill_id: 2, level: 1, hit_time: 500, target: 9 });
         assert_eq!(player.tick(0.0, &view, &set, &Mock, false, 0.0), [AnimEvent::TransientEffect { skill_id: 2, level: 1, target: 9 }, AnimEvent::MoveStop]);
         player.push(Trigger::MagicSkillUse { skill_id: 1, level: 1, hit_time: 1000, target: 9 });
         assert!(player.tick(0.0, &view, &set, &Mock, false, 0.0).is_empty());
@@ -1510,23 +1510,36 @@ mod tests {
     }
 
     #[test]
-    fn an_instant_skill_that_only_shows_an_effect_keeps_the_pawn_moving() {
+    fn a_potion_or_a_trigger_leaves_a_run_and_a_cast_alone() {
         let set = fighter();
-        let view = PawnView::standing(0);
+        let mut view = PawnView::standing(0);
+        view.skill_speed_rate = 1.0;
         let mut player = spawned(&view, &set);
-        for skill_id in [2166, 5116] {
-            player.push(Trigger::MagicSkillUse { skill_id, level: 1, hit_time: 0, target: 9 });
-            let events = player.tick(0.0, &view, &set, &Mock, false, 0.0);
-            assert_eq!(events, [AnimEvent::TransientEffect { skill_id, level: 1, target: 9 }]);
+        for _ in 0..8 {
+            player.tick(0.1, &view, &set, &Mock, true, 0.0);
         }
+        let instant = Trigger::MagicSkillUse { skill_id: 2, level: 1, hit_time: 0, target: 9 };
+        let effect = [AnimEvent::TransientEffect { skill_id: 2, level: 1, target: 9 }];
+        player.push(instant.clone());
+        assert_eq!(player.tick(0.0, &view, &set, &Mock, true, 0.0), effect);
+        assert_eq!(player.current(), Some("run_Hand_MFighter"));
+        // a potion that the server casts for half a second
+        player.push(Trigger::MagicSkillUse { skill_id: 2122, level: 1, hit_time: 500, target: 9 });
+        assert_eq!(player.tick(0.0, &view, &set, &Mock, true, 0.0), [AnimEvent::TransientEffect { skill_id: 2122, level: 1, target: 9 }]);
+        assert_eq!(player.current(), Some("run_Hand_MFighter"));
+        player.push(Trigger::MagicSkillUse { skill_id: 1, level: 1, hit_time: 3000, target: 5 });
+        player.tick(0.0, &view, &set, &Mock, false, 0.0);
+        player.push(instant);
+        assert_eq!(player.tick(0.0, &view, &set, &Mock, false, 0.0), effect);
+        assert!(matches!(player.action, Action::Magic(_)));
     }
 
     #[test]
-    fn instant_skills_without_cast_style_do_not_animate_and_cancel_returns_to_wait() {
+    fn skills_without_cast_style_do_not_animate_and_cancel_returns_to_wait() {
         let set = fighter();
         let view = PawnView::standing(0);
         let mut player = spawned(&view, &set);
-        player.push(Trigger::MagicSkillUse { skill_id: 2, level: 1, hit_time: 0, target: 5 });
+        player.push(Trigger::MagicSkillUse { skill_id: 2, level: 1, hit_time: 500, target: 5 });
         let events = player.tick(0.0, &view, &set, &Mock, false, 0.0);
         assert_eq!(events, [AnimEvent::TransientEffect { skill_id: 2, level: 1, target: 5 }, AnimEvent::MoveStop]);
         assert_eq!(player.action, Action::None);
