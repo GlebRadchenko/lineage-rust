@@ -106,6 +106,21 @@ pub fn box_leaves(tree: &BspTree, bounds: Bounds) -> Vec<usize> {
     result
 }
 
+/// The leaf a point lies in; none in the solid part of the level.
+pub fn point_leaf(tree: &BspTree, point: Vec3) -> Option<usize> {
+    let mut next = 0;
+    for _ in 0..tree.nodes.len() {
+        let node = tree.nodes.get(next)?;
+        let in_front = Vec3::new(node.plane[0], node.plane[1], node.plane[2]).dot(point) >= node.plane[3];
+        let (child, leaf) = if in_front { (node.front, node.leaf_front) } else { (node.back, node.leaf_back) };
+        match usize::try_from(child) {
+            Ok(child) => next = child,
+            Err(_) => return usize::try_from(leaf).ok(),
+        }
+    }
+    None
+}
+
 impl LightMap {
     pub fn new(level: &Level, lights: &[PointLight]) -> Self {
         let leaves = level.bsp_render.leaves.iter().map(|leaf| {
@@ -137,6 +152,19 @@ impl LightMap {
         Sample { lights: select(&lights, query.center, query.radius, false, 4, false), ambient: ambient_color(ambient, glow, time), sun_affect }
     }
 
+    /// The zone of an actor whose origin lies in the solid part of the level, and so in no zone: one that its box
+    /// touches, with the sun if any of them has it, as the ambient of the box takes the sun of all it touches. None
+    /// for an origin in the open.
+    pub fn zone_outside(&self, origin: Vec3, bounds: Bounds) -> Option<u8> {
+        if point_leaf(&self.tree, origin).is_some() {
+            return None;
+        }
+        let mut zones = box_leaves(&self.tree, bounds).into_iter().filter_map(|leaf| self.leaves.get(leaf)).filter_map(|&(zone, _)| u8::try_from(zone).ok());
+        let first = zones.next()?;
+        let sun = |zone: &u8| self.zones.get(usize::from(*zone)).is_some_and(|&(_, sun)| sun);
+        Some(if sun(&first) { first } else { zones.find(sun).unwrap_or(first) })
+    }
+
     pub fn zone_ambient(&self, bounds: Bounds) -> (Vec3, bool) {
         let mut ambient = Vec3::ZERO;
         let mut sun_affect = false;
@@ -165,6 +193,28 @@ mod tests {
         assert_eq!(ambient_color(Vec3::ZERO, 255, std::f32::consts::FRAC_PI_2 / 8.0), [114; 3]);
         assert_eq!(ambient_color(Vec3::ZERO, 255, 3.0 * std::f32::consts::FRAC_PI_2 / 8.0), [12; 3]);
         assert_eq!(ambient_color(Vec3::new(-2.0, 2.0, 0.5), 0, 0.0), [0, 255, 127]);
+    }
+
+    #[test]
+    fn an_actor_with_its_origin_in_the_solid_part_takes_a_zone_its_box_reaches_into() {
+        // Solid behind x = 0; in front of it zone 1 where y is positive and zone 2 where it is negative.
+        let node = |plane: [f32; 4], front: i32, leaves: [i32; 2]| BspNode { flags: 0, vertices: 0, coplanar: -1, collision_bound: -1, render_bound: -1, surface: -1, plane, front, back: -1, zone_front: 0, zone_back: 0, leaf_front: leaves[0], leaf_back: leaves[1] };
+        let tree = BspTree { nodes: vec![node([1.0, 0.0, 0.0, 0.0], 1, [-1, -1]), node([0.0, 1.0, 0.0, 0.0], -1, [0, 1])] };
+        let dark = (Vec3::ZERO, false);
+        let mut map = LightMap { tree, leaves: vec![(1, Vec::new()), (2, Vec::new())], zones: vec![(Vec3::ZERO, true), dark, dark] };
+        let reach = |y: [f32; 2]| Bounds { min: Vec3::new(-3.0, y[0], -1.0), max: Vec3::new(1.0, y[1], 1.0) };
+        let (in_the_wall, in_the_room) = (Vec3::new(-2.0, 2.0, 0.0), Vec3::new(0.5, 2.0, 0.0));
+        assert_eq!((point_leaf(&map.tree, in_the_wall), point_leaf(&map.tree, in_the_room)), (None, Some(0)));
+        assert_eq!(map.zone_outside(in_the_wall, reach([1.0, 3.0])), Some(1));
+        assert_eq!(map.zone_outside(in_the_wall, reach([-3.0, -1.0])), Some(2));
+        // Of two zones the one with the sun, as the ambient of the box takes the sun of all it touches.
+        map.zones[2].1 = true;
+        assert_eq!(map.zone_outside(in_the_wall, reach([-3.0, 3.0])), Some(2));
+        map.zones[1..].copy_from_slice(&[(Vec3::ZERO, true), dark]);
+        assert_eq!(map.zone_outside(in_the_wall, reach([-3.0, 3.0])), Some(1));
+        // An origin in the open keeps its own zone, and a box that is all in the solid part has none to take.
+        assert_eq!(map.zone_outside(in_the_room, reach([-3.0, 3.0])), None);
+        assert_eq!(map.zone_outside(in_the_wall, Bounds { min: Vec3::splat(-3.0), max: Vec3::new(-1.0, 3.0, 3.0) }), None);
     }
 
     #[test]

@@ -245,10 +245,11 @@ pub(super) fn build<'a>(&mut self, client: &mut Client, level: &Level, clipping:
             continue;
         }
         let Some(mesh) = loaded.mesh(client, path).cloned() else { continue };
-        let zone = level.bsp_tree.zone_at(actor.placement.location);
         let world = placement_matrix(actor.placement.location, actor.placement.rotation, actor.scale);
         let (center, radius) = super::transform::sphere(mesh.mesh.bounding_sphere, world);
         let bounds = super::actor_lighting::Bounds::transformed(mesh.mesh.bounding_box, world);
+        // An actor whose origin lies in the solid part of the level is in no zone: it takes one that its box reaches into.
+        let zone = light_map.zone_outside(Vec3::from(actor.placement.location), bounds).unwrap_or_else(|| level.bsp_tree.zone_at(actor.placement.location));
         let candidates = super::lights::box_leaf_candidates(level, lights, bounds.center(), bounds.extent());
         let sunlight = level.zones.get(usize::from(zone)).and_then(|zone| zone.actor.as_ref()).and_then(|name| level.zone_infos.get(name)).is_none_or(|info| info.sun_affect);
         let selected = super::lights::select(&candidates, center, radius, actor.special_lit, usize::from(actor.max_lights), sunlight);
