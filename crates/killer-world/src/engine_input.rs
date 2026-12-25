@@ -343,6 +343,26 @@ mod tests {
     }
 
     #[test]
+    fn the_server_and_the_quest_page_share_one_arrow_and_the_last_one_wins() {
+        let (quest, server) = ([500.0, 0.0, 0.0], [100.0, 0.0, 0.0]);
+        let mut radar = RadarState::default();
+        radar.apply_control(0, 0, [100, 0, 0]);
+        radar.set_quest(Some(quest));
+        assert_eq!(radar.arrow(), Some(quest));
+        radar.apply_control(0, 0, [100, 0, 0]);
+        radar.set_quest(Some(quest));
+        assert_eq!(radar.arrow(), Some(server), "the quest page has set nothing new");
+        radar.arrived();
+        radar.set_quest(Some(quest));
+        assert_eq!((radar.arrow(), radar.quest()), (None, Some(quest)), "the point of the quest stays");
+        radar.set_quest(None);
+        radar.set_quest(Some(quest));
+        assert_eq!(radar.arrow(), Some(quest), "opened again");
+        radar.set_quest(None);
+        assert_eq!(radar.arrow(), None);
+    }
+
+    #[test]
     fn exec_input_commands_10572280_routes_press_hold_and_on_release() {
         let bind = "Arrow On | OnRelease RadarTime| RadarTime";
         assert_eq!(exec_input_commands(bind, InputAction::Press), ["Arrow On ", " OnRelease RadarTime", " RadarTime"]);

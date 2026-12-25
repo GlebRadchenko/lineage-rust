@@ -621,8 +621,6 @@ pub struct RadarState {
     pub show_time: bool,
     /// Where the chosen step of a quest sends the player.
     quest: Option<[f32; 3]>,
-    /// The arrow has led the player to `quest`.
-    quest_reached: bool,
 }
 
 fn remove_stepping_past(list: &mut Vec<[i32; 3]>, item: [i32; 3]) {
@@ -671,10 +669,13 @@ impl RadarState {
         self.apply_control(1, 2, point);
     }
 
+    /// The server and the quest page share one arrow, and the last to set it wins: `SetQuestTargetInfo` (NWindow
+    /// 1011f760) and `RadarControl` (101610a0) write the same flag and the same place.
     pub fn set_quest(&mut self, target: Option<[f32; 3]>) {
         if self.quest != target {
             self.quest = target;
-            self.quest_reached = false;
+            self.enabled = target.is_some();
+            self.target = target.or(self.target);
         }
     }
 
@@ -682,22 +683,14 @@ impl RadarState {
         self.quest
     }
 
-    /// The place the arrow points to. One that the server gives goes before the one of a quest.
+    /// The place the arrow points to.
     pub fn arrow(&self) -> Option<[f32; 3]> {
-        if self.enabled {
-            Some(self.target.unwrap_or_default())
-        } else {
-            self.quest.filter(|_| !self.quest_reached)
-        }
+        self.enabled.then(|| self.target.unwrap_or_default())
     }
 
-    /// Ends the arrow at its target.
+    /// Ends the arrow at its target, whoever set it (Engine 1054a1eb).
     pub fn arrived(&mut self) {
-        if self.enabled {
-            self.apply_control(2, 0, [0; 3]);
-        } else {
-            self.quest_reached = true;
-        }
+        self.apply_control(2, 0, [0; 3]);
     }
 }
 

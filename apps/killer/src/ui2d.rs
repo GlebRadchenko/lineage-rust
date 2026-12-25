@@ -7924,8 +7924,6 @@ pub(crate) mod tests {
         assert!(shown.show_time);
         assert_eq!(shown.arrow_to, Some([100.0, 0.0, -10.0]));
         world.windows.radar.set_quest(Some([1300.0, 2000.0, 10.0]));
-        assert_eq!(radar_view(&world, (0, 0)).arrow_to, Some([100.0, 0.0, -10.0]), "the server goes first");
-        world.windows.radar.enabled = false;
         let quest = radar_view(&world, (0, 0));
         assert_eq!((quest.arrow_to, quest.points), (Some([300.0, 0.0, 0.0]), vec![[300.0, 0.0]]));
         assert_eq!(radar_view(&World::default(), (0, 0)), RadarView::default());
