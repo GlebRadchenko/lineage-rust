@@ -338,14 +338,17 @@ impl PledgeView {
         if self.selected != Some(index) {
             return None;
         }
-        let member = self.members.get(index)?;
-        let class = usize::try_from(member.class_id).ok().and_then(|class| self.class_names.get(class)).cloned().unwrap_or_default();
-        Some(crate::tooltip::Tooltip {
+        Some(self.class_tooltip(self.members.get(index)?.class_id))
+    }
+
+    pub fn class_tooltip(&self, class_id: i32) -> crate::tooltip::Tooltip {
+        let class = usize::try_from(class_id).ok().and_then(|class| self.class_names.get(class)).cloned().unwrap_or_default();
+        crate::tooltip::Tooltip {
             row: true,
             row_style: 0x8000,
             lines: vec![crate::tooltip::TooltipLine { label: self.text(COLUMN_SYSSTRINGS[2]).to_string(), value: class, color: crate::tooltip::VALUE_COLOR }],
             ..Default::default()
-        })
+        }
     }
 
     pub fn header_move(&mut self, x: i32, y: i32) {

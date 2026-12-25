@@ -279,8 +279,8 @@ impl Runtime {
                     }
                     HostEvent::ExecuteEvent(id, ref param) => {
                         self.event(id, param);
-                        // the chat line is the host's too (the classic HUD has no ChatWnd script to put it there)
-                        if id == super::vm_host_script::EVENT_SET_CHAT_STRING {
+                        // the chat line and the board are the host's too (the classic HUD has no ChatWnd script)
+                        if matches!(id, super::vm_host_script::EVENT_SET_CHAT_STRING | super::events::EVENT_SHOW_BOARD) {
                             external.push(item);
                         }
                     }

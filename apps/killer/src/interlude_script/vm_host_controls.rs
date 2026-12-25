@@ -263,7 +263,11 @@ impl ListCtrlState {
                     .iter()
                     .map(|data| killer_ui::xdat_paint_lists::ListCell {
                         text: data.text.clone(),
-                        color: if data.use_text_color { data.text_color } else { killer_ui::color::BUTTON_TEXT },
+                        // the scripts give no alpha: `ClanWnd` sets the red, green and blue of its names
+                        color: match data.use_text_color {
+                            true => Argb(0xFF00_0000 | data.text_color.0),
+                            false => killer_ui::color::BUTTON_TEXT,
+                        },
                         icons: data
                             .textures
                             .iter()

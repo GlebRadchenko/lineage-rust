@@ -16,7 +16,7 @@ use killer_ui::party::PartyView;
 use killer_ui::shortcut::{SLOTS, ShortcutView};
 use killer_ui::status::StatusView;
 use killer_ui::target::TargetView;
-use killer_ui::window::{Rect, WindowId};
+use killer_ui::window::{Desktop, Rect, WindowId};
 use killer_ui::xdat_paint_html::{
     self, FrameLayout, NPC_FRAME_HEIGHT, NPC_TITLE_SYSSTRING, NPC_VIEWER_SIZE, NPC_WND_BACK, align_width,
     content_height, from_document, layout_frame, npc_content_rect, npc_viewer_position,
@@ -244,8 +244,14 @@ pub fn raid_record_param(record: &l2_net::game::interlude::RaidRecord) -> String
     param
 }
 
+/// The clan page of the main window, and the window that slides out beside it.
+pub const CLAN_WINDOW: &str = "ClanWnd";
+pub const CLAN_DRAWER: &str = "ClanDrawerWnd";
 /// Script windows without a native one: in every HUD their script shows, fills and hides them.
-pub const SCRIPT_ONLY_WINDOWS: [&str; 15] = [
+pub const SCRIPT_ONLY_WINDOWS: [&str; 18] = [
+    CLAN_WINDOW,
+    CLAN_DRAWER,
+    "InviteClanPopWnd",
     "DuelManager",
     REFINERY_WINDOW,
     UNREFINERY_WINDOW,
@@ -335,7 +341,7 @@ pub struct Drawer {
 }
 
 pub struct InterludeUi {
-    pub drawer: Option<Drawer>,
+    pub drawers: Vec<Drawer>,
     /// Script windows that a native window opens beside itself in the classic HUD (the party matching waiting list).
     pub extra_visible: Vec<String>,
     /// The candidate the Rm. Invite button of the waiting list asked to invite: name and level (the native popup that
@@ -619,7 +625,7 @@ impl InterludeUi {
             }
         }
         let mut generic = Vec::new();
-        let reserved: Vec<&str> = WINDOWS.iter().map(|(_, name)| *name).chain(MAIN_TARGETS).chain(NESTED.iter().map(|(_, top, _, _)| *top)).collect();
+        let reserved: Vec<&str> = WINDOWS.iter().map(|(_, name)| *name).chain(MAIN_TARGETS.into_iter().filter(|name| *name != CLAN_WINDOW)).chain(NESTED.iter().map(|(_, top, _, _)| *top)).collect();
         for window in &xdat.windows {
             let name = window.base.name.as_str();
             if reserved.contains(&name) || window.base.size.as_ref().is_none_or(|size| size.width <= 0 || size.height <= 0) {
@@ -646,8 +652,9 @@ impl InterludeUi {
             generic.push(GenericWindow { name: name.to_string(), layout, rect, grip, placed, anchor: None });
         }
         log::info!("interface.xdat: {} generic windows ready for scripts", generic.len());
-        // both sorts keep the order of the file
+        // the sorts keep the order of the file; the page of the main window lies below the windows
         generic.sort_by_key(|entry: &GenericWindow| xdat.window(&entry.name).is_some_and(|window| window.base.always_on_top > 0));
+        generic.sort_by_key(|entry| entry.name != CLAN_WINDOW);
         let mut animations = HashMap::new();
         for entry in &generic {
             let Some(window) = xdat.window(&entry.name) else { continue };
@@ -690,7 +697,7 @@ impl InterludeUi {
         let nested: Vec<(WindowId, Window)> = nested.into_iter().map(|(id, window)| (id, window.clone())).collect();
         Ok(InterludeUi {
             script,
-            drawer: None,
+            drawers: Vec::new(),
             extra_visible: Vec::new(),
             invite_request: None,
             edit_focus: None,
@@ -937,9 +944,22 @@ impl InterludeUi {
         self.settle_script_windows();
     }
 
+    /// The class of the chosen member of the clan page, when a point of the screen is over the member.
+    pub fn clan_member_class_at(&self, desktop: &Desktop, x: i32, y: i32) -> Option<i32> {
+        use killer_ui::xdat_paint_lists::{LIST_ROW_HEIGHT, ListCtrlSpec};
+        let entry = &self.generic[self.generic_at(desktop, x, y).filter(|_| self.open_combo().is_none())?];
+        let window = self.xdat.window(&entry.name).filter(|_| entry.name == CLAN_WINDOW)?;
+        let hit = entry.layout.hit_list(window, &self.state, x - entry.rect.x, y - entry.rect.y)?;
+        let Kind::ListCtrl(ctrl) = &xdat_view::node_at(window, &hit.path)?.kind else { return None };
+        let list = self.runtime.host.controls.list_ctrls.get(&self.script_key(CLAN_WINDOW, &hit.name))?;
+        let line = y - entry.rect.y - hit.rect.y - ListCtrlSpec::from_xdat(ctrl).header_height + 1;
+        let row = list.top + usize::try_from(line).ok()? / LIST_ROW_HEIGHT as usize;
+        list.records.get(row).filter(|_| list.selected == Some(row))?.cells.get(2)?.text.parse().ok()
+    }
+
     /// The object id of the item in the slot of a script window at a point of the screen.
-    pub fn generic_item_at(&self, x: i32, y: i32) -> Option<i32> {
-        let entry = &self.generic[self.generic_at(x, y)?];
+    pub fn generic_item_at(&self, desktop: &Desktop, x: i32, y: i32) -> Option<i32> {
+        let entry = &self.generic[self.generic_at(desktop, x, y)?];
         let window = self.xdat.window(&entry.name)?;
         let layout = self.shown_layout(window, entry);
         let hit = layout.hit(window, &self.state, x - entry.rect.x, y - entry.rect.y).filter(|hit| hit.class == "ItemWindow")?;
@@ -1280,7 +1300,8 @@ impl InterludeUi {
 
     pub fn glue_drawer(&mut self, name: &str, owner: Option<Rect>, now: killer_platform::time::Instant) {
         let shown = self.runtime.host.overlay.shown.get(name).copied().unwrap_or(false);
-        let mut drawer = self.drawer.take().filter(|drawer| drawer.name == name);
+        let known = self.drawers.iter().position(|drawer| drawer.name == name);
+        let mut drawer = known.map(|index| self.drawers.remove(index));
         let Some(owner) = owner else {
             if shown {
                 self.runtime.host.overlay.shown.insert(name.to_string(), false);
@@ -1312,20 +1333,51 @@ impl InterludeUi {
         entry.rect.x = drawer.edge - entry.rect.w + (entry.rect.w as f32 * progress) as i32;
         entry.rect.y = owner.y;
         entry.placed = true;
-        self.drawer = Some(drawer);
+        self.drawers.push(drawer);
+    }
+
+    fn drawer(&self, name: &str) -> Option<&Drawer> {
+        self.drawers.iter().find(|drawer| drawer.name == name)
+    }
+
+    /// The main window shows its clan page, or not: the window of the clan script takes the place of the page.
+    pub fn place_clan_page(&mut self, main: Option<Rect>, world: &World) {
+        let Some(page) = self.xdat.window(CLAN_WINDOW) else { return };
+        let Some(entry) = self.generic.iter_mut().find(|entry| entry.name == CLAN_WINDOW) else { return };
+        if let Some(main) = main {
+            let (left, top) = page_place(page, &entry.layout);
+            (entry.rect.x, entry.rect.y) = (main.x + left, main.y + top);
+            entry.placed = true;
+        }
+        let shown = self.runtime.host.overlay.shown.get(CLAN_WINDOW).copied().unwrap_or(false);
+        if shown == main.is_some() {
+            return;
+        }
+        self.runtime.load();
+        self.runtime.host.overlay.shown.insert(CLAN_WINDOW.to_string(), !shown);
+        if shown {
+            self.runtime.hide(CLAN_WINDOW);
+        } else {
+            self.sync(world);
+            self.runtime.show(CLAN_WINDOW);
+        }
+    }
+
+    pub fn has_clan_page(&self) -> bool {
+        self.runtime.is_vm() && self.generic.iter().any(|entry| entry.name == CLAN_WINDOW)
     }
 
     pub fn generic_shown(&self, index: usize) -> bool {
         self.generic.get(index).is_some_and(|entry| {
             entry.placed
-                && (self.enabled || SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str()) || self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name) || self.extra_visible.contains(&entry.name))
+                && (self.enabled || SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str()) || self.drawer(&entry.name).is_some() || self.extra_visible.contains(&entry.name))
                 && self.runtime.host.overlay.shown.get(&entry.name).copied().unwrap_or(false)
         })
     }
 
     pub fn scripts_on_screen(&self) -> bool {
         let shown = |name: &&str| self.runtime.host.overlay.shown.get(*name).copied().unwrap_or(false);
-        self.enabled || self.drawer.is_some() || !self.extra_visible.is_empty() || SCRIPT_ONLY_WINDOWS.iter().any(shown)
+        self.enabled || !self.drawers.is_empty() || !self.extra_visible.is_empty() || SCRIPT_ONLY_WINDOWS.iter().any(shown)
     }
 
     /// Shows a script window beside `owner` (its right edge, same top) in the classic HUD, and lets its script know.
@@ -1366,14 +1418,21 @@ impl InterludeUi {
         Some((combo, killer_ui::xdat_paint_lists::combo_lines_rect(place, lines.len()), lines))
     }
 
-    pub fn generic_at(&self, x: i32, y: i32) -> Option<usize> {
+    pub fn generic_at(&self, desktop: &Desktop, x: i32, y: i32) -> Option<usize> {
         if let Some((combo, lines, _)) = self.open_combo()
             && lines.contains(x, y)
         {
             return Some(combo.window);
         }
-        let hidden_part = |entry: &GenericWindow| self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name && x < drawer.edge);
-        (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && !is_notice(&self.generic[*index].name) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
+        let hidden_part = |entry: &GenericWindow| self.drawer(&entry.name).is_some_and(|drawer| x < drawer.edge);
+        let covered = |entry: &GenericWindow| {
+            entry.name == CLAN_WINDOW && desktop.window_at(x, y).is_some_and(|window| window != WindowId::MAIN)
+        };
+        (0..self.generic.len()).rev().find(|index| {
+            let entry = &self.generic[*index];
+            let hit = self.generic_shown(*index) && !is_notice(&entry.name) && entry.rect.contains(x, y);
+            hit && !hidden_part(entry) && !covered(entry)
+        })
     }
 
     /// Drags the selection of the focused edit box to the pointer at screen `x`.
@@ -1519,7 +1578,7 @@ impl InterludeUi {
                         return;
                     }
                     // the Close button of a drawer puts it away whatever its script does
-                    let drawer = self.drawer.as_ref().is_some_and(|drawer| drawer.name == name && drawer.closing.is_none());
+                    let drawer = self.drawer(&name).is_some_and(|drawer| drawer.closing.is_none());
                     if drawer && hit.name == DRAWER_CLOSE_BUTTON && self.runtime.host.overlay.shown.get(&name).copied().unwrap_or(false) {
                         self.runtime.host.overlay.shown.insert(name.clone(), false);
                         self.runtime.hide(&name);
@@ -1537,7 +1596,7 @@ impl InterludeUi {
                 _ => {}
             }
         }
-        let glued = self.drawer.as_ref().is_some_and(|drawer| drawer.name == name);
+        let glued = name == CLAN_WINDOW || self.drawer(&name).is_some();
         if entry.grip.contains(lx, ly) && !glued {
             self.generic_drag = Some((index, lx, ly));
         }
@@ -1600,8 +1659,10 @@ impl InterludeUi {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// `page`: the clan page, painted with the main window, or all the other script windows.
     pub fn paint_generic(
         &self,
+        page: bool,
         list: &mut DrawList,
         cursor: (i32, i32),
         world: &World,
@@ -1651,10 +1712,10 @@ impl InterludeUi {
             scripted: true,
         };
         for index in 0..self.generic.len() {
-            if !self.generic_shown(index) {
+            let entry = &self.generic[index];
+            if !self.generic_shown(index) || page != (entry.name == CLAN_WINDOW) {
                 continue;
             }
-            let entry = &self.generic[index];
             let Some(window) = self.xdat.window(&entry.name) else { continue };
             if std::env::var_os("KILLER_UI_TRACE").is_some() {
                 log::info!("generic window {} visible at {:?}", entry.name, entry.rect);
@@ -1668,12 +1729,14 @@ impl InterludeUi {
             if let Some(faded) = self.runtime.host.overlay.alphas.get(&entry.name) {
                 list.quads[start..].iter_mut().for_each(|quad| quad.color[3] *= *faded as f32 / 255.0);
             }
-            if let Some(drawer) = self.drawer.as_ref().filter(|drawer| drawer.name == entry.name) {
+            if let Some(drawer) = self.drawer(&entry.name) {
                 let visible = (entry.rect.x + entry.rect.w - drawer.edge).max(0);
                 list.clip_from(start, Rect::new(drawer.edge, entry.rect.y, visible, entry.rect.h));
             }
         }
-        if let Some((_, place, lines)) = self.open_combo() {
+        if !page
+            && let Some((_, place, lines)) = self.open_combo()
+        {
             let hovered = place.contains(cursor.0, cursor.1).then(|| combo_line(place, cursor.1));
             let has_texture = |name: &str| data.has_texture(name);
             killer_ui::xdat_paint_lists::paint_combo_lines(
@@ -1848,8 +1911,8 @@ impl InterludeUi {
     }
 
     /// The same for a script window without a native one, at a point of the screen.
-    pub fn generic_tooltip_at(&self, x: i32, y: i32) -> Option<String> {
-        let entry = &self.generic[self.generic_at(x, y)?];
+    pub fn generic_tooltip_at(&self, desktop: &Desktop, x: i32, y: i32) -> Option<String> {
+        let entry = &self.generic[self.generic_at(desktop, x, y)?];
         self.tooltip_in(self.xdat.window(&entry.name)?, &entry.layout, x - entry.rect.x, y - entry.rect.y)
     }
 
