@@ -99,3 +99,4 @@ Local changes (kept minimal; describe each one here):
   Interlude `Engine.u` (`AmbientRandom` 100, `SoundRadius` 64, `SoundVolume` 190, `SoundPitch` 64). It is a
   `LevelObject` without a `Level` reference, so it is recognised by its class.
 - `l2-catalog`: a package whose read was given up because of the network is not remembered as missing.
+- `l2-catalog`: a test empties its folder first, as an earlier run with the same process id can have left files in it.

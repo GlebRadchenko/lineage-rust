@@ -988,6 +988,8 @@ mod tests {
 
     fn client(name: &str, body: &[u8]) -> (PathBuf, usize) {
         let root = std::env::temp_dir().join(format!("l2-catalog-{name}-{}", std::process::id()));
+        // An earlier run can have had the same process id and leave its files here.
+        let _ = fs::remove_dir_all(&root);
         let textures = root.join("Textures");
         fs::create_dir_all(&textures).unwrap();
         let (bytes, body_at) = package_bytes(body);
