@@ -86,6 +86,9 @@ pub trait Data {
     fn alpha_override(&self, _ctrl: &str) -> Option<i32> {
         None
     }
+    fn tab_disabled(&self, _ctrl: &str, _index: usize) -> bool {
+        false
+    }
     fn texture_override(&self, _ctrl: &str) -> Option<String> {
         None
     }
@@ -1603,16 +1606,23 @@ pub fn paint(
                         label_size: label.as_ref().map_or((0, 0), |label| (font.measure(label) as i32, font.line_height as i32)),
                     })
                     .collect();
-                for ((header, element), label) in crate::xdat_paint_tabs::tab_headers(&specs, selected).iter().zip(&tab.tabs).zip(&labels) {
+                let headers = crate::xdat_paint_tabs::tab_headers(&specs, selected);
+                for (index, ((header, element), label)) in headers.iter().zip(&tab.tabs).zip(&labels).enumerate() {
+                    let disabled = data.tab_disabled(&key, index);
                     let face = crate::xdat_paint_tabs::tab_texture(&element.normal_tex, &element.pushed_tex, header.selected);
                     let face_rect = header.rect.offset(rect.x, rect.y);
                     if data.has_texture(face) {
-                        list.draw_button_texture(face_rect.x, face_rect.y, face_rect.w, face_rect.h, 0, 0, face_rect.w, face_rect.h, face, alpha, true);
+                        list.draw_button_texture(face_rect.x, face_rect.y, face_rect.w, face_rect.h, 0, 0, face_rect.w, face_rect.h, face, alpha, !disabled);
                     }
                     if let Some(label) = label {
                         let size = (font.measure(label) as i32, font.line_height as i32);
                         let (tx, ty) = crate::xdat_paint_tabs::tab_label_origin(header, size);
-                        list.draw_text(rect.x + tx, rect.y + ty, crate::xdat_paint_tabs::TAB_LABEL_COLOR, label, font);
+                        let color = if disabled {
+                            crate::color::BUTTON_TEXT_DISABLED
+                        } else {
+                            crate::xdat_paint_tabs::TAB_LABEL_COLOR
+                        };
+                        list.draw_text(rect.x + tx, rect.y + ty, color, label, font);
                     }
                 }
                 clip(list, start, rect);
