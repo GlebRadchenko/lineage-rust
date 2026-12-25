@@ -400,7 +400,7 @@ fn transient_rotation(owner_rotation: bool, axes: Mat3, yaw: i32, heading: i32) 
     if owner_rotation { [0, heading, 0] } else { ortho_rotation(axes * rotator_matrix([0, yaw, 0])) }
 }
 
-/// An abnormal state's effect measures its offset along its owner's axes at the bone's scale (`a_u005_a`: 7.6 up).
+/// An effect on the alias `e_bone` measures its offset along its owner's axes at the bone's scale (`a_u005_a`: 7.6 up).
 fn transient_location(owner_rotation: bool, world: Mat4, relative: Vec3, heading: i32) -> Vec3 {
     if !owner_rotation {
         return world.transform_point3(relative);
@@ -2264,7 +2264,15 @@ impl CharacterCache {
     /// the string as the relative location, and the alias origin of the mesh is where its bone sits).
     pub fn spawn_skill_effect_at_alias(&mut self, object_id: i32, key: AppearanceKey, class: &str, alias: &str, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let Some((bone, origin)) = self.alias_bone(key, alias) else { return false };
-        self.attach_effect_to_bone(object_id, class, bone, relative + origin, modifiers)
+        self.attach_effect_to_bone(object_id, class, bone, relative + origin, modifiers);
+        // Along the owner's axes, as an abnormal state on it; for the other aliases, `soulshot1` and `soulshot2`, the axes
+        // are not known. Every alias action of skill.usk is absolute, so this does not turn the effect.
+        if alias.eq_ignore_ascii_case(killer_assets::abnormal_state::ALIAS_BONE)
+            && let Some(transient) = self.transients.last_mut()
+        {
+            transient.owner_rotation = true;
+        }
+        true
     }
 
     pub fn rod_point(&self, object_id: i32) -> Option<Vec3> {
@@ -4463,6 +4471,49 @@ mod tests {
             let physics = killer_assets::client::PHYS_TRAILER;
             assert_eq!(spawns[0].trailer_physics, Some((physics, true, true)));
             assert_eq!(spawns[1].trailer_physics, Some((physics, true, false)));
+        }
+
+        #[test]
+        fn an_effect_on_the_head_alias_stands_over_the_head_and_one_on_a_shot_alias_keeps_the_axes_of_its_bone() {
+            let on_alias = |alias: &str| SkillActionRef {
+                locate_effect: LocateEffect {
+                    effect_class: "LineageEffect.ph_hate_ta".into(),
+                    attach_on: AttachOn::EAM_AliasSpecified,
+                    attach_bone_name: Some(alias.into()),
+                    absolute: true,
+                    ..LocateEffect::default()
+                },
+                specific_stage: 0,
+            };
+            let tables = visual_tables(SkillVisualEffect { casting: vec![on_alias("e_bone"), on_alias("soulshot1")], ..SkillVisualEffect::default() });
+            let key = npc_key(1);
+            let mut character = synthetic_character(0);
+            let quarter = std::f32::consts::FRAC_1_SQRT_2;
+            let master = Arc::make_mut(&mut character.parts[0].1);
+            master.bones[0].rotation = [quarter, 0.0, 0.0, quarter];
+            master.bind = compose_pose(&master.bones, &bind_local_pose(&master.bones));
+            let alias = |name: &str| ue2_assets::Alias {
+                name: name.into(),
+                bone: "Bip01".into(),
+                origin: [0.0, 0.0, 7.8],
+                axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            };
+            master.aliases = vec![alias("e_bone"), alias("soulshot1")];
+            character.animation = None;
+            let mut cache = CharacterCache::default();
+            cache.insert(key, character);
+            let mut world = World::default();
+            let caster = demo_entity(7, gremlin_kind(), Vec3::new(100.0, 200.0, 30.0), 16384, 24.0);
+            run_skill_effects(&mut cache, &|id| (id == 7).then_some(&caster), Phase::Cast, 7, key, 2, 1, 7, 1.0, &[], &|_| 0, &tables, &|_| false);
+            world.entities.insert(7, caster);
+            let frame = Frame { display: DisplaySettings::default(), viewer: Vec3::ZERO, dt: 0.0 };
+            instances(&mut world, &mut cache, &tables, &frame, |_| 0, |_| Sample::default(), |_, _| true);
+            let frames = cache.take_transient_frames();
+            let [over, beside] = frames.as_slice() else { panic!("{frames:?}") };
+            let position = world.entities[&7].position;
+            assert!((over.location - position - Vec3::new(0.0, 0.0, 7.8)).length() < 1e-2, "{over:?}");
+            let offset = beside.location - position;
+            assert!(offset.z.abs() < 1e-2 && (offset.length() - 7.8).abs() < 1e-2, "{beside:?}");
         }
 
         #[test]
