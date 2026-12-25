@@ -294,7 +294,7 @@ pub fn raid_record_param(record: &l2_net::game::interlude::RaidRecord) -> String
 pub const CLAN_WINDOW: &str = "ClanWnd";
 pub const CLAN_DRAWER: &str = "ClanDrawerWnd";
 /// Script windows without a native one: in every HUD their script shows, fills and hides them.
-pub const SCRIPT_ONLY_WINDOWS: [&str; 18] = [
+pub const SCRIPT_ONLY_WINDOWS: [&str; 19] = [
     CLAN_WINDOW,
     CLAN_DRAWER,
     "InviteClanPopWnd",
@@ -303,6 +303,7 @@ pub const SCRIPT_ONLY_WINDOWS: [&str; 18] = [
     UNREFINERY_WINDOW,
     DIALOG_WINDOW,
     PC_CAFE_WINDOW,
+    COUPON_WINDOW,
     ZONE_SCRIPT,
     ZONE_TEXT_WINDOW,
     SCREEN_MESSAGE_SCRIPT,
@@ -318,6 +319,8 @@ pub const SCRIPT_ONLY_WINDOWS: [&str; 18] = [
 pub const SCREEN_MESSAGE_SCRIPT: &str = "OnScreenMessageWnd1";
 /// The points of the PC cafe event, below the radar while the event lasts.
 pub const PC_CAFE_WINDOW: &str = "PCCafeEventWnd";
+/// Takes the number of a PC cafe coupon, in five parts.
+pub const COUPON_WINDOW: &str = "CouponEventWnd";
 /// Writes the kind of the zone below the radar when it changes.
 pub const ZONE_SCRIPT: &str = "RadarWnd";
 const ZONE_TEXT_WINDOW: &str = "movingtext";
@@ -724,6 +727,11 @@ impl InterludeUi {
                 {
                     runtime.host.controls.combos.insert(key.clone(), ComboState::from_xdat(combo));
                 }
+                if let Some(Kind::EditBox(edit)) = xdat_view::node_at(window, &part.path).map(|node| &node.kind)
+                    && edit.max_length > 0
+                {
+                    runtime.host.controls.edits.entry(key.clone()).or_default().max_length = edit.max_length;
+                }
                 if let Some(Kind::Texture(texture)) = xdat_view::node_at(window, &part.path).map(|node| &node.kind)
                     && texture.anim_tex == 1
                 {
@@ -883,7 +891,7 @@ impl InterludeUi {
 
     pub fn script_event(&mut self, event_id: i32, param: &str) -> Vec<crate::interlude_script::host_impl::HostEvent> {
         self.deliver(event_id, param);
-        self.runtime.drain()
+        self.drain()
     }
 
     /// The option of the game page that turns every challenge to a duel down.
@@ -950,6 +958,28 @@ impl InterludeUi {
             self.runtime.click(DIALOG_WINDOW, "CancelButton");
             self.edit_focus = None;
         }
+    }
+
+    /// Runs what the scripts left to do, and returns what is for the rest of the client.
+    /// A script asks for the keyboard in `OnShow`.
+    pub fn drain(&mut self) -> Vec<crate::interlude_script::host_impl::HostEvent> {
+        let pending = self.runtime.drain();
+        if pending.iter().any(|event| matches!(event, crate::interlude_script::host_impl::HostEvent::ShowWindow(_))) {
+            self.settle_script_windows();
+        }
+        pending
+    }
+
+    /// Lets the scripts hear that the player wrote in an edit box.
+    pub fn tell_edit_changes(&mut self) {
+        self.measure_script_windows();
+        self.runtime.tell_edit_changes();
+        self.settle_script_windows();
+    }
+
+    pub fn close(&mut self, name: &str) {
+        self.runtime.host.overlay.shown.insert(name.to_string(), false);
+        self.runtime.hide(name);
     }
 
     /// The answer came after the player closed the window that asked. Its script would go on, and not open again later.
@@ -1163,7 +1193,7 @@ impl InterludeUi {
         for name in names {
             self.runtime.show(&name);
         }
-        self.runtime.drain()
+        self.drain()
     }
 
     pub fn html_window(id: WindowId) -> bool {
@@ -1331,7 +1361,7 @@ impl InterludeUi {
 
     pub fn click(&mut self, window: &str, button: &str) -> Vec<crate::interlude_script::host_impl::HostEvent> {
         self.runtime.click(window, button);
-        self.runtime.drain()
+        self.drain()
     }
 
     /// Script windows keep their place in the free space of a new screen size, as the windows of the desktop do.
@@ -1630,8 +1660,7 @@ impl InterludeUi {
             return;
         }
         if xdat_view::frame_close_button(window, entry.layout.size).is_some_and(|button| button.contains(lx, ly)) {
-            self.runtime.host.overlay.shown.insert(name.clone(), false);
-            self.runtime.hide(&name);
+            self.close(&name);
             return;
         }
         let layout = self.shown_layout(window, entry);

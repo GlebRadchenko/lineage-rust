@@ -1024,6 +1024,7 @@ impl ScriptHost {
 
     pub fn control_edit_add(&mut self, name: &str, text: &str) {
         self.edit_mut(name).text.push_str(text);
+        self.edit_changes.push(name.to_string());
     }
 
     pub fn control_edit_clear(&mut self, name: &str) {
@@ -1037,6 +1038,7 @@ impl ScriptHost {
 
     pub fn control_edit_backspace(&mut self, name: &str) {
         self.edit_mut(name).text.pop();
+        self.edit_changes.push(name.to_string());
     }
 
     pub fn control_button_name(&mut self, name: &str, id: i32) {

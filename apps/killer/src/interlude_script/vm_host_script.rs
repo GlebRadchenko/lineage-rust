@@ -327,6 +327,7 @@ impl ScriptHost {
                 self.request(ScriptRequest::ConfirmCastleSiegeWaitingList { castle_id: int(0), clan_id: int(1), is_register: int(2) })
             }
             ("SiegeAPI", "RequestSetCastleSiegeTime") => self.request(ScriptRequest::SetCastleSiegeTime { castle_id: int(0), time_id: int(1) }),
+            ("UIScript", "RequestPCCafeCouponUse") => self.request(ScriptRequest::PcCafeCoupon { number: text(0) }),
             ("UIScript", "RequestDuelStart") => self.request(ScriptRequest::DuelStart { target_name: text(0), duel_type: int(1) }),
             ("UIScript", "RequestDuelAnswerStart") => {
                 self.request(ScriptRequest::DuelAnswerStart { duel_type: int(0), option: int(1), answer: int(2) })
