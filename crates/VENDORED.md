@@ -87,6 +87,8 @@ Local changes (kept minimal; describe each one here):
   reference outside the tables is an error; a motion without bone indices lays its tracks from its start bone;
   `Notify.import` is the path of a notify that another package holds, with its class taken from the import.
 - `l2-catalog`: `mesh_animation` reads the properties of such a notify from the object in its own package.
+- `l2-catalog`: groups (exports of the class `Package`) are left out of the name index (`index_objects`), so a name
+  without its group means the object and not a group of the same name.
 - `ue2-assets`: a skeletal mesh of the older layout, which stores no normals, gets them from its faces.
 - The remaining Portuguese comments, messages and test texts of these crates are translated to English, and so is this file.
 - `ue2-level`: surfaces with the flag 0x2000 count as hidden (`HIDDEN_SURFACE_FLAGS`).
