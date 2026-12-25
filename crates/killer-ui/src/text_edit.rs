@@ -3,9 +3,13 @@
 
 use std::cell::{Cell, RefCell};
 
+use crate::window::Rect;
+
 thread_local! {
     static COPIED: RefCell<Option<String>> = const { RefCell::new(None) };
     static DOUBLE_CLICK: Cell<bool> = const { Cell::new(false) };
+    static COMPOSITION: RefCell<String> = const { RefCell::new(String::new()) };
+    static CARET: Cell<Option<Rect>> = const { Cell::new(None) };
 }
 
 pub fn copy(text: &str) {
@@ -39,6 +43,33 @@ pub fn set_double_click(double: bool) {
 
 pub fn double_click() -> bool {
     DOUBLE_CLICK.with(Cell::get)
+}
+
+/// The text that the input method is still composing. The field with the focus shows it at the caret, but holds it only
+/// after the commit.
+pub fn set_composition(text: &str) {
+    COMPOSITION.with(|composition| text.clone_into(&mut composition.borrow_mut()));
+}
+
+/// A copy of a field into which `type_char` has typed the composition, if there is one.
+pub fn composed<T: Clone>(field: &T, mut type_char: impl FnMut(&mut T, char)) -> Option<T> {
+    COMPOSITION.with(|composition| {
+        let composition = composition.borrow();
+        (!composition.is_empty()).then(|| {
+            let mut field = field.clone();
+            composition.chars().for_each(|c| type_char(&mut field, c));
+            field
+        })
+    })
+}
+
+/// A painter tells where the caret of the field with the focus is, for the window of the input method.
+pub fn set_caret(caret: Rect) {
+    CARET.with(|place| place.set(Some(caret)));
+}
+
+pub fn take_caret() -> Option<Rect> {
+    CARET.with(Cell::take)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +173,61 @@ mod tests {
         assert_eq!(word_after(&text, 6), 5);
         assert_eq!(word_after(&text, 9), 2);
         assert_eq!(word_after(&text, text.len()), 0);
+    }
+
+    #[test]
+    fn a_field_with_the_focus_shows_what_the_input_method_composes_but_does_not_hold_it() {
+        use crate::draw::DrawList;
+        use crate::edit_box::{EditBox, FontMetrics, KIND_NUMERIC, KIND_PASSWORD};
+        use crate::font::{BitmapFont, Glyphs, gly};
+        use crate::multi_edit::MultiEdit;
+        use crate::text_input::TextField;
+
+        // "a" to "z" and two syllables, 6 and 12 pixels wide
+        let bytes = gly(&[(0x20, &[[0, 6, 0, 13]; 95]), (0xac00, &[[0, 12, 14, 13]; 2])], (1024, 128));
+        let font = BitmapFont::new("f".into(), Glyphs::parse(&bytes).unwrap());
+        let metrics = FontMetrics(&font);
+        let place = Rect::new(0, 0, 100, 40);
+        let shown = |paint: &mut dyn FnMut(&mut DrawList)| {
+            let mut list = DrawList { capture_text: true, ..Default::default() };
+            paint(&mut list);
+            let text: String = list.text_runs.iter().map(|run| run.text.as_str()).filter(|text| *text != "|").collect();
+            (text, take_caret().map(|caret| caret.x))
+        };
+
+        let mut line = crate::text_input::TextInput::new("ab");
+        line.cursor = 1;
+        let edit = |kind| {
+            let mut edit = EditBox::html(place, kind, 0);
+            edit.focus();
+            for c in "12".chars() {
+                edit.input_key(crate::chat::InputKey::Char(c), &metrics);
+            }
+            edit
+        };
+        let (mut text, mut password, mut number) = (edit(0), edit(KIND_PASSWORD), edit(KIND_NUMERIC));
+        let mut lines = MultiEdit::new(1, place, 12);
+        lines.focused = true;
+        lines.set_text("ab", &metrics);
+
+        for (composition, wide) in [("", 0), ("\u{ac00}\u{ac01}", 24), ("", 0)] {
+            set_composition(composition);
+            let field = |list: &mut DrawList, focused| line.paint_field(list, 0, 0, 100, focused, crate::color::TEXT, &font);
+            assert_eq!(shown(&mut |list| field(list, true)), (format!("a{composition}b"), Some(6 + wide)));
+            assert_eq!(shown(&mut |list| field(list, false)), ("ab".into(), None));
+            assert_eq!(line.text, "ab");
+            for html in [false, true] {
+                let paint = |edit: &mut EditBox| {
+                    shown(&mut |list| if html { edit.paint_html(list, (0, 0), place, &metrics, &font) } else { edit.paint(list, (0, 0), &metrics, &font) }).0
+                };
+                assert_eq!(paint(&mut text), format!("12{composition}"));
+                assert_eq!(paint(&mut password), "*".repeat(2 + composition.chars().count()));
+                assert_eq!(paint(&mut number), "12");
+            }
+            assert_eq!(text.get_text().as_deref(), Some("12"));
+            assert!(shown(&mut |list| lines.paint(list, (0, 0), &metrics, &font)).0.contains(composition));
+            assert_eq!(lines.get_text().as_deref(), Some("ab"));
+        }
     }
 
     #[test]

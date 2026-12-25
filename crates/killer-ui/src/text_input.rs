@@ -40,8 +40,11 @@ pub trait TextField {
         self.set_cursor(at);
     }
 
-    /// Paints the text with its selection and, when focused, the caret.
-    fn paint_field(&self, list: &mut DrawList, x: i32, y: i32, width: i32, focused: bool, color: Argb, font: &BitmapFont) {
+    /// Paints the text with its selection and, when focused, the caret and what the input method is composing.
+    fn paint_field(&self, list: &mut DrawList, x: i32, y: i32, width: i32, focused: bool, color: Argb, font: &BitmapFont);
+
+    /// `paint_field` without what the input method is composing.
+    fn paint_text(&self, list: &mut DrawList, x: i32, y: i32, width: i32, focused: bool, color: Argb, font: &BitmapFont) {
         let first = self.scroll_to_caret(width, font);
         let shown: String = self.field_text().chars().skip(first).collect();
         let measure = |index: usize| font.measure(&shown.chars().take(index.saturating_sub(first)).collect::<String>()) as i32;
@@ -51,6 +54,7 @@ pub trait TextField {
         }
         list.draw_text_clipped(x, y, width, color, &shown, font);
         if focused {
+            crate::text_edit::set_caret(crate::window::Rect::new(x + measure(self.field_cursor()), y, 1, font.line_height as i32));
             list.draw_text(x + measure(self.field_cursor()) - CARET_BACK, y, color, &CARET.to_string(), font);
         }
     }
@@ -81,6 +85,15 @@ impl TextField for TextInput {
     fn set_cursor(&mut self, cursor: usize) {
         self.cursor = cursor;
     }
+    fn paint_field(&self, list: &mut DrawList, x: i32, y: i32, width: i32, focused: bool, color: Argb, font: &BitmapFont) {
+        match self.composed().filter(|_| focused) {
+            Some(composed) => {
+                composed.paint_text(list, x, y, width, focused, color, font);
+                self.first_shown.set(composed.first_shown.get());
+            }
+            None => self.paint_text(list, x, y, width, focused, color, font),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -95,6 +108,13 @@ pub struct TextInput {
 impl TextInput {
     pub fn new(text: &str) -> TextInput {
         TextInput { text: text.to_string(), cursor: text.chars().count(), ..Default::default() }
+    }
+
+    /// This field with the text of the input method typed into it, if there is any.
+    pub fn composed(&self) -> Option<TextInput> {
+        crate::text_edit::composed(self, |field, c| {
+            field.key(InputKey::Char(c));
+        })
     }
 
     pub fn key(&mut self, key: InputKey) -> Option<String> {

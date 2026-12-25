@@ -314,7 +314,8 @@ impl LoginScreen {
 
     /// The password as the box shows it, one star per character, with the caret and selection kept.
     fn masked_password(&self) -> TextInput {
-        TextInput { text: "*".repeat(self.password.text.chars().count()), ..self.password.clone() }
+        let password = self.password.composed().filter(|_| self.focus == Field::Password).unwrap_or_else(|| self.password.clone());
+        TextInput { text: "*".repeat(password.text.chars().count()), ..password }
     }
 
     /// Paints the text of a box at `x`, `y` in the given width.
@@ -323,7 +324,7 @@ impl LoginScreen {
             self.id.paint_field(list, x, y, width, self.focus == field, TEXT, font);
         } else {
             let masked = self.masked_password();
-            masked.paint_field(list, x, y, width, self.focus == field, TEXT, font);
+            masked.paint_text(list, x, y, width, self.focus == field, TEXT, font);
             self.password.first_shown.set(masked.first_shown.get());
         }
     }
@@ -686,6 +687,11 @@ mod tests {
         let texts: Vec<String> = list.text_runs.iter().map(|t| t.text.clone()).collect();
         assert!(texts.iter().any(|t| t == "*******"));
         assert!(!texts.iter().any(|t| t == "secret1"));
+        crate::text_edit::set_composition("ab");
+        let mut composing = DrawList { capture_text: true, ..Default::default() };
+        screen.paint(&mut composing, &font());
+        assert!(composing.text_runs.iter().any(|run| run.text == "*********"));
+        assert_eq!(screen.password.text, "secret1");
         assert!(texts.iter().any(|t| t == "Hello"));
     }
 
