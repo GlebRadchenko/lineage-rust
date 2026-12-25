@@ -602,6 +602,8 @@ pub struct KeyWindows {
     quest_dirty: bool,
     pub target_player: Option<String>,
     pub community_request: bool,
+    /// The script of the client has the clan page.
+    pub clan_scripted: bool,
     pub minimap: MinimapView,
     pub line_height: i32,
     pub hidden: bool,
@@ -766,6 +768,7 @@ impl KeyWindows {
             quest_dirty: true,
             target_player: None,
             community_request: false,
+            clan_scripted: false,
             minimap: MinimapView::with_sysstrings(lookup),
             line_height: DEFAULT_LINE_HEIGHT,
             hidden: false,
@@ -928,7 +931,8 @@ impl KeyWindows {
         self.skills.tab_names = SkillsView::with_sysstrings(lookup).tab_names;
         self.skills.tab = skill_tab;
         self.actions.headers = ActionsView::with_sysstrings(lookup).headers;
-        self.pledge.texts = PledgeView::with_sysstrings(lookup).texts;
+        let fresh = PledgeView::with_sysstrings(lookup);
+        (self.pledge.texts, self.pledge.class_names) = (fresh.texts, fresh.class_names);
         let fresh = QuestView::with_sysstrings(lookup);
         self.quest.accepted_label = fresh.accepted_label;
         self.quest.location_label = fresh.location_label;
@@ -3739,6 +3743,7 @@ impl KeyWindows {
                     }
                     MainTab::Skills => self.skills.paint(list, px, py, font),
                     MainTab::Actions => self.actions.paint(list, px, py, font),
+                    MainTab::Clan if self.clan_scripted => {}
                     MainTab::Clan => self.pledge.paint(list, px, py, font),
                     MainTab::Quests => {
                         self.quest_painted.set(true);
@@ -5363,7 +5368,7 @@ impl KeyWindows {
                     None => None,
                 }
             }
-            Some((WindowId::MAIN, _, _)) if self.main.tab == MainTab::Clan => self.pledge.row_tooltip(),
+            Some((WindowId::MAIN, _, _)) if self.main.tab == MainTab::Clan && !self.clan_scripted => self.pledge.row_tooltip(),
             Some((WindowId::TARGET, x, y)) => killer_ui::target::skill_icon_at(self.target_skills.len(), x, y)
                 .and_then(|index| self.npc_skill_tooltip(self.target_skills[index])),
             Some((WindowId::GM_SKILLS, x, y)) => self.gm_skills.slot_at(x, y).and_then(|index| self.gm_skills.view.slot_skill(index)).map(|s| self.skill_tooltip(s)),

@@ -1395,6 +1395,12 @@ impl GameUi {
         self.open_board_tab(killer_ui::board::COMMUNITY_TAB, true);
     }
 
+    fn open_script_board(&mut self, tab: Option<i32>) {
+        if let Some(tab) = tab.and_then(|tab| usize::try_from(tab).ok()) {
+            self.open_board_tab(tab, true);
+        }
+    }
+
     fn open_board_tab(&mut self, tab: usize, press: bool) {
         if let Some(window) = self.desktop.window_mut(WindowId::BOARD) {
             window.visible = true;
@@ -2100,6 +2106,11 @@ impl GameUi {
         button_map.clear();
         let style = |id: WindowId| killer_ui::window_owner::original_registration(id).map(|registration| registration.flags_argument);
         let front = self.desktop.windows.iter().rev().find(|w| w.visible && style(w.id).is_some_and(|flags| flags & 0x800000 != 0)).or_else(|| self.desktop.windows.iter().rev().find(|w| w.visible)).map(|w| w.id);
+        let scripts = |list: &mut DrawList, page: bool| {
+            if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()) {
+                interlude.paint_generic(page, list, self.cursor, world, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha);
+            }
+        };
         for window in &self.desktop.windows {
             if window.id == WindowId::PARTY_MATCH && self.shortcut.modern.is_none() {
                 self.keys.minimized.paint(&mut list, &self.small, self.desktop.size.0);
@@ -2110,12 +2121,13 @@ impl GameUi {
             list.transparent = self.options.transparency && front != Some(window.id) && style(window.id).is_some_and(|flags| flags & 0x80000 == 0);
             self.paint_window(&mut list,window,world,chat,target,views);
             list.transparent = false;
+            if window.id == WindowId::MAIN {
+                scripts(&mut list, true);
+            }
             button_map.extend(list.buttons[first..].iter().map(|button| (window.id, *button)));
         }
         drop(button_map);
-        if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()) {
-            interlude.paint_generic(&mut list, self.cursor, world, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha);
-        }
+        scripts(&mut list, false);
         if self.shortcut.modern.is_none() && let Some(window) = self.desktop.window(WindowId::CHAT).filter(|w| w.visible) {
             self.chat.paint_filter(&mut list, window.rect.x, window.rect.y, &self.small);
         }
@@ -2344,9 +2356,15 @@ impl GameUi {
             Vec::new()
         };
         let map_rect = self.desktop.window(WindowId::MAP_COVER).filter(|window| window.visible).map(|window| window.rect);
+        self.keys.clan_scripted = self.interlude.as_ref().is_some_and(crate::ui_interlude::InterludeUi::has_clan_page);
+        let clan_rect = self.clan_page();
+        if let Some(interlude) = &mut self.interlude {
+            interlude.place_clan_page(clan_rect, world);
+        }
         let mut classic_requests = Vec::new();
         let mut open_inventory = false;
         let mut chat_strings = Vec::new();
+        let mut board_tab = None;
         if let Some((name, level)) = self.interlude.as_mut().and_then(|interlude| interlude.invite_request.take()) {
             self.keys.begin_room_invite(&mut self.desktop, name, level, world.me.as_ref().map(|me| me.level));
         }
@@ -2362,6 +2380,7 @@ impl GameUi {
                 log::debug!("interface.u: {window}.OnClickButton({button}) -> {ran}");
             }
             interlude.glue_drawer(crate::interlude_script::minimap_wnd::GUIDE_WND, map_rect, now);
+            interlude.glue_drawer(crate::ui_interlude::CLAN_DRAWER, clan_rect, now);
             if interlude.runtime.host.tables.is_none()
                 && let Some(tables) = &self.html_tables
             {
@@ -2394,6 +2413,7 @@ impl GameUi {
                 interlude.runtime.click(window, button);
             }
             interlude.glue_drawer(crate::interlude_script::minimap_wnd::GUIDE_WND, map_rect, now);
+            interlude.glue_drawer(crate::ui_interlude::CLAN_DRAWER, clan_rect, now);
             interlude.place_generic(self.desktop.size);
             let pending = interlude.runtime.drain();
             for error in interlude.runtime.errors.drain(..) {
@@ -2415,6 +2435,9 @@ impl GameUi {
                             chat_strings.push(text);
                         }
                     }
+                    crate::interlude_script::host_impl::HostEvent::ExecuteEvent(crate::interlude_script::events::EVENT_SHOW_BOARD, param) => {
+                        board_tab = crate::interlude_script::parse_int(&param, "Index");
+                    }
                     other => minimap_events.push(other),
                 }
             }
@@ -2425,6 +2448,7 @@ impl GameUi {
         if open_inventory {
             self.show_window(WindowId::INVENTORY, true);
         }
+        self.open_script_board(board_tab);
         for request in classic_requests {
             self.apply_script_request(request);
         }
@@ -2451,6 +2475,12 @@ impl GameUi {
         self.sync_option_window();
     }
 
+    /// The main window while it shows the clan page of the client's script.
+    fn clan_page(&self) -> Option<Rect> {
+        let open = self.keys.clan_scripted && self.keys.main.tab == killer_ui::keys::MainTab::Clan;
+        self.desktop.window(WindowId::MAIN).filter(|window| open && window.visible).map(|window| window.rect)
+    }
+
     pub fn tick_script_frames(&mut self, now: Instant) {
         if let Some(interlude) = &mut self.interlude {
             interlude.advance_script_frames(now);
@@ -2460,10 +2490,11 @@ impl GameUi {
     /// The scripts outlive the session: a duel that the player leaves is over for them too, and so are the texts on the screen
     /// and the augmentation of a weapon.
     pub fn end_script_session(&mut self) {
-        use crate::interlude_script::events::{EVENT_DUEL_END, EVENT_PC_CAFE_POINTS};
+        use crate::interlude_script::events::{EVENT_DUEL_END, EVENT_PC_CAFE_POINTS, EVENT_PLEDGE_MEMBER_LIST};
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
             interlude.deliver(EVENT_DUEL_END, "");
             interlude.deliver(EVENT_PC_CAFE_POINTS, "TotalPoint=0 AddPoint=0 PeriodType=0");
+            interlude.deliver(EVENT_PLEDGE_MEMBER_LIST, "");
             interlude.close_augmentation();
             interlude.finish_script_frames(Instant::now());
         }
@@ -2473,6 +2504,7 @@ impl GameUi {
         use crate::interlude_script::events::{
             EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,
             EVENT_VARIATION_CANCELLED, EVENT_VARIATION_MAKE_WINDOW, EVENT_ZONE_CHANGED, EVENT_PC_CAFE_POINTS,
+            EVENT_PLEDGE_HEADER, EVENT_PLEDGE_SKILL_ADDED,
         };
         if self.interlude.as_ref().is_some_and(|interlude| interlude.answer_is_late(event_id)) {
             return;
@@ -2488,6 +2520,7 @@ impl GameUi {
                 | EVENT_SYSTEM_MESSAGE
                 | EVENT_ZONE_CHANGED
                 | EVENT_PC_CAFE_POINTS
+                | EVENT_PLEDGE_HEADER..=EVENT_PLEDGE_SKILL_ADDED
         ) && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
         {
             interlude.runtime.load();
@@ -2518,7 +2551,7 @@ impl GameUi {
     }
 
     fn apply_script_events(&mut self, pending: Vec<crate::interlude_script::host_impl::HostEvent>) {
-        use crate::interlude_script::host_impl::HostEvent;
+        use crate::interlude_script::{events::EVENT_SHOW_BOARD, host_impl::HostEvent};
         for item in pending {
             match item {
                 HostEvent::ShowWindow(name) => {
@@ -2537,6 +2570,9 @@ impl GameUi {
                 }
                 HostEvent::Sound(name) => self.keys.push_command(crate::ui_keys::UiCommand::InterfaceSoundNamed(name)),
                 HostEvent::Request(request) => self.apply_script_request(request),
+                HostEvent::ExecuteEvent(EVENT_SHOW_BOARD, param) => {
+                    self.open_script_board(crate::interlude_script::parse_int(&param, "Index"));
+                }
                 other => Self::apply_minimap_to(&mut self.keys, &other),
             }
         }
@@ -2709,8 +2745,18 @@ impl GameUi {
             },
             ScriptRequest::ClanDeclareWarOn { clan_name } => NetCommand::StartPledgeWar { pledge_name: clan_name },
             ScriptRequest::ClanWithdrawWarFrom { clan_name } => NetCommand::StopPledgeWar { pledge_name: clan_name },
-            ScriptRequest::ClanLeave { .. } => NetCommand::WithdrawPledge,
-            ScriptRequest::ClanExpelMember { name, .. } => NetCommand::OustPledgeMember { name },
+            ScriptRequest::ClanLeave { clan_name, .. } => {
+                return self.keys.dialogs.push(Dialog::WithdrawPledge { pledge_name: clan_name });
+            }
+            ScriptRequest::ClanExpelMember { name, .. } => {
+                return self.keys.dialogs.push(Dialog::OustPledgeMember { name });
+            }
+            ScriptRequest::ClanDeclareWar => return self.keys.dialogs.push(Dialog::PledgeWarName { start: true }),
+            ScriptRequest::ClanWithdrawWar => return self.keys.dialogs.push(Dialog::PledgeWarName { start: false }),
+            ScriptRequest::ClanRegisterCrest => return self.keys.dialogs.push(Dialog::CrestNotice { large: false }),
+            ScriptRequest::ClanRegisterEmblem => return self.keys.dialogs.push(Dialog::CrestNotice { large: true }),
+            ScriptRequest::ClanUnregisterCrest => return self.keys.dialogs.push(Dialog::DeleteCrest),
+            ScriptRequest::ClanUnregisterEmblem => return self.keys.dialogs.push(Dialog::DeleteInsignia),
             ScriptRequest::ClanAskJoin { id, clan_type } => {
                 NetCommand::JoinPledge { object_id: id, pledge_type: clan_type }
             }
@@ -3603,7 +3649,7 @@ impl GameUi {
     }
 
     fn press(&mut self, x: i32, y: i32, now: Instant, world: &World) -> bool {
-        let over_script_window = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()).and_then(|interlude| interlude.generic_at(x, y));
+        let over_script_window = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()).and_then(|interlude| interlude.generic_at(&self.desktop, x, y));
         if over_script_window.is_none()
             && let Some(interlude) = self.interlude.as_mut()
         {
@@ -3615,6 +3661,9 @@ impl GameUi {
             && let Some(index) = over_script_window
         {
             interlude.mouse_down_generic(index, x, y, double, &self.small);
+            if interlude.generic[index].name == crate::ui_interlude::CLAN_WINDOW {
+                self.desktop.focus_window(WindowId::MAIN);
+            }
             let field = interlude.edit_focus.is_some();
             let pending = if interlude.enabled { interlude.runtime.drain() } else { Default::default() };
             self.blur_fields(None);
@@ -4344,10 +4393,13 @@ impl GameUi {
         {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name: self.chat.party_match_tooltip.clone(), ..Default::default() });
         }
-        if !dragging && let Some(tooltip) = self.interlude.as_ref().and_then(|interlude| interlude.generic_item_at(x, y)).and_then(|id| self.keys.carried_item_tooltip(id)) {
+        if !dragging && let Some(tooltip) = self.interlude.as_ref().and_then(|interlude| interlude.generic_item_at(&self.desktop, x, y)).and_then(|id| self.keys.carried_item_tooltip(id)) {
             self.keys.tooltip = Some(tooltip);
         }
-        if !dragging && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(x, y)) {
+        if !dragging && let Some(interlude) = &self.interlude && let Some(class) = interlude.clan_member_class_at(&self.desktop, x, y) {
+            self.keys.tooltip = Some(self.keys.pledge.class_tooltip(class));
+        }
+        if !dragging && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(&self.desktop, x, y)) {
             self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
         }
         let interlude_hud = self.interlude.as_ref().is_some_and(|interlude| interlude.enabled);
@@ -4482,7 +4534,7 @@ impl GameUi {
         }
         let (x, y) = self.cursor;
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
-            && let Some(index) = interlude.generic_at(x, y)
+            && let Some(index) = interlude.generic_at(&self.desktop, x, y)
             && let Some(item) = self.keys.take_dragged_item(world)
         {
             interlude.drop_item(index, x, y, &item);
@@ -4809,7 +4861,7 @@ impl GameUi {
     pub fn wheel_over(&mut self, x: i32, y: i32, ticks: f32, chat: &[ChatEntry]) -> bool {
         if self.keys.minimized.hit(&self.desktop, x, y) { return true; }
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
-            && let Some(index) = interlude.generic_at(x, y)
+            && let Some(index) = interlude.generic_at(&self.desktop, x, y)
             && interlude.wheel_generic(index, x, y, ticks, &self.small)
         {
             return true;
@@ -6139,7 +6191,7 @@ pub(crate) mod tests {
                 left -= step;
                 assert!(left > -0.1, "the number stays");
             }
-            let tip = ui.interlude.as_ref().unwrap().generic_tooltip_at(rect.x + 10, rect.y + 28).unwrap();
+            let tip = ui.interlude.as_ref().unwrap().generic_tooltip_at(&ui.desktop, rect.x + 10, rect.y + 28).unwrap();
             assert!(tip.contains("42"), "{tip}");
         }
         send(&mut ui, -1500, 2);
@@ -11159,6 +11211,7 @@ pub(crate) mod tests {
             ui.mouse_move(x, y);
             ui.mouse_up();
             assert_eq!(ui.keys.main.tab, tab);
+            ui.sync_windows(&world, Some(&tables), Instant::now());
             // the window is the last one of the frame
             let quads = quads(&ui);
             let page: Vec<_> = quads[hidden..].iter().filter(|quad| quad.y as i32 > rect.y + 66).collect();
@@ -11543,6 +11596,167 @@ pub(crate) mod tests {
         ui.sync_windows(&world, Some(&tables), Instant::now());
         assert!(ui.keys.quest.quests[0].expanded);
     }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_clan_page_and_its_drawer_are_the_windows_of_the_client_in_both_huds() {
+        use l2_net::game::{PledgeMember, PledgeShowMemberListAll};
+        const TARGET: i32 = 30;
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut world = World { me: Some(me()), ..Default::default() };
+        world.me.as_mut().unwrap().name = "Alice".into();
+        let mut target = me();
+        (target.object_id, target.name) = (TARGET, "Carol".into());
+        world.entities.insert(TARGET, target);
+        world.target = Some(TARGET);
+        world.social.pledge_powers = l2_net::game::interlude::powers_of_privileges(!0);
+        let member = |name: &str, class_id| PledgeMember {
+            name: name.into(),
+            level: 60,
+            class_id,
+            online_object_id: 1,
+            ..Default::default()
+        };
+        let list = PledgeShowMemberListAll {
+            pledge_id: 7,
+            name: "Wolves".into(),
+            leader_name: "Bob".into(),
+            level: 5,
+            members: vec![member("Alice", 3), member("Bob", 0)],
+            ..Default::default()
+        };
+        let list = WorldEvent::PledgeShowMemberListAll(list);
+        world.apply_world(&list);
+
+        for interlude_hud in [false, true] {
+            let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+            // no places and windows from the options of the client
+            let info = Default::default();
+            ui.interlude =
+                crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &info).ok();
+            ui.html_tables = Some(tables.clone());
+            ui.keys.set_sysstrings(&tables);
+            ui.enable_interlude_hud(interlude_hud);
+            let mut now = Instant::now();
+            let mut sync = |ui: &mut GameUi, world: &World| {
+                for _ in 0..2 {
+                    now += Duration::from_secs(1);
+                    ui.sync_windows(world, Some(&tables), now);
+                }
+            };
+            let shown = |ui: &GameUi, name: &str| {
+                let interlude = ui.interlude.as_ref().unwrap();
+                let index = interlude.generic.iter().position(|entry| entry.name == name);
+                index.is_some_and(|index| interlude.generic_shown(index))
+            };
+            let place = |ui: &GameUi, window: &str, control: &str| {
+                let entry = ui.interlude.as_ref().unwrap().generic.iter().find(|entry| entry.name == window).unwrap();
+                let part = entry.layout.placed.iter().find(|part| part.name == control).unwrap();
+                part.rect.offset(entry.rect.x, entry.rect.y)
+            };
+            let press = |ui: &mut GameUi, window: &str, control: &str| {
+                let rect = place(ui, window, control);
+                let (x, y) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+                assert!(ui.mouse_down_at(x, y, Instant::now(), &world), "{window}.{control}");
+                ui.mouse_up_in(&world);
+            };
+            for (id, param) in crate::interlude_script::events::bridge(&list, &world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+            ui.desktop.windows.iter_mut().for_each(|window| window.visible = false);
+            ui.show_window(WindowId::MAIN, true);
+            let main = ui.desktop.window_mut(WindowId::MAIN).unwrap();
+            (main.rect.x, main.rect.y) = (100, 60);
+            ui.keys.main.tab = killer_ui::keys::MainTab::Status;
+            sync(&mut ui, &world);
+            assert!(!shown(&ui, "ClanWnd"), "another page is open");
+            ui.keys.main.tab = killer_ui::keys::MainTab::Clan;
+            sync(&mut ui, &world);
+            assert!(shown(&ui, "ClanWnd") && !shown(&ui, "ClanDrawerWnd"));
+            let interlude = ui.interlude.as_ref().unwrap();
+            assert_eq!(interlude.runtime.host.controls.list_ctrls["ClanWnd.ClanMemberList"].records.len(), 2);
+
+            // the page goes with its window: another window in front of it has the press
+            let rows = place(&ui, "ClanWnd", "ClanMemberList");
+            let row = (rows.x + 20, rows.y + 40);
+            let over = |ui: &GameUi| ui.interlude.as_ref().unwrap().generic_at(&ui.desktop, row.0, row.1).is_some();
+            ui.show_window(WindowId::INVENTORY, true);
+            let bag = ui.desktop.window_mut(WindowId::INVENTORY).unwrap();
+            (bag.rect.x, bag.rect.y) = (rows.x, rows.y);
+            ui.desktop.focus_window(WindowId::INVENTORY);
+            assert!(!over(&ui));
+            ui.show_window(WindowId::INVENTORY, false);
+            assert!(over(&ui));
+            ui.mouse_down_at(rows.x + 20, rows.y + 25, Instant::now(), &world);
+            ui.mouse_up_in(&world);
+            ui.mouse_move(rows.x + 20, rows.y + 25);
+            let class = killer_ui::detail_status::class_name_sysstring(3);
+            assert_eq!(ui.keys.tooltip.as_ref().unwrap().lines[0].value, tables.sysstring[&class]);
+
+            press(&mut ui, "ClanWnd", "ClanInfoBtn");
+            sync(&mut ui, &world);
+            assert!(shown(&ui, "ClanDrawerWnd"));
+            if let Some(folder) = std::env::var_os("KILLER_CAPTURE_DIR") {
+                use killer_assets::textures::{BankSource, write_png};
+                use killer_render::{camera::Camera, environment::Environment, headless::Headless};
+                let frame = ui.frame(&world, &[], &[], None, &WorldViews::default());
+                let mut headless = Headless::new(1024, 768).unwrap();
+                let mut source = BankSource { bank: &mut ui.texture_bank, catalog: client.catalog() };
+                headless.renderer_mut().set_ui(&frame, &mut source);
+                let eye = glam::vec3(0.0, -300.0, 0.0);
+                let camera = Camera { eye, target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
+                let rgba = headless.render(&camera, &Environment::default()).unwrap();
+                let name = format!("clan-{interlude_hud}.png");
+                write_png(&std::path::Path::new(&folder).join(name), 1024, 768, &rgba).unwrap();
+            }
+
+            // what the native page did, the buttons of the scripts do
+            ui.keys.dialogs.clear();
+            for button in ["ClanWarDeclareBtn", "ClanWarCancleBtn", "ClanQuitBtn", "ClanTitleManageBtn"] {
+                press(&mut ui, "ClanWnd", button);
+                sync(&mut ui, &world);
+            }
+            for button in ["Clan7_RegEmbBtn", "Clan7_RmEmbBtn", "Clan7_RegEmb2Btn", "Clan7_RmEmb2Btn"] {
+                press(&mut ui, "ClanDrawerWnd", button);
+                sync(&mut ui, &world);
+            }
+            let asked = [
+                Dialog::PledgeWarName { start: true },
+                Dialog::PledgeWarName { start: false },
+                Dialog::WithdrawPledge { pledge_name: "Wolves".into() },
+                Dialog::CrestNotice { large: false },
+                Dialog::DeleteCrest,
+                Dialog::CrestNotice { large: true },
+                Dialog::DeleteInsignia,
+            ];
+            assert_eq!(ui.keys.dialogs, asked);
+            ui.take_commands();
+            press(&mut ui, "ClanWnd", "ClanPenaltyBtn");
+            press(&mut ui, "ClanWnd", "ClanAskJoinBtn");
+            sync(&mut ui, &world);
+            press(&mut ui, "InviteClanPopWnd", "InviteClandPopOkBtn");
+            sync(&mut ui, &world);
+            let commands = ui.take_commands();
+            let penalty = |command: &UiCommand| matches!(command, UiCommand::ScriptCommand(line) if line.contains("penalty"));
+            assert!(commands.iter().any(penalty), "{commands:?}");
+            let invite = UiCommand::Net(killer_world::NetCommand::JoinPledge { object_id: TARGET, pledge_type: 0 });
+            assert!(commands.contains(&invite), "{commands:?}");
+            press(&mut ui, "ClanWnd", "ClanBoardBtn");
+            sync(&mut ui, &world);
+            assert!(ui.desktop.window(WindowId::BOARD).unwrap().visible);
+            ui.show_window(WindowId::BOARD, false);
+
+            ui.show_window(WindowId::MAIN, false);
+            sync(&mut ui, &world);
+            assert!(!shown(&ui, "ClanWnd") && !shown(&ui, "ClanDrawerWnd"), "both go with the main window");
+            ui.end_script_session();
+            let interlude = ui.interlude.as_ref().unwrap();
+            assert!(interlude.runtime.host.controls.list_ctrls["ClanWnd.ClanMemberList"].records.is_empty());
+        }
+    }
+
     #[test]
     #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
     fn combo_boxes_and_check_boxes_of_script_windows_answer_the_mouse() {

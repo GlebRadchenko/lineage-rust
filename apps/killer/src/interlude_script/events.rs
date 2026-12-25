@@ -41,6 +41,8 @@ pub const EVENT_HENNA_INFO: i32 = 260;
 pub const EVENT_ATTACK: i32 = 280;
 pub const EVENT_SKILL_USE: i32 = 290;
 pub const EVENT_TARGET_LEVEL_DIFF: i32 = 300;
+/// A script opens the board on the tab `Index`.
+pub const EVENT_SHOW_BOARD: i32 = 1190;
 pub const EVENT_PLEDGE_HEADER: i32 = 320;
 pub const EVENT_PLEDGE_INFO: i32 = 330;
 pub const EVENT_PLEDGE_RIGHTS: i32 = 340;
@@ -603,6 +605,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             add_powers(&mut param, &member.powers);
             out.push((EVENT_PLEDGE_MEMBER_RIGHTS, param));
         }
+        WorldEvent::PledgeShowMemberListDeleteAll(_) => out.push((EVENT_PLEDGE_MEMBER_LIST, String::new())),
         WorldEvent::PledgeShowMemberListDelete(delete) => {
             let mut param = String::new();
             param_add(&mut param, "Name", &delete.name);
