@@ -2333,7 +2333,7 @@ impl GameUi {
 
     pub fn sync_windows(&mut self, world: &World, tables: Option<&DatTables>, now: killer_platform::time::Instant) {
         self.keys.target_skills = match world.targeted().map(|entity| &entity.kind) {
-            Some(EntityKind::Npc { npc_id, .. }) if self.target_expanded => npc_skills(tables, *npc_id).into_iter().map(|(id, _)| id).collect(),
+            Some(EntityKind::Npc { npc_id, .. }) if self.target_expanded => npc_skills(tables, *npc_id).into_iter().map(|(skill, _)| skill).collect(),
             _ => Vec::new(),
         };
         self.tick_chat_limiter(now);
@@ -5117,16 +5117,17 @@ pub fn static_target_view(world: &World, tables: Option<&DatTables>) -> Option<T
     Some(TargetView::new(name, kind, target.hp, None))
 }
 
-pub fn npc_skills(tables: Option<&DatTables>, npc_id: i32) -> Vec<(i32, String)> {
+/// The skills of an NPC, id and level, with their icons.
+pub fn npc_skills(tables: Option<&DatTables>, npc_id: i32) -> Vec<((i32, i32), String)> {
     let record = tables.and_then(|t| u32::try_from(npc_id).ok().and_then(|id| t.npcgrp.get(id)));
     record
         .map(|record| {
             record
                 .skills
                 .iter()
-                .filter_map(|&skill| {
-                    let skill = i32::try_from(skill).ok()?;
-                    Some((skill, skill_icon(tables, skill, 1)?))
+                .filter_map(|&(id, level)| {
+                    let (id, level) = (i32::try_from(id).ok()?, i32::try_from(level).ok()?);
+                    Some(((id, level), skill_icon(tables, id, level)?))
                 })
                 .collect()
         })

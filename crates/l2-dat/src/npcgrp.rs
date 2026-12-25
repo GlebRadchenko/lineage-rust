@@ -18,7 +18,8 @@ pub struct Npc {
     pub sound_radius: f32,
     pub sound_volume: f32,
     pub sound_random: f32,
-    pub skills: Vec<u32>,
+    /// The skills in the target window, each with its level. The C4 file names no level: it counts as 1.
+    pub skills: Vec<(u32, u32)>,
     pub shows_bars: u32,
 }
 
@@ -54,7 +55,7 @@ fn record_interlude(r: &mut DatReader<'_>, high_five: bool) -> Result<Npc, Error
     let mesh = r.unicode()?;
     let textures = r.unicode_array()?;
     let textures2 = r.unicode_array()?;
-    let skills = counted_u32s(r)?;
+    let skills = counted_u32s(r)?.chunks_exact(2).map(|skill| (skill[0], skill[1])).collect();
     let speed = r.f32()?;
     r.u32()?;
     let attack_sounds = r.unicode_array()?;
@@ -92,7 +93,7 @@ fn record(r: &mut DatReader<'_>) -> Result<Npc, Error> {
     let mesh = r.unicode()?;
     let textures = r.unicode_array()?;
     let textures2 = r.unicode_array()?;
-    let skills = counted_u32s(r)?;
+    let skills = counted_u32s(r)?.into_iter().map(|skill| (skill, 1)).collect();
     let speed = r.f32()?;
     r.u32()?;
     let attack_sounds = r.unicode_array()?;
@@ -220,7 +221,7 @@ mod tests {
         let npcs = read_as(&body, crate::Chronicle::Interlude).unwrap();
         assert_eq!(npcs.len(), 2);
         assert_eq!(npcs[0].id, 20001);
-        assert_eq!(npcs[0].skills, [4416, 13]);
+        assert_eq!(npcs[0].skills, [(4416, 13)]);
         assert_eq!(npcs[0].attack_sounds, [""]);
         assert_eq!(npcs[0].damage_sounds, ["MonSound.gremlin_dmg_1"]);
         assert_eq!(npcs[0].effect, "LineageEffect.p_u002_a");

@@ -239,7 +239,7 @@ fn npcgrp_has_two_counted_lists_before_the_effect_and_greetings_after_the_bars_f
     let npcs = crate::npcgrp::read_as(&body[..body.len() - FOOTER.len()], HIGH_FIVE).unwrap();
     assert_eq!(npcs.len(), 2);
     assert_eq!((npcs[0].id, npcs[1].id), (20001, 20855));
-    assert_eq!(npcs[0].skills, [4416, 13]);
+    assert_eq!(npcs[0].skills, [(4416, 13)]);
     assert_eq!(npcs[0].effect, "LineageEffect.p_u002_a");
     assert_eq!((npcs[0].sound_radius, npcs[0].sound_volume, npcs[0].sound_random), (50.0, 250.0, 70.0));
     assert_eq!(npcs[1].shows_bars, 1);
