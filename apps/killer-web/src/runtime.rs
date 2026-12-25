@@ -1006,7 +1006,11 @@ impl Runtime {
         renderer.set_radar(steps);
         renderer.set_view_target(self.world.me.as_ref().map(|me|me.position));
         renderer.set_character_visibility(crate::stealth::visibilities(&self.world));
-        renderer.set_viewer(killer_render::renderer::Viewer {zone:self.neighbours.zone_at(camera.eye).unwrap_or_else(||{let zone=self.level.bsp_tree.zone_at(camera.eye.to_array());if usize::from(zone)<self.zones {zone}else{0}}),position:camera.eye,dt,veil:None});
+        let veil=match killer_assets::collision::world::physics_volume_at(&mut self.client,&mut self.shared.collision,&camera_views,camera.eye) {
+            Ok(props)=>props.veil.map(killer_render::veil::from_bytes),
+            Err(error)=>{if self.walk_warned.insert(error.clone()) {log::warn!("volume veil: {error}");}None}
+        };
+        renderer.set_viewer(killer_render::renderer::Viewer {zone:self.neighbours.zone_at(camera.eye).unwrap_or_else(||{let zone=self.level.bsp_tree.zone_at(camera.eye.to_array());if usize::from(zone)<self.zones {zone}else{0}}),position:camera.eye,dt,veil});
         self.profile[3]+=started.elapsed().as_secs_f64()*1000.0;
         self.profile_frames+=1;
         camera
