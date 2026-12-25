@@ -372,9 +372,7 @@ impl ManorInfoView {
         self.pressed = hit;
         match hit {
             Some(ManorHit::Tab(index)) => {
-                let mut events = TabEvents::default();
-                self.tabs.control.press(index, true, &mut events);
-                for event in events.0 {
+                for event in self.tabs.press(index) {
                     if let TabEvent::NotifyParent(tab) = event {
                         self.tab_request(tab);
                     }

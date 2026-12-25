@@ -74,7 +74,7 @@ pub const OUTLINE_SIZE: i32 = 34;
 pub const MACRO_TEXT_OFFSET: (i32, i32) = (4, 4);
 pub const MACRO_TEXT_STEP: i32 = 13;
 pub const DRAG_OUT_MARGIN: i32 = 30;
-pub const SOUND_EMPTY_SLOT: i32 = 2;
+pub const SOUND_EMPTY_SLOT: usize = crate::interface_sound::CLICK_FAILED;
 pub const SOUND_COOLTIME_END: i32 = 9;
 pub const TOTAL_SLOTS: usize = SLOTS * PAGES as usize;
 pub const SLOT_OUTLINE: &str = "L2UI_CH3.Etc.menu_outline";
@@ -254,7 +254,8 @@ impl Default for AutoBar {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BarEvent {
     Use(usize),
-    Sound(i32),
+    /// An index of `interface_sound::TABLE`.
+    Sound(usize),
     Register { kind: i32, slot: usize, id: i32 },
     Delete(usize),
     AutoSoulShot { object_id: i32, enable: bool },

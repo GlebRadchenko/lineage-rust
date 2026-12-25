@@ -6,7 +6,7 @@ use crate::option_game::GamePage;
 use crate::option_video::VideoPage;
 use crate::option_audio::AudioPage;
 use crate::tab_strip::{TabStrip, TabSpec};
-use crate::tab_control::{TabEvent, TabEvents};
+use crate::tab_control::TabEvent;
 use crate::combo::ComboBox;
 
 pub const SIZE: (i32, i32) = (256, 480);
@@ -317,9 +317,8 @@ impl OptionView {
     }
 
     pub fn press_tab(&mut self, index: usize) -> Vec<TabEvent> {
-        let mut events = TabEvents::default();
-        self.tabs.control.press(index, true, &mut events);
-        for event in &events.0 {
+        let events = self.tabs.press(index);
+        for event in &events {
             if let TabEvent::FocusPage(page) = event {
                 self.lose_combo_focus();
                 self.focused_page = Some(*page);
@@ -329,7 +328,7 @@ impl OptionView {
                 self.game_page.looting.lose_focus();
             }
         }
-        events.0
+        events
     }
 
     pub fn toggle(&mut self, index: usize) {

@@ -8,7 +8,7 @@ struct Backend {
 }
 
 impl TabBackend for Backend {
-    fn sound(&mut self, _: i32) { panic!("unexpected sound"); }
+    fn sound(&mut self, _: usize) { panic!("unexpected sound"); }
     fn show_page(&mut self, _: usize, _: bool) { panic!("unexpected show"); }
     fn focus_page(&mut self, _: usize) { panic!("unexpected page focus"); }
     fn focus_button(&mut self, _: usize) { panic!("unexpected button focus"); }

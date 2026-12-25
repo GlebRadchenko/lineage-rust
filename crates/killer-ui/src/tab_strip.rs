@@ -1,7 +1,7 @@
 use crate::draw::DrawList;
 use crate::font::BitmapFont;
 use crate::tab_button::TabButton;
-use crate::tab_control::{TabControl, TabEntry};
+use crate::tab_control::{TabControl, TabEntry, TabEvent, TabEvents};
 use crate::window::Rect;
 
 #[derive(Debug, Clone)]
@@ -32,11 +32,13 @@ pub struct TabStrip {
     pub id: u32,
     pub internal_id: u32,
     pub next_x: i32,
+    /// Indices of `interface_sound::TABLE` that wait to be played.
+    pub sounds: Vec<usize>,
 }
 
 impl TabStrip {
     pub fn new(id: u32, internal_id: u32) -> Self {
-        Self { control: TabControl::default(), buttons: Vec::new(), id, internal_id, next_x: 0 }
+        Self { control: TabControl::default(), buttons: Vec::new(), id, internal_id, next_x: 0, sounds: Vec::new() }
     }
 
     pub fn add(&mut self, spec: TabSpec, font: &BitmapFont) -> Option<usize> {
@@ -75,6 +77,14 @@ impl TabStrip {
         self.control.entries.push(TabEntry { page: spec.page, enabled: true, detached: false, pressed: first, org: (self.next_x, 0) });
         self.next_x = self.next_x.wrapping_add(width).wrapping_add(spec.spacing);
         Some(index)
+    }
+
+    pub fn press(&mut self, index: usize) -> Vec<TabEvent> {
+        let mut events = TabEvents::default();
+        self.control.press(index, true, &mut events);
+        let sound = |event: &TabEvent| if let TabEvent::Sound(index) = event { Some(*index) } else { None };
+        self.sounds.extend(events.0.iter().filter_map(sound));
+        events.0
     }
 
     pub fn move_tabs(&mut self, dx: i32, dy: i32) {
