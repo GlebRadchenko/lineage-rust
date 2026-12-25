@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use killer_ui::color::Argb;
+use killer_ui::xdat_paint_tree::{NodeBack, NodeBar, NodeButton, NodeLook};
 use l2_uscript::vm::{StructValue, Value};
 
 use super::host_impl::ScriptHost;
@@ -349,6 +350,7 @@ pub struct TreeNodeState {
     pub parent: Option<String>,
     pub expanded: bool,
     pub info: TreeNodeInfo,
+    pub look: NodeLook,
     pub items: Vec<TreeItemState>,
 }
 
@@ -356,6 +358,8 @@ pub struct TreeNodeState {
 pub struct TreeState {
     pub nodes: Vec<TreeNodeState>,
     pub scroll_bar: Option<bool>,
+    /// How far the tree is scrolled down, in pixels.
+    pub scroll: i32,
 }
 
 impl TreeState {
@@ -377,7 +381,7 @@ impl TreeState {
         self.nodes.iter().filter(move |node| node.parent.as_deref() == Some(name))
     }
 
-    pub fn insert_node(&mut self, parent: &str, info: TreeNodeInfo) -> String {
+    pub fn insert_node(&mut self, parent: &str, info: TreeNodeInfo, look: NodeLook) -> String {
         if info.name.is_empty() {
             return String::new();
         }
@@ -394,6 +398,7 @@ impl TreeState {
             expanded: parent.is_none(),
             parent,
             info,
+            look,
             items: Vec::new(),
         });
         name
@@ -414,7 +419,17 @@ impl TreeState {
         true
     }
 
+    /// Of the nodes right under the root only one is open, as `multi_expand` is 0 in every tree of the client.
+    /// `NCXMLTree` has one function for a press and for `SetExpandedNode` (0x1006a520 of `NWindow.dll`); it closes
+    /// the siblings also when `expanded` is false.
     pub fn set_expanded(&mut self, name: &str, expanded: bool) {
+        if let Some(parent) = self.find(name).and_then(|node| node.parent.clone())
+            && self.find(&parent).is_some_and(|parent| parent.parent.is_none())
+        {
+            for sibling in self.nodes.iter_mut().filter(|node| node.parent.as_deref() == Some(&parent)) {
+                sibling.expanded = false;
+            }
+        }
         if let Some(node) = self.find_mut(name) {
             node.expanded = expanded;
         }
@@ -801,6 +816,36 @@ pub fn tree_node_info(value: &Value) -> TreeNodeInfo {
     }
 }
 
+fn tree_node_look(value: &Value) -> NodeLook {
+    let int = |field: &str| value.field(field).as_int();
+    let text = |field: &str| value.field(field).as_str();
+    let button = (int("bShowButton") != 0).then(|| NodeButton {
+        size: (int("nTexBtnWidth"), int("nTexBtnHeight")),
+        offset: (int("nTexBtnOffSetX"), int("nTexBtnOffSetY")),
+        expand: text("strTexBtnExpand"),
+        collapse: text("strTexBtnCollapse"),
+        expand_over: text("strTexBtnExpand_Over"),
+        collapse_over: text("strTexBtnCollapse_Over"),
+    });
+    let back = (int("bDrawBackground") != 0).then(|| NodeBack {
+        width: int("nTexBackWidth"),
+        u_width: int("nTexBackUWidth"),
+        offset: (int("nTexBackOffSetX"), int("nTexBackOffSetY")),
+        offset_bottom: int("nTexBackOffSetBottom"),
+        line_height: (int("bTexBackHighlight") != 0).then(|| int("nTexBackHighlightHeight")),
+    });
+    let bar = (!text("strTexExpandedLeft").is_empty()).then(|| NodeBar {
+        left: text("strTexExpandedLeft"),
+        right: text("strTexExpandedRight"),
+        offset: (int("nTexExpandedOffSetX"), int("nTexExpandedOffSetY")),
+        height: int("nTexExpandedHeight"),
+        right_width: int("nTexExpandedRightWidth"),
+        left_uv: (int("nTexExpandedLeftUWidth"), int("nTexExpandedLeftUHeight")),
+        right_uv: (int("nTexExpandedRightUWidth"), int("nTexExpandedRightUHeight")),
+    });
+    NodeLook { offset: (int("nOffSetX"), int("nOffSetY")), button, back, bar }
+}
+
 pub fn tree_item_state(value: &Value) -> TreeItemState {
     let kind = value.field("eType").as_int();
     let width = value.field("u_nTextureWidth").as_int();
@@ -1139,9 +1184,9 @@ impl ScriptHost {
                 Value::None
             }
             ("UIAPI_TREECTRL", "InsertNode") => {
-                let info = tree_node_info(&args.get(2).cloned().unwrap_or_default());
+                let node = args.get(2).cloned().unwrap_or_default();
                 let parent = arg_str(args, 1);
-                Value::Str(self.tree_mut(&name).insert_node(&parent, info))
+                Value::Str(self.tree_mut(&name).insert_node(&parent, tree_node_info(&node), tree_node_look(&node)))
             }
             ("UIAPI_TREECTRL", "InsertNodeItem") => {
                 let item = tree_item_state(&args.get(2).cloned().unwrap_or_default());
@@ -1154,7 +1199,9 @@ impl ScriptHost {
                 Value::Bool(self.tree_mut(&name).delete_node(&node))
             }
             ("UIAPI_TREECTRL", "Clear") => {
-                self.tree_mut(&name).nodes.clear();
+                let tree = self.tree_mut(&name);
+                tree.nodes.clear();
+                tree.scroll = 0;
                 Value::None
             }
             ("UIAPI_TREECTRL", "SetExpandedNode") => {

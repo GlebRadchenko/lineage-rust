@@ -4152,7 +4152,7 @@ impl GameUi {
 
     pub fn mouse_move(&mut self, x: i32, y: i32) -> bool {
         self.cursor = (x, y);
-        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen() && (interlude.generic_drag.is_some() || interlude.list_drag.is_some())) {
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen() && (interlude.generic_drag.is_some() || interlude.list_drag.is_some() || interlude.tree_drag.is_some())) {
             interlude.drag_generic(x, y);
             return true;
         }
@@ -4755,7 +4755,7 @@ impl GameUi {
         if self.keys.minimized.hit(&self.desktop, x, y) { return true; }
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
             && let Some(index) = interlude.generic_at(x, y)
-            && interlude.wheel_generic(index, x, y, ticks)
+            && interlude.wheel_generic(index, x, y, ticks, &self.small)
         {
             return true;
         }
@@ -11321,6 +11321,62 @@ pub(crate) mod tests {
         ui.sync_windows(&world, Some(&tables), Instant::now());
         assert!(ui.keys.quest.quests[0].expanded);
     }
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_trees_of_the_client_windows_are_painted_pressed_and_scrolled() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude.as_mut().unwrap().runtime.host.attach_tables(tables.clone());
+        ui.enable_interlude_hud(true);
+        let mut world = world();
+        // ten skills: more than one row of eight
+        let npc = tables.npcgrp.iter().find(|npc| npc.skills.len() == 10).unwrap();
+        let kind = EntityKind::Npc { npc_id: npc.id as i32, attackable: true, rhand: 0, chest: 0, lhand: 0 };
+        world.entities.insert(40, Entity { object_id: 40, name: "Alice".into(), kind, ..me() });
+        world.target = Some(40);
+        ui.sync_windows(&world, Some(&tables), Instant::now());
+        ui.interlude_event(crate::interlude_script::events::EVENT_TARGET_SELECTED, "");
+        let rect = ui.desktop.window(WindowId::TARGET).unwrap().rect;
+        ui.mouse_down_at(rect.x + 6, rect.y + 12, Instant::now(), &world);
+        ui.mouse_up_in(&world);
+        let mut icons = |ui: &mut GameUi, folder: &str| {
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            if let Some(captures) = std::env::var_os("KILLER_CAPTURE_DIR") {
+                use killer_assets::textures::{BankSource, write_png};
+                use killer_render::{camera::Camera, environment::Environment, headless::Headless};
+                let mut headless = Headless::new(1024, 768).unwrap();
+                headless.renderer_mut().set_ui(&list, &mut BankSource { bank: &mut ui.texture_bank, catalog: client.catalog() });
+                let camera = Camera { eye: glam::vec3(0.0, -300.0, 0.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 5000.0 };
+                let rgba = headless.render(&camera, &Environment::default()).unwrap();
+                write_png(&std::path::Path::new(&captures).join(folder), 1024, 768, &rgba).unwrap();
+            }
+            list.quads.iter().filter(|quad| quad.texture.to_lowercase().starts_with("icon.skill")).count()
+        };
+        assert_eq!(icons(&mut ui, "tree-npc.png"), 10);
+
+        // the list of dyes: a window that a script shows
+        ui.interlude_event(crate::interlude_script::events::EVENT_HENNA_EQUIP_LIST, "Adena=1000");
+        for id in 1..=12 {
+            ui.interlude_event(1650, &format!("Name=Dye{id} Description=Dye IconName=icon.skill0001 HennaID={id} ClassID={id} NumOfItem=10 Fee=100"));
+        }
+        let window = |ui: &GameUi| ui.interlude.as_ref().unwrap().generic.iter().find(|window| window.name == "HennaListWnd").unwrap().rect;
+        let shown = icons(&mut ui, "tree-dyes.png") - 10;
+        let rect = window(&ui);
+        assert!((3..12).contains(&shown), "{shown} rows of the list are on show");
+        let scroll = |ui: &GameUi| ui.interlude.as_ref().unwrap().runtime.host.controls.trees["HennaListWnd.HennaListTree"].scroll;
+        assert!(ui.wheel_over(rect.x + 60, rect.y + 150, -1.0, &[]));
+        assert_eq!(scroll(&ui), 45);
+        ui.interlude.as_mut().unwrap().runtime.drain();
+        ui.mouse_down_at(rect.x + 60, rect.y + 150, Instant::now(), &world);
+        ui.mouse_up_in(&world);
+        let commands = ui.keys.take_commands();
+        let asked = commands.iter().any(|command| matches!(command, crate::ui_keys::UiCommand::Net(NetCommand::HennaItemInfo { .. })));
+        assert!(asked, "a press on a dye asks for its card: {commands:?}");
+    }
+
     #[test]
     #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
     fn the_button_in_the_frame_of_the_target_window_unfolds_the_clan_and_folds_it_again() {
