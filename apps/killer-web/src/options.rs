@@ -162,9 +162,6 @@ impl Runtime {
         let video=self.video.as_mut().ok_or("video state not available")?;
         let previous=video.runtime.state.clone();
         let mut next=previous.clone();
-        next.settings.reduce_pawn_lod=i32::from(self.ui.keys.option.video_page.combos[4].selected!=0);
-        next.settings.skip_anim=i32::from(self.ui.keys.option.video_page.combos[5].selected!=0);
-        crate::ui_video::validate_pawn_options(&previous,&next)?;
         let mut page=self.ui.keys.option.video_page.clone();
         let mut backend=VideoBackend {renderer,adapter,client:&mut self.client,bank:&self.bank,gamma:&mut video.runtime.gamma,env:&video.env,display:&video.runtime.display,edits:Vec::new(),error:None};
         page.apply(&mut next,&mut backend);
@@ -369,11 +366,7 @@ impl LobbyOptions {
 
     fn apply_video(&mut self,client: &mut killer_assets::client::Client,renderer: &mut Renderer,adapter: &wgpu::Adapter) -> Result<Vec<ConfigEdit>,String> {
         let video=self.video.as_mut().ok_or("video state not available")?;
-        let previous=video.runtime.state.clone();
-        let mut next=previous.clone();
-        next.settings.reduce_pawn_lod=i32::from(self.ui.keys.option.video_page.combos[4].selected!=0);
-        next.settings.skip_anim=i32::from(self.ui.keys.option.video_page.combos[5].selected!=0);
-        crate::ui_video::validate_pawn_options(&previous,&next)?;
+        let mut next=video.runtime.state.clone();
         let mut page=self.ui.keys.option.video_page.clone();
         let bank=TextureBank::new();
         let mut backend=VideoBackend {renderer,adapter,client,bank:&bank,gamma:&mut video.runtime.gamma,env:&video.env,display:&video.runtime.display,edits:Vec::new(),error:None};

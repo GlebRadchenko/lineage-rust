@@ -1772,13 +1772,6 @@ impl App {
             return;
         };
         let page = &ui.keys.option.video_page;
-        let mut next = runtime.state.clone();
-        next.settings.reduce_pawn_lod = i32::from(page.combos[4].selected != 0);
-        next.settings.skip_anim = i32::from(page.combos[5].selected != 0);
-        if let Err(error) = crate::ui_video::validate_pawn_options(&runtime.state, &next) {
-            self.settings_error(error);
-            return;
-        }
         self.video_apply = Some(crate::ui_video::PendingVideoApply {
             transaction: crate::ui_video::VideoApplyTransaction::new(page, runtime, &stage.renderer),
             page: page.clone(), container,
