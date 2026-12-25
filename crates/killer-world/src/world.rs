@@ -395,7 +395,7 @@ impl Entity {
             clan_crest_id: head.social.clan_crest_id,
             ally_id: head.social.ally_id,
             ally_crest_id: head.social.ally_crest_id,
-            store_type: 0,
+            store_type: head.social.private_store,
             in_combat: false,
             fishing: 0,
             mount: None,
@@ -729,6 +729,7 @@ impl Entity {
         self.pvp_flag = fresh.pvp_flag;
         self.name_color = fresh.name_color;
         self.recommendations = fresh.recommendations;
+        self.store_type = fresh.store_type;
         self.clan_id = fresh.clan_id;
         self.clan_crest_id = fresh.clan_crest_id;
         self.ally_id = fresh.ally_id;
@@ -3526,6 +3527,19 @@ mod tests {
         world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 4, action: SOCIAL_CURSED_WEAPON }));
         assert_eq!(world.effects.take_social_effects(), [(9, SOCIAL_LEVEL_UP), (4, SOCIAL_CURSED_WEAPON)]);
         assert!(world.effects.take_social_effects().is_empty());
+    }
+
+    #[test]
+    fn user_info_opens_and_ends_the_own_private_store() {
+        let me = head();
+        let mut world = World::default();
+        // The first packet is the one of entering the world.
+        for private_store in [1, 0, 3, 5, 0] {
+            let mut info = me.clone();
+            info.social.private_store = private_store;
+            world.apply(&SessionEvent::UserInfo(Box::new(info)));
+            assert_eq!(world.me.as_ref().unwrap().store_type, private_store);
+        }
     }
 
     #[test]
