@@ -1983,6 +1983,87 @@ mod tests {
         assert!(c[0] <= 2 && c[1] <= 2 && c[2] >= 253, "{c:?}");
     }
 
+    /// The frame with each scene target: plain, multisampled, glow, HDR and glow with HDR.
+    fn frames_by_target(gpu: &mut Headless, camera: &Camera) -> Vec<(&'static str, Vec<u8>)> {
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let samples = crate::video::multisample_capability(&adapter, gpu.renderer.device());
+        let settings = |preset: &str| PostProcessSettings::read(1, false, &killer_ui::ini::parse_ini(preset));
+        let targets = [
+            ("plain", 0, ""),
+            ("multisample", 2, ""),
+            ("glow", 0, "[S1]\nGlow=true\n"),
+            ("hdr", 0, "[S1]\nHdr=true\n"),
+            ("both", 0, "[S1]\nGlow=true\nHdr=true\n"),
+        ];
+        let mut frames = Vec::new();
+        for (name, aa, preset) in targets.into_iter().filter(|target| target.1 <= samples) {
+            gpu.renderer.set_postprocess(settings("")).unwrap();
+            gpu.renderer.set_antialiasing(&adapter, aa).unwrap();
+            gpu.renderer.set_postprocess(settings(preset)).unwrap();
+            frames.push((name, gpu.render(camera, &noon()).unwrap()));
+        }
+        frames
+    }
+
+    #[test]
+    fn the_radar_is_the_same_with_every_scene_target() {
+        use crate::radar::{RadarClear, RadarMesh, RadarStep, VIEWPORT, orbit_camera};
+        use killer_assets::characters::CharacterSection;
+        use ue2_assets::{Bone, SkinVertex};
+        // The window is as large as the viewport of the radar.
+        let Ok(mut gpu) = Headless::new(VIEWPORT.0, VIEWPORT.1) else { return };
+        gpu.upload(&quad([0.2, 0.1, 0.1, 1.0]), &mut White);
+        let corner = |x: f32, y: f32| {
+            let weights = [1.0, 0.0, 0.0, 0.0];
+            SkinVertex { position: [x, y, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0; 2], bones: [0; 4], weights }
+        };
+        let material = texture_material("");
+        let section = CharacterSection { first_index: 0, index_count: 6, material, pass: Pass::Opaque };
+        let back = CharacterMesh {
+            bones: vec![Bone { name: "Bip01".into(), parent: 0, rotation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] }],
+            vertices: vec![corner(-30.0, -30.0), corner(30.0, -30.0), corner(30.0, 30.0), corner(-30.0, 30.0)],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            sections: vec![section],
+            bind: vec![glam::Mat4::IDENTITY],
+            inverse_bind: vec![glam::Mat4::IDENTITY],
+            ..CharacterMesh::empty()
+        };
+        gpu.renderer.set_radar_meshes(&[(RadarMesh::Back, back)], &mut White);
+        let orbit = orbit_camera([-0x1800, 0, 0]);
+        let draw = RadarStep::Draw { mesh: RadarMesh::Back, location: Vec3::ZERO, rotation: [0; 3], camera: orbit };
+        let center = |rgba: &[u8]| -> [u8; 4] {
+            let at = (VIEWPORT.1 / 2 * VIEWPORT.0 + VIEWPORT.0 / 2) as usize * 4;
+            rgba[at..at + 4].try_into().unwrap()
+        };
+        for veil in [None, Some([0.1, 0.2, 0.4, 0.2])] {
+            gpu.renderer.set_viewer(Viewer { zone: 0, position: Vec3::ZERO, dt: 1.0, veil });
+            gpu.renderer.set_radar(Vec::new());
+            let without = frames_by_target(&mut gpu, &camera());
+            gpu.renderer.set_radar(vec![RadarStep::Clear(RadarClear::Depth), draw]);
+            let with = frames_by_target(&mut gpu, &camera());
+            let plain = center(&with[0].1);
+            for ((name, without), (_, with)) in without.iter().zip(&with) {
+                assert_ne!(center(with), center(without), "{name} {veil:?}");
+                assert_eq!(center(with), plain, "{name} {veil:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn lines_are_drawn_with_every_scene_target() {
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        gpu.upload(&quad([0.2, 0.2, 0.2, 1.0]), &mut White);
+        let without = frames_by_target(&mut gpu, &camera());
+        let across = |z: f32| {
+            crate::lines::Line { start: vec3(-200.0, -10.0, z), end: vec3(200.0, -10.0, z), color: [0, 255, 0, 255] }
+        };
+        gpu.renderer.set_lines(&(-8..8).map(|z| across(z as f32)).collect::<Vec<_>>());
+        for ((name, without), (_, with)) in without.iter().zip(&frames_by_target(&mut gpu, &camera())) {
+            let (before, after) = (pixel(without, 32, 32), pixel(with, 32, 32));
+            assert!(after[1] > before[1] && after[1] > after[0], "{name}: {before:?} -> {after:?}");
+        }
+    }
+
     #[test]
     fn a_glow_or_blur_type_without_a_pass_leaves_the_scene_as_it_is() {
         let Ok(mut gpu) = Headless::new(64, 64) else { return };

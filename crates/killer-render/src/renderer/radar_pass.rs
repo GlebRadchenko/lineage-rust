@@ -1,6 +1,6 @@
 use super::{GpuCharacter, ObjectBuffers, Renderer, object_buffers};
 use crate::environment::EnvironmentUniform;
-use crate::pipeline::{CameraUniform, DEPTH_FORMAT};
+use crate::pipeline::{COLOR_FORMAT, CameraUniform, DEPTH_FORMAT};
 use crate::radar::{RadarClear, RadarMesh, RadarStep, actor_matrix, projection, view_matrix, viewport};
 use crate::skinned::ObjectUniform;
 use crate::textures::TextureSource;
@@ -10,7 +10,6 @@ use killer_assets::characters::CharacterMesh;
 const SHADER: &str = include_str!("../radar_clear.wgsl");
 
 struct ClearPipelines {
-    format: wgpu::TextureFormat,
     samples: u32,
     depth: wgpu::RenderPipeline,
     all: wgpu::RenderPipeline,
@@ -40,7 +39,7 @@ impl RadarGpu {
     }
 }
 
-fn clear_pipelines(device: &wgpu::Device, format: wgpu::TextureFormat, samples: u32) -> ClearPipelines {
+fn clear_pipelines(device: &wgpu::Device, samples: u32) -> ClearPipelines {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("radar clear"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("radar clear"), bind_group_layouts: &[], immediate_size: 0 });
     let pipeline = |write_mask: wgpu::ColorWrites| {
@@ -48,7 +47,7 @@ fn clear_pipelines(device: &wgpu::Device, format: wgpu::TextureFormat, samples: 
             label: Some("radar clear"),
             layout: Some(&layout),
             vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
-            fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_main"), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask })], compilation_options: Default::default() }),
+            fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_main"), targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: None, write_mask })], compilation_options: Default::default() }),
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH_FORMAT, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::Always), stencil: Default::default(), bias: Default::default() }),
             multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
@@ -56,7 +55,7 @@ fn clear_pipelines(device: &wgpu::Device, format: wgpu::TextureFormat, samples: 
             cache: None,
         })
     };
-    ClearPipelines { format, samples, depth: pipeline(wgpu::ColorWrites::empty()), all: pipeline(wgpu::ColorWrites::ALL) }
+    ClearPipelines { samples, depth: pipeline(wgpu::ColorWrites::empty()), all: pipeline(wgpu::ColorWrites::ALL) }
 }
 
 impl Renderer {
@@ -78,6 +77,9 @@ impl Renderer {
                 }
             }
             let character = self.gpu_character(&unlit, textures);
+            for pass in character.sections.iter().flat_map(|section| &section.material.passes) {
+                self.pipelines.prepare_interface(&self.device, pass.key);
+            }
             self.radar.meshes[mesh.index()] = Some(character);
             self.radar.locals[mesh.index()] = unlit.local;
         }
@@ -144,10 +146,9 @@ impl Renderer {
         for (uniform, (buffer, _)) in cameras.iter().zip(&self.radar.cameras) {
             self.queue.write_buffer(buffer, 0, bytemuck::bytes_of(uniform));
         }
-        let format = self.pipelines.color_format();
         let samples = self.pipelines.sample_count();
-        if self.radar.clears.as_ref().is_none_or(|clears| clears.format != format || clears.samples != samples) {
-            self.radar.clears = Some(clear_pipelines(&self.device, format, samples));
+        if self.radar.clears.as_ref().is_none_or(|clears| clears.samples != samples) {
+            self.radar.clears = Some(clear_pipelines(&self.device, samples));
         }
         let (Some(buffers), Some(clears)) = (self.radar.objects.as_ref(), self.radar.clears.as_ref()) else { return };
         if !objects.is_empty() {
@@ -176,7 +177,7 @@ impl Renderer {
                     pass.set_index_buffer(character.indices.slice(..), wgpu::IndexFormat::Uint32);
                     for section in &character.sections {
                         for gpu_pass in &section.material.passes {
-                            let Some(pipeline) = self.pipelines.skinned(&gpu_pass.key) else { continue };
+                            let Some(pipeline) = self.pipelines.interface(&gpu_pass.key) else { continue };
                             self.textures.evaluate_material(&self.queue, gpu_pass.slot, f64::from(self.time));
                             pass.set_pipeline(pipeline);
                             pass.set_bind_group(1, &gpu_pass.bind_group, &[0]);

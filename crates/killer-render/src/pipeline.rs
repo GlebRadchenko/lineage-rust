@@ -385,6 +385,12 @@ struct Variant {
 }
 
 impl Variant {
+    fn rebuild(&mut self, device: &wgpu::Device, color_format: wgpu::TextureFormat, sample_count: u32) {
+        for key in std::mem::take(&mut self.pipelines).into_keys() {
+            self.prepare(device, color_format, key, sample_count);
+        }
+    }
+
     fn prepare(&mut self, device: &wgpu::Device, color_format: wgpu::TextureFormat, key: PipelineKey, sample_count: u32) {
         self.pipelines.entry(key).or_insert_with(|| {
             let mut buffers = vec![Some(self.vertex.clone())];
@@ -441,6 +447,8 @@ pub struct Pipelines {
     sample_count: u32,
     statics: Variant,
     skinned: Variant,
+    /// Skinned meshes of the interface pass, which keeps `COLOR_FORMAT` when the scene is drawn in HDR.
+    interface: Variant,
 }
 
 impl Pipelines {
@@ -547,8 +555,15 @@ impl Pipelines {
             cache: None,
         });
         let statics = Variant { label: "killer", layout: statics_layout, shader: statics_shader, vertex: vertex_layout(), pipelines: FxHashMap::default() };
-        let skinned = Variant { label: "skinned", layout: skinned_layout, shader: skinned_shader, vertex: skinned_vertex_layout(), pipelines: FxHashMap::default() };
-        Self { group0_layout, material_layout, object_layout, shadow, color_format, sample_count: 1, statics, skinned }
+        let skinned_variant = |label| Variant {
+            label,
+            layout: skinned_layout.clone(),
+            shader: skinned_shader.clone(),
+            vertex: skinned_vertex_layout(),
+            pipelines: FxHashMap::default(),
+        };
+        let (skinned, interface) = (skinned_variant("skinned"), skinned_variant("skinned interface"));
+        Self { group0_layout, material_layout, object_layout, shadow, color_format, sample_count: 1, statics, skinned, interface }
     }
 
     pub fn prepare(&mut self, device: &wgpu::Device, key: PipelineKey, skinned: bool) {
@@ -556,24 +571,21 @@ impl Pipelines {
         variant.prepare(device, self.color_format, key, self.sample_count);
     }
 
+    pub fn prepare_interface(&mut self, device: &wgpu::Device, key: PipelineKey) {
+        self.interface.prepare(device, COLOR_FORMAT, key, self.sample_count);
+    }
+
     pub fn set_color_format(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
         if self.color_format == format { return; }
         self.color_format = format;
-        for variant in [&mut self.statics, &mut self.skinned] {
-            let keys: Vec<_> = variant.pipelines.keys().copied().collect();
-            variant.pipelines.clear();
-            for key in keys { variant.prepare(device, format, key, self.sample_count); }
-        }
+        for variant in [&mut self.statics, &mut self.skinned] { variant.rebuild(device, format, self.sample_count); }
     }
 
     pub fn set_sample_count(&mut self, device: &wgpu::Device, count: u32) {
         if self.sample_count == count { return; }
         self.sample_count = count;
-        for variant in [&mut self.statics, &mut self.skinned] {
-            let keys: Vec<_> = variant.pipelines.keys().copied().collect();
-            variant.pipelines.clear();
-            for key in keys { variant.prepare(device, self.color_format, key, count); }
-        }
+        for variant in [&mut self.statics, &mut self.skinned] { variant.rebuild(device, self.color_format, count); }
+        self.interface.rebuild(device, COLOR_FORMAT, count);
     }
 
     pub fn statics(&self, key: &PipelineKey) -> Option<&wgpu::RenderPipeline> {
@@ -582,6 +594,10 @@ impl Pipelines {
 
     pub fn skinned(&self, key: &PipelineKey) -> Option<&wgpu::RenderPipeline> {
         self.skinned.pipelines.get(key)
+    }
+
+    pub fn interface(&self, key: &PipelineKey) -> Option<&wgpu::RenderPipeline> {
+        self.interface.pipelines.get(key)
     }
 
     pub fn color_format(&self) -> wgpu::TextureFormat {

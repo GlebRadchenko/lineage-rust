@@ -736,7 +736,7 @@ impl Renderer {
         if settings.active() && !crate::postprocess::supported(&self.device) { return Err("postprocess target formats unavailable"); }
         if settings.active() && self.sample_count != 1 { return Err("postprocess requires antialiasing disabled"); }
         if !settings.active() {
-            self.pipelines.set_color_format(&self.device, COLOR_FORMAT);
+            self.set_scene_format(COLOR_FORMAT);
             if let Some(postprocess) = &mut self.postprocess { postprocess.settings = settings; }
             return Ok(());
         }
@@ -745,8 +745,14 @@ impl Renderer {
         if self.postprocess.is_none() {
             self.postprocess = Some(crate::postprocess::PostProcess::new(&self.device, settings, self.time));
         } else if let Some(postprocess) = &mut self.postprocess { postprocess.set_settings(&self.device, settings); }
-        self.pipelines.set_color_format(&self.device, format);
+        self.set_scene_format(format);
         Ok(())
+    }
+
+    fn set_scene_format(&mut self, format: wgpu::TextureFormat) {
+        if self.pipelines.color_format() == format { return; }
+        self.pipelines.set_color_format(&self.device, format);
+        self.lines.set_target(&self.device, format, self.sample_count);
     }
 
     pub fn set_antialiasing(&mut self, adapter: &wgpu::Adapter, index: i32) -> Result<(), &'static str> {
@@ -759,7 +765,7 @@ impl Renderer {
             self.pipelines.set_sample_count(&self.device, count);
             self.ui.set_sample_count(&self.device, COLOR_FORMAT, count);
             self.world_text.set_sample_count(&self.device, COLOR_FORMAT, count);
-            self.lines.set_sample_count(&self.device, COLOR_FORMAT, count);
+            self.lines.set_target(&self.device, COLOR_FORMAT, count);
             self.sample_count = count;
             self.multisample_frame = None;
         }
