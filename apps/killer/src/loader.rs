@@ -38,7 +38,7 @@ pub struct PawnLoad {
     pub script_effects: ScriptEffects,
 }
 
-pub fn pawn_load(client: &mut Client, appearance: &Appearance) -> PawnLoad {
+pub fn pawn_load(client: &mut Client, appearance: &Appearance, script_effects: ScriptEffects) -> PawnLoad {
     let defaults = appearance.class_name.as_deref().map_or_else(Default::default, |name| match client.pawn_class_defaults(name) {
         Ok(defaults) => defaults,
         Err(error) => {
@@ -47,15 +47,38 @@ pub fn pawn_load(client: &mut Client, appearance: &Appearance) -> PawnLoad {
         }
     });
     let damage_effect = appearance.damage_effect.clone().filter(|name| client.class_is_a(name, "Engine.Emitter").unwrap_or(false));
-    let script_effects = appearance.class_name.as_deref().map_or_else(Default::default, |name| {
-        pawn_script::script_effects(client, name).unwrap_or_else(|error| {
-            log::warn!("script of {name}: {error}");
-            // a gate without a body names its effect in the defaults of the class too
-            let standing = class_emitter(client, name).map(|class| StandingEffect { class, ..Default::default() });
-            ScriptEffects { standing: standing.into_iter().collect(), ..Default::default() }
-        })
-    });
     PawnLoad { defaults, damage_effect, script_effects }
+}
+
+/// Run once for all pawns of a class with the same animations.
+fn script_of(
+    client: &mut Client,
+    scripts: &mut HashMap<(String, Option<String>), ScriptEffects>,
+    class: &str,
+    path: Option<String>,
+    animation: Option<&MeshAnimation>,
+) -> ScriptEffects {
+    let key = (class.to_ascii_lowercase(), path);
+    if let Some(known) = scripts.get(&key) {
+        return known.clone();
+    }
+    let sequences = animation.iter().flat_map(|animation| &animation.sequences);
+    let sequences: Vec<_> = sequences.map(|sequence| sequence.name.to_ascii_lowercase()).collect();
+    let ran = pawn_script::script_effects(client, class, &sequences);
+    // while files are on their way another attempt follows
+    let unfinished = ran.is_err() || key.1.is_some() && animation.is_none();
+    let effects = ran.unwrap_or_else(|error| {
+        if !killer_platform::deferred_io::blocked() {
+            log::warn!("script of {class}: {error}");
+        }
+        // a gate without a body names its effect in the defaults of the class too
+        let standing = class_emitter(client, class).map(|class| StandingEffect { class, ..Default::default() });
+        ScriptEffects { standing: standing.into_iter().collect(), ..Default::default() }
+    });
+    if !(unfinished && killer_platform::deferred_io::blocked()) {
+        scripts.insert(key, effects.clone());
+    }
+    effects
 }
 
 pub struct EffectLoad {
@@ -110,6 +133,8 @@ pub struct Shared {
     pub collision: killer_assets::collision::resources::Resources,
     pub animations: Animations,
     pub missing: HashSet<String>,
+    /// What the script of a pawn class spawns, by the class and the animations of its mesh.
+    scripts: HashMap<(String, Option<String>), ScriptEffects>,
     pub options: Option<ClientOptions>,
 }
 
@@ -142,6 +167,7 @@ fn serve(root: &Path, inbox: &Receiver<LoadRequest>, outbox: &SyncSender<LoadRes
             Err(TryRecvError::Empty) => {
                 if let Some(client) = &mut client {
                     client.catalog().release_files();
+                    client.release_scripts();
                 }
                 inbox.recv()
             }
@@ -277,14 +303,6 @@ pub fn load_character(
                 Some((PawnEffect::Weapon(effect.clone()), effect_asset(client, &emitter, options)))
             }),
     );
-    let pawn = Box::new(pawn_load(client, &appearance));
-    for effect in &pawn.script_effects.standing {
-        let Some(mut emitter) = client.emitter_class(&effect.class) else { continue };
-        if let Some(scale) = effect.size_scale {
-            killer_assets::weapon_effects::set_size_scale(&mut emitter, scale);
-        }
-        effects.push((PawnEffect::Script(effect.clone()), effect_asset(client, &emitter, options)));
-    }
     let augmented = appearance.weapon_effects.iter().any(|effect| effect.variation);
     let colors = if augmented { &options.variation_mesh_colors } else { &options.enchant_mesh_colors };
     let colors = colors.get(&appearance.enchant_effect).copied();
@@ -302,7 +320,7 @@ pub fn load_character(
             });
         }
     }
-    let mut parts = match loaded_parts(&appearance, &mut shared.missing, |part| {
+    let (mut parts, bodyless) = match loaded_parts(&appearance, &mut shared.missing, |part| {
         if let killer_assets::pawn::Placement::Enchanted { hero, .. } = part.placement {
             let material = enchant_materials.get(&hero)?.as_ref()?;
             let mut mesh = load_part(client, part)?;
@@ -315,8 +333,9 @@ pub fn load_character(
             load_part(client, part)
         }
     }) {
-        Ok(parts) => parts,
-        Err(_) if bodyless_ok(&appearance, &effects) => Vec::new(),
+        Ok(parts) => (parts, None),
+        // whether it has an effect to stand for a body is known below
+        Err(reason) if appearance.parts.is_empty() => (Vec::new(), Some(reason)),
         Err(reason) => return LoadResult::Failed { key, reason },
     };
     if let Some(name) = appearance.class_name.as_deref()
@@ -328,7 +347,23 @@ pub fn load_character(
         }
     }
     let path = animation_path(&parts);
-    let animation = path.and_then(|path| animation(client, &mut shared.animations, &path));
+    let animation = path.as_ref().and_then(|path| animation(client, &mut shared.animations, path));
+    let class = appearance.class_name.as_deref();
+    let script = class.map(|class| script_of(client, &mut shared.scripts, class, path, animation.as_deref()));
+    let pawn = Box::new(pawn_load(client, &appearance, script.unwrap_or_default()));
+    for effect in &pawn.script_effects.standing {
+        let Some(mut emitter) = client.emitter_class(&effect.class) else { continue };
+        if let Some(scale) = effect.size_scale {
+            killer_assets::weapon_effects::set_size_scale(&mut emitter, scale);
+        }
+        if let Some(during) = &effect.during {
+            killer_assets::weapon_effects::set_delayed(&mut emitter, during.delay, true, 0);
+        }
+        effects.push((PawnEffect::Script(effect.clone()), effect_asset(client, &emitter, options)));
+    }
+    if let Some(reason) = bodyless.filter(|_| !bodyless_ok(&appearance, &effects)) {
+        return LoadResult::Failed { key, reason };
+    }
     let mut bank = TextureBank::new();
     for path in parts.iter().flat_map(|p| &p.sections).flat_map(|section| section.material.texture_paths()) {
         bank.texture(client.catalog(), path);
@@ -487,6 +522,39 @@ mod tests {
         let mut broken = appearance.clone();
         broken.parts.push(Part::new("Fighter.MFighter_m001", Vec::new()));
         assert!(!bodyless_ok(&broken, &[emitter()]), "lost parts still fail");
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_script_of_a_class_runs_once_for_the_same_animations() {
+        let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let (mut client, mut scripts) = (Client::open(&root).unwrap(), HashMap::new());
+        let mut run = |class, path: &str| {
+            let effects = script_of(&mut client, &mut scripts, class, Some(path.to_owned()), None);
+            (effects, scripts.len())
+        };
+        let (first, one) = run("LineageMonster3.golem_guardian", "one");
+        assert_eq!(run("lineagemonster3.Golem_Guardian", "one"), (first, one));
+        let other_mesh = run("LineageMonster3.golem_guardian", "two").1;
+        let other_class = run("LineageMonster3.chaos_golem", "two").1;
+        assert_eq!([one, other_mesh, other_class], [1, 2, 3]);
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn a_gate_without_a_body_loads_with_the_effect_of_its_class() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let mut load = |class: &str| {
+            let appearance = Appearance { class_name: Some(class.into()), ..Default::default() };
+            let key = AppearanceKey::Npc { npc_id: 1, equipped: Default::default() };
+            match load_character(&mut client, &mut Shared::default(), key, &appearance, 1.0) {
+                LoadResult::Character { parts, effects, .. } => Some((parts.len(), effects.effects.len())),
+                _ => None,
+            }
+        };
+        assert_eq!(load("LineageNPC.teleport_npc_sm"), Some((0, 1)));
+        assert_eq!(load("LineageMonster.gremlin"), None, "no body and no effect");
     }
     use killer_assets::characters::Placement;
     use l2_dat::Equipped;

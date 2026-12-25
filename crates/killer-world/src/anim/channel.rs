@@ -70,6 +70,8 @@ impl<F: Fn(&str) -> Option<SeqInfo>> Sequences for F {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Channel {
     pub sequence: Option<String>,
+    /// Counts the starts, also those of the sequence that was playing.
+    pub starts: u32,
     pub frames: u32,
     pub frame: f32,
     pub rate: f32,
@@ -129,6 +131,7 @@ impl Channel {
                 return false;
             }
             self.sequence = Some(name.to_string());
+            self.starts = self.starts.wrapping_add(1);
             self.frames = seq.frames;
             self.shots = seq.shots.clone();
             self.notifies = seq.notifies.clone();
@@ -172,6 +175,7 @@ impl Channel {
     fn start(&mut self, name: &str, seq: &SeqInfo, cycles: f32, rate: f32, looping: bool) {
         let frames = seq.frames as f32;
         self.sequence = Some(name.to_string());
+        self.starts = self.starts.wrapping_add(1);
         self.frames = seq.frames;
         self.shots = seq.shots.clone();
         self.notifies = seq.notifies.clone();

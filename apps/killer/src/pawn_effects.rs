@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct Effects {
-    weapons: HashMap<(i32, usize), (AppearanceKey, EffectId)>,
+    weapons: HashMap<(i32, usize), (AppearanceKey, u32, EffectId)>,
     /// The NPCs with an effect at their death that were alive in the last frame.
     living: HashSet<i32>,
     active: HashMap<u64, EffectId>,
@@ -732,7 +732,7 @@ impl Effects {
     pub fn clear(&mut self, renderer: &mut Renderer) {
         self.drop_flights(renderer);
         for id in self.camera.drain(..) {renderer.remove_effect(id);}
-        for (_, (_, id)) in self.weapons.drain() {renderer.remove_effect(id);}
+        for (_, (_, _, id)) in self.weapons.drain() {renderer.remove_effect(id);}
         self.living.clear();
         for (handle, id) in self.active.drain() {
             renderer.remove_effect(id);
@@ -785,18 +785,19 @@ fn death_spawn(effect: &DeathEffect, entity: &killer_world::Entity, zone: u8) ->
     }
 }
 
-fn sync_weapon_effects(renderer: &mut Renderer, cache: &mut CharacterCache, active: &mut HashMap<(i32, usize), (AppearanceKey, EffectId)>, client: &mut Client, world: &World) {
+fn sync_weapon_effects(renderer: &mut Renderer, cache: &mut CharacterCache, active: &mut HashMap<(i32, usize), (AppearanceKey, u32, EffectId)>, client: &mut Client, world: &World) {
     let frames = cache.take_effect_frames();
     let mut seen = std::collections::HashSet::new();
     for frame in frames {
         let slot = (frame.object_id, frame.index);
         seen.insert(slot);
-        if let Some((key, id)) = active.get(&slot).copied()
-            && key != frame.key
+        if let Some((key, start, id)) = active.get(&slot).copied()
+            && (key != frame.key || Some(start) != frame.start)
         {
             renderer.remove_effect(id);
             active.remove(&slot);
         }
+        let Some(start) = frame.start else { continue };
         if let std::collections::hash_map::Entry::Vacant(vacant) = active.entry(slot) {
             let Some(character) = cache.loaded_mut(frame.key) else { continue };
             let Some(loaded) = character.effect(frame.index) else { continue };
@@ -807,13 +808,13 @@ fn sync_weapon_effects(renderer: &mut Renderer, cache: &mut CharacterCache, acti
                 PawnEffect::Script(_) => {},
             }
             let id = renderer.add_effect(&asset, &mut BankSource { bank: &mut character.effect_bank, catalog: client.catalog() });
-            vacant.insert((frame.key, id));
+            vacant.insert((frame.key, start, id));
         }
-        if let Some((_, id)) = active.get(&slot) {
+        if let Some((_, _, id)) = active.get(&slot) {
             renderer.place_effect(*id, EffectPlacement { location: frame.location, rotation: frame.rotation, zone: frame.zone, visible: frame.visible });
         }
     }
-    active.retain(|slot, (key, id)| {
+    active.retain(|slot, (key, _, id)| {
         if seen.contains(slot) {
             return true;
         }
@@ -1434,7 +1435,7 @@ mod tests {
         let mut client = Client::open(&root).unwrap();
         let pawns = ["Monster.mimic_even", "Monster2.tomb_guard_a", "Monster2.anakim", "Monster.baium"];
         let pawns = pawns.map(|pawn| format!("Lineage{pawn}"));
-        let shown = pawns.iter().flat_map(|pawn| killer_assets::pawn_script::script_effects(&mut client, pawn).unwrap().death);
+        let shown = pawns.iter().flat_map(|pawn| killer_assets::pawn_script::script_effects(&mut client, pawn, &[]).unwrap().death);
         let mut classes: Vec<_> = shown.map(|effect| effect.class).collect();
         classes.push("LineageEffect.e_u005_d".to_owned());
         for class in classes {
