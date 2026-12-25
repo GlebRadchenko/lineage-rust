@@ -360,9 +360,10 @@ pub fn build_scene(client: &mut Client, level: &Level) -> Scene {
 }
 
 pub fn build_scene_with(client: &mut Client, level: &Level, options: &ClientOptions, neighbours: Neighbours<'_>) -> Scene {
+    let mut actors = props::Builder::new(level);
     let mut scene = Scene {
         projectors: Vec::new(),
-        moving: movers::build(client, level, &options.clipping),
+        moving: movers::build_with(client, level, &options.clipping, &mut actors),
         emitters: emitters::build(client, level, options),
         draws: Vec::new(),
         lightmaps: bsp::lightmap_groups(&level.bsp_render),
@@ -400,12 +401,14 @@ pub fn build_scene_with(client: &mut Client, level: &Level, options: &ClientOpti
     for draw in bsp::build(client, &level.bsp_tree, &level.bsp_render, &scene.zones) {
         scene.push(draw);
     }
-    for draw in props::build(client, level, &options.clipping) {
+    for draw in props::build_with(client, level, &options.clipping, &mut actors) {
         scene.push(draw);
     }
-    for draw in projectors::build_static_mesh_with_states(client, level, scene.draws.len(), &mut scene.projectors) {
+    let (start, states) = (scene.draws.len(), &mut scene.projectors);
+    for draw in projectors::build_static_mesh_with_states(client, level, start, states, &mut actors.loaded) {
         scene.push(draw);
     }
+    drop(actors);
     if options.shared_sky {
         let zones = scene.zones.clone();
         scene.retain_draws(|draw| !zones.get(usize::from(draw.zone)).is_some_and(|zone| zone.is_sky));
