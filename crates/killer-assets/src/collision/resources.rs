@@ -109,6 +109,8 @@ pub struct Tile {
     pub default_volume: Option<PhysicsProps>,
     pub music_volumes: Vec<VolumeActor<MusicProps>>,
     pub terrains: Vec<super::terrain::Vertices>,
+    /// Each zone with a terrain and its index in `terrains`.
+    pub terrain_zones: Vec<(usize,usize)>,
 }
 
 enum Volume {
@@ -316,6 +318,7 @@ impl Resources {
                 .ok_or_else(|| format!("collision heightmap missing: {}",terrain.heightmap))?;
             super::terrain::Vertices::new(terrain,[heightmap.width,heightmap.height],&heightmap.samples)
         }).await.into_iter().collect::<Result<_,_>>()?;
+        let terrain_zones = super::world::terrain_zones(level,name)?;
         let mut grid = Grid::default();
         let mut names = FxHashMap::default();
         for (at,shape) in actors.iter_mut().enumerate() {
@@ -335,7 +338,7 @@ impl Resources {
             };
             grid.insert(at,bounds);
         }
-        let tile = Arc::new(Tile { actors,grid,names,volumes,default_volume,music_volumes,terrains });
+        let tile = Arc::new(Tile { actors,grid,names,volumes,default_volume,music_volumes,terrains,terrain_zones });
         self.tiles.push((Arc::downgrade(level),tile.clone()));
         Ok(tile)
     }
