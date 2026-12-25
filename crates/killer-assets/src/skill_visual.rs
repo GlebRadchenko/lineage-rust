@@ -332,8 +332,10 @@ pub struct Placement {
 
 /// `LocateEffect::Notify` (Interlude Engine.dll 0x104ec6f0). The host is the aim when the action spawns on the target,
 /// so a cast without a target notifies nothing. The rotation is the host's when the action asks for the character's,
-/// the direction to the aim, or the context's own (a projectile, a cast on oneself, a cast without an aim). It turns the
-/// offset whole, but the emitter spawns without its pitch (0x104ec93c): an effect of a cast up or down a slope is level.
+/// the direction to the aim, or the context's own (a projectile, a cast on oneself, a cast without an aim). The emitter
+/// spawns without its pitch (0x104ec93c): an effect of a cast up or down a slope is level.
+/// The code turns the height of the offset with the pitch too (0x104ec902), which puts an effect at the feet beside a
+/// target that stands higher or lower. Players see it on the target in the original, so here the height stays vertical.
 /// The height of an offset relative to the cylinder counts in `Mesh.Origin.Z * DrawScale` of a host with a skeletal
 /// mesh, else in its collision height (0x104ec88b). An offset in plain units is not turned (0x104ec916).
 pub fn place(action: &LocateEffect, cast: &Cast) -> Option<Placement> {
@@ -356,7 +358,11 @@ pub fn place(action: &LocateEffect, cast: &Cast) -> Option<Placement> {
         offset[2] *= host.mesh_origin_z.map_or(host.height, |origin_z| origin_z * host.draw_scale);
     }
     let turned = match action.relative_to_cylinder {
-        true => transform_vector_by(offset, &coords_mul_rotator(&Coords::UNIT, rotation)),
+        true => {
+            let ahead = [offset[0], offset[1], 0.0];
+            let [x, y, z] = transform_vector_by(ahead, &coords_mul_rotator(&Coords::UNIT, rotation));
+            [x, y, z + offset[2]]
+        }
         false => offset,
     };
     let size = if action.size_scale {
@@ -869,6 +875,10 @@ mod tests {
             let placed = place(&ahead, &acting(caster, Some(aim), false)).unwrap();
             let line = (aim.position - caster.position).normalize() * caster.radius;
             assert!((placed.pre_pivot - line).length() < 0.05, "rise {rise}: {} != {line}", placed.pre_pivot);
+            // and one at the feet stands right under its host
+            let feet = LocateEffect { offset: [0.0, 0.0, -1.0], ..notify(true) };
+            let placed = place(&feet, &acting(caster, Some(aim), false)).unwrap();
+            assert_eq!(placed.location, aim.position - Vec3::Z * aim.height, "rise {rise}");
         }
     }
 
