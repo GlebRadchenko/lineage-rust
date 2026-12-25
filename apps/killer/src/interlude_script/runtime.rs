@@ -291,6 +291,40 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads the client's scripts (KILLER_USCRIPT_DIR)"]
+    fn the_character_and_the_target_window_show_the_crests_of_the_clan_and_its_alliance() {
+        let dir = packages_dir().expect("KILLER_USCRIPT_DIR");
+        let windows = ["DetailStatusWnd", "TargetStatusWnd"].map(|name| (name.to_string(), name.to_string()));
+        let mut runtime = Runtime::from_vm(Runtime::load_packages(&dir).unwrap(), &windows);
+        runtime.load();
+        assert!(runtime.run("TargetStatusWnd", "OnFrameExpandClick", vec![Value::Bool(true)]), "only the expanded window shows the clan");
+        let member = |id, name: &str| Some(UserInfo { id, name: name.into(), clan_id: 7, ..Default::default() });
+        runtime.host.player = member(10, "Bob");
+        runtime.host.target = member(20, "Alice");
+        let clan = |crest: Option<&str>, alliance: Option<&str>| crate::interlude_script::vm_host_data::ClanData {
+            name: "Vanguard".into(),
+            alliance_name: "Alliance".into(),
+            crest_texture: crest.map(Into::into),
+            alliance_crest_texture: alliance.map(Into::into),
+            ..Default::default()
+        };
+        let seen = |runtime: &Runtime, control: &str| {
+            (runtime.host.overlay.shown.get(control).copied(), runtime.host.overlay.textures.get(control).cloned())
+        };
+        runtime.host.clans.insert(7, clan(Some("crest.crest_5"), Some("crest.ally_6")));
+        runtime.event(crate::interlude_script::events::EVENT_TARGET_SELECTED, "");
+        runtime.event(crate::interlude_script::events::EVENT_USER_INFO, "");
+        assert_eq!(seen(&runtime, "DetailStatusWnd.texPledgeCrest").1, Some("crest.crest_5".into()));
+        assert_eq!(seen(&runtime, "TargetStatusWnd.texPledgeCrest"), (Some(true), Some("crest.crest_5".into())));
+        assert_eq!(seen(&runtime, "TargetStatusWnd.texPledgeAllianceCrest"), (Some(true), Some("crest.ally_6".into())));
+        runtime.host.clans.insert(7, clan(None, None));
+        runtime.event(crate::interlude_script::events::EVENT_TARGET_SELECTED, "");
+        assert_eq!(seen(&runtime, "TargetStatusWnd.texPledgeCrest").0, Some(false));
+        assert_eq!(seen(&runtime, "TargetStatusWnd.texPledgeAllianceCrest").0, Some(false));
+        assert!(runtime.errors.is_empty(), "{:?}", runtime.errors);
+    }
+
+    #[test]
     fn the_bytecode_backend_runs_the_real_status_and_chat_scripts_through_the_same_host() {
         let Some(dir) = packages_dir() else { return };
         let vm = Runtime::load_packages(&dir).unwrap();

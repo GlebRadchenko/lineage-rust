@@ -108,6 +108,15 @@ fn out(args: &mut [Value], index: usize, value: Value) {
     }
 }
 
+/// A script holds a texture by its name.
+fn out_texture(args: &mut [Value], texture: Option<String>) -> Value {
+    let found = texture.is_some();
+    if let Some(texture) = texture {
+        out(args, 1, Value::Str(texture));
+    }
+    Value::Bool(found)
+}
+
 pub fn item_info_value(info: &ItemInfo) -> Value {
     let s = |name: &str, value: &str| (name.to_string(), Value::Str(value.to_string()));
     let i = |name: &str, value: i32| (name.to_string(), Value::Int(value));
@@ -658,9 +667,9 @@ impl ScriptHost {
                 }
                 None => Value::Bool(false),
             },
-            ("UIDATA_CLAN", "GetCrestTexture") => Value::Bool(self.clans.get(&int(0)).is_some_and(|c| c.crest_texture.is_some())),
-            ("UIDATA_CLAN", "GetAllianceCrestTexture") => Value::Bool(self.clans.get(&int(0)).is_some_and(|c| c.alliance_crest_texture.is_some())),
-            ("UIDATA_CLAN", "GetEmblemTexture") => Value::Bool(self.clans.get(&int(0)).is_some_and(|c| c.emblem_texture.is_some())),
+            ("UIDATA_CLAN", "GetCrestTexture") => out_texture(args, self.clans.get(&int(0)).and_then(|c| c.crest_texture.clone())),
+            ("UIDATA_CLAN", "GetAllianceCrestTexture") => out_texture(args, self.clans.get(&int(0)).and_then(|c| c.alliance_crest_texture.clone())),
+            ("UIDATA_CLAN", "GetEmblemTexture") => out_texture(args, self.clans.get(&int(0)).and_then(|c| c.emblem_texture.clone())),
             ("UIDATA_STATICOBJECT", "GetServerObjectNameID") => Value::Int(self.static_objects.get(&int(0)).map_or(0, |o| o.name_id)),
             ("UIDATA_STATICOBJECT", "GetServerObjectType") => Value::Int(self.static_objects.get(&int(0)).map_or(0, |o| o.kind)),
             ("UIDATA_STATICOBJECT", "GetServerObjectHP") => Value::Int(self.static_objects.get(&int(0)).map_or(0, |o| o.hp)),

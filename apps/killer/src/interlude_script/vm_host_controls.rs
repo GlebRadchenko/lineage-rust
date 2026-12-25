@@ -525,8 +525,6 @@ pub struct ControlState {
     pub button_names: HashMap<String, (i32, String)>,
     pub button_textures: HashMap<String, ButtonTextures>,
     pub texture_uv: HashMap<String, (i32, i32)>,
-    pub clan_crests: HashMap<String, i32>,
-    pub object_textures: Vec<String>,
     pub window_titles: HashMap<String, String>,
     pub window_styles: HashMap<String, WindowStyle>,
     pub resize_frames: HashMap<String, (i32, i32)>,
@@ -1296,11 +1294,12 @@ impl ScriptHost {
                 Value::None
             }
             ("UIAPI_TEXTURECTRL" | "TextureHandle", "SetTextureWithClanCrest") => {
-                self.controls.clan_crests.insert(name, arg_int(args, 1));
+                let crest = self.clans.get(&arg_int(args, 1)).and_then(|clan| clan.crest_texture.clone());
+                self.overlay.textures.insert(name, crest.unwrap_or_default());
                 Value::None
             }
             ("UIAPI_TEXTURECTRL" | "TextureHandle", "SetTextureWithObject") => {
-                self.controls.object_textures.push(name);
+                self.overlay.textures.insert(name, arg_str(args, 1));
                 Value::None
             }
             ("UIAPI_ANIMTEXTURECTRL" | "AnimTextureHandle", "Play") => {
