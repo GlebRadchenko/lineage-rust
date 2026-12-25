@@ -2886,8 +2886,34 @@ impl World {
                 }
             }
         }
-        if !running {
-            self.rare.race = None;
+        if !running && let Some(race) = self.rare.race.take() {
+            self.finish_race(race.runners);
+        }
+    }
+
+    /// `PlayFinished` (Interlude 0x104bd6a0), when every monster stands in the section of the finish: the fastest one rejoices,
+    /// the second one only stands and the others fall down. Of equal ones the last lane counts as the fastest.
+    fn finish_race(&mut self, mut runners: Vec<crate::state::Runner>) {
+        runners.retain(|runner| self.entities.contains_key(&runner.object_id));
+        if !runners.iter().all(crate::state::Runner::finishes) {
+            return;
+        }
+        runners.sort_by(|a, b| b.time.total_cmp(&a.time));
+        for (behind, runner) in runners.iter().rev().enumerate() {
+            let id = runner.object_id;
+            if behind == 0 {
+                self.effects.race_winners.push_back(id);
+            }
+            self.update(id, |entity| {
+                entity.in_combat = behind == 0;
+                if behind > 1 {
+                    entity.anim.push(Trigger::Die);
+                    entity.dead = true;
+                }
+            });
+            if behind > 1 {
+                self.appendix.delete_all(id);
+            }
         }
     }
 
@@ -4343,6 +4369,26 @@ mod tests {
     }
 
     #[test]
+    fn at_the_end_of_a_race_the_winner_rejoices_and_the_others_but_the_second_fall() {
+        let mut world = World::default();
+        let WorldEvent::MonRaceInfo(mut info) = race(0, 15_322, [[100; 20]; 2]) else { unreachable!() };
+        for lane in 2..4 {
+            info.monsters.push(l2_net::game::RaceMonster { object_id: 900 + lane, ..info.monsters[0].clone() });
+        }
+        for (monster, speed) in info.monsters.iter_mut().zip([150, 200, 100, 180]) {
+            monster.speeds = [speed; 20];
+        }
+        world.apply_world(&WorldEvent::MonRaceInfo(info));
+        let go = |world: &mut World, seconds: u32| (0..64 * seconds).for_each(|_| world.tick(1.0 / 64.0));
+        go(&mut world, 18);
+        assert!(world.entities[&901].dest.is_none() && world.effects.race_winners.is_empty(), "the slowest one still runs");
+        go(&mut world, 5);
+        assert_eq!(world.effects.take_race_winners(), [901]);
+        let state = |id: i32| (world.entities[&id].in_combat, world.entities[&id].dead);
+        assert_eq!([900, 901, 902, 903].map(state), [(false, true), (true, false), (false, true), (false, false)]);
+    }
+
+    #[test]
     fn a_runner_stops_behind_the_last_section_of_a_long_track() {
         let mut world = World::default();
         let WorldEvent::MonRaceInfo(mut long) = race(0, 15_322, [[200; 20]; 2]) else { unreachable!() };
@@ -4353,7 +4399,7 @@ mod tests {
         }
         let runner = &world.entities[&900];
         assert!(runner.dest.is_none() && (14_107.0 - runner.position.x - 2100.0).abs() < 5.0, "{}", runner.position.x);
-        assert!(world.rare.race.is_none());
+        assert!(world.rare.race.is_none() && world.effects.race_winners.is_empty());
     }
 
     #[test]

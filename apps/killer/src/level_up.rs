@@ -46,8 +46,28 @@ fn effect_of(action: i32, kind: &EntityKind) -> Option<(&'static str, Place)> {
     }
 }
 
+/// The winner of a monster race (`FNMonsterRaceMgr::PlayFinished`, 0x104bd6a0), over its head.
+pub const RACE_CLASS: &str = "LineageEffect.s_u007_b";
+pub const RACE_SOUND: &str = "ItemSound2.race_end";
+const RACE_SOUND_RADIUS: f32 = 300.0;
+
+fn race_winners(cache: &mut CharacterCache, world: &mut World, client: &mut Client) {
+    for id in world.effects.take_race_winners() {
+        let Some(entity) = world.entities.get(&id) else { continue };
+        cache.push_sound_plan(SoundPlan { actor: id, name: RACE_SOUND.to_owned(), position: entity.position, volume: 1.0, radius: RACE_SOUND_RADIUS, skip_if_playing: false });
+        let Some(origin) = characters::entity_key(entity).and_then(|key| cache.mesh_origin_z(key)) else { continue };
+        if client.emitter_class(RACE_CLASS).is_none() {
+            log::warn!("monster race effect {RACE_CLASS}: class missing in the client");
+            continue;
+        }
+        let handle = cache.spawn_owner_effect(id, RACE_CLASS);
+        cache.set_transient_pre_pivot_z(handle, origin);
+    }
+}
+
 /// The effects end by themselves (`AutoDestroy`), so nothing here takes them off.
 pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) {
+    race_winners(cache, world, client);
     for (id, action) in world.effects.take_social_effects() {
         let Some(entity) = world.me.as_ref().filter(|me| me.object_id == id).or_else(|| world.entities.get(&id)) else { continue };
         let Some((class, place)) = effect_of(action, &entity.kind) else { continue };
@@ -114,6 +134,35 @@ mod tests {
         master.bones = vec![bone("Bip01"), bone(RIGHT_HAND_BONE), bone(LEFT_HAND_BONE)];
         let parts = vec![(killer_render::skinned::CharacterId(0), std::sync::Arc::new(master))];
         characters::LoadedCharacter::new(parts, None, 1.5, 0).unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_winner_of_a_race_has_its_effect_and_its_sound() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        assert!(client.sound(RACE_SOUND).is_some());
+        // the classes whose `TrailerPrePivot` the engine writes, so a place beside their owner counts
+        for class in ["m_u003_c", "m_u037_a", "m_u038_a", "m_u039_a", "s_u007_b"] {
+            let trailer = client.trailer_class(&format!("LineageEffect.{class}")).unwrap();
+            assert!(trailer.physics == killer_assets::client::PHYS_TRAILER && trailer.pre_pivot, "{class}: {trailer:?}");
+        }
+        let options = killer_assets::options::ClientOptions::load(&mut client).unwrap();
+        let mut gpu = killer_render::headless::Headless::new(16, 16).unwrap();
+        let mut effects = crate::pawn_effects::Effects::default();
+        let mut world = characters::demo_world(glam::Vec3::ZERO, 0, 0);
+        let mut runner = world.me.clone().unwrap();
+        (runner.object_id, runner.kind) = (900, holding(0));
+        let mut cache = CharacterCache::default();
+        cache.insert(characters::entity_key(&runner).unwrap(), body());
+        world.entities.insert(900, runner);
+        world.effects.race_winners.push_back(900);
+        sync(&mut cache, &mut world, &mut client);
+        effects.sync(gpu.renderer_mut(), &mut cache, &mut client, &world, &options);
+        assert_eq!(gpu.renderer_mut().effect_count(), 1);
+        sync(&mut cache, &mut world, &mut client);
+        effects.sync(gpu.renderer_mut(), &mut cache, &mut client, &world, &options);
+        assert_eq!(gpu.renderer_mut().effect_count(), 1, "only once");
     }
 
     #[test]

@@ -399,6 +399,8 @@ pub struct Effects {
     pub equip_sounds: VecDeque<i32>,
     /// Object ids and `SocialAction` ids the engine answers with an effect of its own (15 level up, 17 cursed weapon).
     pub social_effects: VecDeque<(i32, i32)>,
+    /// The winners of monster races, which the engine shows with an effect and a sound.
+    pub race_winners: VecDeque<i32>,
     pub enter_effects: VecDeque<crate::enter_event::EnterEffect>,
     pub enter_sounds: VecDeque<crate::enter_event::EnterSound>,
 }
@@ -414,6 +416,10 @@ impl Effects {
 
     pub fn take_social_effects(&mut self) -> Vec<(i32, i32)> {
         self.social_effects.drain(..).collect()
+    }
+
+    pub fn take_race_winners(&mut self) -> Vec<i32> {
+        self.race_winners.drain(..).collect()
     }
 
     pub fn take_equip_sounds(&mut self) -> Vec<i32> {
@@ -825,6 +831,8 @@ pub struct Runner {
     /// The speeds of the packet and the one of the finish behind them.
     speeds: [f32; l2_net::game::RACE_SPEED_STEPS + 1],
     section: usize,
+    /// The seconds that the speeds of the packet need for their sections.
+    pub time: f32,
 }
 
 const RACE_SECTION: f32 = 100.0;
@@ -834,7 +842,13 @@ impl Runner {
     pub fn new(monster: &l2_net::game::RaceMonster) -> Runner {
         let speed = |step| monster.speeds.get(step).map_or(RACE_FINISH_SPEED, |&speed| f32::from(speed));
         let start = Vec3::from(monster.origin.map(|v| v as f32));
-        Runner { object_id: monster.object_id, start, speeds: std::array::from_fn(speed), section: 0 }
+        let time = monster.speeds.iter().map(|&speed| RACE_SECTION / f32::from(speed)).sum();
+        Runner { object_id: monster.object_id, start, speeds: std::array::from_fn(speed), section: 0, time }
+    }
+
+    /// Whether the runner is in the section of the finish (`CheckFinished`, 0x104bc160).
+    pub fn finishes(&self) -> bool {
+        self.section + 1 == self.speeds.len()
     }
 
     /// `SetSection` (0x1040bb00) and `SetPawnSpeed` (0x1040bd10). A frame ends behind the border of the section, so the
