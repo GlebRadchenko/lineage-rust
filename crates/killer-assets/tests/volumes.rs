@@ -78,7 +78,6 @@ fn immediately_stop_and_pushable_decorations_over_the_143_tiles() {
 fn deco_layer_instances_feed_the_grass_field() {
     let root = PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
     let mut client = Client::open(&root).unwrap();
-    let options = killer_assets::options::ClientOptions { render_deco: true, ..Default::default() };
     let (mut tiles, mut with_grass) = (0, 0);
     for x in 15..=26 {
         for y in 10..=26 {
@@ -86,9 +85,11 @@ fn deco_layer_instances_feed_the_grass_field() {
             tiles += 1;
             let layers: usize = loaded.level.terrains.iter().map(|terrain| terrain.deco_layers.len()).sum();
             if layers == 0 { continue; }
-            let field = killer_assets::scene::decoration_points(&mut client, &loaded.level, &options);
+            let mut field = killer_assets::scene::deco::GrassField::new(&mut client, &loaded.level, true);
             let center = killer_assets::tiles::TileId::parse(&format!("{x}_{y}")).unwrap().center();
-            let near: usize = (-8..8).flat_map(|i| (-8..8).map(move |j| (i, j))).map(|(i, j)| field.count_within(center[0] + i as f32 * 2048.0, center[1] + j as f32 * 2048.0, 64.0)).sum();
+            let around = (-8..8).flat_map(|i| (-8..8).map(move |j| [i, j].map(|step| step as f32 * 2048.0)));
+            let mut near = |[x, y]: [f32; 2]| field.count_within(&loaded.level, center[0] + x, center[1] + y, 64.0);
+            let near: usize = around.map(&mut near).sum();
             if near > 0 { with_grass += 1; }
         }
     }

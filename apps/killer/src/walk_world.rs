@@ -6,6 +6,7 @@ use killer_assets::collision::world::{
     Spawned, Target, View, ground_loaded, physics_volume_at, trace_spawned, water_surface,
 };
 use killer_assets::pickup::TraceQuery;
+use killer_assets::scene::deco::GrassField;
 use killer_world::walk::{ControllerCall, HitActor, Sweep, SweepHit, WORLD_FLAGS};
 
 pub struct WorldSweep<'a> {
@@ -287,7 +288,7 @@ pub struct WalkState {
     surfaced: std::collections::HashSet<i32>,
     pub calls: Vec<(i32, ControllerCall)>,
     rand: Option<crate::world_sound::CrtRand>,
-    grass: Option<(std::sync::Weak<ue2_level::Level>, bool, killer_assets::scene::deco::GrassField)>,
+    grass: Option<(std::sync::Weak<ue2_level::Level>, bool, GrassField)>,
 }
 
 impl WalkState {
@@ -518,10 +519,12 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
         if world_me == Some(object_id) && let Some(view) = views.first() {
             let fresh = state.grass.as_ref().is_some_and(|(level, deco, _)| *deco == options.render_deco && level.upgrade().is_some_and(|level| Arc::ptr_eq(&level, &view.level)));
             if !fresh {
-                let field = killer_assets::scene::decoration_points(sweep.client, &view.level, options);
+                let field = GrassField::new(sweep.client, &view.level, options.render_deco);
                 state.grass = Some((Arc::downgrade(&view.level), options.render_deco, field));
             }
-            grass = state.grass.as_ref().is_some_and(|(_, _, field)| field.count_within(from.x, from.y, killer_assets::scene::deco::GrassField::RADIUS) > 1);
+            grass = state.grass.as_mut().is_some_and(|(_, _, field)| {
+                field.count_within(&view.level, from.x, from.y, GrassField::RADIUS) > 1
+            });
         }
         let mut surface = None;
         if foot.l2_water {

@@ -4,12 +4,12 @@ use super::transform::placement_matrix;
 use super::{DecorationInstance, DrawKind, MeshDraw, Pass, Vertex, draw_pass, resolve_material};
 use crate::client::Client;
 use crate::pace::Pace;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use l2_catalog::RawTexture;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use ue2_assets::TextureFormat;
-use ue2_level::{DecoLayer, Range, Terrain, TerrainSector};
+use ue2_level::{DecoLayer, Level, Range, Terrain, TerrainSector};
 
 const SRAND_MULTIPLIER: u32 = 196_314_165;
 const SRAND_INCREMENT: u32 = 907_633_515;
@@ -150,6 +150,15 @@ fn quad_point(corners: [Vec3; 4], r1: f32, r2: f32) -> (Vec3, Vec3) {
     }
 }
 
+/// The quads of a sector with plants: the last row and column of the heightmap has none.
+fn sector_quads(sector: &TerrainSector, heightmap: [usize; 2]) -> [usize; 2] {
+    let quads = runtime_quads(sector);
+    std::array::from_fn(|axis| {
+        let (first, quads) = (sector.offset[axis] as usize, quads[axis] as usize);
+        if first + quads >= heightmap[axis] { quads - 1 } else { quads }
+    })
+}
+
 pub fn instances(
     grid: &Grid,
     terrain: &Terrain,
@@ -162,8 +171,7 @@ pub fn instances(
     let mut placed = Vec::new();
     let [hx, hy] = grid.heightmap;
     let visible = seamless_visibility(&terrain.visible_quads, hx, hy);
-    let quads = runtime_quads(sector).map(|q| q as usize);
-    let quads = [if sector.offset[0] as usize + quads[0] >= hx { quads[0] - 1 } else { quads[0] }, if sector.offset[1] as usize + quads[1] >= hy { quads[1] - 1 } else { quads[1] }];
+    let quads = sector_quads(sector, grid.heightmap);
     for y in 0..quads[1] {
         for x in 0..quads[0] {
             let gx = sector.offset[0] as usize + x;
@@ -288,57 +296,70 @@ impl SectionTopology {
     }
 }
 
+/// The plants of a level, for the sound of a step. A sector places its plants when a step first comes near it.
 pub struct GrassField {
-    cells: HashMap<(i32, i32), Vec<[f32; 2]>>,
+    terrains: Vec<GrassTerrain>,
+}
+
+struct GrassTerrain {
+    /// Index in `Level::terrains`.
+    terrain: usize,
+    grid: Grid,
+    /// Index in `Terrain::deco_layers`, with the density of the layer.
+    layers: Vec<(usize, DensityMap)>,
+    sectors: Vec<Option<Vec<Vec2>>>,
 }
 
 impl GrassField {
-    pub const CELL: f32 = 64.0;
     pub const RADIUS: f32 = 64.0;
 
-    pub fn new(points: &[[f32; 2]]) -> Self {
-        let mut cells: HashMap<(i32, i32), Vec<[f32; 2]>> = HashMap::new();
-        for &point in points {
-            cells.entry(Self::cell(point[0], point[1])).or_default().push(point);
-        }
-        Self { cells }
-    }
-
-    fn cell(x: f32, y: f32) -> (i32, i32) {
-        ((x / Self::CELL).floor() as i32, (y / Self::CELL).floor() as i32)
-    }
-
-    pub fn count_within(&self, x: f32, y: f32, radius: f32) -> usize {
-        let (cx, cy) = Self::cell(x, y);
-        let reach = (radius / Self::CELL).ceil() as i32;
-        let mut count = 0;
-        for gx in cx - reach..=cx + reach {
-            for gy in cy - reach..=cy + reach {
-                if let Some(points) = self.cells.get(&(gx, gy)) {
-                    count += points.iter().filter(|p| ((p[0] - x).powi(2) + (p[1] - y).powi(2)).sqrt() < radius).count();
-                }
+    pub fn new(client: &mut Client, level: &Level, render_deco: bool) -> Self {
+        let read = |(index, terrain): (usize, &Terrain)| {
+            let layers = terrain.deco_layers.iter().enumerate().filter(|(_, layer)| render_deco || layer.force_render);
+            let layers: Vec<_> =
+                layers.filter_map(|(at, layer)| Some((at, density_map(client, &layer.density_map)?))).collect();
+            if layers.is_empty() {
+                return None;
             }
-        }
-        count
+            let grid = seamed_grid(client, terrain, &TerrainSeam::NONE)?;
+            Some(GrassTerrain { terrain: index, grid, layers, sectors: vec![None; terrain.sectors.len()] })
+        };
+        Self { terrains: level.terrains.iter().enumerate().filter_map(read).collect() }
+    }
+
+    /// `level` is the one the field was made of.
+    pub fn count_within(&mut self, level: &Level, x: f32, y: f32, radius: f32) -> usize {
+        let point = Vec2::new(x, y);
+        let count = |field: &mut GrassTerrain| field.count_within(&level.terrains[field.terrain], point, radius);
+        self.terrains.iter_mut().map(count).sum()
     }
 }
 
-pub fn points(client: &mut Client, terrain: &Terrain, render_deco: bool) -> Vec<[f32; 2]> {
-    let mut points = Vec::new();
-    let layers: Vec<&DecoLayer> = terrain.deco_layers.iter().filter(|layer| render_deco || layer.force_render).collect();
-    if layers.is_empty() {
-        return points;
-    }
-    let Some(grid) = seamed_grid(client, terrain, &TerrainSeam::NONE) else { return points };
-    for layer in layers {
-        let Some(density) = density_map(client, &layer.density_map) else { continue };
-        let scale_map = layer.scale_map.as_deref().and_then(|path| color_map(client, path));
-        for (sector_index, sector) in terrain.sectors.iter().enumerate() {
-            let mut rng = Srand::new(layer.seed.wrapping_add(sector_index as i32));
-            points.extend(instances(&grid, terrain, sector, layer, &density, scale_map.as_ref(), &mut rng).iter().map(|placed| [placed.position.x, placed.position.y]));
+impl GrassTerrain {
+    fn count_within(&mut self, terrain: &Terrain, point: Vec2, radius: f32) -> usize {
+        // A plant on a slope stands aside of its quad by at most the offset of the layer.
+        let reach = radius + terrain.deco_layer_offset.abs();
+        let mut count = 0;
+        for (index, sector) in terrain.sectors.iter().enumerate() {
+            let first = sector.offset.map(|offset| offset as usize);
+            let quads = sector_quads(sector, self.grid.heightmap);
+            let corner = |x: usize, y: usize| Vec3::from(self.grid.position(x, y)).truncate();
+            let (a, b) = (corner(first[0], first[1]), corner(first[0] + quads[0], first[1] + quads[1]));
+            if point.clamp(a.min(b), a.max(b)).distance(point) > reach {
+                continue;
+            }
+            let plants = self.sectors[index].get_or_insert_with(|| {
+                let place = |(layer, density): &(usize, DensityMap)| {
+                    let layer = &terrain.deco_layers[*layer];
+                    let mut rng = Srand::new(layer.seed.wrapping_add(index as i32));
+                    instances(&self.grid, terrain, sector, layer, density, None, &mut rng)
+                };
+                self.layers.iter().flat_map(place).map(|plant| plant.position.truncate()).collect()
+            });
+            count += plants.iter().filter(|plant| plant.distance(point) < radius).count();
         }
+        count
     }
-    points
 }
 
 pub async fn build(
@@ -652,6 +673,37 @@ mod tests {
         assert!(instances(&grid, &terrain, &terrain.sectors[0], &grass(3), &full, None, &mut rng).is_empty());
         let anywhere = DecoLayer { on_invisible_terrain: true, ..grass(1) };
         assert_eq!(instances(&grid, &terrain, &terrain.sectors[0], &anywhere, &full, None, &mut rng).len(), 9);
+    }
+
+    #[test]
+    fn a_step_counts_the_plants_near_it_and_places_only_the_sectors_near_it() {
+        let (mut grid, mut terrain) = flat_terrain();
+        grid.heights = (0..16).map(|at| (at % 4 * at) as f32 * 16.0).collect();
+        let right = TerrainSector { offset: [2, 0], quads: [1, 3], ..terrain.sectors[0].clone() };
+        terrain.sectors[0].quads = [2, 3];
+        terrain.sectors.push(right);
+        terrain.deco_layers = vec![DecoLayer { align_to_terrain: true, ..grass(9) }];
+        let density = || DensityMap { width: 4, height: 4, alpha: vec![255; 16] };
+        let all = terrain.sectors.iter().enumerate().flat_map(|(index, sector)| {
+            let mut rng = Srand::new(5 + index as i32);
+            instances(&grid, &terrain, sector, &terrain.deco_layers[0], &density(), None, &mut rng)
+        });
+        let all: Vec<Vec2> = all.map(|plant| plant.position.truncate()).collect();
+        assert_eq!(all.len(), 81);
+        let field = GrassTerrain { terrain: 0, grid, layers: vec![(0, density())], sectors: vec![None; 2] };
+        let mut field = GrassField { terrains: vec![field] };
+        let level = Level { terrains: vec![terrain], ..Default::default() };
+        let placed = |field: &GrassField| field.terrains[0].sectors.iter().map(Option::is_some).collect::<Vec<_>>();
+        let check = |field: &mut GrassField, x: f32, y: f32| {
+            let near = all.iter().filter(|plant| plant.distance(Vec2::new(x, y)) < GrassField::RADIUS).count();
+            assert_eq!(field.count_within(&level, x, y, GrassField::RADIUS), near, "{x} {y}");
+        };
+        check(&mut field, -250.0, 0.0);
+        assert_eq!(placed(&field), [true, false]);
+        for at in 0..400 {
+            check(&mut field, (at % 20) as f32 * 32.0 - 400.0, (at / 20) as f32 * 32.0 - 400.0);
+        }
+        assert_eq!(placed(&field), [true, true]);
     }
 
     #[test]

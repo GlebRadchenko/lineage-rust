@@ -6327,8 +6327,9 @@ mod tests {
             fresh.tile(&mut client, "22_22", &loaded.level).unwrap();
             eprintln!("cost of Resources::tile 22_22 (cold): {:.1?}", started.elapsed());
             let started = Instant::now();
-            let field = killer_assets::scene::decoration_points(&mut client, &loaded.level, &ClientOptions::default());
-            eprintln!("cost of decoration_points 22_22: {:.1?} ({} within 100 u of the center)", started.elapsed(), field.count_within(81920.0, 147456.0, 100.0));
+            let mut field = killer_assets::scene::deco::GrassField::new(&mut client, &loaded.level, false);
+            let near = field.count_within(&loaded.level, 81920.0, 147456.0, 100.0);
+            eprintln!("cost of the grass field 22_22: {:.1?} ({near} within 100 u of the center)", started.elapsed());
             let started = Instant::now();
             resources.absorb(fresh);
             eprintln!("cost of absorb: {:.1?}, tile present {}", started.elapsed(), resources.has_tile(&loaded.level));
