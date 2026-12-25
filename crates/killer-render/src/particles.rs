@@ -4,6 +4,7 @@ pub mod ribbon;
 
 use glam::{Mat3, Vec3};
 use killer_assets::scene::emitters::EmitterAsset;
+use std::sync::Arc;
 use ue2_level::{DrawStyle, Emitter, Range, SpriteEmitter};
 
 pub use geometry::{SpriteView, beam_vertices, mesh_bounds, mesh_matrix, sprite_vertices};
@@ -81,7 +82,10 @@ pub struct EmptyWorld;
 impl ParticleWorld for EmptyWorld {}
 
 pub struct ParticleSystem {
+    /// The actor without its `sprites`.
     pub actor: Emitter,
+    /// The `sprites` of the actor: a tick holds on to one of them while it changes the system.
+    pub sprites: Vec<Arc<SpriteEmitter>>,
     pub states: Vec<EmitterState>,
     pub random: u32,
     pub seeded_random: u32,
@@ -202,10 +206,12 @@ pub fn scales(e: &SpriteEmitter, p: &mut Particle) {
 
 impl ParticleSystem {
     pub fn new(actor: &Emitter, seed: u32) -> Self {
-        let mut system = Self { actor: actor.clone(), states: Vec::new(), random: seed, seeded_random: seed, offset: Vec3::ZERO, reset_time: 0.0, killed: false, destroyed: false };
-        system.offset = random_vector(&mut system.random, actor.global_offset);
-        system.reset_time = random_range(&mut system.random, actor.time_till_reset);
-        for e in &actor.sprites {
+        let mut actor = actor.clone();
+        let sprites = std::mem::take(&mut actor.sprites).into_iter().map(Arc::new).collect();
+        let mut system = Self { actor, sprites, states: Vec::new(), random: seed, seeded_random: seed, offset: Vec3::ZERO, reset_time: 0.0, killed: false, destroyed: false };
+        system.offset = random_vector(&mut system.random, system.actor.global_offset);
+        system.reset_time = random_range(&mut system.random, system.actor.time_till_reset);
+        for e in &system.sprites {
             system.states.push(EmitterState { particles: vec![Particle::default(); e.max_particles as usize], delay: random_range(&mut system.random, e.initial_delay), reset_time: random_range(&mut system.random, e.auto_reset_time), ..Default::default() });
         }
         system
@@ -215,11 +221,11 @@ impl ParticleSystem {
         self.killed = true;
         self.actor.auto_destroy = true;
         self.actor.auto_reset = false;
-        for e in &mut self.actor.sprites { e.respawn_dead_particles = false; e.particles_per_second = 0.0; e.initial_particles_per_second = 0.0; e.auto_reset = false; e.auto_destroy = false; }
+        for e in self.sprites.iter_mut().map(Arc::make_mut) { e.respawn_dead_particles = false; e.particles_per_second = 0.0; e.initial_particles_per_second = 0.0; e.auto_reset = false; e.auto_destroy = false; }
     }
 
     pub fn set_disabled(&mut self, disabled: bool) {
-        for e in self.actor.sprites.iter_mut().filter(|e| !e.class.is_empty()) {
+        for e in self.sprites.iter_mut().filter(|e| !e.class.is_empty()).map(Arc::make_mut) {
             e.disabled = disabled;
         }
     }
@@ -232,13 +238,13 @@ impl ParticleSystem {
 
     pub fn trigger(&mut self) {
         for i in 0..self.states.len() {
-            let e = &self.actor.sprites[i];
+            let e = &self.sprites[i];
             if e.class.is_empty() || !e.disabled {
                 continue;
             }
             let (trigger_disabled, reset_on_trigger, range) = (e.trigger_disabled, e.reset_on_trigger, e.spawn_on_trigger);
             if trigger_disabled {
-                self.actor.sprites[i].disabled = false;
+                Arc::make_mut(&mut self.sprites[i]).disabled = false;
             }
             if reset_on_trigger {
                 self.reset(i);
@@ -254,7 +260,7 @@ impl ParticleSystem {
     }
 
     fn reset(&mut self, index: usize) {
-        let e = &self.actor.sprites[index];
+        let e = &self.sprites[index];
         let state = &mut self.states[index];
         state.active = 0;
         state.index = 0;
@@ -270,12 +276,12 @@ impl ParticleSystem {
         let index = (index as usize).min(self.states.len() - 1);
         let state = &self.states[index];
         if state.active == 0 { return None; }
-        Some((&self.actor.sprites[index], &state.particles[cursor % state.active]))
+        Some((&self.sprites[index], &state.particles[cursor % state.active]))
     }
 
     #[expect(clippy::too_many_arguments, reason = "the native SpawnParticle plus the asset source and the world")]
     pub fn spawn(&mut self, emitter: usize, slot: usize, age: f32, flags: u32, local: Option<Vec3>, asset: &EmitterAsset, world: &mut impl ParticleWorld) {
-        let e = self.actor.sprites[emitter].clone();
+        let e = self.sprites[emitter].clone();
         if self.killed || e.max_particles == 0 || e.lifetime[1] <= 0.0 || slot >= self.states[emitter].particles.len() { return; }
         let owner = Vec3::from(self.actor.location);
         let rotation = rotator_matrix(self.actor.rotation);
@@ -421,7 +427,7 @@ impl ParticleSystem {
         if self.actor.rotate { for i in 0..3 { self.actor.rotation[i] = self.actor.rotation[i].wrapping_add((self.actor.rotation_per_second[i] as f32 * dt) as i32); } }
         let (mut all_dead, mut enabled, mut delayed) = (true, false, false);
         for i in 0..self.states.len() {
-            let e = self.actor.sprites[i].clone();
+            let e = self.sprites[i].clone();
             if e.disabled || e.class.is_empty() { continue; }
             enabled = true;
             let state = &mut self.states[i];
@@ -439,7 +445,7 @@ impl ParticleSystem {
                 all_dead = false;
                 if e.use_actor_forces { for force in world.forces() { self.handle_actor_force(i, *force, dt); } }
             } else if !e.auto_reset || self.actor.auto_reset {
-                if e.auto_destroy && !self.actor.auto_destroy { self.actor.sprites[i].disabled = true; }
+                if e.auto_destroy && !self.actor.auto_destroy { Arc::make_mut(&mut self.sprites[i]).disabled = true; }
             } else {
                 self.states[i].reset_time -= dt;
                 if self.states[i].reset_time <= 0.0 { self.reset(i); }
@@ -457,7 +463,7 @@ impl ParticleSystem {
     }
 
     pub fn update_particles(&mut self, emitter: usize, dt: f32, asset: &EmitterAsset, world: &mut impl ParticleWorld) {
-        let e = self.actor.sprites[emitter].clone();
+        let e = self.sprites[emitter].clone();
         self.states[emitter].elapsed += dt;
         self.states[emitter].noise_time += dt;
         let mut rate = if self.states[emitter].active < e.max_particles as usize {
