@@ -1229,8 +1229,8 @@ fn spawn_visual_placement(
                 return;
             };
             let absolute = matches!(attach, Attach::Hand { absolute: true, .. } | Attach::Bone { absolute: true, .. } | Attach::Alias { absolute: true, .. });
-            // `RelativeLocation` takes the turned offset (`Notify`, 0x104eccdf).
-            let relative = if absolute { Vec3::ZERO } else { placement.pre_pivot };
+            // `RelativeLocation` takes the turned offset (`Notify`, 0x104eccdf), with `bAbsolute` too.
+            let relative = placement.pre_pivot;
             let attached = match attach {
                 Attach::Hand { left, .. } => {
                     let bone = if *left { LEFT_HAND_BONE } else { RIGHT_HAND_BONE };
@@ -1252,7 +1252,7 @@ fn spawn_visual_placement(
                 && absolute
                 && let Some(transient) = cache.transients.last_mut()
             {
-                transient.follow = Some(OwnerFollow { pre_pivot: Some(placement.pre_pivot), rotation: Some(placement.rotation), radii_ahead: 0.0, turned: false });
+                transient.follow = Some(OwnerFollow { pre_pivot: None, rotation: Some(placement.rotation), radii_ahead: 0.0, turned: false });
                 transient.owner_rotation = true;
             }
         }
@@ -4537,6 +4537,7 @@ mod tests {
             let master = Arc::make_mut(&mut character.parts[0].1);
             master.bones[0].rotation = [quarter, 0.0, 0.0, quarter];
             master.bind = compose_pose(&master.bones, &bind_local_pose(&master.bones));
+            master.local = killer_assets::characters::mesh_local([0.0; 3], [0; 3], [2.0; 3]);
             character.animation = None;
             let mut cache = CharacterCache::default();
             cache.insert(key, character);
@@ -4551,7 +4552,8 @@ mod tests {
             assert_ne!(turned.rotation, [0, 16384, 0], "the bone turns this one");
             assert_eq!(absolute.rotation, [0, 16384, 0]);
             let bone = world.entities[&7].position;
-            assert!((absolute.location - bone - Vec3::new(10.0, 0.0, 5.0)).length() < 1e-2, "{absolute:?}");
+            // The mesh is turned with its pawn, which looks along +Y, and is twice its size.
+            assert!((absolute.location - bone - Vec3::new(0.0, 20.0, 10.0)).length() < 1e-2, "{absolute:?}");
             assert!((turned.location - absolute.location).length() > 1.0, "{turned:?}");
         }
 
