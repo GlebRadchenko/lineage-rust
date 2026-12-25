@@ -751,7 +751,10 @@ impl Client {
             debug_ini: self.read_system_text("L2Debug.ini").unwrap_or_default(),
             mobskillanimgrp: mobskillanimgrp::by_npc_skill(self.table("mobskillanimgrp.dat", mobskillanimgrp::read)?),
             actions: self.table(&language.table_name("actionname"), actionname::read)?,
-            commandname: commandname::by_name(self.table(&language.table_name("commandname"), commandname::read)?),
+            commandname: self.table(&language.table_name("commandname"), commandname::read).map(commandname::by_name).unwrap_or_else(|error| {
+                log::warn!("{error}; macros will not know the chat commands");
+                Default::default()
+            }),
             soulshot: crate::shots::SoulShotData::parse(&self.read_system_text("soulshot.int").unwrap_or_default()),
             obscene: self.table_as(&language.table_name("obscene"), l2_dat::obscene::read_as).unwrap_or_default(),
             musicinfo: self.table("musicinfo.dat", l2_dat::musicinfo::read).map(|rows| rows.into_iter().map(|row| (row.id, row.titles)).collect()).unwrap_or_default(),
