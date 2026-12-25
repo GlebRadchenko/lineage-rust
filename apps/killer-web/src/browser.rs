@@ -359,7 +359,7 @@ impl WebClient {
                 runtime.name_zones(&mut event);
                 runtime.apply(&event,&mut self.renderer).map_err(error)?;
                 if matches!(event,killer_world::session::SessionEvent::ServerClosed) {runtime.world.dialogs.push(killer_world::Dialog::Disconnected {reason:2});}
-                if teleported && !runtime.world.teleport_announce {runtime.teleported();}
+                if teleported && !runtime.world.teleport_announce {runtime.left_the_place(&mut self.renderer); runtime.teleported();}
                 if entering && matches!(event,killer_world::session::SessionEvent::UserInfo(_)) {
                     if let Some(me)=&runtime.world.me {
                         self.network.command(killer_world::NetCommand::Validate {position:me.position.to_array().map(|v|v as i32),heading:me.heading}).map_err(error)?;

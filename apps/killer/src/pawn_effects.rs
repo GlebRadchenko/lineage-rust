@@ -231,6 +231,12 @@ fn target_point(cache: &CharacterCache, world: &World, object_id: i32) -> Option
     })
 }
 
+/// Where a projectile goes: to its target, or to the last place of a target that is gone. `Tick` of `NArrow` leaves
+/// `LastTargetLocation` alone without a `TargetActor`.
+fn course_point(cache: &CharacterCache, world: &World, target: i32, projectile: &Projectile, launched: bool) -> Option<glam::Vec3> {
+    target_point(cache, world, target).or(launched.then_some(projectile.target))
+}
+
 impl Effects {
     pub fn arrow_instances(&self, cache: &CharacterCache, view: &impl crate::items::Geometry) -> Vec<CharacterInstance> {
         let nocked = cache.nocked_arrows().iter().map(|arrow| (arrow.model.item, arrow.location, arrow.rotation, arrow.scale));
@@ -316,7 +322,7 @@ impl Effects {
         let mut struck = Vec::new();
         let mut impacts = Vec::new();
         self.arrows.retain_mut(|flight| {
-            let Some(point) = target_point(cache, world, flight.victim) else { return false };
+            let Some(point) = course_point(cache, world, flight.victim, &flight.projectile, flight.launched) else { return false };
             if !flight.launched {
                 if flight.curvature > 0 {
                     flight.projectile.prepare_interpolation(flight.curvature, point - flight.projectile.location);
@@ -365,7 +371,7 @@ impl Effects {
         self.fly_arrows(cache, world, dt);
         let mut arrivals = Vec::new();
         self.flights.retain_mut(|flight| {
-            let Some(point) = target_point(cache, world, flight.target) else {
+            let Some(point) = course_point(cache, world, flight.target, &flight.projectile, flight.launched) else {
                 renderer.remove_effect(flight.effect);
                 return false;
             };
@@ -575,9 +581,22 @@ impl Effects {
         self.viewer = Some((eye, rotation, zone));
     }
 
-    pub fn clear(&mut self, renderer: &mut Renderer) {
-        for flight in self.flights.drain(..) {renderer.remove_effect(flight.effect);}
+    /// Everything in the air stays behind when the player goes to another place. Without this it would go on to where its
+    /// targets were, and the ones shot at the player would follow to the new place.
+    pub fn left_the_place(&mut self, renderer: &mut Renderer, cache: &mut CharacterCache) {
+        self.drop_flights(renderer);
+        cache.drop_projectiles();
+    }
+
+    fn drop_flights(&mut self, renderer: &mut Renderer) {
+        for flight in self.flights.drain(..) {
+            renderer.remove_effect(flight.effect);
+        }
         self.arrows.clear();
+    }
+
+    pub fn clear(&mut self, renderer: &mut Renderer) {
+        self.drop_flights(renderer);
         for id in self.camera.drain(..) {renderer.remove_effect(id);}
         for (_, (_, id)) in self.weapons.drain() {renderer.remove_effect(id);}
         for (handle, id) in self.active.drain() {
@@ -898,6 +917,49 @@ mod tests {
         effects.cast_trailing.push((7, 1204, 3));
         effects.clear(gpu.renderer_mut());
         assert_eq!(effects.cast_trailing, [(7, 1204, 3)]);
+    }
+
+    fn arrow_at(victim: i32) -> ArrowFlight {
+        ArrowFlight {
+            item: 17,
+            projectile: Projectile::new(glam::Vec3::ZERO, [0; 3], 3000.0, false),
+            attacker: 1,
+            light: false,
+            victim,
+            scale: 1.0,
+            effects: Vec::new(),
+            launched: false,
+            hit: killer_world::anim::Hit::default(),
+            victim_pawn: true,
+            curvature: 0,
+        }
+    }
+
+    #[test]
+    fn nothing_in_the_air_follows_the_player_to_another_place() {
+        let Ok(mut gpu) = killer_render::headless::Headless::new(16, 16) else { return };
+        let mut cache = CharacterCache::default();
+        let mut effects = Effects::default();
+        effects.arrows.push(arrow_at(1));
+        effects.left_the_place(gpu.renderer_mut(), &mut cache);
+        assert!(effects.arrows.is_empty());
+    }
+
+    #[test]
+    fn an_arrow_goes_on_to_where_its_target_was() {
+        let mut world = characters::demo_world(glam::Vec3::new(600.0, 0.0, 0.0), 0, 0);
+        let mut cache = CharacterCache::default();
+        let mut effects = Effects::default();
+        effects.arrows.push(arrow_at(world.me.as_ref().unwrap().object_id));
+        effects.fly_arrows(&mut cache, &world, 0.1);
+        let last = effects.arrows[0].projectile.target;
+        world.me = None;
+        effects.fly_arrows(&mut cache, &world, 0.1);
+        assert_eq!(effects.arrows[0].projectile.target, last);
+        for _ in 0..10 {
+            effects.fly_arrows(&mut cache, &world, 0.1);
+        }
+        assert!(effects.arrows.is_empty());
     }
 
     #[test]
