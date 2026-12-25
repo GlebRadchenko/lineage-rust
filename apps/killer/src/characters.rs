@@ -429,6 +429,8 @@ pub struct Transient {
 pub struct OwnerFollow {
     pub pre_pivot: Option<Vec3>,
     pub rotation: Option<[i32; 3]>,
+    /// `RelativeTrailOffset.X` of a `bRelativeTrail` class, in collision radii of the owner along its heading.
+    pub radii_ahead: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1184,7 +1186,7 @@ fn spawn_visual_placement(
                 && absolute
                 && let Some(transient) = cache.transients.last_mut()
             {
-                transient.follow = Some(OwnerFollow { pre_pivot: Some(placement.pre_pivot), rotation: Some(placement.rotation) });
+                transient.follow = Some(OwnerFollow { pre_pivot: Some(placement.pre_pivot), rotation: Some(placement.rotation), radii_ahead: 0.0 });
             }
         }
     }
@@ -2222,7 +2224,7 @@ impl CharacterCache {
     pub fn spawn_owner_effect(&mut self, object_id: i32, class: &str) -> u64 {
         let handle = self.next_transient;
         self.next_transient += 1;
-        let follow = OwnerFollow { pre_pivot: None, rotation: None };
+        let follow = OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 0.0 };
         self.transients.push(Transient { handle, object_id, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
         handle
@@ -2963,7 +2965,9 @@ pub fn instances_drawn(
                 if let Some(follow) = transient.follow {
                     cache.transient_frames.push(TransientFrame {
                         handle: transient.handle,
-                        location: entity.position + follow.pre_pivot.unwrap_or(Vec3::ZERO),
+                        location: entity.position
+                            + follow.pre_pivot.unwrap_or(Vec3::ZERO)
+                            + rotator_matrix([0, entity.heading, 0]) * (Vec3::X * follow.radii_ahead * entity.collision_radius),
                         rotation: follow.rotation.unwrap_or([0, entity.heading, 0]),
                         keep_rotation: follow.rotation.is_some(),
                         zone,
@@ -6509,12 +6513,16 @@ mod tests {
         let mut world = World::default();
         let kind = EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true };
         world.entities.insert(1, entity(kind, Vec3::ZERO));
-        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: Some([0, 100, 0]) });
-        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: None });
+        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: Some([0, 100, 0]), radii_ahead: 0.0 });
+        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 2.0 });
+        let owner = world.entities.get_mut(&1).unwrap();
+        (owner.heading, owner.collision_radius) = (16384, 10.0);
         instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
         assert_eq!([0, 1].map(|handle| cache.first_rotation(handle)), [Some([0, 100, 0]), None]);
-        let kept: Vec<_> = cache.take_transient_frames().iter().map(|frame| frame.keep_rotation).collect();
-        assert_eq!(kept, [true, false]);
+        let frames = cache.take_transient_frames();
+        assert_eq!([0, 1].map(|index: usize| frames[index].keep_rotation), [true, false]);
+        let ahead = frames[1].location - frames[0].location;
+        assert!(ahead.distance(Vec3::Y * 20.0) < 1e-3, "two radii along its heading: {ahead}");
     }
 
     #[test]

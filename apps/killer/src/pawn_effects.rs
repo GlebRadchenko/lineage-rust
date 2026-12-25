@@ -196,6 +196,30 @@ struct Flight {
     launched: bool,
 }
 
+/// The classes with `bRelativeTrail` that `APawn::SkillEffectInit` (0x104f2ed0) puts in front of the caster, and how many
+/// of its collision radii away (`RelativeTrailOffset.X`, Engine.dll 0x104f43e3-0x104fa564). The others stand on it.
+const RELATIVE_TRAILS: [(&str, f32); 8] = [
+    ("LineageEffect.m_u000_b", 1.0),
+    ("LineageEffect.m_u024_a", 2.0),
+    ("LineageEffect.m_u025_a", 2.0),
+    ("LineageEffect.m_u027_a", 2.0),
+    ("LineageEffect.m_u028_a", 2.0),
+    ("LineageEffect.m_u034_a", 2.0),
+    ("LineageEffect.m_u039_b", 1.0),
+    ("LineageEffect.m_u800_a", 2.0),
+];
+
+/// How `AActor::physTrailer` (0x10638c80) carries an emitter after its owner. A `bRelativeTrail` class takes
+/// `RelativeTrailOffset`, turned with the owner, in place of `TrailerPrePivot`. The rotation is that of any trailer.
+fn owner_follow(class: &str, trailer: killer_assets::client::TrailerClass, pre_pivot: glam::Vec3, rotation: [i32; 3]) -> characters::OwnerFollow {
+    let ahead = RELATIVE_TRAILS.iter().find(|(name, _)| trailer.relative_trail && name.eq_ignore_ascii_case(class));
+    characters::OwnerFollow {
+        pre_pivot: (trailer.pre_pivot && !trailer.relative_trail).then_some(pre_pivot),
+        rotation: (!trailer.same_rotation).then_some(rotation),
+        radii_ahead: ahead.map_or(0.0, |(_, radii)| *radii),
+    }
+}
+
 fn flight_course(class: &str, shot: &crate::characters::ProjectileSpawn) -> (i32, bool) {
     if MOVER_PROJECTILES.iter().any(|mover| mover.eq_ignore_ascii_case(class)) { (shot.caster, false) } else { (shot.target, true) }
 }
@@ -751,13 +775,7 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
         }
         let follow = match spawn.owner {
             Some(owner) if trailer.physics == killer_assets::client::PHYS_TRAILER => {
-                if trailer.relative_trail {
-                    continue;
-                }
-                Some((owner, characters::OwnerFollow {
-                    pre_pivot: trailer.pre_pivot.then_some(owner.pre_pivot),
-                    rotation: (!trailer.same_rotation).then_some(spawn.rotation),
-                }))
+                Some((owner, owner_follow(&spawn.class, trailer, owner.pre_pivot, spawn.rotation)))
             }
             Some(owner) if owner.relative => continue,
             _ => None,
@@ -880,6 +898,31 @@ mod tests {
         effects.cast_trailing.push((7, 1204, 3));
         effects.clear(gpu.renderer_mut());
         assert_eq!(effects.cast_trailing, [(7, 1204, 3)]);
+    }
+
+    #[test]
+    fn a_relative_trail_stands_in_front_of_its_owner_without_the_trailer_pre_pivot() {
+        let trailer = killer_assets::client::TrailerClass { pre_pivot: true, ..Default::default() };
+        let follow = |class, trailer| super::owner_follow(class, trailer, glam::Vec3::Z, [0, 8192, 0]);
+        let plain = follow("LineageEffect.m_u024_a", trailer);
+        assert_eq!((plain.pre_pivot, plain.rotation, plain.radii_ahead), (Some(glam::Vec3::Z), Some([0, 8192, 0]), 0.0));
+        let relative = killer_assets::client::TrailerClass { relative_trail: true, same_rotation: true, ..trailer };
+        let ahead = ["lineageeffect.m_u024_a", "LineageEffect.m_u000_b", "LineageEffect.m_u026_b"].map(|class| follow(class, relative));
+        assert_eq!(ahead.map(|follow| (follow.pre_pivot, follow.rotation, follow.radii_ahead)), [2.0, 1.0, 0.0].map(|radii| (None, None, radii)));
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn every_relative_trail_class_trails_and_ends_by_itself() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let others = ["LineageEffect.m_u026_b", "LineageEffect.m_u037_b", "LineageEffect.m_u038_b"];
+        for class in RELATIVE_TRAILS.iter().map(|(class, _)| *class).chain(others) {
+            let trailer = client.trailer_class(class).unwrap();
+            assert!(trailer.relative_trail && trailer.physics == killer_assets::client::PHYS_TRAILER, "{class}: {trailer:?}");
+            assert_eq!(client.class_vector_defaults(class, &["RelativeTrailOffset"]).unwrap().get("RelativeTrailOffset"), None, "{class}");
+            assert!(!plays_on(&client.emitter_class(class).expect(class)), "{class} would stay on its owner");
+        }
     }
 
     #[test]
