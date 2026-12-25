@@ -331,18 +331,7 @@ fn paint_html_nodes(
             match &widget.kind {
                 WidgetKind::Edit { .. } | WidgetKind::ComboBox { .. } | WidgetKind::Link => {}
                 WidgetKind::Image(src) => {
-                    list.draw_texture(
-                        cx + widget.x,
-                        cy + top,
-                        width,
-                        widget.height,
-                        0,
-                        0,
-                        width,
-                        widget.height,
-                        src,
-                        alpha,
-                    );
+                    list.draw_page_image(cx + widget.x, cy + top, width, widget.height, src, alpha);
                 }
                 WidgetKind::Button { value, fore, back } => {
                     let face = if pushed == Some((widget.x, line.y)) { back } else { fore };

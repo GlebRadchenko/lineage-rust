@@ -34,6 +34,9 @@ pub trait TextureSource {
     fn alpha_map(&mut self, path: &str) -> Arc<TextureData> {
         self.texture(path)
     }
+
+    /// Whether the package marks the alpha of the texture as used (`bAlphaTexture` or `bMasked`).
+    fn texture_uses_alpha(&mut self, _path: &str) -> bool { true }
 }
 
 const BARE_NAME_PACKAGES: [&str; 2] = ["L2UI_CH3", "L2UI"];
@@ -214,6 +217,10 @@ impl TextureSource for BankSource<'_> {
 
     fn alpha_map(&mut self, path: &str) -> Arc<TextureData> {
         self.bank.alpha_map(self.catalog, path)
+    }
+
+    fn texture_uses_alpha(&mut self, path: &str) -> bool {
+        self.catalog.texture_uses_alpha(path).unwrap_or(true)
     }
 }
 

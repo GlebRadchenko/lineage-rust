@@ -597,6 +597,16 @@ impl Catalog {
         self.texture_raw(path).ok_or(MissingAsset::Object)
     }
 
+    /// Whether the texture at `path` sets `bAlphaTexture` or `bMasked`. Without both its alpha bytes mean nothing.
+    pub fn texture_uses_alpha(&mut self, path: &str) -> Option<bool> {
+        let path = self.static_texture_path(path)?;
+        let found = self.object(&path, "Texture")?;
+        let export = found.package.exports().get(found.index)?;
+        let properties = ue2_assets::object_properties(found.package, found.file, export).ok()?;
+        let set = |name| ue2_assets::find(&properties, name).and_then(ue2_assets::Property::bool).unwrap_or(false);
+        Some(set("bAlphaTexture") || set("bMasked"))
+    }
+
     fn static_texture_path(&mut self, path: &str) -> Option<String> {
         let mut path = path.to_owned();
         let mut visited = Vec::<String>::new();

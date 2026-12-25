@@ -82,7 +82,7 @@ fn hall_pennants_stay_lit_with_characters_in_the_frame() {
         vh: 13.0,
         texture: "L2Font-e.SmallFont-e".into(),
         color: [1.0; 4],
-        rotation: 0.0, depth: 0.0, additive: false,
+        rotation: 0.0, depth: 0.0, additive: false, page_image: false,
     });
     let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
     headless.renderer_mut().set_ui(&list, &mut source);

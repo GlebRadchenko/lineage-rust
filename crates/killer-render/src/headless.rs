@@ -1304,7 +1304,7 @@ mod tests {
             let texture=target(gpu.renderer.device(),1,1,COLOR_FORMAT,wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::COPY_DST);
             gpu.renderer.queue().write_texture(texture.as_image_copy(),&[255;4],wgpu::TexelCopyBufferLayout {offset:0,bytes_per_row:Some(4),rows_per_image:None},wgpu::Extent3d {width:1,height:1,depth_or_array_layers:1});
             let mut mesh=crate::ui::UiMesh {vertices:Vec::new(),indices:vec![0,1,2,0,2,3],clips:vec![(0..3,[0,0,64,64]),(3..6,[0,0,64,64])]};
-            mesh.vertices=[(0.0,28.0),(64.0,28.0),(64.0,36.0),(0.0,36.0)].into_iter().map(|(x,y)|crate::ui::UiVertex {position:[x,y,depth(200.0)],uv:[0.0;2],color:[1.0;4],uv_rect:crate::ui::UiVertex::UNBOUNDED}).collect();
+            mesh.vertices=[(0.0,28.0),(64.0,28.0),(64.0,36.0),(0.0,36.0)].into_iter().map(|(x,y)|crate::ui::UiVertex {position:[x,y,depth(200.0)],uv:[0.0;2],color:[1.0;4],uv_rect:crate::ui::UiVertex::UNBOUNDED,alpha_floor:0.0}).collect();
             gpu.renderer.update_world_text(&mesh,&texture.create_view(&Default::default()));
             assert_eq!(gpu.render(&camera,&noon()).unwrap(),hidden);
             for vertex in &mut mesh.vertices {vertex.position[2]=depth(-100.0);vertex.color=[0.0,1.0,0.0,1.0];}

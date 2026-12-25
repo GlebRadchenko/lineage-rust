@@ -325,7 +325,7 @@ impl ModernHud {
                 let start=mesh.indices.len() as u32;
                 mesh.vertices.extend(text.vertices.iter().map(|vertex| {
                     let rgba=vertex.color.to_array();
-                    killer_render::ui::UiVertex {position:[vertex.pos.x*ppp,vertex.pos.y*ppp,*depth],uv:if vertex.uv==egui::epaint::WHITE_UV {[0.5/atlas[0] as f32,0.5/atlas[1] as f32]}else{[vertex.uv.x,vertex.uv.y]},color:rgba.map(|c|f32::from(c)/255.0),uv_rect:killer_render::ui::UiVertex::UNBOUNDED}
+                    killer_render::ui::UiVertex {position:[vertex.pos.x*ppp,vertex.pos.y*ppp,*depth],uv:if vertex.uv==egui::epaint::WHITE_UV {[0.5/atlas[0] as f32,0.5/atlas[1] as f32]}else{[vertex.uv.x,vertex.uv.y]},color:rgba.map(|c|f32::from(c)/255.0),uv_rect:killer_render::ui::UiVertex::UNBOUNDED,alpha_floor:0.0}
                 }));
                 mesh.indices.extend(text.indices.iter().map(|index|base+index));
                 let end=mesh.indices.len() as u32;
