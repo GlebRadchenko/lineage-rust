@@ -13,6 +13,12 @@ pub const SOUND: &str = "SkillSound.levelup";
 const SOUND_VOLUME: f32 = 250.0;
 const SOUND_RADIUS: f32 = 40.0;
 
+/// The height of the effect over the middle of the pawn, measured as in `skill_visual::place`: the offset (0, 0, -1) with
+/// which `skill.deco.5103`, the effect of a class transfer, trails `e_u544_levelup_ca`. INFERRED for the other classes.
+fn feet(scaled_mesh_origin_z: Option<f32>, collision_height: f32) -> f32 {
+    -scaled_mesh_origin_z.unwrap_or(collision_height)
+}
+
 /// The effects end by themselves (`AutoDestroy`), so nothing here takes them off.
 pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) {
     for (id, action) in world.effects.take_social_effects() {
@@ -32,7 +38,9 @@ pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) 
             log::warn!("social action effect {class}: class missing in the client");
             continue;
         }
-        cache.spawn_owner_effect(id, class);
+        let origin = cache.mesh_origin_z(key).map(|z| z * cache.draw_scale_of(key).unwrap_or(1.0));
+        let handle = cache.spawn_owner_effect(id, class);
+        cache.set_transient_pre_pivot_z(handle, feet(origin, entity.collision_height));
     }
 }
 
@@ -40,6 +48,26 @@ pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) 
 mod tests {
     use super::*;
     use killer_world::world::{SOCIAL_CURSED_WEAPON, SOCIAL_LEVEL_UP, WorldEvent};
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_level_up_stands_where_the_client_puts_it() {
+        use killer_assets::skill_effects::Actor;
+        use killer_assets::skill_visual::{Cast, place};
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let tables = client.tables().unwrap();
+        let visual = tables.skill_visual.get("skill.deco.5103").unwrap();
+        let [action] = &visual.casting[..] else { panic!("one action") };
+        assert_eq!(action.locate_effect.effect_class, EFFECT_CLASS);
+
+        for mesh_origin_z in [None, Some(20.0)] {
+            let host = Actor { height: 23.0, draw_scale: 1.5, mesh_origin_z, ..Actor::default() };
+            let cast = Cast { ctx: host, aim: Some(host), self_aim: true, projectile: false };
+            let placed = place(&action.locate_effect, &cast).unwrap();
+            assert_eq!(feet(mesh_origin_z.map(|z| z * host.draw_scale), host.height), placed.location.z);
+        }
+    }
 
     #[test]
     #[ignore = "needs KILLER_CLIENT_DIR"]
