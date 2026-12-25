@@ -302,7 +302,7 @@ pub fn load_character(
             Err(error) => log::warn!("bones of {name}: {error}"),
         }
     }
-    let path = parts.iter().find_map(|p| p.animation.clone());
+    let path = animation_path(&parts);
     let animation = path.and_then(|path| animation(client, &mut shared.animations, &path));
     let mut bank = TextureBank::new();
     for path in parts.iter().flat_map(|p| &p.sections).flat_map(|section| section.material.texture_paths()) {
@@ -315,6 +315,13 @@ pub fn load_character(
     let weapon_type = appearance.weapon_type as usize;
     let pawn = Box::new(pawn_load(client, &appearance));
     LoadResult::Character { key, render_defaults, pawn, parts, animation, draw_scale, weapon_type, bank: Box::new(bank), effects: Box::new(EffectLoad { effects, bank: effect_bank }) }
+}
+
+/// The set of the body that the others follow. A worn mesh can name another one (`elf.melf_m003_l` names
+/// `Dwarf.MDwarf_anim`), so the master comes first.
+fn animation_path(parts: &[CharacterMesh]) -> Option<String> {
+    let master = parts.iter().filter(|part| part.is_master());
+    master.chain(parts).find_map(|part| part.animation.clone())
 }
 
 fn enchant_enabled(threshold: Option<i32>, level: u8, hero_weapon: bool) -> bool {
@@ -374,6 +381,20 @@ mod tests {
         (3, 49, 0),
         (3, 49, 1),
     ];
+
+    #[test]
+    fn the_animation_set_is_the_one_of_the_master_mesh() {
+        let part = |placement, animation: Option<&str>| CharacterMesh {
+            placement,
+            animation: animation.map(str::to_owned),
+            ..CharacterMesh::empty()
+        };
+        let worn = part(killer_assets::pawn::Placement::Skinned, Some("Dwarf.MDwarf_anim"));
+        let face = part(killer_assets::pawn::Placement::Master, Some("elf.MElf_anim"));
+        assert_eq!(animation_path(&[worn.clone(), face]).as_deref(), Some("elf.MElf_anim"));
+        let bare = part(killer_assets::pawn::Placement::Master, None);
+        assert_eq!(animation_path(&[worn, bare]).as_deref(), Some("Dwarf.MDwarf_anim"));
+    }
 
     #[test]
     #[ignore]
