@@ -45,6 +45,8 @@ pub struct Runtime {
     fences: crate::server_objects::Fences,
     vehicles: crate::vehicles::Vehicles,
     sound_bank: crate::world_sound::SoundBank,
+    voice_suffix: String,
+    wav_voices: std::collections::HashMap<String,Vec<u8>>,
     ambient_sounds: crate::ambient_sound::AmbientSounds,
     shakes: killer_world::camera_shake::ShakeSet,
     fade: killer_world::screen_fade::ScreenFade,
@@ -169,9 +171,10 @@ impl Runtime {
         let level=Arc::new(level);
         let neighbours=crate::tiles::NeighbourSet::new(killer_assets::tiles::TileId::of(anchor.x,anchor.y),level.clone());
         let mut shared=Shared::default();
+        let voice_suffix=client.client_language().voice_suffix();
         let music_times=client.read_system_text("alaudio.int").map(|text|{let ini=killer_ui::ini::parse_ini(&text);crate::zone_music::MusicTimes::read(|section,key|ini.get(section,key).map(str::to_owned))}).unwrap_or_default();
         if let Err(error)=shared.collision.tile(&mut client,&killer_assets::tiles::tile_name(anchor.x,anchor.y),&level) {log::warn!("tile collision: {error}");}
-        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sound_bank:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,arriving:None,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
+        Ok(Self { client,audio,audio_frame:None,audio_time:0.0,world,ui,orbit,ground,trace,tables,cache:{let mut cache=CharacterCache::default();cache.set_sound_config(sound_config);cache},items:Default::default(),fences:Default::default(),vehicles:Default::default(),sound_bank:Default::default(),voice_suffix,wav_voices:Default::default(),ambient_sounds:Default::default(),shakes:Default::default(),fade:Default::default(),fade_shown:false,effects:Default::default(),flying_classes:Default::default(),abnormal:Default::default(),shared,walk_warned:Default::default(),walk_state:Default::default(),marks:Default::default(),level,zones,neighbours,arriving:None,moving_trace:Default::default(),options,video:None,labels:Vec::new(),lights,display,
             bank:TextureBank::new(),radar_toggle:false,binds,modern,context:egui::Context::default(),painter:egui_wgpu::Renderer::new(renderer.device(),format,Default::default()),chat:Vec::new(),crest_inbox:Default::default(),scale,tile:killer_assets::tiles::tile_name(anchor.x,anchor.y),online:spawn.is_some(),disconnect_accepted:false,leave_requested:false,exit_requested:false,keyboard_moving:false,cursor:None,hovered:None,loading_profile:[setup_ms,ground_ms-setup_ms,trace_ms-ground_ms,started.elapsed().as_secs_f64()*1000.0-trace_ms],profile:[0.0;4],profile_frames:0,load_worst:0.0,load_total:0.0,loads:0,inflight:Vec::new(),banks_age:0.0,zone_music:Default::default(),music_zone:None,music_times,fishing_host:Default::default(),water_rings:Default::default(),fishing_target:None,appendix:Default::default(),windows_age:0.0,windows_saved:None,console_mark:Default::default() })
     }
 
@@ -301,13 +304,19 @@ impl Runtime {
             self.ui.macros_event(event,&self.world);
             self.ui.trade_event(event,&self.world,Some(&self.tables));
             if let killer_world::WorldEvent::NpcHtmlMessage(html)=event {self.ui.open_npc_html_with(html,Some(self.tables.as_ref()));}
-            let mut sound=None;
-            if let killer_world::WorldEvent::SystemMessage(message)=event && !ui2d::is_notice(&self.tables,message) {sound=ui2d::system_sound(&self.tables,message);}
+            let (mut sound,mut voice)=(None,None);
+            if let killer_world::WorldEvent::SystemMessage(message)=event && !ui2d::is_notice(&self.tables,message) {
+                sound=ui2d::system_sound(&self.tables,message);
+                voice=ui2d::system_voice(&self.tables,message);
+            }
             let notice_line=killer_world::notice_of(event).and_then(|notice|match notice.color {
                 None=>{
                     let message=l2_net::game::SystemMessage {id:notice.id,args:Vec::new()};
                     if ui2d::is_notice(&self.tables,&message) {self.world.dialogs.push(killer_world::Dialog::Notice(message.clone()));}
-                    else {sound=ui2d::system_sound(&self.tables,&message);}
+                    else {
+                        sound=ui2d::system_sound(&self.tables,&message);
+                        voice=ui2d::system_voice(&self.tables,&message);
+                    }
                     ui2d::system_line(&self.tables,&message)
                 }
                 Some(color)=>{
@@ -333,6 +342,7 @@ impl Runtime {
                 if !to_channel && let Some(line)=self.ui.route_system_line(line) {self.push_chat(ui2d::chat_entry(&line));}
             }
             if let Some(name)=sound {self.interface_sound(&name);}
+            if let Some(name)=voice {self.request_system_voice(&name);}
             if self.chat.len()>killer_world::chat::CHAT_HISTORY {self.chat.remove(0);}
         }
         self.follow_tile(renderer,entering)?;
@@ -413,6 +423,14 @@ impl Runtime {
             if format.eq_ignore_ascii_case("WAV") {self.audio.interface(encoded,self.audio_frame);}
             else {log::warn!("USound {name}: format {format} not available");}
         }
+    }
+
+    fn request_system_voice(&mut self,name: &str) {
+        if self.world.me.is_none() || !self.audio.available() {return;}
+        let Some((format,encoded))=self.client.sound(name) else {return;};
+        if !format.eq_ignore_ascii_case("WAV") {log::warn!("USound {name}: format {format} not available");return;}
+        self.wav_voices.insert(name.to_owned(),encoded);
+        self.zone_music.request_server_voice(name,0.0,false);
     }
 
     pub fn resize(&mut self, size: (u32,u32), scale: f32) {
@@ -850,7 +868,7 @@ impl Runtime {
             self.zone_music.set_vehicle_status(pawn.as_ref().is_some_and(|pawn|pawn.on_vehicle));
             let cache=&mut self.cache;
             let tables=&self.tables;
-            let mut out=crate::audio::WorldMusic {audio:&mut self.audio,root:std::path::Path::new("/client"),frame};
+            let mut out=crate::audio::WorldMusic {audio:&mut self.audio,root:std::path::Path::new("/client"),frame,voice_suffix:&self.voice_suffix,wav_voices:&self.wav_voices};
             self.zone_music.tick(dt,self.music_times,pawn.as_ref(),Some(&mut out),|id|crate::zone_music::MusicNames {titles:&tables.musicinfo,today}.get(id,||cache.crt_rand()));
         }
         self.ui.audio_volumes=self.audio.available().then(||self.audio.config.volumes.ui_values());

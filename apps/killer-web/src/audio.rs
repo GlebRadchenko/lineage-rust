@@ -19,6 +19,11 @@ pub mod config;
 pub use types::{AudioVolumes, SourceIdentity};
 pub use state::{AudioConfigReader, AudioFrame, InitConfig};
 use state::{SourceGain, native_clamp, nonspatial_priority};
+use killer_ui::option_audio::AudioChannel;
+
+const OGG_VOICE_FLAGS: u32=0x114;
+const WAV_VOICE_FLAGS: u32=0x110;
+const VOICE_RADIUS: f32=1000.0;
 
 pub struct Voice {
     id: u32,
@@ -156,15 +161,42 @@ impl Audio {
         let Some(frame)=frame else {return 0;};
         let gain=native_clamp(self.config.volumes.sound*self.config.volumes.sound,0.0,1.0);
         if gain==0.0 {return 0;}
-        let priority=nonspatial_priority(frame,80.0,gain,0x10);
-        let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,0x10);
+        self.play_nonspatial(encoded,0x10,gain,80.0,frame)
+    }
+
+    fn play_nonspatial(&mut self,encoded: Vec<u8>,flags: u32,gain: f32,radius: f32,frame: AudioFrame) -> i32 {
+        let priority=nonspatial_priority(frame,radius,gain,flags);
+        let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,flags);
         let Some(index)=candidate else{return 0;};
         if let Some(previous)=self.sources[index].take() {self.commands.push(Command::Stop(previous.id));}
         self.next=self.next.wrapping_add(1);
         let id=self.next;
-        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags:0x10,actor:None,sound:Some(u64::from(id))},gain:SourceGain::new(gain,0.0),priority,output:gain,pitch:1.0,spatial:None});
-        self.commands.push(Command::Play {id,encoded,gain,spatial:None,looping:false,stream:false});
+        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:None,sound:Some(u64::from(id))},gain:SourceGain::new(gain,0.0),priority,output:gain,pitch:1.0,spatial:None});
+        self.commands.push(Command::Play {id,encoded,gain,spatial:None,looping:false,stream:flags&4!=0});
         index as i32+1
+    }
+
+    pub fn play_wav_voice(&mut self,encoded: Vec<u8>,frame: Option<AudioFrame>) -> i32 {
+        let gain=native_clamp(self.config.volumes.wav_voice,0.0,1.0);
+        let Some(frame)=frame else {return 0;};
+        if !self.available || gain==0.0 {return 0;}
+        self.play_nonspatial(encoded,WAV_VOICE_FLAGS,gain,VOICE_RADIUS,frame)
+    }
+
+    fn play_ogg_voice(&mut self,root: &std::path::Path,file_name: &str,frame: AudioFrame) -> Result<i32,AudioError> {
+        use std::io::Read;
+        let gain=native_clamp(self.config.volumes.ogg_voice,0.0,1.0);
+        if !self.available || gain==0.0 {return Ok(0);}
+        let mut encoded=Vec::new();
+        ogg::ClientOggReader::new(killer_platform::fs::File::open(root.join("Voice").join(format!("{file_name}.ogg")))?)?.read_to_end(&mut encoded)?;
+        if self.sources.iter().flatten().filter(|voice|voice.identity.flags&4!=0).count()>=8 {return Ok(0);}
+        Ok(self.play_nonspatial(encoded,OGG_VOICE_FLAGS,gain,VOICE_RADIUS,frame))
+    }
+
+    pub fn fade_out_wav_voices(&mut self,fade: f32) {
+        for voice in self.sources.iter_mut().flatten() {
+            if voice.identity.matches_channel(AudioChannel::WavVoice) {voice.gain.stop(fade);}
+        }
     }
 
     pub fn configure_spatial(&mut self,config: spatial_state::Config) -> Result<(),AudioError> {
@@ -265,14 +297,13 @@ impl Audio {
                     continue;
                 }
             }
-            let other=if voice.identity.flags&8!=0 {1000.0}else{80.0};
+            let other=if voice.identity.is_sound() {80.0}else{VOICE_RADIUS};
             let (position,radius)=voice.spatial.map_or((Vec3::ZERO,other),|(position,(_,scaled))|(position,scaled/frame.max_radius_multiplier));
             voice.priority=state::sound_priority(frame,position.to_array(),radius,voice.gain.base,voice.identity.flags);
         }
     }
 
-    pub fn set_volume(&mut self,channel: killer_ui::option_audio::AudioChannel,value: f32) {
-        use killer_ui::option_audio::AudioChannel;
+    pub fn set_volume(&mut self,channel: AudioChannel,value: f32) {
         match channel {
             AudioChannel::Sound=>self.set_sound_volume(value),
             AudioChannel::Music=>self.config.volumes.music=value,
@@ -281,7 +312,7 @@ impl Audio {
         }
     }
 
-    pub fn stop_channel(&mut self,channel: killer_ui::option_audio::AudioChannel) {
+    pub fn stop_channel(&mut self,channel: AudioChannel) {
         for slot in &mut self.sources {
             if slot.as_ref().is_some_and(|source|source.identity.matches_channel(channel))
                 && let Some(source)=slot.take() {self.commands.push(Command::Stop(source.id));}
@@ -342,12 +373,14 @@ pub struct WorldMusic<'a> {
     pub audio: &'a mut Audio,
     pub root: &'a std::path::Path,
     pub frame: AudioFrame,
+    pub voice_suffix: &'a str,
+    pub wav_voices: &'a std::collections::HashMap<String,Vec<u8>>,
 }
 
 #[cfg(target_arch = "wasm32")]
 impl WorldMusic<'_> {
-    fn playing(&self, mask: u32) -> bool {
-        self.audio.sources.iter().flatten().any(|voice|voice.identity.flags&mask!=0)
+    fn playing(&self, channel: AudioChannel) -> bool {
+        self.audio.sources.iter().flatten().any(|voice|voice.identity.matches_channel(channel))
     }
 
     fn voice_slot(&mut self, handle: i32) -> Option<&mut Option<Voice>> {
@@ -357,10 +390,10 @@ impl WorldMusic<'_> {
 
 #[cfg(target_arch = "wasm32")]
 impl crate::zone_music::MusicOut for WorldMusic<'_> {
-    fn music_playing(&self) -> bool {self.playing(8)}
-    fn ogg_voice_playing(&self) -> bool {self.playing(0x100)}
-    fn wav_voice_playing(&self) -> bool {false}
-    fn voice_finished(&self) -> bool {!self.playing(0x100)}
+    fn music_playing(&self) -> bool {self.playing(AudioChannel::Music)}
+    fn ogg_voice_playing(&self) -> bool {self.playing(AudioChannel::OggVoice)}
+    fn wav_voice_playing(&self) -> bool {self.playing(AudioChannel::WavVoice)}
+    fn voice_finished(&self) -> bool {!self.ogg_voice_playing() && !self.wav_voice_playing()}
     fn play_music(&mut self, name: &str, volume: f32) -> i32 {
         let request=music_state::LobbyMusicRequest {name,fade:0.0,looping:0,voice:0,volume,force:0};
         self.audio.music(self.root,request,self.frame).unwrap_or_else(|error|{log::warn!("audio: music {name}: {error}");0})
@@ -378,9 +411,8 @@ impl crate::zone_music::MusicOut for WorldMusic<'_> {
         if let Some(Some(voice))=self.voice_slot(handle) {voice.gain.set_music_volume(music,volume,fade);}
     }
     fn play_voice(&mut self, name: &str, ogg: bool) -> i32 {
-        if !ogg {return 0;}
-        let request=music_state::LobbyMusicRequest {name,fade:0.0,looping:0,voice:1,volume:1.0,force:0};
-        self.audio.music(self.root,request,self.frame).unwrap_or_else(|error|{log::warn!("audio: voice {name}: {error}");0})
+        if !ogg {return self.wav_voices.get(name).map_or(0,|encoded|self.audio.play_wav_voice(encoded.clone(),Some(self.frame)));}
+        self.audio.play_ogg_voice(self.root,&format!("{name}{}",self.voice_suffix),self.frame).unwrap_or_else(|error|{log::warn!("audio: voice {name}: {error}");0})
     }
 }
 
@@ -487,6 +519,29 @@ mod tests {
         assert_eq!(audio.interface(vec![5],Some(frame())),1);
         audio.set_available(false);
         assert_eq!(audio.interface(vec![6],Some(frame())),0);
+    }
+    #[test]
+    fn the_voices_of_the_world_play_at_their_own_volumes() {
+        use crate::zone_music::MusicOut;
+        let root=std::env::temp_dir().join(format!("killer-web-voices-{}",std::process::id()));
+        std::fs::create_dir_all(root.join("Voice")).unwrap();
+        std::fs::write(root.join("Voice/tutorial-e.ogg"),b"OggS").unwrap();
+        let wav_voices=std::collections::HashMap::from([("Voices.warning".to_owned(),vec![1])]);
+        let mut audio=audio(4);
+        audio.config.volumes=AudioVolumes {sound:0.0,music:0.0,wav_voice:0.7,ogg_voice:0.6};
+        let mut out=WorldMusic {audio:&mut audio,root:&root,frame:frame(),voice_suffix:"-e",wav_voices:&wav_voices};
+        assert_eq!(out.play_voice("Voices.warning",false),1);
+        assert!(out.wav_voice_playing() && !out.ogg_voice_playing() && !out.voice_finished());
+        assert_eq!(out.play_voice("tutorial",true),2);
+        assert!(out.ogg_voice_playing() && !out.music_playing());
+        assert!(matches!(&out.audio.drain()[..],[
+            Command::Play {id:1,gain:0.7,stream:false,..},
+            Command::Play {id:2,gain:0.6,stream:true,..},
+        ]));
+        out.audio.fade_out_wav_voices(0.5);
+        out.audio.update(Some(AudioFrame {time:0.9,..frame()}));
+        assert!(matches!(&out.audio.drain()[..],[Command::Stop(1)]));
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn reserved_slots_and_zero_volume_do_not_play() {

@@ -95,6 +95,13 @@ impl WebLobby {
         }
     }
 
+    fn play_wav_voice(&mut self,name: &str) {
+        if self.audio.available() && let Some((format,encoded))=self.client.sound(name) {
+            if format.eq_ignore_ascii_case("WAV") {self.audio.play_wav_voice(encoded,self.audio_frame);}
+            else {log::warn!("USound {name}: format {format} not available");}
+        }
+    }
+
     pub fn release(&mut self,renderer: &mut Renderer) {
         self.effects.clear(renderer);
         renderer.set_instances(&[]);
@@ -120,6 +127,8 @@ impl WebLobby {
         let credits=self.c4.as_ref().is_some_and(|c4|c4.credits_visible());
         if let Err(error)=self.audio.set_credits(std::path::Path::new("/client"),frame,credits,(self.audio_time*1000.0) as u32) {log::warn!("credits music: {error}");}
         let dt=self.lobby.tick(std::time::Duration::from_secs_f32(dt));
+        for name in std::mem::take(&mut self.lobby.voices) {self.play_wav_voice(name);}
+        if std::mem::take(&mut self.lobby.stop_voices) {self.audio.fade_out_wav_voices(killer_ui::lobby_select::VOICE_FADE);}
         let instances=self.lobby.instances(&mut self.cache,&self.tables,dt,size);
         renderer.set_instances(&instances);
         self.lobby.aspect=size.0 as f32/size.1.max(1) as f32;
@@ -142,8 +151,6 @@ impl WebLobby {
         let c4=self.c4.get_or_insert_with(||crate::lobby_c4::LobbyC4::new(ui_size,&self.tables,class_info));
         c4.resize(ui_size);
         c4.update(&mut self.lobby,dt_ms);
-        self.lobby.voices.clear();
-        self.lobby.stop_voices=false;
         if c4.needs_credit_font() {c4.set_credit_font(self.credit_font.take());}
         if let Some(link)=c4.take_credit_request() {
             match self.client.read_help_text(&link) {
