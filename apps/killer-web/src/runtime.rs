@@ -369,7 +369,7 @@ impl Runtime {
                 self.trace=crate::trace::TraceMesh::from_scene(&killer_assets::scene::Scene::default());
                 self.ground=crate::ground::GroundGrid::build(&scene);
                 self.trace=crate::trace::TraceMesh::from_owned_scene(scene);
-                self.items.clear();
+                self.items.clear(renderer);
                 self.fences.clear();
                 self.vehicles.clear();
                 self.clear_marks(renderer);
