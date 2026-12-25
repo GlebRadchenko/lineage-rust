@@ -72,6 +72,12 @@ pub fn call_core(
     let Some(global) = vm.core.get(&index).copied() else {
         return Err(fail(frame, vm, format!("native {index} of Core has no definition")));
     };
+    // the numbers of `Object` are the operators and functions below, the others belong to the engine
+    if let Some(meta) = vm.functions.get(&global).filter(|meta| vm.class_name(meta.class) != "Object").cloned() {
+        let class = vm.class_name(meta.class).to_string();
+        let this = Some(Value::Object(frame.this));
+        return exec::call_host(vm, host, frame, &class, &meta.name, this, args, Some(&meta));
+    }
     let name = vm.functions.get(&global).map(|meta| meta.name.clone()).unwrap_or_default();
     let is_compound = name.starts_with("MultiplyEqual_")
         || name.starts_with("DivideEqual_")

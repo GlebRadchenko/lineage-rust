@@ -2717,6 +2717,7 @@ impl App {
                 let sounds = &mut self.sound_bank;
                 crate::item_effects::sync(&mut self.cache, &self.world, client, tables, |client, name| Some(sounds.load(client, name)));
             }
+            self.effects.deaths(&mut self.cache, &self.world, |at| view.zone_at(at));
             self.effects.sync(&mut stage.renderer,&mut self.cache,client,&self.world,&view.options);
             self.effects.fly(&mut stage.renderer,&mut self.cache,&self.world,dt);
             self.effects.firecrackers(&mut stage.renderer,&mut self.cache,client,&mut self.world,&view.options,dt);

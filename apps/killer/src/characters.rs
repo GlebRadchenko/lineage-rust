@@ -1635,6 +1635,8 @@ pub struct LoadedCharacter {
     kinds: Vec<PartKind>,
     damage_bones: killer_assets::damage_act::DamageBones,
     damage_effect: Option<String>,
+    /// What the script of its class shows when it dies.
+    pub death_effects: Vec<killer_assets::pawn_script::DeathEffect>,
 }
 
 impl LoadedCharacter {
@@ -1671,6 +1673,7 @@ impl LoadedCharacter {
             kinds,
             damage_bones: killer_assets::damage_act::DamageBones::default(),
             damage_effect: None,
+            death_effects: Vec::new(),
         })
     }
 
@@ -1683,6 +1686,7 @@ impl LoadedCharacter {
             self.damage_bones = killer_assets::damage_act::DamageBones::resolve(&pawn.defaults, |name| master.match_ref_bone(name));
         }
         self.damage_effect = pawn.damage_effect.clone();
+        self.death_effects.clone_from(&pawn.death_effects);
         self
     }
 

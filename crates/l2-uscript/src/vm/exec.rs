@@ -705,7 +705,7 @@ fn call_unknown(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn call_host(
+pub(super) fn call_host(
     vm: &mut Vm,
     host: &mut dyn Host,
     frame: &mut Frame,
