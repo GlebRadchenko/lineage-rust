@@ -400,13 +400,11 @@ fn transient_rotation(owner_rotation: bool, axes: Mat3, yaw: i32, heading: i32) 
     if owner_rotation { [0, heading, 0] } else { ortho_rotation(axes * rotator_matrix([0, yaw, 0])) }
 }
 
-/// An effect on the alias `e_bone` measures its offset along its owner's axes at the bone's scale (`a_u005_a`: 7.6 up).
-fn transient_location(owner_rotation: bool, world: Mat4, relative: Vec3, heading: i32) -> Vec3 {
-    if !owner_rotation {
-        return world.transform_point3(relative);
-    }
-    let scale = world.x_axis.truncate().length();
-    world.w_axis.truncate() + rotator_matrix([0, heading, 0]) * relative * scale
+/// `USkeletalMesh::SetAttachmentLocation` (0x106bc1e0). For an attachment with `bAbsolute` the `RelativeLocation` is added
+/// to the bone in the space of the mesh (0x106bc31d), before `MeshToWorld` with its `RotOrigin` and scale. `model` holds
+/// the axes of that space. The mesh of a pawn is turned by -90 degrees: its +Y is ahead of the pawn.
+fn transient_location(absolute: bool, world: Mat4, relative: Vec3, model: Mat3) -> Vec3 {
+    if absolute { world.w_axis.truncate() + model * relative } else { world.transform_point3(relative) }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1255,6 +1253,7 @@ fn spawn_visual_placement(
                 && let Some(transient) = cache.transients.last_mut()
             {
                 transient.follow = Some(OwnerFollow { pre_pivot: Some(placement.pre_pivot), rotation: Some(placement.rotation), radii_ahead: 0.0, turned: false });
+                transient.owner_rotation = true;
             }
         }
     }
@@ -1881,6 +1880,12 @@ impl LoadedCharacter {
             || (hide.left && (slot == SLOT_LEFT_HAND || slot == SLOT_LEFT_ARM))
     }
 
+    /// The axes of the space of the master mesh in the world, with its scale.
+    fn model_axes(&self, rotation: [i32; 3]) -> Mat3 {
+        let local = self.master_mesh().map_or(Mat4::IDENTITY, |mesh| mesh.local);
+        Mat3::from_mat4(world_matrix(Vec3::ZERO, rotation, self.draw_scale, local))
+    }
+
     pub fn world(&self, part: usize, position: Vec3, rotation: [i32; 3]) -> Mat4 {
         let master = &self.parts[self.master].1;
         match self.kinds[part] {
@@ -2260,19 +2265,11 @@ impl CharacterCache {
         self.spawn_attached_effect(object_id, key, class, bone, Vec3::ZERO, modifiers)
     }
 
-    /// `EAM_AliasSpecified` of `skill.usk`. The alias origin is added to the offset (INFERRED: `AttachToBone` passes
-    /// the string as the relative location, and the alias origin of the mesh is where its bone sits).
+    /// `EAM_AliasSpecified` of `skill.usk`: `USkillAction_LocateEffect::Notify` attaches to the bone of the alias and adds
+    /// the origin of `GetAliasesTagCoords` to the offset for `RelativeLocation` (0x104ecc15 to 0x104ecd1b).
     pub fn spawn_skill_effect_at_alias(&mut self, object_id: i32, key: AppearanceKey, class: &str, alias: &str, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let Some((bone, origin)) = self.alias_bone(key, alias) else { return false };
-        self.attach_effect_to_bone(object_id, class, bone, relative + origin, modifiers);
-        // Along the owner's axes, as an abnormal state on it; for the other aliases, `soulshot1` and `soulshot2`, the axes
-        // are not known. Every alias action of skill.usk is absolute, so this does not turn the effect.
-        if alias.eq_ignore_ascii_case(killer_assets::abnormal_state::ALIAS_BONE)
-            && let Some(transient) = self.transients.last_mut()
-        {
-            transient.owner_rotation = true;
-        }
-        true
+        self.attach_effect_to_bone(object_id, class, bone, relative + origin, modifiers)
     }
 
     pub fn rod_point(&self, object_id: i32) -> Option<Vec3> {
@@ -3081,7 +3078,7 @@ pub fn instances_drawn(
             };
             let Some(world) = character.bone_world(bone, &master_pose, place, rotation) else { continue };
             let (pre_pivot, own_rotation) = transient.follow.map_or((None, None), |follow| (follow.pre_pivot, follow.rotation));
-            let location = transient_location(transient.owner_rotation, world, transient.relative, entity.heading) + pre_pivot.unwrap_or(Vec3::ZERO);
+            let location = transient_location(transient.owner_rotation, world, transient.relative, character.model_axes(rotation)) + pre_pivot.unwrap_or(Vec3::ZERO);
             let axes = Mat3::from_mat4(world);
             let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
             let ribbon = transient.ribbon.then(|| {
@@ -4474,7 +4471,7 @@ mod tests {
         }
 
         #[test]
-        fn an_effect_on_the_head_alias_stands_over_the_head_and_one_on_a_shot_alias_keeps_the_axes_of_its_bone() {
+        fn the_origin_of_an_alias_is_measured_along_the_axes_of_the_mesh() {
             let on_alias = |alias: &str| SkillActionRef {
                 locate_effect: LocateEffect {
                     effect_class: "LineageEffect.ph_hate_ta".into(),
@@ -4492,13 +4489,14 @@ mod tests {
             let master = Arc::make_mut(&mut character.parts[0].1);
             master.bones[0].rotation = [quarter, 0.0, 0.0, quarter];
             master.bind = compose_pose(&master.bones, &bind_local_pose(&master.bones));
-            let alias = |name: &str| ue2_assets::Alias {
+            master.local = killer_assets::characters::mesh_local([0.0; 3], [0, 49152, 0], [2.0; 3]);
+            let alias = |name: &str, origin: [f32; 3]| ue2_assets::Alias {
                 name: name.into(),
                 bone: "Bip01".into(),
-                origin: [0.0, 0.0, 7.8],
+                origin,
                 axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             };
-            master.aliases = vec![alias("e_bone"), alias("soulshot1")];
+            master.aliases = vec![alias("e_bone", [0.0, 0.0, 7.8]), alias("soulshot1", [0.0, 2.0, 3.0])];
             character.animation = None;
             let mut cache = CharacterCache::default();
             cache.insert(key, character);
@@ -4509,11 +4507,11 @@ mod tests {
             let frame = Frame { display: DisplaySettings::default(), viewer: Vec3::ZERO, dt: 0.0 };
             instances(&mut world, &mut cache, &tables, &frame, |_| 0, |_| Sample::default(), |_, _| true);
             let frames = cache.take_transient_frames();
-            let [over, beside] = frames.as_slice() else { panic!("{frames:?}") };
+            let [head, eye] = frames.as_slice() else { panic!("{frames:?}") };
             let position = world.entities[&7].position;
-            assert!((over.location - position - Vec3::new(0.0, 0.0, 7.8)).length() < 1e-2, "{over:?}");
-            let offset = beside.location - position;
-            assert!(offset.z.abs() < 1e-2 && (offset.length() - 7.8).abs() < 1e-2, "{beside:?}");
+            assert!((head.location - position - Vec3::new(0.0, 0.0, 15.6)).length() < 1e-2, "{head:?}");
+            // The caster looks along +Y of the world, and +Y of the mesh is ahead of it.
+            assert!((eye.location - position - Vec3::new(0.0, 4.0, 6.0)).length() < 1e-2, "{eye:?}");
         }
 
         #[test]
@@ -4726,9 +4724,10 @@ mod tests {
         let with_bone = super::transient_rotation(false, head, 0, heading);
         assert!((with_bone[0] - 15_474).abs() < 64, "pitch {}", with_bone[0]);
         let world = glam::Mat4::from_translation(Vec3::new(10.0, 20.0, 60.0)) * glam::Mat4::from_mat3(head * 2.0);
-        let over = super::transient_location(true, world, Vec3::new(0.0, 0.0, 7.6), heading);
+        let model = Mat3::from_diagonal(Vec3::splat(2.0));
+        let over = super::transient_location(true, world, Vec3::new(0.0, 0.0, 7.6), model);
         assert!((over - Vec3::new(10.0, 20.0, 75.2)).length() < 0.05, "{over}");
-        let beside = super::transient_location(false, world, Vec3::new(0.0, 0.0, 7.6), heading);
+        let beside = super::transient_location(false, world, Vec3::new(0.0, 0.0, 7.6), model);
         assert!((beside - Vec3::new(-5.2, 20.0, 60.0)).length() < 0.05, "{beside}");
     }
 
