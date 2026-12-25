@@ -1,4 +1,5 @@
 use glam::{Mat4, Vec3};
+use std::collections::{BTreeSet, HashMap};
 use ue2_level::{BspTree, Level};
 
 use super::lights::{PointLight, select};
@@ -123,11 +124,17 @@ pub fn point_leaf(tree: &BspTree, point: Vec3) -> Option<usize> {
 
 impl LightMap {
     pub fn new(level: &Level, lights: &[PointLight]) -> Self {
+        let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, light) in lights.iter().enumerate() {
+            if let Some(source) = level.lights.get(light.source) {
+                named.entry(&source.name).or_default().push(index);
+            }
+        }
         let leaves = level.bsp_render.leaves.iter().map(|leaf| {
-            let names: std::collections::HashSet<_> = usize::try_from(leaf.permeating).ok().into_iter()
-                .flat_map(|start| level.bsp_render.lights.iter().skip(start).take_while(|name| name.is_some()).flatten()).collect();
-            let lights = lights.iter().filter(|light| level.lights.get(light.source).is_some_and(|source| names.contains(&source.name))).copied().collect();
-            (usize::try_from(leaf.zone).unwrap_or(0), lights)
+            let names = usize::try_from(leaf.permeating).ok().into_iter()
+                .flat_map(|start| level.bsp_render.lights.iter().skip(start).map_while(Option::as_deref));
+            let reaching: BTreeSet<usize> = names.filter_map(|name| named.get(name)).flatten().copied().collect();
+            (usize::try_from(leaf.zone).unwrap_or(0), reaching.into_iter().map(|index| lights[index]).collect())
         }).collect();
         let zones = super::zone_lighting(level).iter().map(|zone| (Vec3::from(zone.ambient_vector.unwrap_or([0.0; 3])), zone.sun_affect)).collect();
         Self { tree: level.bsp_tree.clone(), leaves, zones }
@@ -193,6 +200,30 @@ mod tests {
         assert_eq!(ambient_color(Vec3::ZERO, 255, std::f32::consts::FRAC_PI_2 / 8.0), [114; 3]);
         assert_eq!(ambient_color(Vec3::ZERO, 255, 3.0 * std::f32::consts::FRAC_PI_2 / 8.0), [12; 3]);
         assert_eq!(ambient_color(Vec3::new(-2.0, 2.0, 0.5), 0, 0.0), [0, 255, 127]);
+    }
+
+    #[test]
+    fn a_leaf_has_the_lights_its_list_names_in_the_order_of_the_scene() {
+        let named = |name: &str| ue2_level::Light {
+            name: name.into(), location: [0.0; 3], radius: 0.0, brightness: 0.0, hue: 0, saturation: 0, light_type: 0,
+            effect: 0, emitter_light_type: 0, time_light: false, period: 0, phase: 0, cone: 0, direction: [0.0; 3],
+            rotation: [0; 3], special_lit: false, corona: None,
+        };
+        let leaf = |permeating| ue2_level::Leaf { zone: 0, permeating, volumetric: -1 };
+        let lists = ["c", "a", "", "missing", "b"].map(|name| (!name.is_empty()).then(|| name.to_owned()));
+        let level = Level {
+            lights: ["a", "b", "c", "a"].map(named).into(),
+            bsp_render: ue2_level::BspRender {
+                leaves: [0, 3, -1].map(leaf).into(),
+                lights: lists.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lights: Vec<_> = (0..5).map(|source| PointLight { source, ..Default::default() }).collect();
+        let map = LightMap::new(&level, &lights);
+        let sources = |leaf: usize| map.leaves[leaf].1.iter().map(|light| light.source).collect::<Vec<_>>();
+        assert_eq!([0, 1, 2].map(sources), [vec![0, 2, 3], vec![1], vec![]]);
     }
 
     #[test]
