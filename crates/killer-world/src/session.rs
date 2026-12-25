@@ -369,6 +369,7 @@ impl Session {
             l2_net::game::packets::OP_SYSTEM_MESSAGE if in_world => world(il::read_system_message(body).map(WorldEvent::SystemMessage)),
             l2_net::game::packets::OP_PET_INFO if in_world => world(il::read_pet_info(body).map(|v| WorldEvent::PetInfo(Box::new(v)))),
             l2_net::game::packets::OP_PET_STATUS_UPDATE if in_world => world(il::read_pet_status_update(body).map(WorldEvent::PetStatusUpdate)),
+            OP_ETC_STATUS_UPDATE if in_world => world(il::read_etc_status_update(body).map(WorldEvent::EtcStatusUpdate)),
             OP_PARTY_MATCH_LIST if in_world => world(il::read_party_match_list(body).map(WorldEvent::PartyMatchList)),
             l2_net::game::packets::OP_ITEM_LIST if in_world => world(il::read_item_list(body).map(WorldEvent::ItemList)),
             l2_net::game::packets::OP_INVENTORY_UPDATE if in_world => world(il::read_inventory_update(body).map(WorldEvent::InventoryUpdate)),
@@ -1190,6 +1191,17 @@ mod tests {
             w.write_d(*v);
         }
         w.into_bytes()
+    }
+
+    #[test]
+    fn interlude_sends_two_more_status_values() {
+        let body = ds(OP_ETC_STATUS_UPDATE, &[1, 0, 0, 0, 0, 1, 3]);
+        for (interlude, values) in [(false, [1, 0, 0, 0, 0, 0, 0]), (true, [1, 0, 0, 0, 0, 1, 3])] {
+            let mut s = in_world();
+            s.interlude = interlude;
+            let (event, _, _) = s.on_body(&body);
+            assert!(matches!(event, Some(SessionEvent::World(WorldEvent::EtcStatusUpdate(e))) if e.values == values));
+        }
     }
 
     #[test]

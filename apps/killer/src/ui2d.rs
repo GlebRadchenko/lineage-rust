@@ -37,7 +37,7 @@ use killer_ui::window_registry::{RegistryError, WindowRegistry};
 use killer_ui::zone_title::{self, TrueTypeFont, ZoneTitleView, paint_zone_title};
 use killer_world::chat::CHAT_SYSTEM;
 use killer_world::{ChatLine, Dialog, Entity, EntityKind, World, WorldEvent};
-use l2_net::game::packets::{NpcHtmlMessage, SUMMON_PET};
+use l2_net::game::packets::{ETC_STATUS_VALUES, NpcHtmlMessage, SUMMON_PET};
 use l2_net::game::{SystemMessage, SystemMessageArg};
 use std::collections::HashMap;
 use killer_platform::time::Instant;
@@ -794,10 +794,13 @@ pub fn fade_ticks(duration: i32, since: Option<Instant>, now: Instant) -> u32 {
     killer_ui::abnormal::blink_ticks(duration, elapsed)
 }
 
-const ETC_STATUS_SKILLS: [(i32, bool); 5] = [(4271, false), (4270, false), (4269, true), (4268, true), (4267, true)];
+const ETC_STATUS_SKILLS: [(i32, bool); ETC_STATUS_VALUES] =
+    [(4271, false), (4270, false), (4269, true), (4268, true), (4267, true), (CHARM_OF_COURAGE_SKILL, true), (DEATH_PENALTY_SKILL, false)];
+const CHARM_OF_COURAGE_SKILL: i32 = 5041;
+const DEATH_PENALTY_SKILL: i32 = 5076;
 const ETC_STATUS_LIMIT: usize = 10;
 
-pub fn etc_icons(values: [i32; 5]) -> Vec<(i32, i32)> {
+pub fn etc_icons(values: [i32; ETC_STATUS_VALUES]) -> Vec<(i32, i32)> {
     ETC_STATUS_SKILLS
         .iter()
         .zip(values)
@@ -10833,10 +10836,24 @@ pub(crate) mod tests {
 
     #[test]
     fn etc_status_values_become_the_fixed_skill_icons_in_the_engine_order() {
-        assert!(etc_icons([0; 5]).is_empty());
-        assert_eq!(etc_icons([3, 0, 0, 1, 0]), [(4271, 3), (4268, 1)]);
-        assert_eq!(etc_icons([2, 5, 7, 9, 11]), [(4271, 2), (4270, 5), (4269, 1), (4268, 1), (4267, 1)]);
-        assert_eq!(etc_icons([-1, 4, 0, 0, -3]), [(4270, 4)]);
+        assert!(etc_icons([0; ETC_STATUS_VALUES]).is_empty());
+        assert_eq!(etc_icons([3, 0, 0, 1, 0, 0, 0]), [(4271, 3), (4268, 1)]);
+        assert_eq!(etc_icons([2, 5, 7, 9, 11, 0, 0]), [(4271, 2), (4270, 5), (4269, 1), (4268, 1), (4267, 1)]);
+        assert_eq!(etc_icons([0, 0, 0, 0, 1, 1, 6]), [(4267, 1), (CHARM_OF_COURAGE_SKILL, 1), (DEATH_PENALTY_SKILL, 6)]);
+        assert_eq!(etc_icons([-1, 4, 0, 0, -3, 0, 0]), [(4270, 4)]);
+    }
+
+    /// Needs KILLER_CLIENT_DIR with the files of an Interlude client.
+    #[test]
+    #[ignore]
+    fn charm_of_courage_and_death_penalty_have_a_name_and_an_icon_in_the_interlude_client() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").unwrap();
+        let tables = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap().tables().unwrap();
+        let charm = std::iter::once((CHARM_OF_COURAGE_SKILL, 1, "Charm of Courage"));
+        for (skill, level, name) in charm.chain((1..=15).map(|level| (DEATH_PENALTY_SKILL, level, "Death Penalty"))) {
+            assert_eq!(tables.skillname[&(skill as u32, level as u32)].name, name, "level {level}");
+            assert!(skill_icon(Some(&tables), skill, level).is_some_and(|icon| !icon.is_empty()), "level {level}");
+        }
     }
 
     #[test]

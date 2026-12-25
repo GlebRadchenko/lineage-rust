@@ -694,6 +694,16 @@ pub fn read_ex_use_shared_group_item(body: &[u8]) -> Result<SharedGroupItem> {
     Ok(SharedGroupItem { item_id: r.read_d()?, group_id: r.read_d()?, remaining: r.read_d()?, total: r.read_d()? })
 }
 
+pub fn read_etc_status_update(body: &[u8]) -> Result<c4::EtcStatusUpdate> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    let mut values = [0; c4::ETC_STATUS_VALUES];
+    for value in &mut values {
+        *value = r.read_d()?;
+    }
+    Ok(c4::EtcStatusUpdate { values })
+}
+
 /// A system message followed by the timeout in milliseconds (0 when the server sets none) and the id of whoever asked,
 /// which the answer carries back.
 pub fn read_confirm_dlg(body: &[u8]) -> Result<(SystemMessage, i32, i32)> {

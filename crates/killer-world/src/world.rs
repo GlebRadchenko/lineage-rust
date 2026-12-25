@@ -4684,8 +4684,8 @@ mod tests {
     fn etc_status_buffs_and_pledge_are_kept_on_the_world() {
         let mut world = World::default();
         assert!(world.etc_status.is_none() && world.buffs.is_empty() && world.pledge.is_none());
-        world.apply_world(&WorldEvent::EtcStatusUpdate(EtcStatusUpdate { values: [1, 2, 3, 4, 5] }));
-        assert_eq!(world.etc_status.map(|e| e.values), Some([1, 2, 3, 4, 5]));
+        world.apply_world(&WorldEvent::EtcStatusUpdate(EtcStatusUpdate { values: [1, 2, 3, 4, 5, 1, 7] }));
+        assert_eq!(world.etc_status.map(|e| e.values), Some([1, 2, 3, 4, 5, 1, 7]));
         let buffs =
             vec![Buff { skill_id: 1204, level: 2, duration: 1200 }, Buff { skill_id: 1040, level: 3, duration: -1 }];
         assert!(world.buffs_at.is_none());
