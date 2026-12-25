@@ -131,6 +131,10 @@ impl FrameCtrl {
         );
         list.draw_text(x + TITLE_TEXT_X, y + title_text_y(font), TITLE, &self.title, font);
         list.clip_from(start, Rect::new(x, y, w, TITLE_HEIGHT));
+        self.paint_buttons(list, x, y, w, alpha);
+    }
+
+    pub fn paint_buttons(&self, list: &mut DrawList, x: i32, y: i32, w: i32, alpha: f32) {
         if self.minimize_button {
             paint_button(list, x + w - MINI_INSET, y + BUTTON_Y, FRAME_MINI_BTN, alpha);
         }

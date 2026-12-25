@@ -204,10 +204,8 @@ impl PetWndView {
             });
         }
         for button in &mut tabs.buttons { button.visible = true; }
-        let mut frame = FrameCtrl::titled(&text(TITLE_SYSSTRING), true);
-        frame.minimize_button = true;
         PetWndView {
-            frame,
+            frame: FrameCtrl::titled(&text(TITLE_SYSSTRING), true),
             tabs,
             name_button: TextButton::new(NAME_BUTTON, BUTTON_NORMAL, BUTTON_DOWN, &text(NAME_SYSSTRING)),
             level_label: text(LEVEL_SYSSTRING),
@@ -567,10 +565,8 @@ pub mod summoned {
                 });
             }
             for button in &mut tabs.buttons { button.visible = true; }
-            let mut frame = FrameCtrl::titled(&text(TITLE_SYSSTRING), true);
-            frame.minimize_button = true;
             SummonedWndView {
-                frame,
+                frame: FrameCtrl::titled(&text(TITLE_SYSSTRING), true),
                 tabs,
                 level_label: text(LEVEL_SYSSTRING),
                 detail_labels: DETAIL_LABELS.map(|column| column.map(text)),

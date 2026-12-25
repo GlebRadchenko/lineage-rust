@@ -105,6 +105,10 @@ pub fn grip() -> Rect {
     Rect::new(0, 0, SYSMENU_SIZE.0, TITLE_HEIGHT)
 }
 
+pub fn close_button() -> Rect {
+    Rect::new(SYSMENU_SIZE.0 - crate::frame::CLOSE_INSET, crate::frame::BUTTON_Y, crate::frame::BUTTON_SIZE, crate::frame::BUTTON_SIZE)
+}
+
 pub fn button_at(x: i32, y: i32) -> Option<SysMenuButton> {
     SysMenuButton::ALL.into_iter().find(|b| b.rect().contains(x, y))
 }

@@ -47,6 +47,11 @@ pub fn close_button() -> Rect {
     )
 }
 
+/// The icon that stands for the minimised window and the sysstring of its tooltip: those of the open page.
+pub fn minimized_icon(tab: MainTab) -> (String, u32) {
+    (format!("L2UI_CH3.TABBUTTON.MainWndTabIcon{}", tab.index() + 1), tab.tooltip_sysstring())
+}
+
 pub fn default_position(viewport: (i32, i32)) -> (i32, i32) {
     (MAIN_DEFAULT_X, crate::window_restore::x87_to_int(f64::from(viewport.1 as f32) * 0.5 - f64::from(MAIN_DEFAULT_Y_RISE)))
 }
