@@ -1210,7 +1210,8 @@ impl InterludeUi {
         minimap: MinimapState,
         chat_lists: &[Vec<ChatEntry>; 5],
         system: &[ChatEntry],
-        chat_input: &str,
+        chat_input: &killer_ui::chat::TextInput,
+        chat_focused: bool,
         sysstrings: Option<&HashMap<u32, String>>,
         font: &BitmapFont,
         alpha: f32,
@@ -1241,6 +1242,7 @@ impl InterludeUi {
             font_package: self.font_package,
             chat_scroll: 0,
             chat_input,
+            chat_focused,
             detail: None,
             window: "",
             scripted: true,
@@ -1290,7 +1292,8 @@ impl InterludeUi {
         chat_lists: &[Vec<ChatEntry>; 5],
         system: &[ChatEntry],
         chat_scroll: usize,
-        chat_input: &str,
+        chat_input: &killer_ui::chat::TextInput,
+        chat_focused: bool,
         sysstrings: Option<&HashMap<u32, String>>,
         font: &BitmapFont,
         alpha: f32,
@@ -1326,6 +1329,7 @@ impl InterludeUi {
             font_package: self.font_package,
             chat_scroll,
             chat_input,
+            chat_focused,
             detail,
             window: &window.base.name,
             scripted: false,
@@ -1468,7 +1472,8 @@ struct WindowData<'a> {
     controls: &'a crate::interlude_script::vm_host_controls::ControlState,
     font_package: &'a str,
     chat_scroll: usize,
-    chat_input: &'a str,
+    chat_input: &'a killer_ui::chat::TextInput,
+    chat_focused: bool,
 }
 
 fn party_member(key: &str) -> Option<(usize, &str)> {
@@ -1744,9 +1749,12 @@ impl Data for WindowData<'_> {
         if CHAT_WINDOWS.get(self.chat_tab) == Some(&leaf(key)) { self.chat_scroll as i32 } else { 0 }
     }
 
-    fn edit_caret(&self, key: &str) -> Option<(usize, Option<(usize, usize)>)> {
+    fn edit_input(&self, key: &str) -> Option<&killer_ui::chat::TextInput> {
+        if key == CHAT_INPUT {
+            return self.chat_focused.then_some(self.chat_input);
+        }
         let focused = self.edit_focus.is_some_and(|focus| !self.window.is_empty() && focus == format!("{}.{}", self.window, key));
-        focused.then(|| (self.edit_input.cursor, self.edit_input.selection()))
+        focused.then_some(self.edit_input)
     }
 
     fn text(&self, key: &str) -> Option<String> {
@@ -1792,7 +1800,7 @@ impl Data for WindowData<'_> {
             "txtPledgeAllianceName" => self.target.and_then(|target| target.ally.clone()),
             "valHP" | "valHP1" => self.target.and_then(|target| pair_text(target.hp)),
             PAGE_TEXT => Some((self.shortcut.page + 1).to_string()),
-            CHAT_INPUT => Some(self.chat_input.to_string()),
+            CHAT_INPUT => Some(self.chat_input.text.clone()),
             _ => None,
         }
     }
@@ -2136,7 +2144,8 @@ mod tests {
             controls: &controls,
             font_package: FONT_PACKAGE,
             chat_scroll: 0,
-            chat_input: "ol",
+            chat_input: &killer_ui::chat::TextInput::new("ol"),
+            chat_focused: false,
             party: &party,
             detail: None,
             window: "",

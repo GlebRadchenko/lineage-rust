@@ -15,13 +15,15 @@ pub trait TextField {
     fn field_text(&self) -> &str;
     fn field_cursor(&self) -> usize;
     fn field_selection(&self) -> Option<(usize, usize)>;
-    /// The caret index nearest to `x`, measured from the start of the text.
+    /// The first character that a field of `width` shows, so that the caret stays in it.
+    fn scroll_to_caret(&self, width: i32, font: &BitmapFont) -> usize;
+    /// The caret index nearest to `x`, measured from the first character that the field shows.
     fn index_at(&self, x: i32, font: &BitmapFont) -> usize;
     fn click(&mut self, at: usize, double: bool);
     fn set_anchor(&mut self, anchor: Option<usize>);
     fn set_cursor(&mut self, cursor: usize);
 
-    /// A press at `x` (relative to the start of the text): the caret goes there, a double click takes the word and a single
+    /// A press at `x` (relative to the left of the field): the caret goes there, a double click takes the word and a single
     /// press starts a drag selection.
     fn press_at(&mut self, x: i32, font: &BitmapFont, double: bool) {
         let at = self.index_at(x, font);
@@ -32,7 +34,7 @@ pub trait TextField {
         }
     }
 
-    /// Drags the selection to the pointer at `x` (relative to the start of the text).
+    /// Drags the selection to the pointer at `x` (relative to the left of the field).
     fn drag_to(&mut self, x: i32, font: &BitmapFont) {
         let at = self.index_at(x, font);
         self.set_cursor(at);
@@ -40,16 +42,16 @@ pub trait TextField {
 
     /// Paints the text with its selection and, when focused, the caret.
     fn paint_field(&self, list: &mut DrawList, x: i32, y: i32, width: i32, focused: bool, color: Argb, font: &BitmapFont) {
-        let text = self.field_text();
+        let first = self.scroll_to_caret(width, font);
+        let shown: String = self.field_text().chars().skip(first).collect();
+        let measure = |index: usize| font.measure(&shown.chars().take(index.saturating_sub(first)).collect::<String>()) as i32;
         if let Some((start, end)) = self.field_selection().filter(|_| focused) {
-            let measure = |count: usize| font.measure(&text.chars().take(count).collect::<String>()) as i32;
             let (from, to) = (measure(start).min(width), measure(end).min(width));
             list.draw_texture(x + from, y, to - from, font.line_height as i32, 0, 0, 1, 1, crate::edit_box::SELECTION_TEXTURE, 0.5);
         }
-        list.draw_text_clipped(x, y, width, color, text, font);
+        list.draw_text_clipped(x, y, width, color, &shown, font);
         if focused {
-            let before: String = text.chars().take(self.field_cursor()).collect();
-            list.draw_text(x + font.measure(&before) as i32 - CARET_BACK, y, color, &CARET.to_string(), font);
+            list.draw_text(x + measure(self.field_cursor()) - CARET_BACK, y, color, &CARET.to_string(), font);
         }
     }
 }
@@ -63,6 +65,9 @@ impl TextField for TextInput {
     }
     fn field_selection(&self) -> Option<(usize, usize)> {
         self.selection()
+    }
+    fn scroll_to_caret(&self, width: i32, font: &BitmapFont) -> usize {
+        TextInput::scroll_to_caret(self, width, font)
     }
     fn index_at(&self, x: i32, font: &BitmapFont) -> usize {
         TextInput::index_at(self, x, font)
@@ -83,11 +88,13 @@ pub struct TextInput {
     pub text: String,
     pub cursor: usize,
     pub anchor: Option<usize>,
+    /// The first character that the field shows, moved by the painter.
+    pub(crate) first_shown: std::cell::Cell<usize>,
 }
 
 impl TextInput {
     pub fn new(text: &str) -> TextInput {
-        TextInput { text: text.to_string(), cursor: text.chars().count(), anchor: None }
+        TextInput { text: text.to_string(), cursor: text.chars().count(), ..Default::default() }
     }
 
     pub fn key(&mut self, key: InputKey) -> Option<String> {
@@ -179,10 +186,33 @@ impl TextInput {
         }
     }
 
+    /// Moves the text by whole characters, only as far as the caret needs to stay in `width`, and back when the end of the
+    /// text leaves room.
+    fn scroll_to_caret(&self, width: i32, font: &BitmapFont) -> usize {
+        let chars: Vec<char> = self.text.chars().collect();
+        let cursor = self.cursor.min(chars.len());
+        let room = width - font.measure(&CARET.to_string()) as i32;
+        let fits = |first: usize, end: usize| font.measure(&chars[first..end].iter().collect::<String>()) as i32 <= room;
+        let mut first = self.first_shown.get().min(cursor);
+        while first < cursor && !fits(first, cursor) {
+            first += 1;
+        }
+        while first > 0 && fits(first - 1, chars.len()) {
+            first -= 1;
+        }
+        self.first_shown.set(first);
+        first
+    }
+
+    /// The caret index nearest to `x`, measured from the first character that the field shows.
     pub fn index_at(&self, x: i32, font: &BitmapFont) -> usize {
+        let first = self.first_shown.get();
+        if x < 0 {
+            return first.saturating_sub(1);
+        }
         let mut prefix = String::new();
         let mut previous = 0;
-        for (index, c) in self.text.chars().enumerate() {
+        for (index, c) in self.text.chars().enumerate().skip(first) {
             prefix.push(c);
             let width = font.measure(&prefix) as i32;
             if x < (previous + width) / 2 {

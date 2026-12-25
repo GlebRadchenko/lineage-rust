@@ -302,7 +302,6 @@ mod create_buttons {
 }
 
 pub mod original {
-    use killer_ui::chat::{CARET, CARET_BACK};
     use killer_ui::color::{Argb, TEXT};
     use killer_ui::draw::DrawList;
     use killer_ui::font::BitmapFont;
@@ -376,23 +375,13 @@ pub mod original {
                 list.draw_text(ox + rect.x - width - 6, oy + rect.y, TEXT, label, font);
             }
         }
-        let masked: String = "*".repeat(screen.password.text.chars().count());
-        for (field, rect, text) in [(Field::Id, lobby_login::AUTH_ID_RECT, screen.id.text.as_str()), (Field::Password, lobby_login::AUTH_PASSWORD_RECT, masked.as_str())] {
+        for (field, rect) in [(Field::Id, lobby_login::AUTH_ID_RECT), (Field::Password, lobby_login::AUTH_PASSWORD_RECT)] {
             if field == Field::Id && screen.card.is_some() {
                 continue;
             }
             let placed = Rect::new(ox + rect.x, oy + rect.y, rect.w, rect.h);
             blit(list, placed, EDIT_BACK, texture_size);
-            let (tx, ty) = (placed.x + 2, placed.y + 2);
-            list.draw_text_clipped(tx, ty, placed.w - 2, TEXT, text, font);
-            if screen.focus == field {
-                let before = match field {
-                    Field::Id => screen.id.before_cursor().to_string(),
-                    Field::Password => "*".repeat(screen.password.before_cursor().chars().count()),
-                    Field::Login => String::new(),
-                };
-                list.draw_text(tx + font.measure(&before) as i32 - CARET_BACK, ty, TEXT, &CARET.to_string(), font);
-            }
+            screen.paint_text(list, field, (placed.x + 2, placed.y + 2), placed.w - 2, font);
         }
         button(list, ox, oy, lobby_login::AUTH_LOGIN_RECT, &screen.labels.login, screen.pressed == Some(LoginHit::Login), font, texture_size);
         button(list, ox, oy, lobby_login::AUTH_EXIT_RECT, &screen.labels.exit, screen.pressed == Some(LoginHit::Exit), font, texture_size);

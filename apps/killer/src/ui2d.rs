@@ -2111,7 +2111,7 @@ impl GameUi {
         }
         drop(button_map);
         if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()) {
-            interlude.paint_generic(&mut list, self.cursor, world, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, &self.chat.lists, &self.system_msg.list, &self.chat.input.text, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha);
+            interlude.paint_generic(&mut list, self.cursor, world, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha);
         }
         if self.shortcut.modern.is_none() && let Some(window) = self.desktop.window(WindowId::CHAT).filter(|w| w.visible) {
             self.chat.paint_filter(&mut list, window.rect.x, window.rect.y, &self.small);
@@ -2168,7 +2168,7 @@ impl GameUi {
                 return;
             }
             if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.enabled)
-                && interlude.paint(window.id, list, x, y, (self.cursor.0 - x, self.cursor.1 - y), self.desktop.size, world, target, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, self.zone_tracker.current_id, &self.chat.lists, &self.system_msg.list, self.chat.scroll, &self.chat.input.text, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha)
+                && interlude.paint(window.id, list, x, y, (self.cursor.0 - x, self.cursor.1 - y), self.desktop.size, world, target, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, self.zone_tracker.current_id, &self.chat.lists, &self.system_msg.list, self.chat.scroll, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha)
             {
                 return;
             }

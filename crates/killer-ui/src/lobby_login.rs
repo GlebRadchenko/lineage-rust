@@ -314,7 +314,18 @@ impl LoginScreen {
 
     /// The password as the box shows it, one star per character, with the caret and selection kept.
     fn masked_password(&self) -> TextInput {
-        TextInput { text: "*".repeat(self.password.text.chars().count()), cursor: self.password.cursor, anchor: self.password.anchor }
+        TextInput { text: "*".repeat(self.password.text.chars().count()), ..self.password.clone() }
+    }
+
+    /// Paints the text of a box at `x`, `y` in the given width.
+    pub fn paint_text(&self, list: &mut DrawList, field: Field, (x, y): (i32, i32), width: i32, font: &BitmapFont) {
+        if field == Field::Id {
+            self.id.paint_field(list, x, y, width, self.focus == field, TEXT, font);
+        } else {
+            let masked = self.masked_password();
+            masked.paint_field(list, x, y, width, self.focus == field, TEXT, font);
+            self.password.first_shown.set(masked.first_shown.get());
+        }
     }
 
     /// After `mouse_down` on a box: the caret goes under the pointer, a double click takes the word (never in the password)
@@ -463,16 +474,13 @@ impl LoginScreen {
                 list.draw_text(ox + AUTH_LABEL_RIGHT - width, oy + y, TEXT, label, font);
             }
         }
-        let masked: String = "*".repeat(self.password.text.chars().count());
-        for (field, rect, text) in [(Field::Id, AUTH_ID_RECT, self.id.text.as_str()), (Field::Password, AUTH_PASSWORD_RECT, masked.as_str())] {
+        for (field, rect) in [(Field::Id, AUTH_ID_RECT), (Field::Password, AUTH_PASSWORD_RECT)] {
             if field == Field::Id && self.card.is_some() {
                 continue;
             }
             paint_edit_back(list, Rect::new(ox + rect.x, oy + rect.y, rect.w, rect.h));
-            let (tx, ty) = (ox + rect.x + EDIT_TEXT_INSET, oy + rect.y + EDIT_TEXT_INSET);
-            let shown = if field == Field::Id { self.id.clone() } else { self.masked_password() };
-            debug_assert_eq!(shown.text, text);
-            shown.paint_field(list, tx, ty, rect.w - EDIT_TEXT_INSET, self.focus == field, TEXT, font);
+            let at = (ox + rect.x + EDIT_TEXT_INSET, oy + rect.y + EDIT_TEXT_INSET);
+            self.paint_text(list, field, at, rect.w - EDIT_TEXT_INSET, font);
         }
         let pressed = |hit: Hit| self.pressed == Some(hit);
         TextButton::new(AUTH_LOGIN_RECT, BIG_BUTTON, BIG_BUTTON_DOWN, &self.labels.login).paint(list, ox, oy, pressed(Hit::Login), font);
