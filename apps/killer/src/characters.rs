@@ -4625,11 +4625,11 @@ mod tests {
             let look_plain = look(plain, &tables).unwrap();
             assert_eq!(look_plain.appearance.weapon_effects.len(), 1);
             assert_eq!(look_plain.appearance.weapon_effects[0].class, class);
-            let LoadResult::Character { effects, .. } = load_character(&mut client, &mut shared, plain, &look_plain.appearance, look_plain.draw_scale) else { panic!("carga") };
+            let LoadResult::Character { effects, .. } = load_character(&mut client, &mut shared, plain, &look_plain.appearance, look_plain.draw_scale) else { panic!("load") };
             assert!(effects.effects.is_empty(), "EnchantEffectShow=1 needs +1");
             let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 16, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
-            let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, effects: load, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
+            let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, effects: load, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("load") };
             let crate::loader::EffectLoad { effects, bank: mut effect_bank } = *load;
             assert_eq!(effects.len(), 1);
             let base = client.emitter_class(class).unwrap();
@@ -4710,11 +4710,11 @@ mod tests {
         let mut shared = Shared::default();
         let plain = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped::default(), enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
         let look_plain = look(plain, &tables).unwrap();
-        let LoadResult::Character { effects, .. } = load_character(&mut client, &mut shared, plain, &look_plain.appearance, look_plain.draw_scale) else { panic!("carga") };
+        let LoadResult::Character { effects, .. } = load_character(&mut client, &mut shared, plain, &look_plain.appearance, look_plain.draw_scale) else { panic!("load") };
         assert!(effects.effects.is_empty());
         let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped: Equipped::default(), enchant_effect: 0, augmentation: 0, hero: true, mounted: 0 };
         let look = look(key, &tables).unwrap();
-        let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, effects: load, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
+        let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, effects: load, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("load") };
         let crate::loader::EffectLoad { effects, bank: mut effect_bank } = *load;
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].0, PawnEffect::HeroAura);
@@ -4784,7 +4784,7 @@ mod tests {
         let equipped = Equipped { rhand: 1, ..Default::default() };
         let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
         let look = look(key, &tables).unwrap();
-        let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
+        let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("load") };
         let mut gpu = Headless::new(512, 512).unwrap();
         let mut scene_bank = TextureBank::new();
         gpu.upload(&Scene { zones: vec![ZoneLighting::default()], ..Default::default() }, &mut BankSource { bank: &mut scene_bank, catalog: client.catalog() });
@@ -5175,7 +5175,7 @@ mod tests {
             let equipped = Equipped { rhand: 1, lhand: 18, ..Default::default() };
             let key = AppearanceKey::Player { race: 0, class_id: 0, sex: 0, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: level, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
-            let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
+            let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("load") };
             let auras = parts.iter().filter(|p| matches!(p.placement, Placement::Enchanted { .. })).count();
             assert_eq!(auras, usize::from(level == 20));
             for part in parts.iter().filter(|p| matches!(p.placement, Placement::Enchanted { .. })) {
@@ -5238,7 +5238,7 @@ mod tests {
             let equipped = Equipped { head: 8063, chest: 8064, legs: 8065, gloves: 8066, feet: 8067, ..Default::default() };
             let key = AppearanceKey::Player { race, class_id, sex, face: 0, hair_style: 0, hair_color: 0, equipped, enchant_effect: 0, augmentation: 0, hero: false, mounted: 0 };
             let look = look(key, &tables).unwrap();
-            let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("carga") };
+            let LoadResult::Character { parts, animation, draw_scale, weapon_type, mut bank, .. } = load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale) else { panic!("load") };
             assert_eq!(parts.len(),look.appearance.parts.len(),"row {row}: a part was dropped");
             for (id,slot) in [(8067,0),(8065,1),(8064,2),(8066,3)] {
                 let declared=tables.armorgrp[&id].rows[row].meshes.first().filter(|name|!name.is_empty());
@@ -7194,20 +7194,20 @@ mod tests {
         let sword = killer.parts[7].1.clone();
         let hairs = [killer.parts[4].1.clone(), killer.parts[5].1.clone()];
         let kinds = [killer.kind(4), killer.kind(5)];
-        eprintln!("cabelos: {kinds:?}");
+        eprintln!("hair: {kinds:?}");
         let hand = body.bones.iter().position(|b| b.name == "Weapon_R_Bone").unwrap();
         let expected = weapon_scale(DEMO_COLLISION_RADIUS, DEMO_PLAYER_COLLISION_HEIGHT, 0.0)
             * sword.vertices.iter().map(|v| Vec3::from(v.position).length()).fold(0.0, f32::max);
         for step in 0..70 {
             let dt = if step < 10 { 0.002 } else { 0.05 };
             let shown = instances(&mut world, &mut cache, &tables, &frame(dt), |_| 0, |_| Sample::default(), |_, _| true);
-            assert_eq!(shown.len(), 9, "passo {step}");
+            assert_eq!(shown.len(), 9, "step {step}");
 
             let channel = &world.entities[&DEMO_SITTING_PLAYER_ID].anim.channel;
             let hand_world = bone_world(&shown[2], &body, hand);
             let to_world = shown[7].world * shown[7].palette[0];
             let grip_world = to_world.transform_point3(Vec3::ZERO);
-            assert!((hand_world - grip_world).length() < 1e-3, "passo {step} {channel:?}: {hand_world} {grip_world}");
+            assert!((hand_world - grip_world).length() < 1e-3, "step {step} {channel:?}: {hand_world} {grip_world}");
             let reach = sword
                 .vertices
                 .iter()

@@ -217,7 +217,7 @@ mod tests {
     fn marks_and_lines_follow_the_primitive_branch_of_fdynamicactor_render() {
         let mut world = World::default();
         world.apply_world(&WorldEvent::ServerPrimitive(ServerPrimitive { name: "Debug".into(), values: [0, 0, 0, 0, 0, 3], entries: vec![
-            ServerPrimitiveEntry { kind: 1, text: Some("Ponto".into()), values: vec![1, 0, 0, 1, 10, 20, 30] },
+            ServerPrimitiveEntry { kind: 1, text: Some("Point".into()), values: vec![1, 0, 0, 1, 10, 20, 30] },
             ServerPrimitiveEntry { kind: 2, text: Some("Line".into()), values: vec![0, 0, 1, 0, 0, 0, 0, 10, 20, 30] },
             ServerPrimitiveEntry { kind: 2, text: Some(String::new()), values: vec![0, 1, 0, 1, 0, 0, 0, 1, 1, 1] },
         ] }));
@@ -227,7 +227,7 @@ mod tests {
         let mut projected = Vec::new();
         let marks = marks(&world, |point| { projected.push(point); Some([point.x, point.y]) });
         assert_eq!(projected, [Vec3::new(10.0, 20.0, 30.0), Vec3::new(5.0, 10.0, 15.0)]);
-        assert_eq!(marks[0], PrimitiveMark { screen: [10.0, 20.0], text: "Ponto".into(), color: Argb(0xFFFF_0000), point: true });
+        assert_eq!(marks[0], PrimitiveMark { screen: [10.0, 20.0], text: "Point".into(), color: Argb(0xFFFF_0000), point: true });
         assert_eq!(marks[1], PrimitiveMark { screen: [5.0, 10.0], text: "Line".into(), color: Argb(0x0000_00FF), point: false });
         assert_eq!(actor_id(5), 0x8000_0005);
         assert_eq!(actor_id(0x8000_0007), 0x8000_0007);

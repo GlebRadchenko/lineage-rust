@@ -2055,7 +2055,7 @@ mod tests {
         let mut world = World::default();
         world.party.leader_id = 10;
         world.party.members = vec![
-            l2_net::game::PartyMember { object_id: 10, name: "Lider".into(), cp: 50, max_cp: 100, hp: 300, max_hp: 600, mp: 40, max_mp: 90, level: 40, class_id: 0 },
+            l2_net::game::PartyMember { object_id: 10, name: "Leader".into(), cp: 50, max_cp: 100, hp: 300, max_hp: 600, mp: 40, max_mp: 90, level: 40, class_id: 0 },
             l2_net::game::PartyMember { object_id: 11, name: "Member".into(), cp: 0, max_cp: 0, hp: 200, max_hp: 400, mp: 60, max_mp: 90, level: 38, class_id: 8 },
         ];
         let font = glyph_font();
