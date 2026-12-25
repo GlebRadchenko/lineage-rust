@@ -194,6 +194,8 @@ struct Flight {
     explodes: bool,
     zone: u8,
     launched: bool,
+    /// The arrow of a bow skill; its class has a mesh and no emitters.
+    arrow: Option<i32>,
 }
 
 /// The classes with `bRelativeTrail` that `APawn::SkillEffectInit` (0x104f2ed0) puts in front of the caster, and how many
@@ -235,8 +237,10 @@ impl Effects {
     pub fn arrow_instances(&self, cache: &CharacterCache, view: &impl crate::items::Geometry) -> Vec<CharacterInstance> {
         let nocked = cache.nocked_arrows().iter().map(|arrow| (arrow.model.item, arrow.location, arrow.rotation, arrow.scale));
         let flying = self.arrows.iter().filter(|flight| flight.launched);
+        let skills = self.flights.iter().filter(|flight| flight.launched);
         nocked
             .chain(flying.map(|flight| (flight.item, flight.projectile.location, flight.projectile.rotation, flight.scale)))
+            .chain(skills.filter_map(|flight| Some((flight.arrow?, flight.projectile.location, flight.projectile.rotation, 1.0))))
             .filter_map(|(item, location, rotation, scale)| {
                 let arrow = self.arrow_meshes.get(&item)?.as_ref()?;
                 Some(arrow_instance(arrow, location, rotation, scale, view))
@@ -755,6 +759,10 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
             let (target, explodes) = flight_course(&spawn.class, &shot);
             let mut projectile = Projectile::new(spawn.location, spawn.rotation, acc_speed, directional);
             projectile.flying_time = shot.flying_time;
+            let arrow = characters::skill_arrow_model(&spawn.class).map(|model| {
+                transients.load_arrow_mesh(renderer, client, &model);
+                model.item
+            });
             transients.flights.push(Flight {
                 projectile,
                 effect: id,
@@ -763,6 +771,7 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
                 explodes,
                 zone: spawn.zone,
                 launched: false,
+                arrow,
             });
             continue;
         }
