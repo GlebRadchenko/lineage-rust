@@ -38,6 +38,9 @@ pub const EDIT_TEXT_INSET: i32 = 4;
 pub trait Data {
     fn text(&self, ctrl: &str) -> Option<String>;
     fn sysstring(&self, id: i32) -> Option<String>;
+    fn system_message(&self, _id: i32) -> Option<String> {
+        None
+    }
     fn items(&self, ctrl: &str) -> Vec<Cell>;
     fn hidden(&self, _ctrl: &str) -> bool {
         false
@@ -1162,6 +1165,7 @@ pub fn paint(
                     .script_text(&key)
                     .or_else(|| data.text(&placed.name))
                     .or_else(|| (text_box.sysstring >= 0).then(|| data.sysstring(text_box.sysstring)).flatten())
+                    .or_else(|| (text_box.system_msg >= 0).then(|| data.system_message(text_box.system_msg)).flatten())
                     .or_else(|| defined(&text_box.text).map(str::to_string));
                 if let Some(text) = text.filter(|text| !text.is_empty()) {
                     let color = data.text_color(&key).unwrap_or(Argb(text_box.text_color));
@@ -2142,6 +2146,9 @@ mod tests {
         fn sysstring(&self, id: i32) -> Option<String> {
             (id == 7).then(|| "Inventory".to_string())
         }
+        fn system_message(&self, id: i32) -> Option<String> {
+            (id == 7).then(|| "tavern".to_string())
+        }
         fn items(&self, _: &str) -> Vec<Cell> {
             Vec::new()
         }
@@ -2186,7 +2193,11 @@ mod tests {
         if let Kind::TextBox(text_box) = &mut sys.kind {
             text_box.sysstring = 7;
         }
-        let wnd = window("W", (120, 80), vec![back, right, level, digits, sys, tall]);
+        let mut message = text_box("Message", (60, 12), (10, 65), TextAlign::Left, "undefined");
+        if let Kind::TextBox(text_box) = &mut message.kind {
+            text_box.system_msg = 7;
+        }
+        let wnd = window("W", (120, 80), vec![back, right, level, digits, sys, message, tall]);
         let layout = layout(&wnd);
         let mut list = DrawList { capture_text: true, ..Default::default() };
         paint(&mut list, &wnd, &layout, 0, 0, &State::default(), &TextData, &font, 1.0);
@@ -2197,7 +2208,8 @@ mod tests {
         assert_eq!(runs[2], ("42", 60.0, 10.0));
         assert_eq!(runs[3], ("12", 60.0, 33.0));
         assert_eq!(runs[4], ("Inventory", 10.0, 50.0));
-        assert!(runs[5..].len() > 1 && runs[5..].iter().enumerate().all(|(row, run)| run.2 == 100.0 + (row * font.line_height as usize) as f32), "{runs:?}");
+        assert_eq!(runs[5], ("tavern", 10.0, 65.0));
+        assert!(runs[6..].len() > 1 && runs[6..].iter().enumerate().all(|(row, run)| run.2 == 100.0 + (row * font.line_height as usize) as f32), "{runs:?}");
         assert_eq!(list.text_runs[0].color, Argb(0xFF112233).rgba());
     }
 

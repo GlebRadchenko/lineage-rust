@@ -1874,6 +1874,7 @@ impl InterludeUi {
             overlay: &self.runtime.host.overlay,
             chat_lines: &self.runtime.host.chat_lines,
             controls: &self.runtime.host.controls,
+            host: &self.runtime.host,
             font_package: self.font_package,
             chat_scroll: &self.chat_scroll,
             system_scroll: &self.system_scroll,
@@ -1980,6 +1981,7 @@ impl InterludeUi {
             overlay: &self.runtime.host.overlay,
             chat_lines: &self.runtime.host.chat_lines,
             controls: &self.runtime.host.controls,
+            host: &self.runtime.host,
             font_package: self.font_package,
             chat_scroll: &self.chat_scroll,
             system_scroll: &self.system_scroll,
@@ -2219,6 +2221,7 @@ struct WindowData<'a> {
     overlay: &'a crate::interlude_script::host::Overlay,
     chat_lines: &'a HashMap<String, Vec<(Argb, String)>>,
     controls: &'a crate::interlude_script::vm_host_controls::ControlState,
+    host: &'a crate::interlude_script::host_impl::ScriptHost,
     font_package: &'a str,
     chat_scroll: &'a TailScroll,
     system_scroll: &'a TailScroll,
@@ -2673,6 +2676,10 @@ impl Data for WindowData<'_> {
         self.sysstrings?.get(&id).cloned()
     }
 
+    fn system_message(&self, id: i32) -> Option<String> {
+        u32::try_from(id).ok().map(|id| self.host.system_message_text(id))
+    }
+
     fn has_texture(&self, file: &str) -> bool {
         !self.missing.iter().any(|known| known.eq_ignore_ascii_case(file))
     }
@@ -3006,6 +3013,7 @@ mod tests {
             overlay: &crate::interlude_script::host::Overlay::default(),
             chat_lines: &HashMap::new(),
             controls: &controls,
+            host: &Default::default(),
             font_package: FONT_PACKAGE,
             chat_scroll: &TailScroll::default(),
             system_scroll: &TailScroll::default(),
