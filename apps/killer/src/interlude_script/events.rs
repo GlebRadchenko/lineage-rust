@@ -703,7 +703,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
         WorldEvent::InventoryUpdate(_) => out.push((EVENT_ITEM_LIST, String::new())),
         WorldEvent::RecipeBookItemList(book) => {
             let mut param = String::new();
-            int(&mut param, "Type", flag(!book.common));
+            int(&mut param, "Type", flag(book.common));
             int(&mut param, "CurrentMP", world.me.as_ref().and_then(|me| me.mp).map_or(0, |mp| mp.0));
             out.push((EVENT_RECIPE_BOOK, param));
             out.extend(book.recipes.iter().map(|&(recipe_id, _)| (EVENT_RECIPE_BOOK_ITEM, recipe_param(recipe_id))));
@@ -714,12 +714,12 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "CurrentMP", info.mp);
             int(&mut param, "MaxMP", info.max_mp);
             int(&mut param, "MakingResult", info.status);
-            int(&mut param, "Type", flag(!info.common));
+            int(&mut param, "Type", flag(info.common));
             out.push((EVENT_RECIPE_MAKE_INFO, param));
         }
         WorldEvent::RecipeShopManageList(list) => {
             let mut param = String::new();
-            int(&mut param, "Type", flag(!list.common));
+            int(&mut param, "Type", flag(list.common));
             out.push((EVENT_RECIPE_SHOP_MANAGE, param));
             out.extend(list.recipes.iter().map(|&(recipe_id, _)| (EVENT_RECIPE_SHOP_BOOK_ITEM, recipe_param(recipe_id))));
             out.extend(list.items.iter().map(|item| (EVENT_RECIPE_SHOP_ITEM, manufacture_param(item))));
@@ -1291,6 +1291,19 @@ mod tests {
         assert_eq!(sent(WorldEvent::RecipeShopManageList(shop))[1..], [(860, "RecipeID=5".to_string()), (870, made.clone())]);
         let shop = game::RecipeShopSellList { manufacturer_id: 2, mp: 1, max_mp: 2, adena: 3, items: vec![item] };
         assert_eq!(sent(WorldEvent::RecipeShopSellList(shop))[1..], [(790, made)]);
+    }
+
+    #[test]
+    fn the_scripts_get_type_1_for_the_common_recipe_book() {
+        for common in [true, false] {
+            let book = game::RecipeBookItemList { common, max_mp: 1, recipes: Vec::new() };
+            let made = game::RecipeItemMakeInfo { recipe_id: 5, common, mp: 1, max_mp: 2, status: 1 };
+            let shop = game::RecipeShopManageList { common, mp: 1, max_mp: 2, recipes: Vec::new(), items: Vec::new() };
+            for event in [WorldEvent::RecipeBookItemList(book), WorldEvent::RecipeItemMakeInfo(made), WorldEvent::RecipeShopManageList(shop)] {
+                let (_, param) = &bridge(&event, &World::default(), None)[0];
+                assert_eq!(super::super::parse_int(param, "Type"), Some(i32::from(common)), "{event:?}");
+            }
+        }
     }
 
     #[test]
