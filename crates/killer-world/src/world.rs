@@ -1204,6 +1204,10 @@ pub struct World {
     pub music_reset: bool,
     pub attack_intend: bool,
     pub walk_unanswered: bool,
+    /// Where the server still has a player that stood when it began to walk ahead of the answer.
+    pub walk_ahead_from: Option<Vec3>,
+    /// The player's place has gone to the server since the walk ahead began.
+    pub walk_told: bool,
     pub own_fall: Option<movement::OwnFall>,
     pub cast_over: Option<Instant>,
     pub entities: rustc_hash::FxHashMap<i32, Entity>,
@@ -1345,20 +1349,26 @@ impl World {
     }
 
     /// Starts the player's walk ahead of the server's answer; ActionFailed (a request refused while casting, swinging or
-    /// held) drops it. A cast lasts its whole hit time for the server: MagicSkillLaunched comes 400 ms before it.
+    /// held) drops it, and puts a player that stood on the ground back where the server still has it. A cast lasts
+    /// its whole hit time for the server: MagicSkillLaunched comes 400 ms before it.
     pub fn walk_ahead(&mut self, target: Vec3) {
         let Some(me) = self.me.as_mut() else { return };
         if me.dead || self.cast_over.is_some_and(|over| Instant::now() < over) {
             return;
         }
+        if !self.walk_unanswered {
+            let stands = me.dest.is_none() && !me.anim.falling && !me.swimming;
+            self.walk_ahead_from = stands.then_some(me.position);
+        }
         me.dest = Some(target);
         self.walk_unanswered = true;
+        self.walk_told = false;
     }
 
-    /// Whether the server is owed the player's place though it stands: its fall has ended, and the server may not
-    /// have it yet.
+    /// Whether the server is owed the player's place though it stands: its fall has ended and the server may not have
+    /// it yet, or the server has not answered its walk.
     pub fn owes_validation(&self) -> bool {
-        self.own_fall.is_some_and(|fall| fall.landed())
+        self.own_fall.is_some_and(|fall| fall.landed()) || self.walk_unanswered
     }
 
     /// The player's place has gone to the server.
@@ -1366,6 +1376,10 @@ impl World {
         if self.own_fall.as_mut().is_some_and(movement::OwnFall::validated) {
             self.own_fall = None;
         }
+        // The server now has a place of the walk, so where the player stood is no longer its place for certain. A
+        // refusal would have come before the second validation: the walk is the server's too.
+        self.walk_ahead_from = None;
+        self.walk_unanswered &= !std::mem::replace(&mut self.walk_told, true);
     }
 
     fn track_walk_ahead(&mut self, event: &WorldEvent) {
@@ -1377,8 +1391,12 @@ impl World {
         match event {
             WorldEvent::ActionFailed(_) => {
                 movement::stop(me);
+                me.position = self.walk_ahead_from.unwrap_or(me.position);
                 self.walk_unanswered = false;
             }
+            // The server's own word on the place.
+            WorldEvent::ValidateLocation(v) if v.object_id == id => self.walk_ahead_from = None,
+            WorldEvent::FlyToLocation(f) if f.object_id == id => self.walk_ahead_from = None,
             WorldEvent::MoveToLocation(m) if m.object_id == id => self.walk_unanswered = false,
             WorldEvent::MoveToPawn(m) if m.object_id == id => self.walk_unanswered = false,
             WorldEvent::StopMove(s) if s.object_id == id => self.walk_unanswered = false,
@@ -4513,6 +4531,114 @@ mod tests {
             assert_eq!(me.desired_heading, heading, "{skill_id}");
         }
         assert_eq!(world.cast_over, over);
+    }
+
+    /// The player in the world, a place 300 units ahead of it, and the server's answer to a walk there.
+    fn walker_ahead() -> (World, Vec3, Vec3, WorldEvent) {
+        let mut world = World::default();
+        world.apply(&SessionEvent::UserInfo(Box::new(head())));
+        let at = world.me.as_ref().unwrap().position;
+        let spot = at + Vec3::new(300.0, 0.0, 0.0);
+        let answer = MoveToLocation { object_id: ME, to_x: spot.x as i32, to_y: spot.y as i32, to_z: spot.z as i32, x: at.x as i32, y: at.y as i32, z: at.z as i32 };
+        (world, at, spot, WorldEvent::MoveToLocation(answer))
+    }
+
+    const REFUSED: WorldEvent = WorldEvent::ActionFailed(l2_net::game::ActionFailed);
+
+    fn place(world: &World) -> Vec3 {
+        world.me.as_ref().unwrap().position
+    }
+
+    #[test]
+    fn a_refused_walk_puts_a_standing_player_back_where_the_server_has_it() {
+        let (mut world, at, spot, answer) = walker_ahead();
+        // Two clicks, each a tenth of a second before the server's answer.
+        world.walk_ahead(spot);
+        world.tick(0.1);
+        world.walk_ahead(spot + Vec3::new(0.0, 50.0, 0.0));
+        world.tick(0.1);
+        assert!(place(&world).distance(at) > 30.0);
+        world.apply_world(&REFUSED);
+        assert_eq!((place(&world), world.me.as_ref().unwrap().dest), (at, None));
+        // A walk that the server has answered is under way: a click it refuses stops the player where it is.
+        world.walk_ahead(spot);
+        world.apply_world(&answer);
+        world.tick(0.1);
+        world.walk_ahead(spot + Vec3::new(0.0, 50.0, 0.0));
+        world.tick(0.1);
+        let reached = place(&world);
+        world.apply_world(&REFUSED);
+        assert_eq!((place(&world), world.me.as_ref().unwrap().dest), (reached, None));
+        // So is a player that falls or swims when it clicks: the server does not have it where it is.
+        for in_the_air in [true, false] {
+            let me = world.me.as_mut().unwrap();
+            (me.anim.falling, me.swimming) = (in_the_air, !in_the_air);
+            world.walk_ahead(spot);
+            world.tick(0.1);
+            let reached = place(&world);
+            world.apply_world(&REFUSED);
+            assert_eq!(place(&world), reached);
+        }
+    }
+
+    #[test]
+    fn the_place_a_walk_began_at_is_forgotten_when_the_server_has_another() {
+        // The server's own word on the place, between the click and the refusal.
+        let (mut world, at, spot, _) = walker_ahead();
+        world.walk_ahead(spot);
+        world.tick(0.1);
+        let put = at + Vec3::new(0.0, 40.0, 0.0);
+        world.apply_world(&WorldEvent::ValidateLocation(ValidateLocation { object_id: ME, x: put.x as i32, y: put.y as i32, z: put.z as i32, heading: 0 }));
+        world.apply_world(&REFUSED);
+        assert_eq!(place(&world), put);
+        // A walk without an answer arrives, the server is told the new place, and much later refuses something else.
+        let (mut world, at, _, _) = walker_ahead();
+        let near = at + Vec3::new(60.0, 0.0, 0.0);
+        world.walk_ahead(near);
+        assert!(world.owes_validation());
+        world.tick(1.0);
+        assert_eq!((place(&world), world.me.as_ref().unwrap().dest), (near, None));
+        world.validated();
+        world.apply_world(&REFUSED);
+        assert_eq!(place(&world), near);
+    }
+
+    #[test]
+    fn a_walk_without_an_answer_is_the_servers_after_two_validations() {
+        // A request can go without any answer: here the second click gets no MoveToLocation and no refusal.
+        let (mut world, _, spot, answer) = walker_ahead();
+        world.walk_ahead(spot);
+        world.apply_world(&answer);
+        world.tick(0.3);
+        let on = spot + Vec3::new(0.0, 200.0, 0.0);
+        world.walk_ahead(on);
+        assert!(world.walk_unanswered);
+        world.tick(0.5);
+        world.validated();
+        assert!(world.walk_unanswered && world.owes_validation());
+        world.tick(1.2);
+        world.validated();
+        assert!(!world.walk_unanswered && !world.owes_validation());
+        // A refusal of something else, a click on an NPC out of reach, does not stop it.
+        world.apply_world(&REFUSED);
+        assert_eq!(world.me.as_ref().unwrap().dest, Some(on));
+    }
+
+    #[test]
+    fn a_refusal_that_belongs_to_the_click_before_the_walk_costs_the_step_walked_ahead() {
+        // An action on an NPC, then a click on the ground 50 ms before the answers: the first is refused, the walk is
+        // taken. The player goes back the step it took, and is on its way with the server's answer.
+        let (mut world, at, spot, answer) = walker_ahead();
+        world.walk_ahead(spot);
+        world.tick(0.05);
+        let step = place(&world).distance(at);
+        assert!((5.0..12.0).contains(&step), "{step}");
+        world.apply_world(&REFUSED);
+        assert_eq!((place(&world), world.me.as_ref().unwrap().dest), (at, None));
+        world.apply_world(&answer);
+        assert_eq!((place(&world), world.me.as_ref().unwrap().dest), (at, Some(spot)));
+        world.tick(0.05);
+        assert!((place(&world).distance(at) - step).abs() < 0.01);
     }
 
     #[test]
