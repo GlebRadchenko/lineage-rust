@@ -563,10 +563,10 @@ impl Entity {
             recommendations: 0,
             name_blink: false,
             name_blink_elapsed: 0.0,
-            clan_id: 0,
-            clan_crest_id: 0,
-            ally_id: 0,
-            ally_crest_id: 0,
+            clan_id: n.clan_id,
+            clan_crest_id: n.clan_crest_id,
+            ally_id: n.ally_id,
+            ally_crest_id: n.ally_crest_id,
             store_type: 0,
             in_combat: n.in_combat,
             fishing: 0,
@@ -1483,6 +1483,9 @@ impl World {
                 let fresh = !self.is_me(n.object_id) && !self.entities.contains_key(&n.object_id);
                 self.see(Entity::from_npc_info(n));
                 self.appendix.set_team(n.object_id, i32::from(n.team));
+                if n.clan_id > 0 {
+                    self.register_pledge(n.clan_id, n.clan_crest_id, n.ally_id, n.ally_crest_id, 0);
+                }
                 if fresh && n.spawn_animation == crate::enter_event::SPAWN_ANIMATION_ENTER_EVENT {
                     self.entering.insert(n.object_id);
                 }
@@ -3455,6 +3458,23 @@ mod tests {
         assert!(world.requested_pledges.get_requested_pledge_id(33));
         assert_eq!(world.requested_pledges.find_requested_pledge(34), 34);
         assert!(!world.requested_pledges.get_requested_pledge_id(36));
+    }
+
+    #[test]
+    fn npc_info_with_the_clan_of_a_castle_owner_asks_for_its_crests() {
+        let mut world = World::default();
+        let mut info = npc(2);
+        (info.clan_id, info.clan_crest_id, info.ally_id, info.ally_crest_id) = (33, 5, 44, 6);
+        world.apply_world(&WorldEvent::NpcInfo(info.clone()));
+        let entity = &world.entities[&2];
+        assert_eq!((entity.clan_id, entity.clan_crest_id, entity.ally_id, entity.ally_crest_id), (33, 5, 44, 6));
+        let requests = world.take_requests();
+        assert!(requests.contains(&NetCommand::RequestPledgeCrest { crest_id: 5 }));
+        assert!(requests.contains(&NetCommand::RequestAllyCrest { crest_id: 6 }));
+        world.apply_world(&WorldEvent::NpcInfo(info));
+        assert!(world.take_requests().is_empty());
+        world.apply_world(&WorldEvent::NpcInfo(npc(2)));
+        assert_eq!((world.entities[&2].clan_id, world.entities[&2].clan_crest_id), (0, 0));
     }
 
     #[test]

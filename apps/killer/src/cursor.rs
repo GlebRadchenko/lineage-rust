@@ -50,7 +50,8 @@ pub fn world_cursor(world: &World, hovered: Option<(i32, u64)>, force: bool) -> 
     if matches!(target.kind, EntityKind::Item { .. }) { return Request::Resource(3); }
     if world.target != Some(id) { return attack; }
     let me_pledge = world.me.as_ref().map_or(0, |me| me.clan_id);
-    if me_pledge > 0 && target.clan_id > 0
+    // A town NPC has the clan of the castle's owner, but it takes no side in a clan war.
+    if me_pledge > 0 && target.clan_id > 0 && matches!(target.kind, EntityKind::Player { .. })
         && world.pledges.get(&me_pledge).is_some_and(|pledge| pledge.enemy_pledge_id == target.clan_id)
     {
         let surrendered = |clan_id, war_id| world.pledges.get(&clan_id).is_some_and(|pledge| pledge.surrender_war_id == war_id);
@@ -163,6 +164,12 @@ mod tests {
         world.pledges.insert(10, killer_world::PledgeRecord { enemy_pledge_id: 20, surrender_war_id: 1, ..Default::default() });
         world.pledges.insert(20, killer_world::PledgeRecord { surrender_war_id: 1, ..Default::default() });
         assert_eq!(world_cursor(&world, hover, false), Request::Resource(1));
+        let player = std::mem::replace(
+            &mut world.entities.get_mut(&432).unwrap().kind,
+            EntityKind::Npc { npc_id: 30001, rhand: 0, chest: 0, lhand: 0, attackable: false },
+        );
+        assert_eq!(world_cursor(&world, hover, false), Request::Resource(2));
+        world.entities.get_mut(&432).unwrap().kind = player;
         world.me.as_mut().unwrap().surrender_war_id = 1;
         assert_eq!(world_cursor(&world, hover, true), Request::Normal);
         world.me.as_mut().unwrap().surrender_war_id = 0;
