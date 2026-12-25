@@ -436,8 +436,8 @@ impl VideoResourceEffects for LobbyVideoResources<'_> {
         Ok(())
     }
 
-    fn apply_scene(&mut self, _renderer: &mut Renderer, previous: &VideoApplyState, next: &VideoApplyState) -> Result<(), String> {
-        validate_pawn_options(previous, next)
+    fn apply_scene(&mut self, _: &mut Renderer, _: &VideoApplyState, _: &VideoApplyState) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -459,7 +459,6 @@ impl VideoResourceEffects for WorldVideoResources<'_> {
     }
 
     fn apply_scene(&mut self, renderer: &mut Renderer, previous: &VideoApplyState, next: &VideoApplyState) -> Result<(), String> {
-        validate_pawn_options(previous, next)?;
         if previous.settings.render_deco != next.settings.render_deco
             || previous.settings.keep_min_frame_rate != next.settings.keep_min_frame_rate {
             let mut options = self.view.options.clone();
@@ -482,16 +481,6 @@ impl VideoResourceEffects for WorldVideoResources<'_> {
         self.view.display.render_limit = next.actor_count.max(0) as usize;
         Ok(())
     }
-}
-
-pub fn validate_pawn_options(previous: &VideoApplyState, next: &VideoApplyState) -> Result<(), String> {
-    if previous.settings.reduce_pawn_lod != next.settings.reduce_pawn_lod {
-        return Err("ModelDetail: the LOD of characters is not wired yet".into());
-    }
-    if previous.settings.skip_anim != next.settings.skip_anim {
-        return Err("SkipAnim: the selection of animations is not wired yet".into());
-    }
-    Ok(())
 }
 
 impl VideoApplyTransaction {
