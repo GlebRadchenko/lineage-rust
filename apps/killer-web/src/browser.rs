@@ -853,10 +853,10 @@ impl WebClient {
         self.renderer.set_viewer(Viewer { zone: 0, position: self.camera.eye, dt, veil: None });
         if let Some(runtime) = &mut self.runtime {
             if let (Some(weather),Some(clock))=(&mut self.timeenv,&runtime.world.clock) {
-                let hour=clock.hour(killer_platform::time::Instant::now());
-                let last=runtime.world.rare.ssq_sky.map(|info| (info.env(),info.immediate()));
-                if let Err(failure)=weather.follow(last,hour) {
-                    log::warn!("SSQInfo: ChangeEnv refused: {failure:?}");
+                let now=killer_platform::time::Instant::now();
+                let hour=clock.hour(now);
+                if let Err(failure)=weather.follow(runtime.world.sky(now),hour) {
+                    log::warn!("sky: ChangeEnv refused: {failure:?}");
                 }
                 weather.state.update(hour);
                 self.environment=Environment::from_weather(weather,hour);

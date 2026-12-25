@@ -2,6 +2,10 @@ use crate::client::{AssetError, Client};
 use crate::timeenv::TimeEnv;
 
 pub const ENV_TYPES: usize = 3;
+/// `timeenv3.int`, "cursed sword" in its comment: the red sky of `ExRedSky`.
+pub const ENV_RED_SKY: u8 = 3;
+/// In game hours, 1.2 seconds at the usual speed of the clock.
+const RED_SKY_RAMP: f32 = 0.002;
 const DAY_HOURS: f32 = 24.0;
 const SSQ_ENV_END: f32 = 0.02;
 const SSQ_ENV_RAMP: f32 = 0.02;
@@ -97,7 +101,7 @@ impl EnvState {
     }
 
     pub fn update(&mut self, time: f32) {
-        if self.previous != self.current && self.end < time {
+        if self.previous != self.current && (self.end < time || time < self.start) {
             self.previous = self.current;
             self.previous_target = self.target;
         }
@@ -162,6 +166,11 @@ impl Weather {
         for env_type in 0..ENV_TYPES as u8 {
             envs.push(TimeEnv::load(client, env_type)?);
         }
+        match TimeEnv::load(client, ENV_RED_SKY) {
+            Ok(env) => envs.push(env),
+            Err(AssetError::NotFound(_)) => {}
+            Err(error) => return Err(error),
+        }
         Ok(Weather::with_types(envs))
     }
 
@@ -188,13 +197,19 @@ impl Weather {
         self.state.change(env, immediate, end_after, ramp_after, target, now)
     }
 
-    /// Changes to the type of the last `SSQInfo`, given as its type and whether the change is immediate. For every
-    /// frame: a type that is known on the first one came before the map was loaded, so the map starts with it.
+    /// Changes to the type the server asked for, given with whether the change is immediate; the usual sky without
+    /// one. For every frame: a type that is known on the first one came before the map was loaded, so the map starts
+    /// with it.
     pub fn follow(&mut self, last: Option<(u8, bool)>, now: f32) -> Result<(), ChangeEnvError> {
         let first = !std::mem::replace(&mut self.followed, true);
-        let Some((env, immediate)) = last.filter(|(env, _)| *env != self.state.current()) else { return Ok(()) };
-        let immediate = immediate || first && self.has(env);
-        self.change_env(env, immediate, SSQ_ENV_END, SSQ_ENV_RAMP, SSQ_ENV_TARGET, now)
+        let (env, immediate) = last.unwrap_or((0, false));
+        if env == self.state.current() {
+            return Ok(());
+        }
+        let red = env == ENV_RED_SKY || self.state.current() == ENV_RED_SKY;
+        let immediate = immediate && !red || first && self.has(env);
+        let (end, ramp) = if red { (RED_SKY_RAMP, RED_SKY_RAMP) } else { (SSQ_ENV_END, SSQ_ENV_RAMP) };
+        self.change_env(env, immediate, end, ramp, SSQ_ENV_TARGET, now)
     }
 
     pub fn mix3(&self, hour: f32, get: impl Fn(&TimeEnv) -> [f32; 3]) -> [f32; 3] {
@@ -283,6 +298,36 @@ mod tests {
         assert_eq!((weather.state.current(), weather.state.previous(), weather.state.start()), (1, 0, 6.0));
         weather.follow(Some((2, true)), 7.0).unwrap();
         assert_eq!((weather.state.current(), weather.state.previous()), (2, 2));
+    }
+
+    #[test]
+    fn the_red_sky_comes_and_goes_within_its_time() {
+        let sky = |red: u8| TimeEnv::parse(&format!("[SkyBoxColor]\nNUM=1\nCOLOR1=(T=0,R={red},G=0,B=0)\n"));
+        let mut weather = Weather::with_types(vec![sky(0), sky(100), sky(0), sky(200)]);
+        let mut red = |last, now| {
+            weather.follow(last, now).unwrap();
+            weather.state.update(now);
+            weather.mix3(now, |env| env.sky_box_color(now))[0].round()
+        };
+        assert_eq!(red(None, 5.0), 0.0);
+        assert_eq!([6.0, 6.001, 6.01].map(|now| red(Some((ENV_RED_SKY, false)), now)), [0.0, 100.0, 200.0]);
+        assert_eq!([6.02, 6.021, 6.03].map(|now| red(None, now)), [200.0, 100.0, 0.0]);
+        red(Some((1, true)), 7.0);
+        assert_eq!([8.0, 8.001, 8.01].map(|now| red(Some((ENV_RED_SKY, false)), now)), [100.0, 150.0, 200.0]);
+        assert_eq!([8.02, 8.021, 8.03].map(|now| red(Some((1, true)), now)), [200.0, 150.0, 100.0]);
+    }
+
+    #[test]
+    fn a_change_that_passes_midnight_is_over() {
+        let scale = |scale: f32| {
+            TimeEnv::parse(&format!("[SunScale]\nNUM=2\nScale1=(T=0,S={scale})\nScale2=(T=24,S={scale})\n"))
+        };
+        let mut weather = Weather::with_types(vec![scale(2.0), scale(4.0)]);
+        weather.follow(None, 23.98).unwrap();
+        weather.follow(Some((1, false)), 23.99).unwrap();
+        weather.state.update(0.01);
+        assert_eq!(weather.state.previous(), 1);
+        assert_eq!(weather.scale(0.01, |env, hour| env.sun_scale(hour)), Some(4.0));
     }
 
     #[test]
