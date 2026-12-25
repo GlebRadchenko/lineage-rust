@@ -587,6 +587,14 @@ impl MultiEdit {
     }
 
     pub fn paint(&self, list: &mut DrawList, origin: (i32, i32), m: &dyn Metrics, font: &BitmapFont) {
+        let typed = |edit: &mut MultiEdit, c| {
+            edit.input_key(crate::chat::InputKey::Char(c), m);
+        };
+        let composed = self.focused.then(|| crate::text_edit::composed(self, typed)).flatten();
+        composed.as_ref().unwrap_or(self).paint_text(list, origin, m, font);
+    }
+
+    fn paint_text(&self, list: &mut DrawList, origin: (i32, i32), m: &dyn Metrics, font: &BitmapFont) {
         let (ox, oy) = (origin.0 + self.rect.x, origin.1 + self.rect.y);
         let start = list.quads.len();
         let mut y = oy + PADDING;
@@ -604,6 +612,9 @@ impl MultiEdit {
                     let mut width = 0;
                     if self.x != 0 {
                         width = draw(list, ox + PADDING, &text[from..self.col.clamp(from, end)]);
+                    }
+                    if self.focused {
+                        crate::text_edit::set_caret(Rect::new(ox + PADDING + width, y, 1, self.line_height));
                     }
                     if self.focused && self.blink {
                         list.draw_text(ox + PADDING + width + CARET_SHIFT, y, TEXT_COLOR, CARET_GLYPH, font);

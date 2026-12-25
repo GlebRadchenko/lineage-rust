@@ -363,6 +363,8 @@ pub struct App {
     download: Option<crate::download::Download>,
     download_source: Option<(String, Option<String>)>,
     keyboard_shown: bool,
+    /// The place of the caret that the input method knows, in the units of the interface.
+    ime_caret: Option<killer_ui::window::Rect>,
     joystick: crate::joystick::Joystick,
     touch_hud: crate::touch_hud::TouchHud,
     joystick_sent: Option<(Instant, (f32, f32))>,
@@ -545,6 +547,7 @@ impl App {
             download: None,
             download_source: None,
             keyboard_shown: false,
+            ime_caret: None,
             joystick: Default::default(),
             touch_hud: Default::default(),
             joystick_sent: None,
@@ -3446,6 +3449,9 @@ impl App {
             self.right_pressed_at = None;
             self.click.cancel();
         }
+        if let WindowEvent::Ime(ime) = &event {
+            killer_ui::text_edit::set_composition(if let Ime::Preedit(text, _) = ime { text } else { "" });
+        }
         if self.lobby_c4_event(&event) {
             return;
         }
@@ -4381,6 +4387,16 @@ impl App {
         if wanted != self.keyboard_shown || ask_again {
             stage.window.set_ime_allowed(wanted);
             self.keyboard_shown = wanted;
+        }
+        let caret = killer_ui::text_edit::take_caret();
+        if caret != self.ime_caret {
+            self.ime_caret = caret;
+            if let Some(caret) = caret {
+                let scale = f64::from(self.ui_scale);
+                let at = winit::dpi::PhysicalPosition::new(f64::from(caret.x) * scale, f64::from(caret.y) * scale);
+                let size = winit::dpi::PhysicalSize::new(f64::from(caret.w) * scale, f64::from(caret.h) * scale);
+                stage.window.set_ime_cursor_area(at, size);
+            }
         }
         let jobs = egui.ctx.tessellate(output.shapes, output.pixels_per_point);
         let screen = ScreenDescriptor { size_in_pixels: [size.0, size.1], pixels_per_point: output.pixels_per_point };

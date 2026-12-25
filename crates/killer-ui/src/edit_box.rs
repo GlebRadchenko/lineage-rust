@@ -951,7 +951,19 @@ impl EditBox {
         if acc >= target { index } else { current }
     }
 
+    /// This box with the text of the input method typed into it, if it has the focus and there is such text.
+    fn composed(&self, m: &dyn Metrics) -> Option<EditBox> {
+        let typed = |edit: &mut EditBox, c| {
+            edit.input_key(crate::chat::InputKey::Char(c), m);
+        };
+        self.focused.then(|| crate::text_edit::composed(self, typed)).flatten()
+    }
+
     pub fn paint(&self, list: &mut DrawList, origin: (i32, i32), m: &dyn Metrics, font: &BitmapFont) {
+        self.composed(m).as_ref().unwrap_or(self).paint_text(list, origin, m, font);
+    }
+
+    fn paint_text(&self, list: &mut DrawList, origin: (i32, i32), m: &dyn Metrics, font: &BitmapFont) {
         let (x, y) = (origin.0 + self.rect.x, origin.1 + self.rect.y);
         let start = list.quads.len();
         let (w, h) = (self.rect.w, self.rect.h);
@@ -986,6 +998,9 @@ impl EditBox {
         if !right_shown.is_empty() {
             list.draw_text(x + 2 + drawn, y + 2, color, &right_shown, font);
         }
+        if self.focused {
+            crate::text_edit::set_caret(Rect::new(x + 2 + self.caret_px.max(0), y, 1, h));
+        }
         if self.caret_enabled && self.focused && self.caret_blink {
             let at = if self.kind == KIND_PASSWORD { self.caret_px } else { self.caret_px - 1 };
             list.draw_text(x + 2 + at.max(0) - 2, y + 2, TEXT_COLOR, "|", font);
@@ -1009,6 +1024,13 @@ impl EditBox {
 
 impl EditBox {
     pub fn paint_html(&mut self, list: &mut DrawList, origin: (i32, i32), clip: Rect, m: &dyn Metrics, font: &BitmapFont) {
+        match self.composed(m) {
+            Some(mut composed) => composed.paint_html_text(list, origin, clip, m, font),
+            None => self.paint_html_text(list, origin, clip, m, font),
+        }
+    }
+
+    fn paint_html_text(&mut self, list: &mut DrawList, origin: (i32, i32), clip: Rect, m: &dyn Metrics, font: &BitmapFont) {
         let (x, y) = (origin.0 + self.rect.x, origin.1 + self.rect.y);
         let (w, h) = (self.rect.w, self.rect.h);
         let start = list.quads.len();
@@ -1046,6 +1068,9 @@ impl EditBox {
             self.scroll += 1;
             self.scroll_end = self.scroll;
             caret_x = w - 1;
+        }
+        if self.focused {
+            crate::text_edit::set_caret(Rect::new(x + caret_x, y, 1, h));
         }
         if self.caret_enabled && self.focused && self.caret_blink {
             let at = if stars { caret_x } else { caret_x - 1 };
