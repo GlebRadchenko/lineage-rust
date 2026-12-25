@@ -8,6 +8,7 @@ use killer_ui::detail_status::DetailStatusView;
 use killer_ui::draw::DrawList;
 use killer_ui::font::BitmapFont;
 use killer_ui::inventory::{InventoryView, body_part_to_slot, thousands};
+use killer_ui::list_scroll::TailScroll;
 use killer_ui::party::PartyView;
 use killer_ui::shortcut::{SLOTS, ShortcutView};
 use killer_ui::status::StatusView;
@@ -195,6 +196,10 @@ pub enum Action {
     Tab(String, usize),
     Cell(String, usize),
     Button(String),
+    /// A press on the bar of a list.
+    Scroll,
+    /// A press in the input line of the chat, with the left of its text in the window.
+    ChatInput(i32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,6 +342,9 @@ pub struct InterludeUi {
     pub edit_input: killer_ui::chat::TextInput,
     /// The pointer is dragging a selection inside the focused edit box.
     pub edit_drag: bool,
+    /// The places of the chat list and of the list of system messages.
+    chat_scroll: TailScroll,
+    system_scroll: TailScroll,
     /// Screen x where the text of the focused edit box starts.
     pub edit_text_x: i32,
     script: Script,
@@ -690,6 +698,8 @@ impl InterludeUi {
             edit_focus: None,
             edit_input: Default::default(),
             edit_drag: false,
+            chat_scroll: TailScroll::default(),
+            system_scroll: TailScroll::default(),
             edit_text_x: 0,
             generic,
             generic_drag: None,
@@ -1582,7 +1592,8 @@ impl InterludeUi {
             chat_lines: &self.runtime.host.chat_lines,
             controls: &self.runtime.host.controls,
             font_package: self.font_package,
-            chat_scroll: 0,
+            chat_scroll: &self.chat_scroll,
+            system_scroll: &self.system_scroll,
             chat_input,
             chat_focused,
             detail: None,
@@ -1633,7 +1644,6 @@ impl InterludeUi {
         zone_id: Option<u32>,
         chat_lists: &[Vec<ChatEntry>; 5],
         system: &[ChatEntry],
-        chat_scroll: usize,
         chat_input: &killer_ui::chat::TextInput,
         chat_focused: bool,
         sysstrings: Option<&HashMap<u32, String>>,
@@ -1669,7 +1679,8 @@ impl InterludeUi {
             chat_lines: &self.runtime.host.chat_lines,
             controls: &self.runtime.host.controls,
             font_package: self.font_package,
-            chat_scroll,
+            chat_scroll: &self.chat_scroll,
+            system_scroll: &self.system_scroll,
             chat_input,
             chat_focused,
             detail,
@@ -1703,7 +1714,13 @@ impl InterludeUi {
         if xdat_view::frame_expand_button(window).is_some_and(|button| button.contains(x, y)) {
             return Some(Action::Expand);
         }
-        let hit = layout.hit(window, &self.state, x, y)?.clone();
+        let Some(hit) = layout.hit(window, &self.state, x, y).cloned() else {
+            if let Some(edit) = layout.hit_edit(window, &self.state, x, y).filter(|edit| edit.name == CHAT_INPUT) {
+                return Some(Action::ChatInput(edit.rect.x + xdat_view::EDIT_TEXT_INSET));
+            }
+            let area = self.list_scroll_area(id)?;
+            return self.list_scroll(id)?.press(area, x, y).then_some(Action::Scroll);
+        };
         let node = xdat_view::node_at(window, &hit.path)?;
         match &node.kind {
             Kind::Button(_) | Kind::EffectButton(_) | Kind::CheckBox(_) => {
@@ -1713,6 +1730,9 @@ impl InterludeUi {
             Kind::Tab(tab) => {
                 let index = xdat_view::tab_at(tab, hit.rect, x, y)?;
                 self.state.select_tab(&hit.name, index);
+                if hit.name == CHAT_TABS {
+                    self.chat_scroll = TailScroll::default();
+                }
                 Some(Action::Tab(hit.name, index))
             }
             Kind::ItemWindow(item) => {
@@ -1725,6 +1745,41 @@ impl InterludeUi {
 
     pub fn mouse_up(&mut self) {
         self.state.pressed = None;
+        self.chat_scroll.release();
+        self.system_scroll.release();
+    }
+
+    fn list_scroll(&mut self, id: WindowId) -> Option<&mut TailScroll> {
+        match id {
+            WindowId::CHAT => Some(&mut self.chat_scroll),
+            WindowId::SYSTEM_MSG => Some(&mut self.system_scroll),
+            _ => None,
+        }
+    }
+
+    /// The bar of the list that the chat or the window of system messages shows, in the window.
+    fn list_scroll_area(&self, id: WindowId) -> Option<Rect> {
+        let name = match id {
+            WindowId::CHAT => *CHAT_WINDOWS.get(self.state.tab(CHAT_TABS))?,
+            WindowId::SYSTEM_MSG => SYSTEM_MSG_LIST,
+            _ => return None,
+        };
+        Some(xdat_view::chat_scroll_area(self.control_rect(id, name)?, chat_scroll_bar(self.script, name)))
+    }
+
+    /// The place of a control in its window.
+    pub fn control_rect(&self, id: WindowId, name: &str) -> Option<Rect> {
+        let (_, layout) = entry(&self.xdat, &self.nested, &self.layouts, id)?;
+        layout.placed.iter().find(|placed| placed.name == name).map(|placed| placed.rect)
+    }
+
+    /// The wheel over the chat or the system messages.
+    pub fn wheel_list(&mut self, id: WindowId, lines: i32) -> bool {
+        self.list_scroll(id).inspect(|scroll| scroll.scroll_by(lines)).is_some()
+    }
+
+    pub fn drag_list(&mut self, id: WindowId, y: i32) -> bool {
+        self.list_scroll_area(id).is_some_and(|area| self.list_scroll(id).is_some_and(|scroll| scroll.drag(area, y)))
     }
 
     /// The text of the custom tooltip a script set (`SetTooltipCustomType`) on the control under a point of a window.
@@ -1850,7 +1905,8 @@ struct WindowData<'a> {
     chat_lines: &'a HashMap<String, Vec<(Argb, String)>>,
     controls: &'a crate::interlude_script::vm_host_controls::ControlState,
     font_package: &'a str,
-    chat_scroll: usize,
+    chat_scroll: &'a TailScroll,
+    system_scroll: &'a TailScroll,
     chat_input: &'a killer_ui::chat::TextInput,
     chat_focused: bool,
 }
@@ -2093,6 +2149,14 @@ fn merge_combos(found: &[(Vec<String>, Option<usize>)]) -> Option<(Vec<String>, 
     Some((items, selected))
 }
 
+fn chat_scroll_bar(script: Script, list: &str) -> (i32, i32, i32) {
+    match script {
+        _ if !CHAT_WINDOWS.contains(&list) => xdat_view::CHAT_SCROLL_BAR_DEFAULT,
+        Script::Silent => CHAT_SCROLL_BAR_SILENT,
+        Script::Stock => CHAT_SCROLL_BAR_STOCK,
+    }
+}
+
 impl Data for WindowData<'_> {
     fn hidden(&self, key: &str) -> bool {
         if let Some(shown) = self.set(&self.overlay.shown, key) {
@@ -2146,18 +2210,15 @@ impl Data for WindowData<'_> {
     }
 
     fn chat_scroll_bar(&self, key: &str) -> (i32, i32, i32) {
-        if CHAT_WINDOWS.contains(&leaf(key)) {
-            match self.script {
-                Script::Silent => CHAT_SCROLL_BAR_SILENT,
-                Script::Stock => CHAT_SCROLL_BAR_STOCK,
-            }
-        } else {
-            xdat_view::CHAT_SCROLL_BAR_DEFAULT
-        }
+        chat_scroll_bar(self.script, leaf(key))
     }
 
-    fn scroll(&self, key: &str) -> i32 {
-        if CHAT_WINDOWS.get(self.chat_tab) == Some(&leaf(key)) { self.chat_scroll as i32 } else { 0 }
+    fn chat_offset(&self, key: &str, total: usize, visible: usize) -> usize {
+        match leaf(key) {
+            SYSTEM_MSG_LIST => self.system_scroll.follow(total, visible),
+            name if CHAT_WINDOWS.get(self.chat_tab) == Some(&name) => self.chat_scroll.follow(total, visible),
+            _ => 0,
+        }
     }
 
     fn edit_input(&self, key: &str) -> Option<&killer_ui::chat::TextInput> {
@@ -2568,7 +2629,8 @@ mod tests {
             chat_lines: &HashMap::new(),
             controls: &controls,
             font_package: FONT_PACKAGE,
-            chat_scroll: 0,
+            chat_scroll: &TailScroll::default(),
+            system_scroll: &TailScroll::default(),
             chat_input: &killer_ui::chat::TextInput::new("ol"),
             chat_focused: false,
             party: &party,

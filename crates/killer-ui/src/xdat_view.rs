@@ -104,7 +104,8 @@ pub trait Data {
     fn chat_scroll_bar(&self, _ctrl: &str) -> (i32, i32, i32) {
         CHAT_SCROLL_BAR_DEFAULT
     }
-    fn scroll(&self, _ctrl: &str) -> i32 {
+    /// The rows of a chat list below the last one on screen, of `total` rows with room for `visible`.
+    fn chat_offset(&self, _ctrl: &str, _total: usize, _visible: usize) -> usize {
         0
     }
     fn lines(&self, _ctrl: &str) -> Vec<(Argb, String)> {
@@ -872,6 +873,11 @@ pub fn status_icon_at(rows: &[Vec<BuffCell>], size: i32, has_texture: &dyn Fn(&s
 pub const COMBO_BUTTON_SIZE: (i32, i32) = (15, 15);
 pub const CHAT_ROW: i32 = 15;
 pub const CHAT_SCROLL_BAR_DEFAULT: (i32, i32, i32) = (5, 10, 0);
+
+/// Where the bar of the chat list in `rect` runs: `SetScrollBarPosition` gives its left, its top and how much of its end is cut.
+pub fn chat_scroll_area(rect: Rect, (left, top, bottom): (i32, i32, i32)) -> Rect {
+    Rect::new(rect.x, rect.y + top, left + crate::xdat_paint_tabs::SCROLL_BAR_WIDTH, rect.h + bottom - top)
+}
 pub const CHAT_TEXT_X: i32 = 23;
 pub const CHAT_TEXT_Y: i32 = 14;
 pub const EDIT_BOX_LEFT: &str = "L2UI_CH3.Etc.textbox1";
@@ -1516,25 +1522,22 @@ pub fn paint(
                         wrapped.push((color, indent, part));
                     }
                 }
-                let scroll = (data.scroll(&key).max(0) as usize).min(wrapped.len().saturating_sub(rows));
-                let end = wrapped.len() - scroll;
+                let end = wrapped.len() - data.chat_offset(&key, wrapped.len(), rows).min(wrapped.len().saturating_sub(rows));
                 let first = end.saturating_sub(rows);
                 for (row, (color, indent, part)) in wrapped[first..end].iter().enumerate() {
                     list.draw_text(rect.x + CHAT_TEXT_X + indent, rect.y + CHAT_ROW * row as i32 + CHAT_TEXT_Y, *color, part, font);
                 }
-                let (sx, sy, bottom) = data.chat_scroll_bar(&key);
-                let size = crate::xdat_paint_tabs::SCROLL_BUTTON_SIZE;
-                let bar_h = rect.h + bottom - sy;
-                let bar = crate::xdat_paint_tabs::scroll_bar((sx + size, bar_h), wrapped.len() as i32, rows as i32, first as i32);
+                let area = chat_scroll_area(rect, data.chat_scroll_bar(&key));
+                let bar = crate::xdat_paint_tabs::scroll_bar((area.w, area.h), wrapped.len() as i32, rows as i32, first as i32);
                 for (piece, texture) in [(bar.up, crate::xdat_paint_tabs::SCROLL_UP_BTN), (bar.down, crate::xdat_paint_tabs::SCROLL_DOWN_BTN)] {
                     if data.has_texture(texture) {
-                        list.draw_button_texture(rect.x + piece.x, rect.y + sy + piece.y, piece.w, piece.h, 0, 0, piece.w, piece.h, texture, alpha, true);
+                        list.draw_button_texture(area.x + piece.x, area.y + piece.y, piece.w, piece.h, 0, 0, piece.w, piece.h, texture, alpha, true);
                     }
                 }
                 if let Some(thumb) = bar.thumb {
                     for (piece, texture) in crate::xdat_paint_tabs::scroll_thumb_pieces(thumb) {
                         if data.has_texture(texture) && piece.h > 0 {
-                            list.draw_texture(rect.x + piece.x, rect.y + sy + piece.y, piece.w, piece.h, 0, 0, piece.w, piece.h, texture, alpha);
+                            list.draw_texture(area.x + piece.x, area.y + piece.y, piece.w, piece.h, 0, 0, piece.w, piece.h, texture, alpha);
                         }
                     }
                 }

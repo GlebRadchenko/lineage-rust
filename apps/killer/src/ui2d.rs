@@ -2171,7 +2171,7 @@ impl GameUi {
                 return;
             }
             if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.enabled)
-                && interlude.paint(window.id, list, x, y, (self.cursor.0 - x, self.cursor.1 - y), self.desktop.size, world, target, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, self.zone_tracker.current_id, &self.chat.lists, &self.system_msg.list, self.chat.scroll, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha)
+                && interlude.paint(window.id, list, x, y, (self.cursor.0 - x, self.cursor.1 - y), self.desktop.size, world, target, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, self.zone_tracker.current_id, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha)
             {
                 return;
             }
@@ -3766,6 +3766,7 @@ impl GameUi {
             let (lx, ly) = (x - window.rect.x, y - window.rect.y);
             let on_grip = window.grip.contains(lx, ly);
             let action = self.interlude.as_mut().and_then(|interlude| interlude.mouse_down(id, lx, ly));
+            let mut keyboard = false;
             match action {
                 Some(crate::ui_interlude::Action::Close) => {
                     self.keys.sound(killer_ui::interface_sound::INVENTORY_CLOSE);
@@ -3804,12 +3805,18 @@ impl GameUi {
                         .unwrap_or_default();
                     self.apply_script_events(pending);
                 }
+                Some(crate::ui_interlude::Action::Tab(tabs, index)) if tabs == crate::ui_interlude::CHAT_TABS => self.chat.select_tab(index),
+                Some(crate::ui_interlude::Action::ChatInput(left)) => {
+                    self.chat.input_press(lx, left, &self.small, killer_ui::text_edit::double_click());
+                    keyboard = true;
+                }
                 Some(_) => {}
                 None if on_grip => {
                     self.desktop.begin_drag(x, y);
                 }
                 None => {}
             }
+            self.chat.focused = keyboard;
             return true;
         }
         if id == WindowId::GM
@@ -4265,7 +4272,10 @@ impl GameUi {
         let list_dragged = {
             let chat = self.desktop.window(WindowId::CHAT).map(|w| w.rect.y);
             let system = self.desktop.window(WindowId::SYSTEM_MSG).map(|w| w.rect.y);
-            chat.is_some_and(|top| self.chat.scroll_drag_to(y - top)) | system.is_some_and(|top| self.system_msg.scroll_drag_to(y - top))
+            let script = [(WindowId::CHAT, chat), (WindowId::SYSTEM_MSG, system)]
+                .into_iter()
+                .any(|(id, top)| self.interlude.as_mut().zip(top).is_some_and(|(interlude, top)| interlude.drag_list(id, y - top)));
+            script | chat.is_some_and(|top| self.chat.scroll_drag_to(y - top)) | system.is_some_and(|top| self.system_msg.scroll_drag_to(y - top))
         };
         let over = if dragging { None } else { self.window_under(x, y) };
         self.keys.hover(over, &self.shortcut);
@@ -4777,6 +4787,11 @@ impl GameUi {
             return true;
         }
         let under=self.desktop.window_at(x,y);
+        if let Some(id) = under
+            && self.interlude.as_mut().is_some_and(|interlude| interlude.enabled && interlude.handles(id) && interlude.wheel_list(id, ticks.round() as i32))
+        {
+            return true;
+        }
         if self.shortcut.modern.is_none() && under==Some(WindowId::CHAT) {
             self.chat.scroll_by(ticks.round() as i32);
             return true;
@@ -11074,6 +11089,77 @@ pub(crate) mod tests {
         ui.mouse_up();
         ui.resized((1558, 933));
         assert_eq!(ui.desktop.window(WindowId::STATUS).unwrap().rect.x, 330);
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_chat_and_the_system_messages_of_the_interlude_hud_scroll_and_a_press_in_the_input_line_writes() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        ui.enable_interlude_hud(true);
+        let world = world();
+        let line = |index: usize| ChatEntry { kind: 0, name: "Alice".into(), text: format!("line {index}"), group: 0, color: None };
+        ui.chat.lists[0] = (0..60).map(line).collect();
+        ui.chat.lists[2] = (100..160).map(line).collect();
+        ui.system_msg.list = (200..260).map(line).collect();
+        // the bars of a frame: the place of the thumb in the chat and in the system messages
+        let thumb = |ui: &GameUi, id: WindowId| {
+            let rect = ui.desktop.window(id).unwrap().rect;
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            let top = list.quads.iter().find(|quad| quad.texture == killer_ui::xdat_paint_tabs::SCROLL_THUMB_TOP && rect.contains(quad.x as i32, quad.y as i32));
+            top.map(|quad| (quad.x as i32, quad.y as i32)).unwrap()
+        };
+        for id in [WindowId::CHAT, WindowId::SYSTEM_MSG] {
+            let rect = ui.desktop.window(id).unwrap().rect;
+            let (x, end) = thumb(&ui, id);
+            assert!(ui.wheel_over(x + 40, end, 3.0, &[]));
+            let (_, higher) = thumb(&ui, id);
+            assert!(higher < end, "the wheel: {higher} {end}");
+            assert!(ui.mouse_down(x + 7, higher + 4));
+            assert!(ui.mouse_move(x + 7, rect.y));
+            ui.mouse_up();
+            let (_, start) = thumb(&ui, id);
+            assert!(start < rect.y + 40, "the thumb: {start}");
+            ui.mouse_move(x + 7, rect.y + rect.h);
+            assert_eq!(thumb(&ui, id).1, start, "the button is up");
+            for _ in 0..2 {
+                ui.mouse_down(x + 7, start - 7);
+                ui.mouse_up();
+            }
+            assert_eq!(thumb(&ui, id).1, start, "the first row");
+        }
+        let chat = ui.desktop.window(WindowId::CHAT).unwrap().rect;
+        let place = |name: &str| ui.interlude.as_ref().unwrap().control_rect(WindowId::CHAT, name).unwrap();
+        let (tabs, input) = (place(crate::ui_interlude::CHAT_TABS), place(crate::ui_interlude::CHAT_INPUT));
+        let (x, end) = thumb(&ui, WindowId::CHAT);
+        ui.mouse_down(chat.x + tabs.x + 2 * tabs.w / 5 + 10, chat.y + tabs.y + 5);
+        ui.mouse_up();
+        assert_eq!((ui.chat.active_tab, ui.chat.input.text.as_str()), (2, "#"), "a line written now goes to the party");
+        assert!(thumb(&ui, WindowId::CHAT).1 > end, "another tab begins at its newest row");
+        let (left, middle) = (chat.x + input.x + 3, chat.y + input.y + input.h / 2);
+        ui.mouse_down(left + input.w / 2, middle);
+        ui.mouse_up();
+        assert!(ui.chat.focused);
+        // a letter of a layout without Latin letters, on the key that moves the character
+        assert_eq!(ui.typed_key(InputKey::Char('\u{446}'), Some(u32::from(b'W'))), KeyAction::Consumed);
+        assert_eq!(ui.chat.input.text, "#\u{446}");
+        ui.mouse_down(left, middle);
+        ui.mouse_move(left + input.w / 2, middle);
+        ui.mouse_up();
+        assert_eq!(ui.chat.input.selection(), Some((0, 2)));
+        for (x, y) in [(x + 7, end), (512, 300)] {
+            ui.mouse_down(left, middle);
+            ui.mouse_up();
+            assert!(ui.chat.focused);
+            ui.mouse_down(x, y);
+            ui.mouse_up();
+            assert!(!ui.chat.focused, "a press elsewhere takes the keyboard away");
+        }
+        assert_eq!(ui.typed_key(InputKey::Char('\u{446}'), Some(u32::from(b'W'))), KeyAction::Ignored);
     }
 
     #[test]
