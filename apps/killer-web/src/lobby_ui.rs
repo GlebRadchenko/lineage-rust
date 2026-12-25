@@ -4,6 +4,8 @@ pub struct LobbyUi {
     pub context: egui::Context,
     painter: egui_wgpu::Renderer,
     pub input: crate::lobby_input::Input,
+    /// The caret of the text field with the focus.
+    pub caret: Option<killer_ui::window::Rect>,
 }
 
 impl LobbyUi {
@@ -12,6 +14,7 @@ impl LobbyUi {
             context: egui::Context::default(),
             painter: egui_wgpu::Renderer::new(renderer.device(), format, Default::default()),
             input: Default::default(),
+            caret: None,
         }
     }
 
@@ -28,6 +31,10 @@ impl LobbyUi {
         size: (u32, u32),
     ) -> Vec<wgpu::CommandBuffer> {
         let output = self.context.end_pass();
+        self.caret = output.platform_output.ime.map(|ime| {
+            let (at, size) = (ime.cursor_rect.min, ime.cursor_rect.size());
+            killer_ui::window::Rect::new(at.x as i32, at.y as i32, size.x as i32, size.y as i32)
+        });
         for (id, deltas) in &output.textures_delta.set {
             for delta in deltas {
                 self.painter.update_texture(renderer.device(), renderer.queue(), *id, delta);
