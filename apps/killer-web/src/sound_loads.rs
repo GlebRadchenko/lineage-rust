@@ -1,5 +1,6 @@
 //! A blocking read of a remote file stops the frame, so a sound whose bytes are not here yet waits for them.
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use killer_assets::client::Client;
@@ -39,13 +40,39 @@ impl SoundFiles for Client {
     }
 
     fn arrival(&self, ticket: &Ticket) -> Arrival {
-        if !deferred_io::ready(ticket) {
-            Arrival::Waiting
-        } else if deferred_io::incomplete(ticket) {
-            Arrival::Failed
-        } else {
-            Arrival::Here
+        arrival(ticket)
+    }
+}
+
+fn arrival(ticket: &Ticket) -> Arrival {
+    if !deferred_io::ready(ticket) {
+        Arrival::Waiting
+    } else if deferred_io::incomplete(ticket) {
+        Arrival::Failed
+    } else {
+        Arrival::Here
+    }
+}
+
+/// The files of the music and of the Ogg voices.
+pub trait TrackFiles {
+    fn read(&mut self, path: &Path) -> Result<std::io::Result<Vec<u8>>, Ticket>;
+    fn arrival(&self, ticket: &Ticket) -> Arrival;
+}
+
+pub struct ClientTracks;
+
+impl TrackFiles for ClientTracks {
+    fn read(&mut self, path: &Path) -> Result<std::io::Result<Vec<u8>>, Ticket> {
+        let track = deferred_io::attempt(|| killer_platform::fs::read(path));
+        if track.is_err() {
+            deferred_io::dispatch();
         }
+        track
+    }
+
+    fn arrival(&self, ticket: &Ticket) -> Arrival {
+        arrival(ticket)
     }
 }
 

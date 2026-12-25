@@ -5,7 +5,9 @@ pub mod ogg;
 #[path = "../../killer/src/ui_audio/spatial_state.rs"]
 pub mod spatial_state;
 use crate::world_sound::LOOP_FLAG;
+use crate::sound_loads::{Arrival,ClientTracks,TrackFiles};
 use glam::{Mat4,Vec3};
+use killer_platform::deferred_io::Ticket;
 #[path = "../../killer/src/ui_audio/music_state.rs"]
 pub mod music_state;
 pub type AudioError = Box<dyn std::error::Error + Send + Sync>;
@@ -23,6 +25,7 @@ use killer_ui::option_audio::AudioChannel;
 
 const OGG_VOICE_FLAGS: u32=0x114;
 const WAV_VOICE_FLAGS: u32=0x110;
+const MUSIC_LOOP_FLAG: u32=0x80;
 const VOICE_RADIUS: f32=1000.0;
 
 pub struct Voice {
@@ -33,6 +36,7 @@ pub struct Voice {
     output: f32,
     pitch: f32,
     spatial: Option<(Vec3,(f32,f32))>,
+    track: Option<WaitingTrack>,
 }
 
 #[derive(Clone,Copy,Debug,PartialEq)]
@@ -41,6 +45,12 @@ pub struct SpatialParams {
     pub reference: f32,
     pub rolloff: f32,
     pub pitch: f32,
+}
+
+/// An Ogg file whose bytes are not here yet. Its source is taken, so for everybody else it plays already.
+struct WaitingTrack {
+    path: std::path::PathBuf,
+    ticket: Option<Ticket>,
 }
 
 pub enum Command {
@@ -57,6 +67,8 @@ pub struct Audio {
     pub config: InitConfig,
     sources: Vec<Option<Voice>>,
     commands: Vec<Command>,
+    tracks: Box<dyn TrackFiles>,
+    failed_tracks: std::collections::HashSet<std::path::PathBuf>,
     next: u32,
     available: bool,
     /// `AudioMuteOn`: everything plays on at zero, the volumes of `config` stay as the player set them.
@@ -69,11 +81,12 @@ pub struct Audio {
 
 impl Audio {
     pub fn new(config: InitConfig, channels: i32) -> Self {
-        Self {console:None,intro_started:false,config,sources:(0..channels.clamp(0,32)).map(|_|None).collect(),commands:Vec::new(),next:0,available:false,muted:false,previous_time:0.0,listener:Vec3::ZERO,spatial_config:None,controller:music_state::MusicController::Lineage {field_a34:0,flags_a38:0}}
+        Self {console:None,intro_started:false,config,sources:(0..channels.clamp(0,32)).map(|_|None).collect(),commands:Vec::new(),tracks:Box::new(ClientTracks),failed_tracks:Default::default(),next:0,available:false,muted:false,previous_time:0.0,listener:Vec3::ZERO,spatial_config:None,controller:music_state::MusicController::Lineage {field_a34:0,flags_a38:0}}
     }
 
     pub fn inherit(&mut self, mut previous: Self, reset_lobby: bool) {
         previous.spatial_config=self.spatial_config;
+        previous.failed_tracks.clear();
         if reset_lobby {
             previous.stop();
             previous.console=self.console.take();
@@ -112,26 +125,71 @@ impl Audio {
         result
     }
 
-    pub fn music(&mut self, root: &std::path::Path, request: music_state::LobbyMusicRequest<'_>, frame: AudioFrame) -> Result<i32,AudioError> {
-        use std::io::Read;
-        if !self.available || self.config.volumes.music<=0.0 || request.name.is_empty() {return Ok(0);}
+    pub fn music(&mut self, root: &std::path::Path, request: music_state::LobbyMusicRequest<'_>, frame: AudioFrame) -> i32 {
+        if !self.available || self.config.volumes.music<=0.0 || request.name.is_empty() {return 0;}
         let path=root.join(if request.voice!=0 {"Voice"}else{"Music"}).join(format!("{}.ogg",request.name));
-        let mut encoded=Vec::new();
-        ogg::ClientOggReader::new(killer_platform::fs::File::open(path)?)?.read_to_end(&mut encoded)?;
-        if self.sources.iter().flatten().filter(|voice|voice.identity.flags&4!=0).count()>=8 {return Ok(0);}
+        if self.failed_tracks.contains(&path) {return 0;}
+        if self.sources.iter().flatten().filter(|voice|voice.identity.flags&4!=0).count()>=8 {return 0;}
         let mut gain=SourceGain::new(native_clamp(self.config.volumes.music,0.0,1.0),request.fade);
         let priority=nonspatial_priority(frame,1000.0,gain.base,0x1c);
-        let Some(index)=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,0x1c) else {return Ok(0);};
+        let Some(index)=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,0x1c) else {return 0;};
         if let Some(old)=self.sources[index].take() {self.commands.push(Command::Stop(old.id));}
         self.next=self.next.wrapping_add(1);
         let id=self.next;
-        let flags=0x1c | if request.looping!=0 {0x80}else{0} | if request.voice!=0 {0x100}else{0};
+        let flags=0x1c | if request.looping!=0 {MUSIC_LOOP_FLAG}else{0} | if request.voice!=0 {0x100}else{0};
         let output=gain.initial_gain();
         gain.play_music_adjustment(request.volume);
-        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:None,sound:Some(u64::from(id))},gain,priority,output,pitch:1.0,spatial:None});
-        self.commands.push(Command::Play {id,encoded,gain:output,spatial:None,looping:request.looping!=0,stream:true});
-        Ok(index as i32+1)
+        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:None,sound:Some(u64::from(id))},gain,priority,output,pitch:1.0,spatial:None,track:Some(WaitingTrack {path,ticket:None})});
+        self.start_track(index)
     }
+
+    fn track_slot(&mut self,handle: i32) -> Option<&mut Option<Voice>> {
+        handle.checked_sub(1).and_then(|index|usize::try_from(index).ok()).and_then(|index|self.sources.get_mut(index))
+    }
+
+    fn stop_track(&mut self,handle: i32,fade: f32) {
+        let Some(slot)=self.track_slot(handle) else {return;};
+        if fade>0.0 && let Some(voice)=slot.as_mut().filter(|voice|voice.track.is_none()) {
+            voice.gain.stop(fade);
+        } else if let Some(voice)=slot.take() {
+            self.commands.push(Command::Stop(voice.id));
+        }
+    }
+
+    /// The handle of the source, or 0 when its file cannot be read.
+    fn start_track(&mut self,index: usize) -> i32 {
+        self.load_tracks();
+        if self.sources[index].is_some() {index as i32+1} else {0}
+    }
+
+    /// Starts the tracks whose bytes have arrived.
+    pub fn load_tracks(&mut self) {
+        use std::io::Read;
+        for slot in &mut self.sources {
+            let Some((voice,track))=slot.as_mut().and_then(|voice|{let track=voice.track.take()?;Some((voice,track))}) else {continue;};
+            let arrival=track.ticket.as_ref().map_or(Arrival::Here,|ticket|self.tracks.arrival(ticket));
+            let read=match arrival {
+                Arrival::Waiting=>{voice.track=Some(track);continue;}
+                Arrival::Failed=>Err(std::io::Error::other("its bytes did not arrive")),
+                Arrival::Here=>match self.tracks.read(&track.path) {
+                    Ok(read)=>read,
+                    Err(ticket)=>{voice.track=Some(WaitingTrack {ticket:Some(ticket),..track});continue;}
+                },
+            };
+            let mut encoded=Vec::new();
+            match read.and_then(|bytes|ogg::ClientOggReader::new(std::io::Cursor::new(bytes))?.read_to_end(&mut encoded)) {
+                Ok(_)=>self.commands.push(Command::Play {id:voice.id,encoded,gain:voice.output,spatial:None,looping:voice.identity.flags&MUSIC_LOOP_FLAG!=0,stream:true}),
+                Err(error)=>{
+                    log::warn!("audio: {}: {error}",track.path.display());
+                    self.failed_tracks.insert(track.path);
+                    *slot=None;
+                }
+            }
+        }
+    }
+
+    /// A track that did not load is asked for again.
+    pub fn forget_failed_tracks(&mut self) {self.failed_tracks.clear();}
 
     pub fn available(&self) -> bool {self.available}
 
@@ -182,15 +240,20 @@ impl Audio {
     }
 
     fn play_nonspatial(&mut self,encoded: Vec<u8>,flags: u32,gain: f32,radius: f32,frame: AudioFrame) -> i32 {
+        let Some(index)=self.take_nonspatial(None,flags,gain,radius,frame) else {return 0;};
+        self.commands.push(Command::Play {id:self.next,encoded,gain,spatial:None,looping:false,stream:false});
+        index as i32+1
+    }
+
+    fn take_nonspatial(&mut self,track: Option<WaitingTrack>,flags: u32,gain: f32,radius: f32,frame: AudioFrame) -> Option<usize> {
         let priority=nonspatial_priority(frame,radius,gain,flags);
         let candidate=state::source_slot(self.config,self.sources.iter().map(|source|source.as_ref().map(|source|(source.identity.flags,source.priority))),priority,flags);
-        let Some(index)=candidate else{return 0;};
+        let index=candidate?;
         if let Some(previous)=self.sources[index].take() {self.commands.push(Command::Stop(previous.id));}
         self.next=self.next.wrapping_add(1);
         let id=self.next;
-        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:None,sound:Some(u64::from(id))},gain:SourceGain::new(gain,0.0),priority,output:gain,pitch:1.0,spatial:None});
-        self.commands.push(Command::Play {id,encoded,gain,spatial:None,looping:false,stream:flags&4!=0});
-        index as i32+1
+        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:None,sound:Some(u64::from(id))},gain:SourceGain::new(gain,0.0),priority,output:gain,pitch:1.0,spatial:None,track});
+        Some(index)
     }
 
     pub fn play_wav_voice(&mut self,encoded: Vec<u8>,frame: Option<AudioFrame>) -> i32 {
@@ -200,14 +263,13 @@ impl Audio {
         self.play_nonspatial(encoded,WAV_VOICE_FLAGS,gain,VOICE_RADIUS,frame)
     }
 
-    fn play_ogg_voice(&mut self,root: &std::path::Path,file_name: &str,frame: AudioFrame) -> Result<i32,AudioError> {
-        use std::io::Read;
+    fn play_ogg_voice(&mut self,root: &std::path::Path,file_name: &str,frame: AudioFrame) -> i32 {
         let gain=native_clamp(self.config.volumes.ogg_voice,0.0,1.0);
-        if !self.available || gain==0.0 {return Ok(0);}
-        let mut encoded=Vec::new();
-        ogg::ClientOggReader::new(killer_platform::fs::File::open(root.join("Voice").join(format!("{file_name}.ogg")))?)?.read_to_end(&mut encoded)?;
-        if self.sources.iter().flatten().filter(|voice|voice.identity.flags&4!=0).count()>=8 {return Ok(0);}
-        Ok(self.play_nonspatial(encoded,OGG_VOICE_FLAGS,gain,VOICE_RADIUS,frame))
+        let path=root.join("Voice").join(format!("{file_name}.ogg"));
+        if !self.available || gain==0.0 || self.failed_tracks.contains(&path) {return 0;}
+        if self.sources.iter().flatten().filter(|voice|voice.identity.flags&4!=0).count()>=8 {return 0;}
+        let Some(index)=self.take_nonspatial(Some(WaitingTrack {path,ticket:None}),OGG_VOICE_FLAGS,gain,VOICE_RADIUS,frame) else {return 0;};
+        self.start_track(index)
     }
 
     pub fn fade_out_wav_voices(&mut self,fade: f32) {
@@ -253,7 +315,7 @@ impl Audio {
         self.next=self.next.wrapping_add(1);
         let id=self.next;
         let pitch=pitch.clamp(0.5,2.0);
-        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:Some(actor),sound:Some(key.unwrap_or(u64::from(id)))},gain:SourceGain::new(gain,0.0),priority,output:initial,pitch,spatial:Some((position,(distance,scaled)))});
+        self.sources[index]=Some(Voice {id,identity:SourceIdentity {flags,actor:Some(actor),sound:Some(key.unwrap_or(u64::from(id)))},gain:SourceGain::new(gain,0.0),priority,output:initial,pitch,spatial:Some((position,(distance,scaled))),track:None});
         self.commands.push(Command::Play {id,encoded:encoded.to_vec(),gain:initial,looping:flags&LOOP_FLAG!=0,stream:false,spatial:Some(SpatialParams {position:spatial_state::coordinates(position),reference:radius.max(1.0)*0.04,rolloff:if config.rolloff<=0.0 {1.0}else{config.rolloff},pitch})});
         Ok(index as i32+1)
     }
@@ -301,7 +363,7 @@ impl Audio {
         let delta=state::update_delta(frame.time,self.previous_time);
         self.previous_time=frame.time;
         for slot in &mut self.sources {
-            let Some(voice)=slot else {continue;};
+            let Some(voice)=slot.as_mut().filter(|voice|voice.track.is_none()) else {continue;};
             match voice.gain.update(delta,state::channel_gain(voice.identity,self.config.volumes),voice.spatial.map(|(_,attenuation)|attenuation)) {
                 Some(value) if value!=voice.output => {
                     voice.output=value;
@@ -397,10 +459,6 @@ impl WorldMusic<'_> {
     fn playing(&self, channel: AudioChannel) -> bool {
         self.audio.sources.iter().flatten().any(|voice|voice.identity.matches_channel(channel))
     }
-
-    fn voice_slot(&mut self, handle: i32) -> Option<&mut Option<Voice>> {
-        handle.checked_sub(1).and_then(|index|usize::try_from(index).ok()).and_then(|index|self.audio.sources.get_mut(index))
-    }
 }
 
 impl crate::zone_music::MusicOut for WorldMusic<'_> {
@@ -410,23 +468,18 @@ impl crate::zone_music::MusicOut for WorldMusic<'_> {
     fn voice_finished(&self) -> bool {!self.ogg_voice_playing() && !self.wav_voice_playing()}
     fn play_music(&mut self, name: &str, volume: f32) -> i32 {
         let request=music_state::LobbyMusicRequest {name,fade:0.0,looping:0,voice:0,volume,force:0};
-        self.audio.music(self.root,request,self.frame).unwrap_or_else(|error|{log::warn!("audio: music {name}: {error}");0})
+        self.audio.music(self.root,request,self.frame)
     }
     fn stop_music(&mut self, handle: i32, fade: f32) {
-        let Some(slot)=self.voice_slot(handle) else {return;};
-        if fade>0.0 {
-            if let Some(voice)=slot.as_mut() {voice.gain.stop(fade);}
-        } else if let Some(voice)=slot.take() {
-            self.audio.commands.push(Command::Stop(voice.id));
-        }
+        self.audio.stop_track(handle,fade);
     }
     fn set_music_volume(&mut self, handle: i32, volume: f32, fade: f32) {
         let music=self.audio.config.volumes.music;
-        if let Some(Some(voice))=self.voice_slot(handle) {voice.gain.set_music_volume(music,volume,fade);}
+        if let Some(Some(voice))=self.audio.track_slot(handle) {voice.gain.set_music_volume(music,volume,fade);}
     }
     fn play_voice(&mut self, name: &str, ogg: bool) -> i32 {
         if !ogg {return self.wav_voices.get(name).map_or(0,|encoded|self.audio.play_wav_voice(encoded.clone(),Some(self.frame)));}
-        self.audio.play_ogg_voice(self.root,&format!("{name}{}",self.voice_suffix),self.frame).unwrap_or_else(|error|{log::warn!("audio: voice {name}: {error}");0})
+        self.audio.play_ogg_voice(self.root,&format!("{name}{}",self.voice_suffix),self.frame)
     }
 }
 
@@ -441,15 +494,10 @@ impl lobby::LobbyMusic for MusicBackend<'_> {
         self.audio.set_sound_volume(volume);
     }
     fn stop_music(&mut self, handle: i32, fade: f32) {
-        let Some(slot)=handle.checked_sub(1).and_then(|index|usize::try_from(index).ok()).and_then(|index|self.audio.sources.get_mut(index)) else {return;};
-        if fade>0.0 {
-            if let Some(voice)=slot.as_mut() {voice.gain.stop(fade);}
-        } else if let Some(voice)=slot.take() {
-            self.audio.commands.push(Command::Stop(voice.id));
-        }
+        self.audio.stop_track(handle,fade);
     }
     fn play_music(&mut self, request: music_state::LobbyMusicRequest<'_>) -> Result<i32,AudioError> {
-        self.audio.music(self.root,request,self.frame)
+        Ok(self.audio.music(self.root,request,self.frame))
     }
 }
 
@@ -477,7 +525,7 @@ mod tests {
         let request=|name|music_state::LobbyMusicRequest {name,fade:1.5,looping:1,voice:0,volume:1.0,force:0};
         for name in &names {
             audio.stop();audio.drain();
-            assert!(audio.music(&root,request(name),frame()).unwrap()>0);
+            assert!(audio.music(&root,request(name),frame())>0);
             let commands=audio.drain();
             let [Command::Play {encoded,gain,looping,stream,..}]=commands.as_slice() else {panic!("music command missing")};
             assert_eq!(*gain,0.0);
@@ -642,4 +690,119 @@ mod tests {
         assert!(audio.configure_spatial(spatial_state::Config {rolloff:0.5,doppler:-1.0,reverse:false,disable_pitch:false}).is_err());
     }
 
+    /// Tracks that arrive when the test says so.
+    #[derive(Clone,Default)]
+    struct Remote(std::rc::Rc<std::cell::RefCell<RemoteState>>);
+    #[derive(Default)]
+    struct RemoteState {reads: Vec<String>,here: Vec<String>,failed: bool}
+    impl TrackFiles for Remote {
+        fn read(&mut self,path: &std::path::Path) -> Result<std::io::Result<Vec<u8>>,Ticket> {
+            let mut state=self.0.borrow_mut();
+            let name=path.file_stem().unwrap().to_string_lossy().into_owned();
+            state.reads.push(name.clone());
+            if state.here.contains(&name) {Ok(Ok(b"OggS".to_vec()))} else {Err(Ticket)}
+        }
+        fn arrival(&self,_: &Ticket) -> Arrival {
+            let state=self.0.borrow();
+            if state.failed {Arrival::Failed} else if state.here.is_empty() {Arrival::Waiting} else {Arrival::Here}
+        }
+    }
+    fn remote_audio() -> (Audio,Remote) {
+        let mut audio=audio(4);
+        audio.config.volumes.music=0.5;
+        let files=Remote::default();
+        audio.tracks=Box::new(files.clone());
+        (audio,files)
+    }
+    /// One frame of the world in the music zone `id`.
+    fn music_frame(audio: &mut Audio,music: &mut crate::zone_music::ZoneMusic,time: f64,id: i32) {
+        let frame=AudioFrame {time,..frame()};
+        audio.update(Some(frame));
+        let zone=killer_assets::collision::world::MusicZone {tile:String::new(),index:0,music_id:id,looped:true,force_play:true};
+        let pawn=crate::zone_music::Pawn {location:[0.0;3],zone:Some(zone),on_vehicle:false};
+        let voices=Default::default();
+        let mut out=WorldMusic {audio:&mut *audio,root:std::path::Path::new("client"),frame,voice_suffix:"",wav_voices:&voices};
+        music.tick(0.1,Default::default(),Some(&pawn),Some(&mut out),|id|Some(format!("track{id}")));
+        audio.load_tracks();
+    }
+    fn plays(commands: &[Command]) -> usize {commands.iter().filter(|command|matches!(command,Command::Play {..})).count()}
+    #[test]
+    fn a_track_that_waits_is_asked_for_once_and_not_started_after_the_zone_changed() {
+        let ((mut audio,files),mut music)=(remote_audio(),crate::zone_music::ZoneMusic::default());
+        music.reset();
+        for step in 0..20 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,1);}
+        assert_eq!(files.0.borrow().reads,["track1"]);
+        for step in 20..40 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,2);}
+        assert_eq!(files.0.borrow().reads,["track1","track2"]);
+        assert_eq!(plays(&audio.drain()),0);
+        files.0.borrow_mut().here=vec!["track1".into(),"track2".into()];
+        for step in 40..60 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,2);}
+        assert_eq!(files.0.borrow().reads,["track1","track2","track2"]);
+        assert!(matches!(&audio.drain()[..],[Command::Play {id:2,gain:0.5,..}]));
+    }
+    #[test]
+    fn the_old_track_fades_out_while_the_new_one_waits() {
+        let ((mut audio,files),mut music)=(remote_audio(),crate::zone_music::ZoneMusic::default());
+        music.reset();
+        files.0.borrow_mut().here=vec!["track1".into()];
+        music_frame(&mut audio,&mut music,0.0,1);
+        assert_eq!(plays(&audio.drain()),1);
+        for step in 1..40 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,2);}
+        let commands=audio.drain();
+        assert_eq!(plays(&commands),0);
+        assert!(commands.iter().any(|command|matches!(command,Command::Gain {id:1,value} if *value>0.0 && *value<0.25)));
+        assert!(matches!(commands.last(),Some(Command::Stop(1))));
+        files.0.borrow_mut().here.push("track2".into());
+        music_frame(&mut audio,&mut music,4.0,2);
+        assert_eq!(plays(&audio.drain()),1);
+    }
+    #[test]
+    fn a_track_that_does_not_arrive_is_asked_for_again_only_in_the_next_place() {
+        let ((mut audio,files),mut music)=(remote_audio(),crate::zone_music::ZoneMusic::default());
+        music.reset();
+        music_frame(&mut audio,&mut music,0.0,1);
+        files.0.borrow_mut().failed=true;
+        for step in 1..50 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,1);}
+        assert_eq!(files.0.borrow().reads,["track1"]);
+        audio.forget_failed_tracks();
+        *files.0.borrow_mut()=RemoteState {here:vec!["track1".into()],..Default::default()};
+        for step in 50..60 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,1);}
+        assert_eq!(files.0.borrow().reads,["track1"]);
+        assert_eq!(plays(&audio.drain()),1);
+    }
+    #[test]
+    fn a_track_that_arrives_while_muted_starts_at_zero_and_comes_back() {
+        let ((mut audio,files),mut music)=(remote_audio(),crate::zone_music::ZoneMusic::default());
+        music.reset();
+        audio.set_muted(true);
+        music_frame(&mut audio,&mut music,0.0,1);
+        files.0.borrow_mut().here.push("track1".into());
+        music_frame(&mut audio,&mut music,0.1,1);
+        assert!(matches!(&audio.drain()[..],[Command::Play {id:1,gain:0.0,..}]));
+        audio.set_muted(false);
+        assert!(matches!(&audio.drain()[..],[Command::Gain {id:1,value:0.5}]));
+
+        audio.set_muted(true);
+        for step in 2..40 {music_frame(&mut audio,&mut music,f64::from(step)*0.1,2);}
+        audio.set_muted(false);
+        audio.drain();
+        files.0.borrow_mut().here.push("track2".into());
+        music_frame(&mut audio,&mut music,4.0,2);
+        assert!(matches!(&audio.drain()[..],[Command::Play {id:2,gain:0.5,..}]));
+    }
+    #[test]
+    fn the_fade_in_of_the_lobby_music_begins_when_the_track_does() {
+        let (mut audio,files)=remote_audio();
+        audio.console=Some(lobby::LobbyConsole::new(std::array::from_fn(|index|format!("lobby{index}"))));
+        for step in 0..30 {
+            audio.update_lobby(std::path::Path::new("client"),AudioFrame {time:f64::from(step)*0.1,..frame()},2,None).unwrap();
+            audio.load_tracks();
+        }
+        assert_eq!(files.0.borrow().reads,["lobby0"]);
+        assert!(audio.drain().is_empty());
+        files.0.borrow_mut().here.push("lobby0".into());
+        audio.load_tracks();
+        audio.update(Some(AudioFrame {time:3.0,..frame()}));
+        assert!(matches!(&audio.drain()[..],[Command::Play {gain:0.0,looping:true,..},Command::Gain {value,..}] if *value>0.0 && *value<0.1));
+    }
 }
