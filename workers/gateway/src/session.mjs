@@ -43,8 +43,8 @@ export function loginRedirect(env) {
 }
 
 export async function diagnose(request,env) {
-    if (!env.SESSION_SECRET) return 'sem-segredo';
+    if (!env.SESSION_SECRET) return 'no-secret';
     const token=cookieValue(request.headers.get('Cookie'),COOKIE);
-    if (!token) return 'sem-cookie';
-    return await openSession(token,env.SESSION_SECRET) ? 'ok' : 'invalido';
+    if (!token) return 'no-cookie';
+    return await openSession(token,env.SESSION_SECRET) ? 'ok' : 'invalid';
 }

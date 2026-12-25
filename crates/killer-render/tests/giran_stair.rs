@@ -40,7 +40,7 @@ fn giran_plaza_stair_is_solid_from_a_low_camera() {
     headless.upload(&scene, &mut source);
     headless.renderer_mut().set_view_target(Some(camera.eye));
     let rgba = headless.render(&camera, &env).unwrap();
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/giran-escada.png");
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/giran-stair.png");
     write_png(&out, 1280, 720, &rgba).unwrap();
     assert!(mirrored > 0);
 }

@@ -219,7 +219,7 @@ async function start(data) {
         status('Reading the local client files…');
         stage('begin','mount');
         const mounted=client.mount_files(data.files);
-        stage('complete','mount',`${mounted} arquivos`);
+        stage('complete','mount',`${mounted} files`);
         try {
             const bytes=client.loading_image();
             const header=new DataView(bytes.buffer,bytes.byteOffset,8);

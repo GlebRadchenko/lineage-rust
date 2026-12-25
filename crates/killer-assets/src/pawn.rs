@@ -1494,7 +1494,7 @@ mod tests {
         assert_eq!(armor_mesh_index(&armor(1, body_part::ALLDRESS, &[""], &[""]), SLOT_BOOTS), 3);
         assert_eq!(armor_mesh_index(&armor(1, body_part::ONEPIECE, &[""], &[""]), SLOT_GLOVES), 0);
         assert!(contains_ignore_case("Elf.MELF_m009_u", "melf_M009_U"));
-        assert!(!contains_ignore_case("Elf", "Elfo"));
+        assert!(!contains_ignore_case("Elf", "Elfin"));
         assert_eq!(sub_mesh(SLOT_CLOAK_COVER), None);
         assert_eq!(tag_of(&Item::Weapon(&weapon(1, 0, 0, &[], &[]))), TAG_WEAPON);
         assert_eq!(tag_of(&Item::Armor(&armor(1, 0, &[""], &[""]))), TAG_ARMOR);

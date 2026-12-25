@@ -73,6 +73,6 @@ fn heine_and_its_west_neighbour_render_together_stitched_at_the_border() {
     let without = headless.renderer_mut().visible_draw_count(&camera, 1280.0 / 720.0);
     eprintln!("visible draws: {with_neighbour} with the neighbour, {without} with it out of range");
     assert!(without < with_neighbour, "a tile that the 28672 u rule hides must have no draws");
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/heine-vizinho.png");
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/heine-neighbour.png");
     write_png(&out, 1280, 720, &both).unwrap();
 }

@@ -216,7 +216,7 @@ fn tile_22_24_static_mesh_lighting_survey() {
     for (key, n) in &by_key {
         eprintln!("{n:6} {key}");
     }
-    eprintln!("zonas: {}", zones.len());
+    eprintln!("zones: {}", zones.len());
     for (i, z) in zones.iter().enumerate() {
         eprintln!("  {i}: sun_affect {} ambient {} sky {} fog {:?}", z.sun_affect, z.ambient_brightness, z.is_sky, z.fog.map(|f| (f.start, f.end, f.color)));
     }

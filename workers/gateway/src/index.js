@@ -38,7 +38,7 @@ function bridge(server,socket) {
 export default {
     async fetch(request,env) {
         const path=new URL(request.url).pathname;
-        if (path==='/auth-status') return Response.json({estado:await diagnose(request,env)},{headers:{'Cache-Control':'no-store'}});
+        if (path==='/auth-status') return Response.json({status:await diagnose(request,env)},{headers:{'Cache-Control':'no-store'}});
         const required=env.REQUIRE_LOGIN!=='false';
         if (required && !await sessionOf(request,env)) {
             if (path.startsWith('/gw/')) return new Response(reasons[401],{status:401});

@@ -98,7 +98,7 @@ impl SceneCache {
     }
 
     pub fn file_for(&self, map: &Path) -> PathBuf {
-        let stem = map.file_stem().and_then(|s| s.to_str()).unwrap_or("mapa").to_lowercase();
+        let stem = map.file_stem().and_then(|s| s.to_str()).unwrap_or("map").to_lowercase();
         let key = fnv1a(map.to_string_lossy().to_lowercase().as_bytes());
         self.dir.join(format!("{stem}-{key:016x}.{EXTENSION}"))
     }

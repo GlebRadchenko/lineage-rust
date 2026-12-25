@@ -49,7 +49,7 @@ test('the diagnosis tells a missing cookie, a missing secret and a wrong signatu
     const token=await seal({id:'42'});
     const request=value=>new Request('https://play.test/',{headers:value?{Cookie:`${COOKIE}=${value}`}:{}});
     assert.equal(await diagnose(request(token),{SESSION_SECRET:secret}),'ok');
-    assert.equal(await diagnose(request(),{SESSION_SECRET:secret}),'sem-cookie');
-    assert.equal(await diagnose(request(token),{SESSION_SECRET:'other'}),'invalido');
-    assert.equal(await diagnose(request(token),{}),'sem-segredo');
+    assert.equal(await diagnose(request(),{SESSION_SECRET:secret}),'no-cookie');
+    assert.equal(await diagnose(request(token),{SESSION_SECRET:'other'}),'invalid');
+    assert.equal(await diagnose(request(token),{}),'no-secret');
 });

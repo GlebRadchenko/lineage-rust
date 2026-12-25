@@ -246,7 +246,7 @@ fn settings_gear(ctx: &Context, form: &mut LoginForm) {
             ui.label(RichText::new("Host").size(12.0).color(MUTED));
             field(ui, &mut form.host, "server.l2killer.com", false, 180.0);
             ui.end_row();
-            ui.label(RichText::new("Porta").size(12.0).color(MUTED));
+            ui.label(RichText::new("Port").size(12.0).color(MUTED));
             field(ui, &mut form.port, "2106", false, 80.0);
             ui.end_row();
         });
@@ -326,7 +326,7 @@ pub fn servers(ctx: &Context, rows: &[ServerRow], status: &str) -> Option<Server
                 egui::FontId::proportional(12.0),
                 if row.online { GOLD } else { MUTED },
             );
-            let count = format!("Jogadores: {} / {}", row.players, row.max_players);
+            let count = format!("Players: {} / {}", row.players, row.max_players);
             ui.painter().text(
                 pos2(rect.right() - 10.0, rect.bottom() - 12.0),
                 Align2::RIGHT_CENTER,

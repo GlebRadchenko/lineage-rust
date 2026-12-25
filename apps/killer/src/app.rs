@@ -724,7 +724,7 @@ impl App {
                 }
             }
             Some(Err(e)) => {
-                log::error!("tabelas: {e}");
+                log::error!("tables: {e}");
                 self.tables_error = Some(e);
             }
             None => {}
@@ -2246,7 +2246,7 @@ impl App {
                 }
             }
             Err(e) => {
-                log::error!("vizinho: {e}");
+                log::error!("neighbour: {e}");
                 if let Some(Job::Load(tile)) = job {
                     view.neighbours.fail(tile);
                 }
@@ -3532,7 +3532,7 @@ impl App {
                     };
                     match text {
                         Ok(text) => if let Some(ui) = &mut self.game_ui { { let tables = self.tables.clone(); ui.help.toggle(&mut ui.desktop, &ui.small, path, &text, &|marker, id| ui2d::html_marker(tables.as_deref(), marker, id)); } },
-                        Err(error) => log::warn!("ajuda: {path}: {error}"),
+                        Err(error) => log::warn!("help: {path}: {error}"),
                     }
                 }
                 UiCommand::LoadHelp(path) => {
@@ -3540,7 +3540,7 @@ impl App {
                         .and_then(|client| client.read_help_text(&path).map_err(|e| e.to_string()));
                     match text {
                         Ok(text) => if let Some(ui) = &mut self.game_ui { { let tables = self.tables.clone(); ui.help.load(&mut ui.desktop, &ui.small, &text, &|marker, id| ui2d::html_marker(tables.as_deref(), marker, id)); } },
-                        Err(error) => log::warn!("ajuda: {path}: {error}"),
+                        Err(error) => log::warn!("help: {path}: {error}"),
                     }
                 }
                 UiCommand::GmEventFile { file, commands } => {
@@ -4426,7 +4426,7 @@ impl App {
         if let Some(path) = self.capture.take() {
             match stage.gpu.read_back(&surface.texture).and_then(|rgba| save_capture(&path, size, &rgba)) {
                 Ok(()) => log::info!("screenshot saved to {} ({:.0} fps)", path.display(), self.fps),
-                Err(e) => log::error!("captura: {e}"),
+                Err(e) => log::error!("screenshot: {e}"),
             }
         }
         stage.window.pre_present_notify();
@@ -5623,7 +5623,7 @@ mod tests {
             hair_color: 1,
             face: 3,
             builder_level: 0,
-            title: "Titulo".into(),
+            title: "Title".into(),
             title_color: 0xffffff,
             max_cp: 500,
             cp: 450,
@@ -6528,7 +6528,7 @@ mod tests {
                 let mut entity = world.me.clone().unwrap();
                 entity.object_id = 1000 + index as i32;
                 entity.kind = kind;
-                entity.name = format!("Entidade{index}");
+                entity.name = format!("Entity{index}");
                 entity.position = position;
                 world.entities.insert(entity.object_id, entity);
             }

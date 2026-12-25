@@ -5576,7 +5576,7 @@ pub(crate) mod tests {
     }
     #[test]
     #[ignore]
-    fn janelas_ref_a1_capture_the_windows_changed_in_this_pass() {
+    fn ref_a1_captures_the_windows_changed_in_this_pass() {
         let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = client.tables().unwrap();
@@ -5622,7 +5622,7 @@ pub(crate) mod tests {
         headless.renderer_mut().set_ui(&list, &mut source);
         let camera = killer_render::camera::Camera { eye: glam::Vec3::new(0.0, -100.0, 50.0), target: glam::Vec3::ZERO, fov_x_deg: 60.0, near: 1.0, far: 1000.0 };
         let rgba = headless.render(&camera, &killer_render::environment::Environment::default()).unwrap();
-        killer_assets::textures::write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-ref-a1-janelas.png"), 1024, 900, &rgba).unwrap();
+        killer_assets::textures::write_png(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/renders/ui-ref-a1-windows.png"), 1024, 900, &rgba).unwrap();
     }
 
     #[test]
@@ -6195,7 +6195,7 @@ pub(crate) mod tests {
         let window = ui.desktop.window(WindowId::WARNING_DIALOG).unwrap();
         assert_eq!((window.rect.x, window.rect.y, window.rect.w, window.rect.h), (651, 412, 256, 108));
         assert!(!window.visible);
-        ui.show_warning("aviso", false);
+        ui.show_warning("warning", false);
         assert!(ui.desktop.window(WindowId::WARNING_DIALOG).unwrap().visible);
         assert_eq!(ui.desktop.windows.last().unwrap().id, WindowId::WARNING_DIALOG);
         let world = World::default();
@@ -6735,7 +6735,7 @@ pub(crate) mod tests {
     #[test]
     fn dying_opens_the_centered_restart_menu_whose_buttons_ask_for_the_restart_point() {
         let mut tables = tables();
-        tables.sysstring.insert(372, "Para a Vila".into());
+        tables.sysstring.insert(372, "Nearest Village".into());
         let mut ui = game_ui((1558, 933));
         let mut world = world();
         let window = ui.desktop.window(WindowId::RESTART_MENU).unwrap();
@@ -6753,7 +6753,7 @@ pub(crate) mod tests {
         let views = world_views(&world, Some(&tables), Instant::now());
         let view = views.restart.clone().unwrap();
         assert_eq!(view.enabled, [true, false, false, false, true]);
-        assert_eq!(view.labels[0], "Para a Vila");
+        assert_eq!(view.labels[0], "Nearest Village");
         assert_eq!(view.labels[1], "To Hideaway");
         ui.show_pet_window(&views);
         assert!(ui.desktop.window(WindowId::RESTART_MENU).unwrap().visible);
