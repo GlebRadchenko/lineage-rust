@@ -71,12 +71,6 @@ pub struct LightActor {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrailerFollow {
-    pub pre_pivot: bool,
-    pub same_rotation: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhaseLightList {
     Caster,
     Target,
@@ -469,16 +463,6 @@ pub fn add_phase_light(list: &mut Vec<PawnLight>, light: &PhaseLight, actor: Lig
     list.insert(0, added);
 }
 
-pub fn follow_actor(actor: &LightActor, owner: Actor, trailer: Option<TrailerFollow>) -> Actor {
-    match trailer {
-        Some(follow) => Actor {
-            location: if follow.pre_pivot { sum(owner.location, actor.pre_pivot) } else { owner.location },
-            rotation: if follow.same_rotation { owner.rotation } else { actor.rotation },
-        },
-        None => Actor { location: actor.location, rotation: actor.rotation },
-    }
-}
-
 pub fn hardware_lights<'a>(list: &'a [PawnLight], actor: Option<Actor>, first: usize) -> impl Iterator<Item = PointLight> + 'a {
     hardware_lights_with(list, first, move |_| actor)
 }
@@ -634,11 +618,7 @@ mod tests {
         assert_eq!((light.life, light.radius, light.location), (1.5, 775.0, [0.0; 3]));
         assert_eq!(light.target, [100.0, 200.0, 340.0]);
         assert_eq!(light.actor, Some(actor));
-        let effect = follow_actor(&actor, Actor { location: [100.0, 200.0, 300.0], rotation: [0, 16384, 0] }, Some(TrailerFollow { pre_pivot: true, same_rotation: false }));
-        assert_eq!(effect, Actor { location: [100.0, 200.0, 340.0], rotation: [0; 3] });
-        assert_eq!(light.position(Some(effect)), [100.0, 200.0, 340.0]);
-        let still = follow_actor(&actor, Actor { location: [100.0, 200.0, 300.0], rotation: [0, 16384, 0] }, None);
-        assert_eq!(still, Actor { location: [0.0; 3], rotation: [0; 3] });
+        assert_eq!(light.position(Some(Actor { location: [100.0, 200.0, 340.0], rotation: [0; 3] })), [100.0, 200.0, 340.0]);
         remove_kind(&mut list, KIND_SKILL);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].actor, None);
