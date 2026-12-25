@@ -414,6 +414,8 @@ pub struct Transient {
     pub bone: Option<usize>,
     /// `RelativeRotation` of an effect on a bone.
     pub turn: [i32; 3],
+    /// The bone is one of this mount, not of the rider: the effect goes with it.
+    pub mount: Option<killer_world::world::Mount>,
     pub relative: Vec3,
     pub follow: Option<OwnerFollow>,
     pub owner_rotation: bool,
@@ -2257,7 +2259,7 @@ impl CharacterCache {
             };
             let handle = self.next_transient;
             self.next_transient += 1;
-            self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0, effect.yaw, 0], relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
+            self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0, effect.yaw, 0], mount: None, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
             self.transient_spawns.push(TransientSpawn { handle, class: effect.class, stick_velocity: effect.stick_velocity, modifiers: EffectModifiers::default(), trailer: None });
         }
     }
@@ -2328,7 +2330,7 @@ impl CharacterCache {
         let handle = self.next_transient;
         self.next_transient += 1;
         let follow = OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 0.0, turned: false };
-        self.transients.push(Transient { handle, object_id, bone: None, turn: [0; 3], relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: None, turn: [0; 3], mount: None, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
         handle
     }
@@ -2444,7 +2446,7 @@ impl CharacterCache {
     fn attach_effect_to_bone(&mut self, object_id: i32, class: &str, bone: usize, relative: Vec3, modifiers: EffectModifiers) -> bool {
         let handle = self.next_transient;
         self.next_transient += 1;
-        self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0; 3], relative, follow: None, owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0; 3], mount: None, relative, follow: None, owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers, trailer: None });
         true
     }
@@ -2456,6 +2458,9 @@ impl CharacterCache {
         {
             if let Some(transient) = self.transients.last_mut() {
                 transient.turn = attach.relative_rotation;
+                if let AppearanceKey::Mount { .. } = key {
+                    transient.mount = self.mounts.get(&object_id).map(|state| state.mount);
+                }
             }
             return;
         }
@@ -2475,7 +2480,7 @@ impl CharacterCache {
     pub fn follow_owner(&mut self, object_id: i32, follow: OwnerFollow) -> u64 {
         let handle = self.next_transient;
         self.next_transient += 1;
-        self.transients.push(Transient { handle, object_id, bone: None, turn: [0; 3], relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
+        self.transients.push(Transient { handle, object_id, bone: None, turn: [0; 3], mount: None, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         handle
     }
 
@@ -2509,7 +2514,11 @@ impl CharacterCache {
     }
 
     pub fn transient_alive(&self, handle: u64, exists: impl Fn(i32) -> bool) -> bool {
-        self.transients.iter().any(|t| t.handle == handle && exists(t.object_id) && t.life.is_none_or(|life| life > 0.0))
+        self.transients.iter().any(|t| t.handle == handle && exists(t.object_id) && t.life.is_none_or(|life| life > 0.0) && self.is_ridden(t))
+    }
+
+    fn is_ridden(&self, transient: &Transient) -> bool {
+        transient.mount.is_none_or(|mount| self.mounts.get(&transient.object_id).is_some_and(|state| state.mount == mount))
     }
 
     pub fn set_keep_min_frame_rate(&mut self, keep: bool) {
@@ -2527,7 +2536,7 @@ impl CharacterCache {
         let handle = self.next_transient;
         self.next_transient += 1;
         log::debug!("weapon trail on {object_id}: width {} life {}", trailer.width, trailer.life);
-        self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0; 3], relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: true, life: Some(trailer.life) });
+        self.transients.push(Transient { handle, object_id, bone: Some(bone), turn: [0; 3], mount: None, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: true, life: Some(trailer.life) });
         self.transient_spawns.push(TransientSpawn {
             handle,
             class: killer_assets::ribbon_point::TRAILER_CLASS.to_owned(),
@@ -2942,6 +2951,7 @@ pub fn instances_drawn(
         }
         let (mut place, mut rotation) = (entity.position, [0, entity.heading, 0]);
         let mut mount_pose = None;
+        let mut mount_notifies = Vec::new();
         if let (Some(state), Some(mount_character)) = (cache.mounts.get_mut(&entity.object_id), mount_slot.as_deref_mut()) {
             let mount_kind = EntityKind::Npc { npc_id: killer_world::anim::ride::mount_npc_id(state.mount), rhand: 0, chest: 0, lhand: 0, attackable: false };
             let mount_npc = npc_record(tables, &mount_kind);
@@ -2951,7 +2961,11 @@ pub fn instances_drawn(
             if let Some(kind) = entity.anim.ride_attack.take() {
                 state.attack(kind, &rider_view, mount_set, &mount_tables);
             }
-            state.tick(dt, &rider_view, mount_npc.map_or(0.0, |n| n.speed), mount_set, &mount_tables, (entity.dest.is_some(), entity.heading as f32));
+            let events = state.tick(dt, &rider_view, mount_npc.map_or(0.0, |n| n.speed), mount_set, &mount_tables, (entity.dest.is_some(), entity.heading as f32));
+            mount_notifies.extend(events.into_iter().filter_map(|event| match event {
+                AnimEvent::Notify(kind) => Some(kind),
+                _ => None,
+            }));
             let pose = mount_character.scaled_master_pose(&state.player.channel, cache.mount_poses.entry(entity.object_id).or_default(), None, None);
             if let Some(bone) = mount_character.master_mesh().and_then(|mesh| mesh.match_ref_bone(killer_world::anim::ride::ATTACH_BONE))
                 && let Some(attach) = mount_character.bone_world(bone, &pose, place, rotation)
@@ -2961,9 +2975,9 @@ pub fn instances_drawn(
             mount_pose = Some(pose);
         }
         let mut effect_notifies = Vec::new();
-        for kind in entity_notifies {
+        for (on_mount, kind) in entity_notifies.into_iter().map(|kind| (false, kind)).chain(mount_notifies.into_iter().map(|kind| (true, kind))) {
             match kind {
-                killer_world::anim::NotifyKind::Effect(effect) => effect_notifies.push(effect),
+                killer_world::anim::NotifyKind::Effect(effect) => effect_notifies.push((on_mount, effect)),
                 other => notifies.push((entity.object_id, key, other)),
             }
         }
@@ -3007,11 +3021,18 @@ pub fn instances_drawn(
             cache.explosion_shakes.extend(killer_assets::skill_smoke::smoke_shake(smoke.skill_id, point, random).as_ref().map(smoke_view_shake));
             cache.event_smokes.push((point, smoke.radius));
         }
-        for effect in &effect_notifies {
+        let rider_body = (&*character, key, master_pose.as_slice(), place, rotation);
+        let mount_body = match (mount_slot.as_deref(), mount_key, mount_pose.as_deref()) {
+            (Some(mount), Some(key), Some(pose)) => Some((mount, key, pose, entity.position, [0, entity.heading, 0])),
+            _ => None,
+        };
+        let body = |on_mount: bool| if on_mount { mount_body } else { Some(rider_body) };
+        for (on_mount, effect) in &effect_notifies {
+            let Some((character, key, pose, place, rotation)) = body(*on_mount) else { continue };
             let pawn = crate::notifies::EffectPawn { position: entity.position, rotation: [0, entity.heading, 0], draw_scale: character.draw_scale };
             let mesh = crate::notifies::EffectMesh::Skeletal(effect.bone.as_deref().and_then(|name| {
                 let bone = character.master_mesh()?.match_ref_bone(name)?;
-                let world = character.bone_world(bone, &master_pose, place, rotation)?;
+                let world = character.bone_world(bone, pose, place, rotation)?;
                 let axes = Mat3::from_mat4(world);
                 Some(crate::notifies::BoneFrame {
                     origin: world.transform_point3(Vec3::ZERO),
@@ -3035,7 +3056,7 @@ pub fn instances_drawn(
             for (bone, class) in plans {
                 let handle = cache.next_transient;
                 cache.next_transient += 1;
-                cache.transients.push(Transient { handle, object_id: entity.object_id, bone: Some(bone), turn: [0; 3], relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
+                cache.transients.push(Transient { handle, object_id: entity.object_id, bone: Some(bone), turn: [0; 3], mount: None, relative: Vec3::ZERO, follow: None, owner_rotation: false, ribbon: false, life: None });
                 cache.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
             }
         }
@@ -3080,7 +3101,8 @@ pub fn instances_drawn(
                 }
                 continue;
             };
-            let Some(world) = character.bone_world(bone, &master_pose, place, rotation) else { continue };
+            let Some((character, _, pose, place, rotation)) = body(transient.mount.is_some()) else { continue };
+            let Some(world) = character.bone_world(bone, pose, place, rotation) else { continue };
             let (pre_pivot, own_rotation) = transient.follow.map_or((None, None), |follow| (follow.pre_pivot, follow.rotation));
             let location = transient_location(transient.owner_rotation, world, transient.relative, character.model_axes(rotation)) + pre_pivot.unwrap_or(Vec3::ZERO);
             let axes = Mat3::from_mat4(world);
@@ -7004,11 +7026,10 @@ mod tests {
         assert!(cache.take_world_spawns().is_empty());
     }
 
-    #[test]
-    fn an_effect_notify_turns_the_effect_that_it_attaches_as_the_one_that_it_leaves_at_the_bone() {
+    fn effect_notify(attach: bool) -> ue2_assets::Notify {
         use ue2_assets::{NotifyClass, NotifyProperty, NotifyValue};
         let property = |name: &str, value: NotifyValue| NotifyProperty { name: name.into(), index: 0, value };
-        let effect = |attach: bool| ue2_assets::Notify {
+        ue2_assets::Notify {
             time: 0.05,
             class: "AnimNotify_Effect".into(),
             export: None,
@@ -7021,9 +7042,13 @@ mod tests {
                 property("Attach", NotifyValue::Bool(attach)),
                 property("EffectScale", NotifyValue::Float(1.0)),
             ],
-        };
+        }
+    }
+
+    #[test]
+    fn an_effect_notify_turns_the_effect_that_it_attaches_as_the_one_that_it_leaves_at_the_bone() {
         let mut animation = synthetic_animation();
-        animation.sequences[0].notifies = vec![effect(true), effect(false)];
+        animation.sequences[0].notifies = vec![effect_notify(true), effect_notify(false)];
         let mut character = synthetic_character(0);
         character.animation = Some(Arc::new(animation));
         let tables = synthetic_tables();
@@ -7047,6 +7072,115 @@ mod tests {
         assert!(attached.rotation.iter().zip(left.rotation).all(|(a, b)| (a - b).abs() <= 2), "{attached:?} {left:?}");
         assert_ne!(attached.rotation, [0, 12_345, 0]);
         assert!((attached.location - left.location).length() < 1e-2, "{attached:?} {left:?}");
+    }
+
+    #[test]
+    fn the_notifies_of_a_mount_are_heard_and_seen_on_the_mount_until_the_rider_gets_off() {
+        use ue2_assets::{NotifyClass, NotifyProperty, NotifyValue};
+        let property = |name: &str, value: NotifyValue| NotifyProperty { name: name.into(), index: 0, value };
+        let sound = |name: &str| ue2_assets::Notify {
+            time: 0.05,
+            class: "AnimNotify_Sound".into(),
+            export: None,
+            import: None,
+            classes: vec![NotifyClass { name: "AnimNotify_Sound".into(), path: "Engine.AnimNotify_Sound".into(), export: None }],
+            properties: vec![property("Sound", NotifyValue::Object(name.into())), property("Random", NotifyValue::Int(100))],
+        };
+        let character = |notifies, spine| {
+            let mut character = synthetic_character(0);
+            let mut animation = synthetic_animation();
+            animation.sequences[0].notifies = notifies;
+            character.animation = Some(Arc::new(animation));
+            Arc::make_mut(&mut character.parts[0].1).bones[1].position = [spine, 0.0, 0.0];
+            character
+        };
+        let mut tables = synthetic_tables();
+        let ride_type = killer_world::anim::ride::RIDE_STRIDER;
+        tables.anim_names.get_mut("gremlin").unwrap().rider[l2_dat::animnames::RiderKind::Wait as usize][ride_type as usize] = Some("wait".into());
+        let npc_id = killer_world::anim::ride::STRIDER_NPC_ID;
+        tables.npcgrp = vec![gremlin(), Npc { id: npc_id as u32, ..gremlin() }].into_iter().collect();
+        let mut cache = CharacterCache::default();
+        let mut world = World::default();
+        let mut pawn = entity(EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true }, Vec3::ZERO);
+        let strider = killer_world::Mount { ride_type, ride_class_id: npc_id };
+        pawn.mount = Some(strider);
+        cache.insert(npc_key(1), character(vec![sound("Rider")], 5.0));
+        cache.insert(mount_key(&pawn).unwrap(), character(vec![sound("Strider"), effect_notify(true), effect_notify(false)], 50.0));
+        world.entities.insert(1, pawn);
+        let mut play = |cache: &mut CharacterCache, mount, seconds, seen: bool| {
+            world.entities.get_mut(&1).unwrap().mount = mount;
+            instances(&mut world, cache, &tables, &frame(seconds), |_| 0, |_| Sample::default(), |_, _| seen);
+            let mut sounds: Vec<_> = cache.take_sound_plans().into_iter().map(|plan| plan.name).collect();
+            sounds.sort();
+            (sounds, cache.take_world_spawns(), cache.take_transient_spawns())
+        };
+        assert_eq!(play(&mut cache, Some(strider), 0.0, true).0, [""; 0]);
+        let (sounds, left, attached) = play(&mut cache, Some(strider), 0.2, true);
+        assert_eq!(sounds, ["Rider", "Strider"]);
+        let ([left], [attached]) = (left.as_slice(), attached.as_slice()) else { panic!("{left:?} {attached:?}") };
+        play(&mut cache, Some(strider), 0.0, true);
+        let frames = cache.take_transient_frames();
+        assert_eq!(frames.iter().map(|frame| frame.handle).collect::<Vec<_>>(), [attached.handle]);
+        for place in [left.location, frames[0].location] {
+            assert!((place.truncate().length() - 50.0).abs() < 1e-2, "{place}");
+        }
+        assert!(cache.transient_alive(attached.handle, |_| true));
+        play(&mut cache, None, 0.0, true);
+        assert!(!cache.transient_alive(attached.handle, |_| true));
+        assert!(cache.take_transient_frames().is_empty());
+
+        play(&mut cache, Some(strider), 0.0, false);
+        let (sounds, left, attached) = play(&mut cache, Some(strider), 0.2, false);
+        // The animation of the rider goes on, the mount is a new one.
+        assert_eq!(sounds, ["Strider"]);
+        assert!(left.is_empty() && attached.is_empty(), "{left:?} {attached:?}");
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_strider_steps_and_breathes_and_the_wyvern_spits_fire_under_a_rider() {
+        use killer_world::anim::ride::{RIDE_STRIDER, RIDE_WYVERN};
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = killer_assets::client::Client::open(&root).unwrap();
+        let tables = client.tables().unwrap();
+        let mut shared = crate::loader::Shared::default();
+        for (ride_type, moves, expected, sound) in [
+            (RIDE_STRIDER, true, ["LineageEffect.e_u006_a", "LineageEffect.e_u009_a"], "MonSound.strider.strider_Step_1"),
+            (RIDE_WYVERN, false, ["LineageEffect.e_u020_a", "LineageEffect.e_u020_b"], "MonSound.wyvern.wyvern_f_shot_long"),
+        ] {
+            let mut cache = CharacterCache::default();
+            let mut rider = entity(player_kind(0, 0, 0, 0), Vec3::ZERO);
+            rider.mount = Some(killer_world::Mount { ride_type, ride_class_id: 0 });
+            let kind = killer_world::anim::ride::mount_npc_id(rider.mount.unwrap());
+            for key in [entity_key(&rider).unwrap(), mount_key(&rider).unwrap()] {
+                let look = look(key, &tables).unwrap();
+                let crate::loader::LoadResult::Character { parts, animation, draw_scale, weapon_type, .. } =
+                    crate::loader::load_character(&mut client, &mut shared, key, &look.appearance, look.draw_scale)
+                else {
+                    panic!("{key:?}")
+                };
+                let parts = parts.into_iter().map(|mesh| (CharacterId(0), Arc::new(mesh))).collect();
+                cache.insert(key, LoadedCharacter::new(parts, animation, draw_scale, weapon_type).unwrap());
+            }
+            if moves {
+                rider.dest = Some(Vec3::new(10_000.0, 0.0, 0.0));
+            }
+            let id = rider.object_id;
+            let mut world = World::default();
+            world.entities.insert(id, rider);
+            let (mut classes, mut sounds) = (std::collections::BTreeSet::new(), Vec::new());
+            for step in 0..200 {
+                if step == 1 && !moves {
+                    world.entities.get_mut(&id).unwrap().anim.ride_attack = Some(AnimKind::Atk01);
+                }
+                instances(&mut world, &mut cache, &tables, &frame(0.05), |_| 0, |_| Sample::default(), |_, _| true);
+                classes.extend(cache.take_world_spawns().into_iter().map(|spawn| spawn.class));
+                classes.extend(cache.take_transient_spawns().into_iter().map(|spawn| spawn.class));
+                sounds.extend(cache.take_sound_plans().into_iter().map(|plan| plan.name));
+            }
+            assert_eq!(classes.iter().map(String::as_str).collect::<Vec<_>>(), expected, "{kind}");
+            assert!(sounds.iter().any(|name| name == sound), "{kind}: {sounds:?}");
+        }
     }
 
     #[test]
