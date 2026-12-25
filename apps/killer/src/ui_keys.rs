@@ -2736,6 +2736,7 @@ impl KeyWindows {
             .map(|item| InventoryItemView {
                 tip: tables.map(|t| killer_ui::item_tip::ItemTipData {
                     augmentation: item_augmentation(t, item.augmentation),
+                    mana: item.mana,
                     ..item_tip_data(t, item.item_id, i32::from(item.type2), item.body_part, i32::from(item.custom_type1), i32::from(item.custom_type2))
                 }),
                 object_id: item.object_id,
@@ -4992,7 +4993,7 @@ impl KeyWindows {
                 count: tip.counted().then_some(i64::from(item.count)),
                 level: None,
                 lines: killer_ui::item_tip::lines(tip, item.enchant, &lookup),
-                augmentation: augmentation.map(|augmentation| augmentation.lines(&lookup)).unwrap_or_default(),
+                option_lines: augmentation.map_or_else(|| tip.shadow_lines(&lookup), |augmentation| augmentation.lines(&lookup)),
                 description: item.description.clone(),
                 set_lines: self.item_set_lines(item, &tip.set),
                 item: true,
@@ -5955,6 +5956,7 @@ pub fn demo_fill(world: &mut World) {
             enchant: 0,
             custom_type2: 0,
             augmentation: 0,
+            mana: None,
         })
         .collect();
     world.inventory_limit = DEMO_INVENTORY_LIMIT;
@@ -7485,9 +7487,9 @@ mod tests {
         keys.sync(&world, Some(&tables), &mut bar, Instant::now());
         let tip = |id| keys.item_tooltip(keys.inventory.items.iter().find(|item| item.object_id == id).unwrap());
         assert_eq!(tip(5).name, "Augmented Bow");
-        let lines = tip(5).augmentation;
-        assert!(["P. Def. +1", "MEN +1"].iter().all(|text| lines.iter().any(|line| line.0 == *text)));
-        assert_eq!((tip(6).name.as_str(), tip(6).augmentation.len()), ("Bow", 0));
+        let lines = tip(5).option_lines;
+        assert!(["P. Def. +1", "MEN +1"].iter().all(|text| lines.iter().any(|line| line.value == *text)));
+        assert_eq!((tip(6).name.as_str(), tip(6).option_lines.len()), ("Bow", 0));
     }
 
     #[test]
@@ -8559,7 +8561,7 @@ mod tests {
         use killer_ui::scroll::{BUTTON_SIZE, SCROLL_WIDTH};
         let (mut keys, mut desktop, mut bar, mut world) = setup();
         world.inventory.items = (0..30)
-            .map(|i| InventoryItem { type1: 0, object_id: 200 + i, item_id: 57, count: 1, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0 })
+            .map(|i| InventoryItem { type1: 0, object_id: 200 + i, item_id: 57, count: 1, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0, mana: None })
             .collect();
         keys.sync(&world, None, &mut bar, Instant::now());
         keys.world_event(&WorldEvent::ItemList(ItemList { show_window: true, items: vec![] }), &mut desktop, &world);
@@ -9103,6 +9105,6 @@ mod tests {
         assert_eq!(view.pk_kills, 4);
         assert_eq!(view.load, DEMO_LOAD.0);
         let _ = Shortcut { slot: 0, kind: ShortcutKind::Action { id: 0 }, character_type: 1 };
-        let _ = InventoryItem { type1: 0, object_id: 0, item_id: 0, count: 0, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0 };
+        let _ = InventoryItem { type1: 0, object_id: 0, item_id: 0, count: 0, type2: 0, custom_type1: 0, equipped: false, body_part: 0, enchant: 0, custom_type2: 0, augmentation: 0, mana: None };
     }
 }

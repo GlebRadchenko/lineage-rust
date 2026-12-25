@@ -4833,6 +4833,7 @@ mod inventory_and_skill_tests {
             enchant: 0,
             custom_type2: 0,
             augmentation: 0,
+            mana: None,
         }
     }
 
@@ -6344,6 +6345,7 @@ mod window_tests {
             enchant: 0,
             custom_type2: 0,
             augmentation: 0,
+            mana: None,
         };
         world.apply_world(&WorldEvent::PetItemList(PetItemList { items: vec![pet_item] }));
         assert_eq!(world.pet_inventory.items.len(), 1);

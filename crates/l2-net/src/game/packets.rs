@@ -1829,6 +1829,8 @@ pub struct InventoryItem {
     pub custom_type2: i16,
     /// Interlude only; 0 for none.
     pub augmentation: i32,
+    /// Interlude only: the minutes that a shadow item has left.
+    pub mana: Option<i32>,
 }
 
 pub(super) fn read_inventory_item(r: &mut Reader) -> Result<InventoryItem> {
@@ -1854,6 +1856,7 @@ pub(super) fn read_inventory_item(r: &mut Reader) -> Result<InventoryItem> {
         enchant,
         custom_type2,
         augmentation: 0,
+        mana: None,
     })
 }
 
@@ -3562,6 +3565,7 @@ mod inventory_tests {
                 enchant: 3,
                 custom_type2: 0,
                 augmentation: 0,
+                mana: None,
             }
         );
         assert!(list.items[1].equipped);

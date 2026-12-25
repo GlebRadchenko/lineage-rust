@@ -63,8 +63,8 @@ pub struct Tooltip {
     pub count: Option<i64>,
     pub level: Option<(String, i32)>,
     pub lines: Vec<TooltipLine>,
-    /// The block of an augmented weapon, between the values and the description.
-    pub augmentation: Vec<(String, Argb)>,
+    /// The block of an augmented weapon or a shadow item, between the values and the description.
+    pub option_lines: Vec<TooltipLine>,
     pub description: String,
     pub set_lines: Vec<SetLine>,
     pub item: bool,
@@ -154,9 +154,9 @@ impl Tooltip {
         if let Some(first) = self.lines.first() {
             width = width.max(self.line_width(first, font));
         }
-        let set_lines = self.set_lines.iter().filter(|line| line.one_line).map(|line| line.text.as_str());
-        let one_line = self.augmentation.iter().map(|(text, _)| text.as_str()).chain(set_lines);
-        one_line.map(|text| font.measure(text) as i32).fold(width, i32::max)
+        let options = self.option_lines.iter().map(|line| font.measure(&line.label) + font.measure(&line.value));
+        let set_lines = self.set_lines.iter().filter(|line| line.one_line).map(|line| font.measure(&line.text));
+        options.chain(set_lines).fold(width, |width, line| width.max(line as i32))
     }
 
     fn item_description_rows(&self, width: i32, font: &BitmapFont) -> Vec<String> {
@@ -180,8 +180,8 @@ impl Tooltip {
         let width = self.item_width(font);
         let mut height = line_height + (line_height + LINE_GAP) * self.lines.len() as i32;
         let rows = self.description_rows(font);
-        if !self.augmentation.is_empty() {
-            height += BLOCK_GAP + (line_height + LINE_GAP) * self.augmentation.len() as i32;
+        if !self.option_lines.is_empty() {
+            height += BLOCK_GAP + (line_height + LINE_GAP) * self.option_lines.len() as i32;
             height += if rows.is_empty() { 0 } else { BLOCK_GAP };
         }
         if !rows.is_empty() {
@@ -245,11 +245,12 @@ impl Tooltip {
         }
         ty = self.paint_lines(list, tx, ty, font);
         let rows = self.description_rows(font);
-        if !self.augmentation.is_empty() {
+        if !self.option_lines.is_empty() {
             ty += BLOCK_GAP;
-            for (text, color) in &self.augmentation {
+            for line in &self.option_lines {
                 ty += LINE_GAP;
-                list.draw_text(tx, ty, *color, text, font);
+                let lx = list.draw_text(tx, ty, LABEL_COLOR, &line.label, font);
+                list.draw_text(lx, ty, line.color, &line.value, font);
                 ty += line_height;
             }
             ty += if rows.is_empty() { 0 } else { BLOCK_GAP };
@@ -376,12 +377,13 @@ mod tests {
     }
 
     #[test]
-    fn the_augmentation_stands_between_the_values_and_the_description() {
+    fn the_option_lines_stand_between_the_values_and_the_description() {
         let font = font();
         let color = Argb(0xFFE16D6D);
         let weight = TooltipLine { label: "Weight".into(), value: "0".into(), color: VALUE_COLOR };
         let plain = Tooltip { name: "Bow".into(), lines: vec![weight], ..Default::default() };
-        let block = Tooltip { augmentation: vec![("One".into(), color), ("Two".into(), color)], ..plain.clone() };
+        let option = |value: &str| TooltipLine { label: "Left: ".into(), value: value.into(), color };
+        let block = Tooltip { option_lines: vec![option("One"), option("Two")], ..plain.clone() };
         assert_eq!(block.size(&font).1 - plain.size(&font).1, 12 + 2 * (13 + 6));
         let full = Tooltip { description: "Old.".into(), ..block };
         assert_eq!(full.size(&font).1 - plain.size(&font).1, 12 + 2 * (13 + 6) + 12 + 6 + 13);
