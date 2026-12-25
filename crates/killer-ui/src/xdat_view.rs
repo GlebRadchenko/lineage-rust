@@ -97,6 +97,10 @@ pub trait Data {
     fn offset(&self, _ctrl: &str) -> (i32, i32) {
         (0, 0)
     }
+    /// The size that a script gave a texture.
+    fn texture_size(&self, _ctrl: &str) -> Option<(i32, i32)> {
+        None
+    }
     /// Where in the window a script put the control.
     fn position(&self, _ctrl: &str) -> Option<(i32, i32)> {
         None
@@ -1084,6 +1088,7 @@ pub fn paint(
                 let overridden = data.texture_override(&key);
                 let file = overridden.as_deref().unwrap_or(&texture.file);
                 let Some(file) = defined(file).filter(|file| data.has_texture(file)) else { continue };
+                let rect = data.texture_size(&key).map_or(rect, |(w, h)| Rect { w, h, ..rect });
                 let visible = clip_to_parent(rect, placed.parent.offset(x, y));
                 let bx = if texture.u_size != 0.0 { texture.u_size as i32 } else { rect.w };
                 let by = if texture.v_size != 0.0 { texture.v_size as i32 } else { rect.h };

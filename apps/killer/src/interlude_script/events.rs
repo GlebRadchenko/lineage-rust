@@ -528,7 +528,13 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "MaxTime", time.max_time);
             out.push((EVENT_SUMMON_REMAIN_TIME, param));
         }
-        WorldEvent::HennaInfo(_) => out.push((EVENT_HENNA_INFO, String::new())),
+        WorldEvent::HennaInfo(info) => {
+            let mut param = String::new();
+            for (name, change) in [("INT", info.int_), ("STR", info.str_), ("CON", info.con), ("MEN", info.men), ("DEX", info.dex), ("WIT", info.wit)] {
+                int(&mut param, &format!("{name}change"), change);
+            }
+            out.push((EVENT_HENNA_INFO, param));
+        }
         WorldEvent::HennaEquipList(list) => {
             let mut param = String::new();
             int(&mut param, "Adena", list.adena);
