@@ -119,3 +119,25 @@ test('a file above the limit stays remote until it is in the cache',async()=>{
     assert.ok(second.files[2][1] instanceof File);
     assert.deepEqual(again,[]);
 });
+
+function streamed(parts,pauseMs,ends) {
+    return async (url,{signal})=>new Response(new ReadableStream({async start(controller) {
+        signal.addEventListener('abort',()=>controller.error(signal.reason));
+        for (const part of parts) {controller.enqueue(new Uint8Array([part]));await new Promise(r=>setTimeout(r,pauseMs));}
+        if (ends) controller.close();
+    }}));
+}
+
+test('a download that stops is given up and its file stays remote',async()=>{
+    const cache=memoryCache();
+    const {files,failures}=await prefetch(entries,new Set(['system/a.ini']),{cache,fetcher:streamed([1,2],0,false),stallMs:50});
+    assert.deepEqual(failures,[['client/system/A.ini','the download stopped']]);
+    assert.equal(files[0][1].url,'https://cdn.test/system/A.ini');
+    assert.equal(cache.map.size,0);
+});
+
+test('a slow download that goes on is not cut',async()=>{
+    const {files,failures}=await prefetch(entries,new Set(['system/a.ini']),{cache:memoryCache(),fetcher:streamed([1,2,3],80,true),stallMs:200});
+    assert.deepEqual(failures,[]);
+    assert.deepEqual(new Uint8Array(await files[0][1].arrayBuffer()),new Uint8Array([1,2,3]));
+});
