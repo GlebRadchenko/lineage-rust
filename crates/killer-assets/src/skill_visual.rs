@@ -316,24 +316,26 @@ pub struct Placement {
     pub class: String,
     /// The aim hosts the emitter, not `ctx`: at the explosion `ctx` is a projectile with no mesh to attach to.
     pub on_target: bool,
-    /// Host location plus the offset, scaled by the host's collision cylinder and turned by `rotation`.
+    /// Host location plus `pre_pivot`.
     pub location: Vec3,
-    /// The turned offset: `location` less the host location.
+    /// The offset, scaled by the host's collision cylinder and turned by the whole direction of the effect.
     pub pre_pivot: Vec3,
     pub rotation: [i32; 3],
     pub attach: Attach,
-    /// The offset scaled but not turned: bone space already turns with the pawn (INFERRED). With `bAbsolute` the bone
-    /// only carries the emitter, which keeps `rotation` and stands `pre_pivot` away in the world (INFERRED).
+    /// The offset scaled but not turned: `RelativeTrailOffset` of a trailing emitter that turns with its host.
     pub relative: Vec3,
-    /// `bSizeScale`: the aim's `CollisionRadius` over 9.0 (a constant of the DLL); `None` when not above 0.0001.
+    /// `bSizeScale`: the host's `CollisionRadius` over 9.0 (a constant of the DLL); `None` when it changes nothing.
     pub size: Option<f32>,
     /// `SpawnDelay` as written in the file (INFERRED: a positive value delays the emitter's own timeline).
     pub delay: f32,
 }
 
-/// `LocateEffect::Notify` (Engine.dll). The host is the aim when the action spawns on the target, so a cast
-/// without a target notifies nothing. The rotation is the host's when the action asks for the character's, then
-/// the context's for a projectile, the direction to the aim, or zero.
+/// `LocateEffect::Notify` (Interlude Engine.dll 0x104ec6f0). The host is the aim when the action spawns on the target,
+/// so a cast without a target notifies nothing. The rotation is the host's when the action asks for the character's,
+/// the direction to the aim, or the context's own (a projectile, a cast on oneself, a cast without an aim). It turns the
+/// offset whole, but the emitter spawns without its pitch (0x104ec93c): an effect of a cast up or down a slope is level.
+/// The height of an offset relative to the cylinder counts in `Mesh.Origin.Z * DrawScale` of a host with a skeletal
+/// mesh, else in its collision height (0x104ec88b). An offset in plain units is not turned (0x104ec916).
 pub fn place(action: &LocateEffect, cast: &Cast) -> Option<Placement> {
     if action.effect_class.is_empty() {
         return None;
@@ -341,23 +343,25 @@ pub fn place(action: &LocateEffect, cast: &Cast) -> Option<Placement> {
     let host = if action.spawn_on_target { cast.aim? } else { cast.ctx };
     let rotation = if action.use_character_rotation {
         host.rotation
-    } else if cast.projectile {
-        cast.ctx.rotation
-    } else if cast.aim.is_some() && !cast.self_aim {
-        vector_rotation(cast.aim.map(|aim| aim.position).unwrap_or_default() - cast.ctx.position)
     } else {
-        [0, 0, 0]
+        match cast.aim.filter(|_| !cast.projectile && !cast.self_aim) {
+            Some(aim) => vector_rotation(aim.position - cast.ctx.position),
+            None => cast.ctx.rotation,
+        }
     };
     let mut offset = action.offset;
     if action.relative_to_cylinder {
         offset[0] *= host.radius;
         offset[1] *= host.radius;
-        offset[2] *= host.height;
+        offset[2] *= host.mesh_origin_z.map_or(host.height, |origin_z| origin_z * host.draw_scale);
     }
-    let turned = transform_vector_by(offset, &coords_mul_rotator(&Coords::UNIT, rotation));
+    let turned = match action.relative_to_cylinder {
+        true => transform_vector_by(offset, &coords_mul_rotator(&Coords::UNIT, rotation)),
+        false => offset,
+    };
     let size = if action.size_scale {
-        let scale = cast.aim.map_or(0.0, |aim| f64::from(aim.radius) / 9.0);
-        (scale > 0.0001).then_some(scale as f32)
+        let scale = f64::from(host.radius) / 9.0;
+        (scale > 0.0001 && (1.0 - scale).abs() > 0.0001).then_some(scale as f32)
     } else {
         None
     };
@@ -367,7 +371,7 @@ pub fn place(action: &LocateEffect, cast: &Cast) -> Option<Placement> {
         on_target: action.spawn_on_target,
         location: host.position + pre_pivot,
         pre_pivot,
-        rotation,
+        rotation: [0, rotation[1], rotation[2]],
         attach: attach_of(action),
         relative: Vec3::new(offset[0], offset[1], offset[2]),
         size,
@@ -829,7 +833,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rotation_is_the_host_s_the_projectile_s_the_aim_s_or_zero() {
+    fn the_rotation_is_the_host_s_the_projectile_s_the_aim_s_or_the_caster_s() {
         let caster = pawn(100.0, 200.0, 20.0);
         let aim = pawn(200.0, 100.0, 30.0);
         let turned = vector_rotation(aim.position - caster.position);
@@ -840,13 +844,40 @@ mod tests {
         let to_aim = place(&notify(false), &acting(caster, Some(aim), false)).unwrap();
         assert_eq!(to_aim.rotation, turned);
         let aimed_at_self = place(&notify(false), &acting(caster, Some(caster), true)).unwrap();
-        assert_eq!(aimed_at_self.rotation, [0, 0, 0]);
+        assert_eq!(aimed_at_self.rotation, caster.rotation);
         let aimed_nowhere = place(&notify(false), &acting(caster, None, false)).unwrap();
-        assert_eq!(aimed_nowhere.location, caster.position + Vec3::new(20.0, 40.0, 120.0));
+        assert_eq!(aimed_nowhere.rotation, caster.rotation);
+        assert_eq!(aimed_nowhere.location, caster.position + Vec3::new(-40.0, 20.0, 120.0));
         let projectile = Cast { ctx: caster, aim: Some(aim), self_aim: false, projectile: true };
         let shot = place(&notify(false), &projectile).unwrap();
         assert_eq!(shot.location, caster.position + Vec3::new(-40.0, 20.0, 120.0));
         assert_eq!(shot.rotation, [0, 16384, 0]);
+    }
+
+    #[test]
+    fn a_cast_up_or_down_a_slope_places_a_level_effect_turned_to_the_aim() {
+        let caster = pawn(100.0, 200.0, 20.0);
+        for rise in [-400.0, -5.0, 5.0, 400.0] {
+            let mut aim = pawn(100.0, 500.0, 30.0);
+            aim.position.z += rise;
+            for on_target in [false, true] {
+                let placed = place(&notify(on_target), &acting(caster, Some(aim), false)).unwrap();
+                assert_eq!(placed.rotation, [0, 16383, 0], "rise {rise}, on the target {on_target}");
+            }
+            // the offset still points at the aim: one radius ahead of the caster lies on the line between the two
+            let ahead = LocateEffect { offset: [1.0, 0.0, 0.0], ..notify(false) };
+            let placed = place(&ahead, &acting(caster, Some(aim), false)).unwrap();
+            let line = (aim.position - caster.position).normalize() * caster.radius;
+            assert!((placed.pre_pivot - line).length() < 0.05, "rise {rise}: {} != {line}", placed.pre_pivot);
+        }
+    }
+
+    #[test]
+    fn the_height_of_an_offset_counts_in_the_mesh_origin_of_the_host() {
+        let caster = Actor { mesh_origin_z: Some(24.0), draw_scale: 1.25, ..pawn(100.0, 200.0, 20.0) };
+        let below = LocateEffect { offset: [0.0, 0.0, -1.0], ..notify(false) };
+        let placed = place(&below, &acting(caster, None, false)).unwrap();
+        assert_eq!(placed.pre_pivot, Vec3::new(0.0, 0.0, -30.0));
     }
 
     #[test]
@@ -861,16 +892,15 @@ mod tests {
     }
 
     #[test]
-    fn the_size_scale_of_a_notify_is_the_ninth_of_the_aim_s_radius() {
-        let caster = pawn(100.0, 200.0, 20.0);
-        let small = place(
-            &LocateEffect { size_scale: true, ..notify(false) },
-            &acting(caster, Some(pawn(0.0, 0.0, 27.0)), false),
-        )
-        .unwrap();
-        assert_eq!(small.size, Some(3.0));
-        let large = place(&LocateEffect { size_scale: true, ..notify(false) }, &acting(caster, None, false)).unwrap();
-        assert_eq!(large.size, None);
+    fn the_size_scale_of_a_notify_is_the_ninth_of_its_host_s_radius() {
+        let caster = pawn(100.0, 200.0, 18.0);
+        let aimed = acting(caster, Some(pawn(0.0, 0.0, 27.0)), false);
+        let scaled = |on_target| LocateEffect { size_scale: true, ..notify(on_target) };
+        assert_eq!(place(&scaled(false), &aimed).unwrap().size, Some(2.0));
+        assert_eq!(place(&scaled(true), &aimed).unwrap().size, Some(3.0));
+        assert_eq!(place(&scaled(false), &acting(caster, None, false)).unwrap().size, Some(2.0));
+        let unscaled = place(&scaled(false), &acting(pawn(0.0, 0.0, 9.0), None, false)).unwrap();
+        assert_eq!(unscaled.size, None);
         let unmeasured = place(&notify(false), &acting(caster, Some(pawn(0.0, 0.0, 27.0)), false)).unwrap();
         assert_eq!(unmeasured.size, None);
     }

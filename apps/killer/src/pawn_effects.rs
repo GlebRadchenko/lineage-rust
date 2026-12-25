@@ -217,6 +217,7 @@ fn owner_follow(class: &str, trailer: killer_assets::client::TrailerClass, pre_p
         pre_pivot: (trailer.pre_pivot && !trailer.relative_trail).then_some(pre_pivot),
         rotation: (!trailer.same_rotation).then_some(rotation),
         radii_ahead: ahead.map_or(0.0, |(_, radii)| *radii),
+        turned: false,
     }
 }
 
@@ -562,7 +563,7 @@ impl Effects {
                     rotation: [0; 3],
                     zone,
                     modifiers: characters::EffectModifiers::default(),
-                    owner: Some(characters::OwnerSpawn { object_id: owner, relative: false, pre_pivot }),
+                    owner: Some(characters::OwnerSpawn { object_id: owner, relative: false, pre_pivot, turned: false }),
                     projectile: None,
                     trailer_physics: Some((ARRIVAL_PHYSICS, true, same_rotation)),
                     cast: None,
@@ -775,7 +776,8 @@ fn sync_transients(renderer: &mut Renderer, cache: &mut CharacterCache, transien
         }
         let follow = match spawn.owner {
             Some(owner) if trailer.physics == killer_assets::client::PHYS_TRAILER => {
-                Some((owner, owner_follow(&spawn.class, trailer, owner.pre_pivot, spawn.rotation)))
+                let follow = owner_follow(&spawn.class, trailer, owner.pre_pivot, spawn.rotation);
+                Some((owner, characters::OwnerFollow { turned: owner.turned, ..follow }))
             }
             Some(owner) if owner.relative => continue,
             _ => None,

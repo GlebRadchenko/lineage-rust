@@ -431,6 +431,15 @@ pub struct OwnerFollow {
     pub rotation: Option<[i32; 3]>,
     /// `RelativeTrailOffset.X` of a `bRelativeTrail` class, in collision radii of the owner along its heading.
     pub radii_ahead: f32,
+    /// `pre_pivot` is a `RelativeTrailOffset`: it turns with the owner.
+    pub turned: bool,
+}
+
+impl OwnerFollow {
+    fn offset(&self, heading: i32) -> Vec3 {
+        let offset = self.pre_pivot.unwrap_or(Vec3::ZERO);
+        if self.turned { rotator_matrix([0, heading, 0]) * offset } else { offset }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -438,6 +447,8 @@ pub struct OwnerSpawn {
     pub object_id: i32,
     pub relative: bool,
     pub pre_pivot: Vec3,
+    /// `pre_pivot` turns with the owner (`RelativeTrailOffset`).
+    pub turned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -960,7 +971,7 @@ fn run_skill_effects<'a>(
             rotation: planned.rotation,
             zone: zone_of(planned.location),
             modifiers: EffectModifiers::of(&planned),
-            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot }),
+            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot, turned: false }),
             projectile: (phase == Phase::Shot && planned.projectile && !own_target).then(|| ProjectileSpawn {
                 target: target_id,
                 caster: object_id,
@@ -1141,7 +1152,8 @@ fn spawn_visual_placement(
         Attach::World | Attach::Trail { .. } => {
             let trailing = match (&placement.attach, host) {
                 (Attach::Trail { same_rotation }, Some((object_id, _))) if projectile.is_none() => {
-                    let owner = OwnerSpawn { object_id, relative: false, pre_pivot: placement.pre_pivot };
+                    let pre_pivot = if *same_rotation { placement.relative } else { placement.pre_pivot };
+                    let owner = OwnerSpawn { object_id, relative: false, pre_pivot, turned: *same_rotation };
                     Some((owner, (killer_assets::client::PHYS_TRAILER, true, *same_rotation)))
                 }
                 _ => None,
@@ -1164,7 +1176,8 @@ fn spawn_visual_placement(
                 return;
             };
             let absolute = matches!(attach, Attach::Hand { absolute: true, .. } | Attach::Bone { absolute: true, .. } | Attach::Alias { absolute: true, .. });
-            let relative = if absolute { Vec3::ZERO } else { placement.relative };
+            // `RelativeLocation` takes the turned offset (`Notify`, 0x104eccdf).
+            let relative = if absolute { Vec3::ZERO } else { placement.pre_pivot };
             let attached = match attach {
                 Attach::Hand { left, .. } => {
                     let bone = if *left { LEFT_HAND_BONE } else { RIGHT_HAND_BONE };
@@ -1186,7 +1199,7 @@ fn spawn_visual_placement(
                 && absolute
                 && let Some(transient) = cache.transients.last_mut()
             {
-                transient.follow = Some(OwnerFollow { pre_pivot: Some(placement.pre_pivot), rotation: Some(placement.rotation), radii_ahead: 0.0 });
+                transient.follow = Some(OwnerFollow { pre_pivot: Some(placement.pre_pivot), rotation: Some(placement.rotation), radii_ahead: 0.0, turned: false });
             }
         }
     }
@@ -1337,7 +1350,7 @@ pub fn route_explosion(
             rotation: planned.rotation,
             zone: zone_of(planned.location),
             modifiers: EffectModifiers::of(planned),
-            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot }),
+            owner: owner.map(|(object_id, _)| OwnerSpawn { object_id, relative: planned.relative, pre_pivot: planned.pre_pivot, turned: false }),
             projectile: None,
             trailer_physics: planned.trailer_physics,
             cast: None,
@@ -2224,7 +2237,7 @@ impl CharacterCache {
     pub fn spawn_owner_effect(&mut self, object_id: i32, class: &str) -> u64 {
         let handle = self.next_transient;
         self.next_transient += 1;
-        let follow = OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 0.0 };
+        let follow = OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 0.0, turned: false };
         self.transients.push(Transient { handle, object_id, bone: None, yaw: 0, relative: Vec3::ZERO, follow: Some(follow), owner_rotation: false, ribbon: false, life: None });
         self.transient_spawns.push(TransientSpawn { handle, class: class.to_owned(), stick_velocity: None, modifiers: EffectModifiers::default(), trailer: None });
         handle
@@ -2359,7 +2372,7 @@ impl CharacterCache {
             rotation: spawn.rotation,
             zone,
             modifiers,
-            owner: Some(OwnerSpawn { object_id, relative: false, pre_pivot: Vec3::ZERO }),
+            owner: Some(OwnerSpawn { object_id, relative: false, pre_pivot: Vec3::ZERO, turned: false }),
             projectile: None,
             trailer_physics: None,
             cast: None,
@@ -2966,7 +2979,7 @@ pub fn instances_drawn(
                     cache.transient_frames.push(TransientFrame {
                         handle: transient.handle,
                         location: entity.position
-                            + follow.pre_pivot.unwrap_or(Vec3::ZERO)
+                            + follow.offset(entity.heading)
                             + rotator_matrix([0, entity.heading, 0]) * (Vec3::X * follow.radii_ahead * entity.collision_radius),
                         rotation: follow.rotation.unwrap_or([0, entity.heading, 0]),
                         keep_rotation: follow.rotation.is_some(),
@@ -4326,7 +4339,7 @@ mod tests {
             assert_ne!(turned.rotation, [0, 16384, 0], "the bone turns this one");
             assert_eq!(absolute.rotation, [0, 16384, 0]);
             let bone = world.entities[&7].position;
-            assert!((absolute.location - bone - Vec3::new(0.0, 10.0, 5.0)).length() < 1e-2, "{absolute:?}");
+            assert!((absolute.location - bone - Vec3::new(10.0, 0.0, 5.0)).length() < 1e-2, "{absolute:?}");
             assert!((turned.location - absolute.location).length() > 1.0, "{turned:?}");
         }
 
@@ -6513,8 +6526,8 @@ mod tests {
         let mut world = World::default();
         let kind = EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true };
         world.entities.insert(1, entity(kind, Vec3::ZERO));
-        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: Some([0, 100, 0]), radii_ahead: 0.0 });
-        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 2.0 });
+        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: Some([0, 100, 0]), radii_ahead: 0.0, turned: false });
+        cache.follow_owner(1, OwnerFollow { pre_pivot: None, rotation: None, radii_ahead: 2.0, turned: false });
         let owner = world.entities.get_mut(&1).unwrap();
         (owner.heading, owner.collision_radius) = (16384, 10.0);
         instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| true);
@@ -6523,6 +6536,13 @@ mod tests {
         assert_eq!([0, 1].map(|index: usize| frames[index].keep_rotation), [true, false]);
         let ahead = frames[1].location - frames[0].location;
         assert!(ahead.distance(Vec3::Y * 20.0) < 1e-3, "two radii along its heading: {ahead}");
+    }
+
+    #[test]
+    fn a_relative_trail_offset_turns_with_its_owner_and_a_trailer_pre_pivot_does_not() {
+        let follow = |turned| OwnerFollow { pre_pivot: Some(Vec3::new(20.0, 0.0, 5.0)), rotation: None, radii_ahead: 0.0, turned };
+        assert_eq!(follow(false).offset(16384), Vec3::new(20.0, 0.0, 5.0));
+        assert!(follow(true).offset(16384).distance(Vec3::new(0.0, 20.0, 5.0)) < 1e-3);
     }
 
     #[test]
