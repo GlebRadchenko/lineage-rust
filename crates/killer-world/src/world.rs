@@ -2239,10 +2239,10 @@ impl World {
             WorldEvent::SsqStatus(status) => self.rare.ssq_status = Some(status.clone()),
             WorldEvent::AgitDecoInfo(deco) => self.rare.agit_deco = Some(deco.agit_id),
             WorldEvent::SsqInfo(info) => self.rare.ssq_sky = Some(*info),
+            WorldEvent::SystemMessage(message) => self.friends.apply_system_message(message),
             WorldEvent::ActionFailed(_)
             | WorldEvent::Say2(_)
-            | WorldEvent::NpcSay(_)
-            | WorldEvent::SystemMessage(_) => {}
+            | WorldEvent::NpcSay(_) => {}
         }
     }
 

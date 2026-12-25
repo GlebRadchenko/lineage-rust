@@ -8,6 +8,7 @@ use killer_ui::messenger::{
     SYSMSG_DELIVERY_FAILED, SYSMSG_SENDER_PREFIX, TaskBar, chat_position, name_filter, task_rect,
 };
 use killer_ui::window::{Desktop, Rect, Window, WindowId};
+use killer_world::state::SYSMSG_FRIEND_DELETED;
 use killer_world::{NetCommand, World, WorldEvent};
 
 use crate::ui_keys::UiCommand;
@@ -111,6 +112,7 @@ impl MessengerWindows {
         match event {
             WorldEvent::FriendList(_) => self.sync_friends(world, true),
             WorldEvent::L2Friend(_) | WorldEvent::L2FriendStatus(_) => self.sync_friends(world, false),
+            WorldEvent::SystemMessage(message) if message.id == SYSMSG_FRIEND_DELETED => self.sync_friends(world, false),
             WorldEvent::FriendRecvMsg(message) => self.receive(message.unknown, &message.sender, &message.message, desktop, font),
             _ => {}
         }
@@ -471,6 +473,19 @@ mod tests {
             windows.commands.as_slice(),
             [UiCommand::Net(NetCommand::SendFriendMsg { message, receiver })] if message == "hello" && receiver == "Ana"
         ));
+    }
+
+    #[test]
+    fn a_deleted_friend_who_is_offline_leaves_the_window() {
+        let (mut windows, mut desktop) = setup();
+        let mut world = World::default();
+        world.friends.list = vec![l2_net::game::Friend { object_id: 1, name: "Alice".into(), online: false, tail: 0 }];
+        windows.sync_friends(&world, true);
+        let args = vec![l2_net::game::SystemMessageArg::Text("Alice".into())];
+        let event = WorldEvent::SystemMessage(l2_net::game::SystemMessage { id: SYSMSG_FRIEND_DELETED, args });
+        world.apply_world(&event);
+        windows.world_event(&event, &world, &mut desktop, &font());
+        assert!(windows.view.tree.friends.is_empty());
     }
 
     #[test]
