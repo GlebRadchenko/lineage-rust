@@ -700,6 +700,11 @@ impl Renderer {
         &self.queue
     }
 
+    /// The detail of the textures loaded from now on. `reload_texture_detail` also changes the loaded ones.
+    pub fn set_texture_detail(&mut self, detail: i32) {
+        self.textures.set_texture_detail(detail);
+    }
+
     pub fn reload_texture_detail(&mut self, detail: i32, source: &mut dyn TextureSource) {
         self.textures.set_texture_detail(detail);
         let textures = &mut self.textures;
