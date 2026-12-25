@@ -1533,6 +1533,7 @@ impl Renderer {
             let gpu = MaterialGpu::at(material, pass, &context, self.time, self.tint_color(context.tint));
             let mut key = PipelineKey::of(pass, context.kind);
             key.bsp_projector = material.root_class == "projectormaterial";
+            key.discards |= skinned;
             self.pipelines.prepare(&self.device, key, skinned);
             let views = self.pass_views(material, index, slot, mask, lightmap, textures);
             let animated = pass.animated() || context.tint.is_some() || context.ambient.glow == 255 || material.pass_stages(pass).iter().any(|stage| stage.animated());
