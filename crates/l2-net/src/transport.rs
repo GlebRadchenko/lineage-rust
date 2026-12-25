@@ -5,7 +5,7 @@ use crate::login::{
 };
 use l2_dat::Chronicle;
 use std::io::{self, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
@@ -222,6 +222,25 @@ fn run_login(
     }
 }
 
+/// Reads the frames of a [`GameConnection`] on another thread while its owner sends. It ends with the connection.
+pub struct FrameReader {
+    stream: TcpStream,
+    incoming: frame::Incoming,
+}
+
+impl FrameReader {
+    /// Waits for the next whole frame, still encrypted: [`GameConnection::decrypt`] opens it.
+    pub fn read(&mut self) -> io::Result<Vec<u8>> {
+        loop {
+            match self.incoming.read_from(&mut self.stream) {
+                Ok(Some(body)) => return Ok(body),
+                Err(e) if !no_data_yet(&e) => return Err(e),
+                _ => {}
+            }
+        }
+    }
+}
+
 pub struct GameConnection {
     stream: TcpStream,
     crypt: Option<GameCrypt>,
@@ -235,6 +254,18 @@ impl GameConnection {
 
     pub fn enable_crypt(&mut self, crypt: GameCrypt) {
         self.crypt = Some(crypt);
+    }
+
+    /// Gives the receiving side away. The connection then only sends and decrypts.
+    pub fn reader(&mut self) -> io::Result<FrameReader> {
+        self.stream.set_read_timeout(None)?;
+        Ok(FrameReader { stream: self.stream.try_clone()?, incoming: std::mem::take(&mut self.incoming) })
+    }
+
+    pub fn decrypt(&mut self, body: &mut [u8]) {
+        if let Some(crypt) = &mut self.crypt {
+            crypt.decrypt(body);
+        }
     }
 
     pub fn send(&mut self, mut body: Vec<u8>) -> io::Result<()> {
@@ -254,8 +285,8 @@ impl GameConnection {
 
     fn read_some(&mut self) -> io::Result<Option<Vec<u8>>> {
         let mut body = self.incoming.read_from(&mut self.stream)?;
-        if let (Some(body), Some(crypt)) = (&mut body, &mut self.crypt) {
-            crypt.decrypt(body);
+        if let Some(body) = &mut body {
+            self.decrypt(body);
         }
         Ok(body)
     }
@@ -286,6 +317,13 @@ impl GameConnection {
                 received => return received,
             }
         }
+    }
+}
+
+impl Drop for GameConnection {
+    /// The [`FrameReader`] has a handle of the same socket, which would keep it open.
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
 
