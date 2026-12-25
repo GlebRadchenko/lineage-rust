@@ -1062,7 +1062,7 @@ impl GameUi {
             ui.texture_bank.insert(&atlas.name, data);
         }
         if l2_dat::Chronicle::forced() == Some(l2_dat::Chronicle::Interlude) {
-            match crate::ui_interlude::InterludeUi::load(client, &mut ui.texture_bank, ui.shortcut.vertical, &ui.windows_info) {
+            match crate::ui_interlude::InterludeUi::load(client, &mut ui.texture_bank, ui.shortcut.vertical, &ui.windows_info, &ui.small) {
                 Ok(interlude) => ui.interlude = Some(interlude),
                 Err(error) => log::warn!("interface.xdat: {error}"),
             }
@@ -2387,6 +2387,8 @@ impl GameUi {
                 interlude.runtime.host.attach_tables(tables.clone());
             }
             interlude.runtime.host.inventory_limit = self.keys.inventory.limit;
+            let status_open = self.keys.main.tab == killer_ui::keys::MainTab::Status && self.desktop.window(WindowId::MAIN).is_some_and(|window| window.visible);
+            interlude.refresh_status_page(world, status_open);
             interlude.place_generic(self.desktop.size);
             let pending = interlude.runtime.drain();
             for error in interlude.runtime.errors.drain(..) {
@@ -5784,7 +5786,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         let world = World { me: Some(me()), ..Default::default() };
         let send = |ui: &mut GameUi, world: &World, event: DuelEvent| {
@@ -5838,7 +5840,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         let world = World { me: Some(me()), ..Default::default() };
         let mut now = Instant::now();
@@ -5901,7 +5903,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         let mut world = World { me: Some(me()), ..Default::default() };
         let item = |object_id, item_id, count| l2_net::game::InventoryItem {
@@ -6105,7 +6107,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         ui.keys.set_sysstrings(&tables);
         ui.enable_interlude_hud(true);
@@ -6150,7 +6152,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         let world = World { me: Some(me()), ..Default::default() };
         let send = |ui: &mut GameUi, added: i32, period: u8| {
@@ -6211,7 +6213,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         let world = World { me: Some(me()), ..Default::default() };
         let mut now = Instant::now();
@@ -11190,7 +11192,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         ui.keys.set_sysstrings(&tables);
         ui.enable_interlude_hud(true);
@@ -11229,12 +11231,53 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_status_page_of_the_interlude_hud_shows_what_its_script_makes_of_the_player() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
+        ui.html_tables = Some(tables.clone());
+        ui.enable_interlude_hud(true);
+        let mut world = world();
+        let me = world.me.as_mut().unwrap();
+        me.title = "Hunter".into();
+        me.hp = Some((450, 900));
+        world.stats.load = 300;
+        world.stats.max_load = 400;
+        let sync = |ui: &mut GameUi, world: &World| {
+            ui.sync_windows(world, Some(&tables), Instant::now());
+            let views = world_views(world, Some(&tables), Instant::now());
+            ui.frame(world, &[], &[], None, &views)
+        };
+        let text = |ui: &GameUi, control: &str| ui.interlude.as_ref().unwrap().runtime.host.overlay.texts.get(&format!("DetailStatusWnd.{control}")).cloned();
+        // the client may have saved an open window
+        ui.desktop.window_mut(WindowId::MAIN).unwrap().visible = false;
+        ui.keys.main.tab = killer_ui::keys::MainTab::Status;
+        sync(&mut ui, &world);
+        assert_eq!(text(&ui, "txtHP"), None);
+        ui.desktop.window_mut(WindowId::MAIN).unwrap().visible = true;
+        let list = sync(&mut ui, &world);
+        assert!(text(&ui, "txtLvName").is_some_and(|text| text.starts_with("52 ") && text.len() > 3));
+        assert_eq!((text(&ui, "txtName1"), text(&ui, "txtName2")), (Some("Hunter".into()), Some("Killer".into())));
+        let width = |list: &DrawList, texture: &str| list.quads.iter().find(|quad| quad.texture.ends_with(texture)).map(|quad| quad.w as i32);
+        assert_eq!((width(&list, "ps_HPbar"), width(&list, "ps_weightbar3")), (Some(42), Some(63)));
+        let sizes = &ui.interlude.as_ref().unwrap().runtime.host.overlay.sizes;
+        assert!(sizes.contains_key("DetailStatusWnd.texExp"), "the script writes texEXP");
+        // it follows the player while it is open
+        world.me.as_mut().unwrap().hp = Some((900, 900));
+        let list = sync(&mut ui, &world);
+        assert_eq!((text(&ui, "txtHP"), width(&list, "ps_HPbar")), (Some("900/900".into()), Some(85)));
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
     fn the_chat_and_the_system_messages_of_the_interlude_hud_scroll_and_a_press_in_the_input_line_writes() {
         let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         ui.enable_interlude_hud(true);
         // the options of the client may hide it
@@ -11635,7 +11678,7 @@ pub(crate) mod tests {
             // no places and windows from the options of the client
             let info = Default::default();
             ui.interlude =
-                crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &info).ok();
+                crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &info, &ui.small).ok();
             ui.html_tables = Some(tables.clone());
             ui.keys.set_sysstrings(&tables);
             ui.enable_interlude_hud(interlude_hud);
@@ -11765,7 +11808,7 @@ pub(crate) mod tests {
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
         ui.interlude =
-            crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+            crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.html_tables = Some(tables.clone());
         let world = World { me: Some(me()), ..Default::default() };
         let mut now = Instant::now();
@@ -11862,7 +11905,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.interlude.as_mut().unwrap().runtime.host.attach_tables(tables.clone());
         ui.enable_interlude_hud(true);
         let mut world = world();
@@ -11918,7 +11961,7 @@ pub(crate) mod tests {
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = client.tables().unwrap();
         let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
-        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
         ui.enable_interlude_hud(true);
         let mut world = world();
         let clan = |name: &str| killer_world::PledgeRecord { name: name.into(), ally_name: "Alliance".into(), ..Default::default() };

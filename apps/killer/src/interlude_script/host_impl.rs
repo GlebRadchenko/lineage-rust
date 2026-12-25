@@ -183,6 +183,8 @@ pub struct ScriptHost {
     pub option_writes: Vec<(String, String, String)>,
     pub ini_values: HashMap<(String, String, String), String>,
     pub sysstrings: HashMap<u32, String>,
+    /// Measures the texts of the scripts.
+    pub font: Option<killer_ui::font::BitmapFont>,
     pub player: Option<UserInfo>,
     pub target: Option<UserInfo>,
     pub pet: Option<PetInfo>,
@@ -638,8 +640,8 @@ impl UiApi for ScriptHost {
     fn make_full_system_msg(&self, message: &str, arg1: &str, arg2: &str) -> String {
         crate::ui2d::format_system_message(message, &[Some(arg1.to_owned()), Some(arg2.to_owned())])
     }
-    fn get_text_size(&self, _text: &str) -> (i32, i32) {
-        Default::default()
+    fn get_text_size(&self, text: &str) -> (i32, i32) {
+        self.font.as_ref().filter(|_| !text.is_empty()).map_or((0, 0), |font| (font.measure(text) as i32, font.line_height as i32))
     }
     fn play_sound(&mut self, sound: &str) {
         self.queue.push(HostEvent::Sound(sound.to_string()));

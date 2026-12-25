@@ -5,7 +5,6 @@ use killer_assets::textures::TextureBank;
 use killer_ui::abnormal::{AbnormalHit, AbnormalView, BuffIcon};
 use killer_ui::chat::ChatEntry;
 use killer_ui::color::Argb;
-use killer_ui::detail_status::DetailStatusView;
 use killer_ui::draw::DrawList;
 use killer_ui::font::BitmapFont;
 use killer_ui::inventory::{InventoryView, body_part_to_slot, thousands};
@@ -191,6 +190,11 @@ pub const CHAT_TRANSPARENT_CTRLS: [&str; 7] = [
 /// frame, tabs and place for a page and takes the presses.
 pub const MAIN_TARGETS: [&str; 5] = ["DetailStatusWnd", "MagicSkillWnd", "ActionWnd", "ClanWnd", "QuestTreeWnd"];
 const STATUS_PAGE: &str = MAIN_TARGETS[0];
+/// `EMoveType` and `EEnvType` of the scripts.
+const MOVE_SLOW: i32 = 1;
+const MOVE_FAST: i32 = 2;
+const ENVIRONMENT_GROUND: i32 = 1;
+const ENVIRONMENT_WATER: i32 = 2;
 pub const PARTY_MEMBER: &str = "PartyStatusWnd";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -379,6 +383,8 @@ pub struct InterludeUi {
     nested: Vec<(WindowId, Window)>,
     layouts: Vec<(WindowId, Layout)>,
     status_page: Option<Layout>,
+    /// What the status page on the screen shows.
+    status_page_of: Option<StatusPageOf>,
     missing: Vec<String>,
     pub saved: Vec<(WindowId, Rect, Rect, bool)>,
     pub state: State,
@@ -490,6 +496,7 @@ impl InterludeUi {
         bank: &mut TextureBank,
         vertical_shortcut: bool,
         info: &killer_ui::ini::WindowsInfo,
+        font: &BitmapFont,
     ) -> Result<InterludeUi, String> {
         let body = client.read_system_file(XDAT_FILE).map_err(|error| error.to_string())?;
         let mut xdat = l2_xdat::read(&body).map_err(|error| error.to_string())?;
@@ -532,6 +539,7 @@ impl InterludeUi {
             }
         };
         runtime.host.sysstrings = sysstrings.clone();
+        runtime.host.font = Some(font.clone());
         runtime.host.load_data(client);
         runtime.host.options = client.read_system_text(OPTION_FILE).map(|text| killer_ui::ini::parse_ini(&text)).ok();
         for (_, name) in WINDOWS {
@@ -658,19 +666,9 @@ impl InterludeUi {
         let mut animations = HashMap::new();
         for entry in &generic {
             let Some(window) = xdat.window(&entry.name) else { continue };
-            let names = &mut runtime.host.control_names;
-            names.insert(entry.name.to_ascii_lowercase(), entry.name.clone());
+            name_controls(&mut runtime.host.control_names, window, &entry.layout);
             for part in &entry.layout.placed {
                 let key = format!("{}.{}", entry.name, xdat_view::key_of(window, &part.path, &part.name));
-                let mut path = entry.name.clone();
-                for end in 1..=part.path.len() {
-                    if let Some(node) = xdat_view::node_at(window, &part.path[..end]) {
-                        path = format!("{path}.{}", node.base.name);
-                    }
-                }
-                for name in [&key, &path, &format!("{}.{}", entry.name, part.name)] {
-                    names.entry(name.to_ascii_lowercase()).or_insert_with(|| key.clone());
-                }
                 if let Some(Kind::ComboBox(combo)) = xdat_view::node_at(window, &part.path).map(|node| &node.kind)
                     && !combo.values.is_empty()
                 {
@@ -692,7 +690,9 @@ impl InterludeUi {
                     missing.push(file);
                 }
             }
-            xdat_view::layout(window)
+            let layout = xdat_view::layout(window);
+            name_controls(&mut runtime.host.control_names, window, &layout);
+            layout
         });
         let nested: Vec<(WindowId, Window)> = nested.into_iter().map(|(id, window)| (id, window.clone())).collect();
         Ok(InterludeUi {
@@ -724,6 +724,7 @@ impl InterludeUi {
             nested,
             layouts,
             status_page,
+            status_page_of: None,
             missing,
             saved: Vec::new(),
             state: State::default(),
@@ -804,27 +805,29 @@ impl InterludeUi {
                     .map(|record| crate::ui2d::ally_crest_texture(record.ally_crest_id));
             }
         }
-        host.player = world.me.as_ref().map(|me| {
-            let status = crate::ui2d::status_view(me);
-            crate::interlude_script::UserInfo {
-                id: me.object_id,
-                name: status.name.clone(),
-                level: status.level,
-                cur_hp: status.hp.0,
-                max_hp: status.hp.1,
-                cur_mp: status.mp.0,
-                max_mp: status.mp.1,
-                cur_cp: status.cp.0,
-                max_cp: status.cp.1,
-                cur_exp: status.exp,
-                user_rank: me.pledge_class,
-                clan_id: me.clan_id,
-                hero: world.social.hero,
-                nobless: world.social.noble,
-                loc: crate::interlude_script::Vector { x: me.position.x, y: me.position.y, z: me.position.z },
-                ..Default::default()
-            }
+        host.player = world.me.as_ref().map(|me| player_info(world, me));
+        host.player_move_type = world.me.as_ref().map_or(0, |me| if me.running { MOVE_FAST } else { MOVE_SLOW });
+        host.player_environment = world.me.as_ref().map_or(0, |me| if me.swimming { ENVIRONMENT_WATER } else { ENVIRONMENT_GROUND });
+    }
+
+    /// The script of the status page is no window of its own here: it runs when the page opens and when the player changes.
+    pub fn refresh_status_page(&mut self, world: &World, open: bool) {
+        let host = &self.runtime.host;
+        let page = host.player.as_ref().filter(|_| open).map(|player| StatusPageOf {
+            player: crate::interlude_script::UserInfo { loc: Default::default(), ..player.clone() },
+            clan: host.clans.get(&player.clan_id).cloned(),
+            movement: (host.player_move_type, host.player_environment),
+            symbols: world.henna.info.clone(),
         });
+        if page == self.status_page_of {
+            return;
+        }
+        if self.status_page_of.is_none() {
+            self.runtime.show(STATUS_PAGE);
+        } else if page.is_some() {
+            self.runtime.event(crate::interlude_script::events::EVENT_USER_INFO, "");
+        }
+        self.status_page_of = page;
     }
 
     pub fn script_event(&mut self, event_id: i32, param: &str) -> Vec<crate::interlude_script::host_impl::HostEvent> {
@@ -1709,7 +1712,6 @@ impl InterludeUi {
             system_scroll: &self.system_scroll,
             chat_input,
             chat_focused,
-            detail: None,
             window: "",
             scripted: true,
         };
@@ -1786,7 +1788,6 @@ impl InterludeUi {
         let state = State { cursor: Some((cursor.0 - left, cursor.1 - top)), ..self.state.clone() };
         let status = world.me.as_ref().map(|me| StatusView { regen: world.regen_fill.amount, ..crate::ui2d::status_view(me) });
         let target = target.filter(|_| id == WindowId::TARGET);
-        let detail = (id == WindowId::MAIN).then(|| crate::ui_keys::detail_status_view(world));
         minimap.town = zone_id.and_then(|id| self.town_maps.get(&id).cloned()).filter(|_| self.town_zoom);
         let data = WindowData {
             edit_focus: self.edit_focus.as_deref(),
@@ -1815,9 +1816,7 @@ impl InterludeUi {
             system_scroll: &self.system_scroll,
             chat_input,
             chat_focused,
-            detail,
-            // the values of the status page come from `detail`: its script is not told the stats of the player
-            window: if id == WindowId::MAIN { "MainWnd" } else { &window.base.name },
+            window: &window.base.name,
             scripted: false,
         };
         if id == WindowId::MAIN {
@@ -2016,7 +2015,6 @@ struct WindowData<'a> {
     target: Option<&'a TargetView>,
     party: &'a PartyView,
     shortcut: &'a ShortcutView,
-    detail: Option<DetailStatusView>,
     /// Its script names the controls "Window.Control".
     window: &'a str,
     /// Only its script fills the window: windows inside it can have the names of those inside a native one.
@@ -2043,43 +2041,6 @@ fn party_member(key: &str) -> Option<(usize, &str)> {
 
 fn leaf(key: &str) -> &str {
     key.rsplit('.').next().unwrap_or(key)
-}
-
-fn detail_text(detail: &DetailStatusView, ctrl: &str) -> Option<String> {
-    let pair = |value: (i32, i32)| format!("{}/{}", value.0, value.1);
-    Some(match ctrl {
-        "txtName1" => detail.name.clone(),
-        "txtName2" => detail.nick.clone(),
-        "txtPledge" => detail.clan_name.clone().unwrap_or_default(),
-        "txtLvl" => detail.level.to_string(),
-        "txtHP" => pair(detail.hp),
-        "txtMP" => pair(detail.mp),
-        "txtCP" => pair(detail.cp),
-        "txtExp" => format!("{:.2}%", crate::interlude_script::vm_host_data::exp_rate(detail.exp, detail.level) * 100.0),
-        "txtWeight" => pair((detail.load, detail.max_load)),
-        "txtSP" => detail.sp.to_string(),
-        "txtPhysicalAttack" => detail.p_atk.to_string(),
-        "txtPhysicalDefense" => detail.p_def.to_string(),
-        "txtHitRate" => detail.accuracy.to_string(),
-        "txtCriticalRate" => detail.critical.to_string(),
-        "txtPhysicalAttackSpeed" => detail.atk_spd.to_string(),
-        "txtMagicalAttack" => detail.m_atk.to_string(),
-        "txtMagicDefense" => detail.m_def.to_string(),
-        "txtPhysicalAvoid" => detail.evasion.to_string(),
-        "txtMovingSpeed" => detail.speed.to_string(),
-        "txtMagicCastingSpeed" => detail.cast_spd.to_string(),
-        "txtSTR" => detail.stats[0].to_string(),
-        "txtDEX" => detail.stats[1].to_string(),
-        "txtCON" => detail.stats[2].to_string(),
-        "txtINT" => detail.stats[3].to_string(),
-        "txtWIT" => detail.stats[4].to_string(),
-        "txtMEN" => detail.stats[5].to_string(),
-        "txtCriminalRate" => detail.karma.to_string(),
-        "txtPVP" => format!("{}/{}", detail.pvp_kills, detail.pk_kills),
-        "txtSociality" => detail.recom_have.to_string(),
-        "txtRemainSulffrage" => detail.recom_left.to_string(),
-        _ => return None,
-    })
 }
 
 fn shortcut_index(ctrl: &str) -> Option<usize> {
@@ -2286,6 +2247,89 @@ fn merge_combos(found: &[(Vec<String>, Option<usize>)]) -> Option<(Vec<String>, 
     Some((items, selected))
 }
 
+#[derive(PartialEq)]
+struct StatusPageOf {
+    player: crate::interlude_script::UserInfo,
+    clan: Option<crate::interlude_script::vm_host_data::ClanData>,
+    /// How the player moves and in what.
+    movement: (i32, i32),
+    symbols: Option<l2_net::game::HennaInfo>,
+}
+
+/// Every name that a script may give to a control of a window, in lower case, and the one that the overlay has for it.
+fn name_controls(names: &mut HashMap<String, String>, window: &Window, layout: &Layout) {
+    let own = &window.base.name;
+    names.insert(own.to_ascii_lowercase(), own.clone());
+    for part in &layout.placed {
+        let key = format!("{own}.{}", xdat_view::key_of(window, &part.path, &part.name));
+        let mut path = own.clone();
+        for end in 1..=part.path.len() {
+            if let Some(node) = xdat_view::node_at(window, &part.path[..end]) {
+                path = format!("{path}.{}", node.base.name);
+            }
+        }
+        for name in [&key, &path, &format!("{own}.{}", part.name)] {
+            names.entry(name.to_ascii_lowercase()).or_insert_with(|| key.clone());
+        }
+    }
+}
+
+fn player_info(world: &World, me: &killer_world::Entity) -> crate::interlude_script::UserInfo {
+    let status = crate::ui2d::status_view(me);
+    let class_id = if let killer_world::EntityKind::Player { class_id, .. } = me.kind { class_id } else { 0 };
+    let (stats, social) = (&world.stats, &world.social);
+    crate::interlude_script::UserInfo {
+        id: me.object_id,
+        name: status.name.clone(),
+        nick_name: me.title.clone(),
+        level: status.level,
+        class_id,
+        sub_class: class_id,
+        sp: stats.sp,
+        user_rank: me.pledge_class,
+        cur_hp: status.hp.0,
+        max_hp: status.hp.1,
+        cur_mp: status.mp.0,
+        max_mp: status.mp.1,
+        cur_cp: status.cp.0,
+        max_cp: status.cp.1,
+        cur_exp: status.exp,
+        clan_id: me.clan_id,
+        alliance_id: me.ally_id,
+        carry_weight: stats.max_load,
+        carring_weight: stats.load,
+        physical_attack: stats.p_atk,
+        physical_defense: stats.p_def,
+        hit_rate: stats.accuracy,
+        critical_rate: stats.critical,
+        physical_attack_speed: stats.atk_spd,
+        magical_attack: stats.m_atk,
+        magic_defense: stats.m_def,
+        physical_avoid: stats.evasion,
+        water_max_speed: me.swim_run_speed,
+        water_min_speed: me.swim_walk_speed,
+        ground_max_speed: me.run_speed,
+        ground_min_speed: me.walk_speed,
+        non_attack_speed_modifier: me.speed_multiplier as f32,
+        magic_casting_speed: stats.cast_spd,
+        str: stats.str_,
+        dex: stats.dex,
+        con: stats.con,
+        int: stats.int_,
+        wit: stats.wit,
+        men: stats.men,
+        criminal_rate: me.karma,
+        dual_count: social.pvp_kills,
+        pk_count: social.pk_kills,
+        sociality: i32::from(social.recom_have),
+        remain_sulffrage: i32::from(social.recom_left),
+        hero: social.hero,
+        nobless: social.noble,
+        loc: crate::interlude_script::Vector { x: me.position.x, y: me.position.y, z: me.position.z },
+        ..Default::default()
+    }
+}
+
 /// The place of a page in the character window.
 fn page_place(page: &Window, layout: &Layout) -> (i32, i32) {
     xdat_view::place(page.base.anchor.as_ref(), Rect::new(0, 0, MAIN_SIZE.0, MAIN_SIZE.1), layout.size)
@@ -2337,6 +2381,10 @@ impl Data for WindowData<'_> {
 
     fn disabled(&self, key: &str) -> bool {
         self.scripted && self.overlay.disabled.get(&format!("{}.{key}", self.window)).copied().unwrap_or(false)
+    }
+
+    fn texture_size(&self, key: &str) -> Option<(i32, i32)> {
+        self.set(&self.overlay.sizes, key).copied()
     }
 
     fn position(&self, key: &str) -> Option<(i32, i32)> {
@@ -2391,11 +2439,6 @@ impl Data for WindowData<'_> {
                 "PlayerName" => self.party.members.get(index).map(|member| member.name.clone()),
                 _ => None,
             };
-        }
-        if let Some(detail) = self.detail.as_ref()
-            && let Some(text) = detail_text(detail, leaf(key))
-        {
-            return Some(text);
         }
         let ctrl = leaf(key);
         if ctrl == TITLE && !key.starts_with("InventoryWnd.") && key != TITLE {
@@ -2776,7 +2819,6 @@ mod tests {
             chat_input: &killer_ui::chat::TextInput::new("ol"),
             chat_focused: false,
             party: &party,
-            detail: None,
             window: "",
             scripted: false,
         };
