@@ -60,6 +60,7 @@ fn every_row_of_the_client_entereventgrp_drives_the_spawn_enter_event() {
         assert!(l2_dat::entereventgrp::exit_of(&tables.entereventgrp, *id).is_none());
         let mut world = World { enter_events: tables.entereventgrp.clone(), ..World::default() };
         world.apply_world(&WorldEvent::NpcInfo(npc(5, *id)));
+        world.enter_placed(5);
         let effects = world.effects.take_enter_effects();
         let played = world.effects.take_enter_sounds();
         assert_eq!(effects.len(), usize::from(!row.effect_name.is_empty()), "{id}");
