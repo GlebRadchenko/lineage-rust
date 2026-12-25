@@ -85,6 +85,10 @@ pub trait Data {
     fn texture_override(&self, _ctrl: &str) -> Option<String> {
         None
     }
+    /// How far a script moved the control from its place.
+    fn offset(&self, _ctrl: &str) -> (i32, i32) {
+        (0, 0)
+    }
     fn chat_scroll_bar(&self, _ctrl: &str) -> (i32, i32, i32) {
         CHAT_SCROLL_BAR_DEFAULT
     }
@@ -981,7 +985,8 @@ pub fn paint(
             hidden_extra.push(placed.path.clone());
             continue;
         }
-        let rect = placed.rect.offset(x, y);
+        let (dx, dy) = data.offset(&key);
+        let rect = placed.rect.offset(x + dx, y + dy);
         let hovered = state.cursor.is_some_and(|(cx, cy)| placed.rect.contains(cx, cy));
         let pressed = state.pressed.as_deref() == Some(placed.name.as_str());
         match &node.kind {
@@ -1080,6 +1085,9 @@ pub fn paint(
                 // runs past the box; a real box clips
                 if rect.w >= MIN_CLIPPING_TEXT_BOX {
                     clip(list, start, rect);
+                }
+                if let Some(faded) = data.alpha_override(&key) {
+                    list.quads[start..].iter_mut().for_each(|quad| quad.color[3] *= texture_alpha(faded));
                 }
             }
             Kind::ItemWindow(item) => {

@@ -11,6 +11,11 @@ pub struct Overlay {
     pub text_colors: HashMap<String, Argb>,
     pub textures: HashMap<String, String>,
     pub alphas: HashMap<String, i32>,
+    /// Alphas on their way to the value that a script gave with a time.
+    pub fades: HashMap<String, Glide>,
+    /// How far `Move` took a control from its place.
+    pub offsets: HashMap<String, (i32, i32)>,
+    pub slides: HashMap<String, (Glide, Glide)>,
     pub names: HashMap<String, (String, NameCtrlType, TextAlign, Option<Argb>)>,
     pub points: HashMap<String, (i32, i32)>,
     pub checks: HashMap<String, bool>,
@@ -22,6 +27,30 @@ pub struct Overlay {
     pub cleared_anchors: Vec<String>,
     pub timers: Vec<(String, i32, i32)>,
     pub rects: HashMap<String, Rect>,
+}
+
+/// A number that goes evenly from one value to another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glide {
+    from: i32,
+    to: i32,
+    seconds: f32,
+    passed: f32,
+}
+
+impl Glide {
+    pub fn new(from: i32, to: i32, seconds: f32) -> Self {
+        Self { from, to, seconds, passed: 0.0 }
+    }
+
+    fn advance(&mut self, seconds: f32) -> i32 {
+        self.passed = (self.passed + seconds).min(self.seconds);
+        self.from + ((self.to - self.from) as f32 * self.passed / self.seconds).round() as i32
+    }
+
+    fn done(&self) -> bool {
+        self.passed >= self.seconds
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -47,6 +76,17 @@ pub fn leaf(key: &str) -> &str {
 }
 
 impl Overlay {
+    pub fn advance(&mut self, seconds: f32) {
+        for (name, fade) in &mut self.fades {
+            self.alphas.insert(name.clone(), fade.advance(seconds));
+        }
+        self.fades.retain(|_, fade| !fade.done());
+        for (name, (x, y)) in &mut self.slides {
+            self.offsets.insert(name.clone(), (x.advance(seconds), y.advance(seconds)));
+        }
+        self.slides.retain(|_, (x, _)| !x.done());
+    }
+
     pub fn lookup<'a, T>(map: &'a HashMap<String, T>, key: &str) -> Option<&'a T> {
         map.get(key).or_else(|| map.get(leaf(key)))
     }
@@ -79,6 +119,23 @@ impl Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_glide_ends_at_its_value_with_any_frame_length() {
+        for step in [1.0 / 144.0, 0.1, 5.0] {
+            let mut overlay = Overlay::default();
+            overlay.fades.insert("Wnd.Text".into(), Glide::new(255, 0, 0.8));
+            overlay.slides.insert("Wnd.Text".into(), (Glide::new(0, 0, 1.0), Glide::new(2, -18, 1.0)));
+            let mut passed = 0.0;
+            while !overlay.slides.is_empty() {
+                overlay.advance(step);
+                passed += step;
+                assert!(passed <= 1.0 + 2.0 * step, "{step}");
+            }
+            assert_eq!((overlay.alphas["Wnd.Text"], overlay.offsets["Wnd.Text"]), (0, (0, -18)));
+            assert!(overlay.fades.is_empty() && passed > 0.99);
+        }
+    }
 
     #[test]
     fn overlays_resolve_by_full_path_then_by_leaf_and_events_keep_registration_order() {

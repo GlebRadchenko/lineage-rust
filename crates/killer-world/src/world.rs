@@ -994,6 +994,7 @@ pub enum WorldEvent {
     Duel(DuelEvent),
     ScreenMessage(l2_net::game::interlude::ScreenMessage),
     CompassZone(i32),
+    PcCafePoints(l2_net::game::interlude::PcCafePoints),
     TutorialShowHtml(TutorialShowHtml),
     TutorialShowQuestionMark(TutorialShowQuestionMark),
     TutorialEnableClientEvent(TutorialEnableClientEvent),
@@ -2169,7 +2170,7 @@ impl World {
             WorldEvent::Duel(DuelEvent::Ask { challenger, party }) => {
                 self.dialogs.push(Dialog::Duel { challenger: challenger.clone(), party: *party });
             }
-            WorldEvent::Duel(_) | WorldEvent::ScreenMessage(_) | WorldEvent::CompassZone(_) => {}
+            WorldEvent::Duel(_) | WorldEvent::ScreenMessage(_) | WorldEvent::CompassZone(_) | WorldEvent::PcCafePoints(_) => {}
             WorldEvent::UseSharedGroupItem(reuse) => self.item_reuse.start(*reuse, Instant::now()),
             WorldEvent::TutorialShowHtml(html) => self.tutorial.html = Some(html.html.clone()),
             WorldEvent::TutorialShowQuestionMark(mark) => self.tutorial.question_mark = Some(mark.mark_id),

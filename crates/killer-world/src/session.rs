@@ -395,6 +395,11 @@ impl Session {
                 world(il::read_ex_cursed_weapon_location(body).map(WorldEvent::CursedWeaponLocation))
             }
             l2_net::game::OP_EX_PACKET
+                if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_PC_CAFE_POINT_INFO) =>
+            {
+                world(il::read_ex_pc_cafe_point_info(body).map(WorldEvent::PcCafePoints))
+            }
+            l2_net::game::OP_EX_PACKET
                 if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_SET_COMPASS_ZONE_CODE) =>
             {
                 world(il::read_ex_set_compass_zone_code(body).map(WorldEvent::CompassZone))

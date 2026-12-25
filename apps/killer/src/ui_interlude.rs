@@ -219,8 +219,9 @@ pub const EVENT_RAID_RECORD: i32 = 120;
 pub const EMPTY_RAID_RECORD: &str = "RaidRank=0 SeasonPoint=0 Count=0";
 
 /// Script windows without a native one: in every HUD their script shows, fills and hides them.
-pub const SCRIPT_ONLY_WINDOWS: [&str; 11] = [
+pub const SCRIPT_ONLY_WINDOWS: [&str; 12] = [
     "DuelManager",
+    PC_CAFE_WINDOW,
     ZONE_SCRIPT,
     ZONE_TEXT_WINDOW,
     SCREEN_MESSAGE_SCRIPT,
@@ -234,6 +235,8 @@ pub const SCRIPT_ONLY_WINDOWS: [&str; 11] = [
 ];
 /// The first of the eight places of a screen message; its script writes in all of them.
 pub const SCREEN_MESSAGE_SCRIPT: &str = "OnScreenMessageWnd1";
+/// The points of the PC cafe event, below the radar while the event lasts.
+pub const PC_CAFE_WINDOW: &str = "PCCafeEventWnd";
 /// Writes the kind of the zone below the radar when it changes.
 pub const ZONE_SCRIPT: &str = "RadarWnd";
 const ZONE_TEXT_WINDOW: &str = "movingtext";
@@ -758,6 +761,7 @@ impl InterludeUi {
     pub fn advance_script_frames(&mut self, now: killer_platform::time::Instant) {
         use crate::interlude_script::host_impl::HostEvent;
         let since = self.script_clock.replace(now).map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32());
+        self.runtime.host.overlay.advance(since);
         for index in 0..self.script_timers.len() {
             let Some(&(id, period, due)) = self.script_timers.get(index) else { break };
             if now >= due {
@@ -1381,6 +1385,16 @@ impl InterludeUi {
     /// The text of the custom tooltip a script set (`SetTooltipCustomType`) on the control under a point of a window.
     pub fn tooltip_at(&self, id: WindowId, x: i32, y: i32) -> Option<String> {
         let (window, layout) = entry(&self.xdat, &self.nested, &self.layouts, id)?;
+        self.tooltip_in(window, layout, x, y)
+    }
+
+    /// The same for a script window without a native one, at a point of the screen.
+    pub fn generic_tooltip_at(&self, x: i32, y: i32) -> Option<String> {
+        let entry = &self.generic[self.generic_at(x, y)?];
+        self.tooltip_in(self.xdat.window(&entry.name)?, &entry.layout, x - entry.rect.x, y - entry.rect.y)
+    }
+
+    fn tooltip_in(&self, window: &Window, layout: &xdat_view::Layout, x: i32, y: i32) -> Option<String> {
         let host = &self.runtime.host;
         layout.placed.iter().rev().filter(|placed| placed.rect.contains(x, y)).find_map(|placed| {
             let mut relative = String::new();
@@ -1718,11 +1732,15 @@ impl Data for WindowData<'_> {
     }
 
     fn alpha_override(&self, key: &str) -> Option<i32> {
-        self.overlay.alpha(key).or_else(|| self.chat_alpha.filter(|_| CHAT_TRANSPARENT_CTRLS.contains(&key)))
+        self.set(&self.overlay.alphas, key).copied().or_else(|| self.chat_alpha.filter(|_| CHAT_TRANSPARENT_CTRLS.contains(&key)))
     }
 
     fn texture_override(&self, key: &str) -> Option<String> {
         self.set(&self.overlay.textures, key).cloned()
+    }
+
+    fn offset(&self, key: &str) -> (i32, i32) {
+        self.set(&self.overlay.offsets, key).copied().unwrap_or_default()
     }
 
     fn checked(&self, key: &str) -> bool {

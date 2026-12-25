@@ -1988,6 +1988,7 @@ impl ScriptHost {
                 let s0 = a0.as_str();
                 Value::Str(self.make_cost_string(&s0))
             }
+            (_, "MakeCostStringInt64") => Value::Str(self.make_cost_string(&int64(&args.first().cloned().unwrap_or_default()).to_string())),
             (_, "ConvertNumToText") => {
                 let a0 = args.first().cloned().unwrap_or_default();
                 let s0 = a0.as_str();
@@ -2121,5 +2122,8 @@ mod tests {
         let mut args = vec![Value::Str("Nope".into())];
         host.call_native("UIDATA_NOPE", "GetNothing", None, &mut args).unwrap();
         assert_eq!(host.unhandled_natives, ["UIDATA_NOPE.GetNothing"]);
+        for (name, amount) in [("MakeCostString", Value::Str("12345678".into())), ("MakeCostStringInt64", int64_value(12_345_678))] {
+            assert_eq!(host.call_native("UIScript", name, None, &mut [amount]).unwrap(), Value::Str("12,345,678".into()));
+        }
     }
 }
