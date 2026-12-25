@@ -118,6 +118,35 @@ fn cubic_class(id: u16) -> Option<&'static str> {
     })
 }
 
+/// "Cubic cast effect" in the source of the class.
+const CUBIC_CAST_CLASS: &str = "LineageEffect.s_u013_x";
+
+/// The cubic that uses a skill (`stats/cubics` of the server).
+pub fn cubic_of_skill(skill_id: i32) -> Option<u16> {
+    Some(match skill_id {
+        4049 => 1,
+        4050 => 2,
+        4051 => 3,
+        4052 => 4,
+        4053..=4055 => 5,
+        4164 => 6,
+        4165 => 7,
+        4166 => 8,
+        5115 | 5116 => 9,
+        _ => return None,
+    })
+}
+
+/// The projectile of the storm and of the aqua cubic. The C4 engine gives their skills the explosion of Wind Strike and
+/// of Ice Dagger; the skills with these explosions shoot these classes.
+fn cubic_shot(skill_id: i32) -> Option<&'static str> {
+    match skill_id {
+        4049 => Some("LineageEffect.m_u000_c"),
+        4165 => Some("LineageEffect.m_u037_d"),
+        _ => None,
+    }
+}
+
 /// The cubics of a pawn share one circle around it, evenly spaced.
 fn cubic_location(owner: &killer_world::Entity, slot: usize, time: f32) -> glam::Vec3 {
     let share = std::f32::consts::TAU * slot as f32 / owner.cubics.len() as f32;
@@ -502,8 +531,38 @@ impl Effects {
     pub fn sync(&mut self, renderer: &mut Renderer, cache: &mut CharacterCache, client: &mut Client, world: &World, options: &ClientOptions) {
         self.spawn_arrows(renderer, cache, client);
         sync_weapon_effects(renderer, cache, &mut self.weapons, client, world);
+        self.cast_cubics(cache, world);
         sync_transients(renderer, cache, self, client, world, options);
         self.sync_cubics(renderer, cache, client, world, options);
+    }
+
+    /// The cast effect at the cubic and, for the two that shoot, the projectile from there.
+    fn cast_cubics(&self, cache: &mut CharacterCache, world: &World) {
+        for cast in cache.take_cubic_casts() {
+            let Some(owner) = world.me.iter().find(|me| me.object_id == cast.owner).or_else(|| world.entities.get(&cast.owner)) else { continue };
+            let cubic = cubic_of_skill(cast.skill_id);
+            let Some(slot) = owner.cubics.iter().position(|&id| Some(id) == cubic) else { continue };
+            let location = cubic_location(owner, slot, self.cubic_time);
+            let zone = cache.instance_lighting(owner.object_id).map_or(0, |lighting| lighting.zone);
+            let mut spawn = |class: &str, projectile| {
+                cache.push_world_spawn(characters::WorldSpawn {
+                    class: class.to_owned(),
+                    location,
+                    rotation: [0; 3],
+                    zone,
+                    modifiers: characters::EffectModifiers::default(),
+                    owner: None,
+                    projectile,
+                    trailer_physics: None,
+                    cast: None,
+                });
+            };
+            spawn(CUBIC_CAST_CLASS, None);
+            if let Some(class) = cubic_shot(cast.skill_id) {
+                let (target, skill_id, level) = (cast.target, cast.skill_id, cast.level);
+                spawn(class, Some(characters::ProjectileSpawn { target, caster: cast.owner, skill_id, level, area: Vec::new(), flying_time: None }));
+            }
+        }
     }
 
     fn sync_cubics(&mut self, renderer: &mut Renderer, cache: &CharacterCache, client: &mut Client, world: &World, options: &ClientOptions) {
@@ -902,6 +961,43 @@ mod tests {
             let radius = owner.collision_radius + CUBIC_ORBIT_GAP;
             assert!((first.truncate().length() - radius).abs() < 1e-3);
             assert!((first.truncate() + second.truncate()).length() < 1e-3, "opposite sides: {first} {second}");
+        }
+    }
+
+    #[test]
+    fn a_cubic_casts_from_its_own_place() {
+        let mut world = characters::demo_world(glam::Vec3::ZERO, 0, 0);
+        let me = world.me.as_mut().unwrap();
+        me.cubics = vec![3, 1];
+        let owner = me.clone();
+        let mut cache = CharacterCache::default();
+        let effects = Effects::default();
+        let mut cast = |skill_id| {
+            cache.push_cubic_cast(characters::CubicCast { owner: owner.object_id, skill_id, level: 1, target: 9 });
+            effects.cast_cubics(&mut cache, &world);
+            assert!(cache.take_cubic_casts().is_empty());
+            cache.take_world_spawns()
+        };
+        let [heal] = &cast(4051)[..] else { panic!("the life cubic only casts") };
+        assert_eq!((heal.class.as_str(), heal.location, &heal.projectile), (CUBIC_CAST_CLASS, cubic_location(&owner, 0, 0.0), &None));
+        let [flash, shot] = &cast(4049)[..] else { panic!("the storm cubic casts and shoots") };
+        assert_eq!((flash.class.as_str(), flash.location), (CUBIC_CAST_CLASS, cubic_location(&owner, 1, 0.0)));
+        assert_eq!((shot.class.as_str(), shot.location), ("LineageEffect.m_u000_c", flash.location));
+        assert_eq!(shot.projectile.as_ref().map(|shot| (shot.target, shot.caster, shot.skill_id)), Some((9, owner.object_id, 4049)));
+        assert!(cast(4165).is_empty(), "the pawn has no aqua cubic");
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn the_cast_and_the_shots_of_the_cubics_can_be_shown() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let cast = client.emitter_class(CUBIC_CAST_CLASS).unwrap();
+        assert!(!plays_on(&cast), "it ends by itself");
+        for skill in [4049, 4165] {
+            let class = cubic_shot(skill).unwrap();
+            assert!(client.emitter_class(class).is_some(), "{class}");
+            assert!(!killer_assets::skill_effects::explosion::steps(0, skill).is_empty(), "{skill}");
         }
     }
 
