@@ -110,6 +110,13 @@ pub struct Casting {
     pub started: Instant,
 }
 
+impl Casting {
+    /// A cast lasts its hit time for the server, whenever the server names the targets of the shot.
+    pub fn over(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started).as_millis() >= u128::try_from(self.hit_time).unwrap_or(0)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ItemOrigin {
     Spawn,
@@ -1218,7 +1225,6 @@ pub struct World {
     /// The player's place has gone to the server since the walk ahead began.
     pub walk_told: bool,
     pub own_fall: Option<movement::OwnFall>,
-    pub cast_over: Option<Instant>,
     pub entities: rustc_hash::FxHashMap<i32, Entity>,
     pub spawn_sequence: u64,
     pub clock: Option<GameClock>,
@@ -1358,11 +1364,10 @@ impl World {
     }
 
     /// Starts the player's walk ahead of the server's answer; ActionFailed (a request refused while casting, swinging or
-    /// held) drops it, and puts a player that stood on the ground back where the server still has it. A cast lasts
-    /// its whole hit time for the server: MagicSkillLaunched comes 400 ms before it.
+    /// held) drops it, and puts a player that stood on the ground back where the server still has it.
     pub fn walk_ahead(&mut self, target: Vec3) {
         let Some(me) = self.me.as_mut() else { return };
-        if me.dead || self.cast_over.is_some_and(|over| Instant::now() < over) {
+        if me.dead || me.casting.is_some_and(|cast| !cast.over(Instant::now())) {
             return;
         }
         if !self.walk_unanswered {
@@ -1594,6 +1599,7 @@ impl World {
                     }
                     e.anim.push(Trigger::Die);
                     e.dead = true;
+                    e.casting = None;
                     e.in_combat = false;
                     e.dest = None;
                     e.set_hp(Some(0), None);
@@ -1647,17 +1653,15 @@ impl World {
             WorldEvent::MagicSkillUse(m) => self.magic_skill_use(m),
             WorldEvent::MagicSkillLaunched(m) => {
                 let targets: Vec<i32> = m.targets.iter().copied().filter(|id| self.entity(*id).is_some()).collect();
+                // The launch names the targets of the shot and does not end the cast: an L2J server sends it with
+                // MagicSkillUse, at the start. The cast ends with its hit time, in `tick`.
                 self.update(m.caster_id, |e| {
-                    e.casting = e.casting.filter(|casting| casting.skill_id != m.skill_id);
                     if !targets.is_empty() {
                         e.anim.push(Trigger::MagicSkillLaunched { skill_id: m.skill_id, targets });
                     }
                 });
             }
             WorldEvent::MagicSkillCanceled(m) => {
-                if self.is_me(m.object_id) {
-                    self.cast_over = None;
-                }
                 self.update(m.object_id, |e| {
                     e.casting = None;
                     e.anim.push(Trigger::MagicCancel);
@@ -2370,9 +2374,6 @@ impl World {
         let trigger = Trigger::MagicSkillUse { skill_id: m.skill_id, level: m.skill_level, hit_time: m.hit_time, target: m.target_id };
         let turns = m.target_id != m.caster_id && !(m.hit_time == 0 && magic::only_spawns_an_effect(m.skill_id));
         let aim = turns.then(|| self.find(m.target_id).map(|target| target.position)).flatten();
-        if m.hit_time > 0 && self.is_me(m.caster_id) {
-            self.cast_over = Some(started + killer_platform::time::Duration::from_millis(m.hit_time as u64));
-        }
         self.update(m.caster_id, |e| {
             if let Some(aim) = aim {
                 let delta = aim - e.position;
@@ -2508,6 +2509,10 @@ impl World {
         }
         self.fishing_window.tick(dt);
         self.tick_rising(dt);
+        let now = Instant::now();
+        for pawn in self.me.iter_mut().chain(self.entities.values_mut()) {
+            pawn.casting = pawn.casting.filter(|cast| !cast.over(now));
+        }
         for vehicle in self.vehicles.values_mut() {
             vehicle.tick(dt);
         }
@@ -4567,7 +4572,7 @@ mod tests {
         world.apply(&SessionEvent::UserInfo(Box::new(head())));
         world.apply_world(&WorldEvent::NpcInfo(npc(1)));
         world.apply_world(&WorldEvent::MagicSkillUse(cast(ME, ME)));
-        let over = world.cast_over;
+        let started = world.me.as_ref().unwrap().casting.unwrap().started;
         let heading = world.me.as_ref().unwrap().desired_heading;
         for (skill_id, target_id) in [(2039, ME), (4049, 1), (5116, 1)] {
             world.apply_world(&WorldEvent::MagicSkillUse(MagicSkillUse { skill_id, hit_time: 0, ..cast(ME, target_id) }));
@@ -4577,7 +4582,7 @@ mod tests {
             assert_eq!(me.casting.unwrap().skill_id, 1204, "{skill_id}");
             assert_eq!(me.desired_heading, heading, "{skill_id}");
         }
-        assert_eq!(world.cast_over, over);
+        assert_eq!(world.me.as_ref().unwrap().casting.unwrap().started, started);
     }
 
     /// The player in the world, a place 300 units ahead of it, and the server's answer to a walk there.
@@ -4709,7 +4714,7 @@ mod tests {
         assert_eq!(world.me.as_ref().unwrap().dest, None);
         assert!(!world.walk_unanswered);
         world.apply_world(&WorldEvent::MagicSkillLaunched(l2_net::game::MagicSkillLaunched { caster_id: ME, skill_id: 1204, skill_level: 2, targets: vec![1] }));
-        assert!(world.me.as_ref().unwrap().casting.is_none());
+        assert!(world.me.as_ref().unwrap().casting.is_some());
         world.walk_ahead(spot);
         assert_eq!(world.me.as_ref().unwrap().dest, None);
         world.apply_world(&WorldEvent::MagicSkillCanceled(l2_net::game::MagicSkillCanceled { object_id: ME }));
@@ -4795,7 +4800,8 @@ mod tests {
             skill_level: 2,
             targets: vec![ME],
         }));
-        assert!(world.entities[&1].casting.is_none());
+        // The launch names the targets; the cast lasts its hit time (an L2J server sends the launch at the start).
+        assert!(world.entities[&1].casting.is_some());
         assert_eq!(world.entities[&1].anim.pending.last(), Some(&Trigger::MagicSkillLaunched { skill_id: 1204, targets: vec![ME] }));
         world.apply_world(&WorldEvent::MagicSkillLaunched(MagicSkillLaunched { caster_id: 1, skill_id: 1204, skill_level: 2, targets: vec![404, 405] }));
         assert_eq!(world.entities[&1].anim.pending.iter().filter(|trigger| matches!(trigger, Trigger::MagicSkillLaunched { .. })).count(), 1);
@@ -4805,6 +4811,58 @@ mod tests {
         assert!(world.me.as_ref().unwrap().casting.is_none());
         world.apply_world(&WorldEvent::MagicSkillUse(cast(404, 1)));
         assert!(!world.entities.contains_key(&404));
+    }
+
+    #[test]
+    fn a_cast_ends_with_its_hit_time_and_not_with_the_launch() {
+        use killer_platform::time::Duration;
+        let mut world = World::default();
+        world.apply(&SessionEvent::UserInfo(Box::new(head())));
+        world.apply_world(&WorldEvent::NpcInfo(npc(1)));
+        let launch = |caster_id: i32| WorldEvent::MagicSkillLaunched(MagicSkillLaunched { caster_id, skill_id: 1204, skill_level: 2, targets: vec![ME] });
+        let earlier = |world: &mut World, id: i32, millis: u64| {
+            let pawn = if id == ME { world.me.as_mut() } else { world.entities.get_mut(&id) };
+            pawn.unwrap().casting.as_mut().unwrap().started -= Duration::from_millis(millis);
+        };
+        let casts = |world: &World, id: i32| world.find(id).unwrap().casting.is_some();
+        // A cast of 4 s. One server sends the launch with MagicSkillUse, at the start: the cast goes on.
+        world.apply_world(&WorldEvent::MagicSkillUse(cast(1, ME)));
+        world.apply_world(&launch(1));
+        world.tick(0.1);
+        assert!(casts(&world, 1));
+        // Another sends it at the shot, 400 ms before the end: the cast still lasts those, and then it is over.
+        earlier(&mut world, 1, 3600);
+        world.apply_world(&launch(1));
+        world.tick(0.1);
+        assert!(casts(&world, 1));
+        earlier(&mut world, 1, 400);
+        world.tick(0.1);
+        assert!(!casts(&world, 1));
+        // A cast met in its middle has the rest of its time: two seconds here.
+        world.apply_world(&WorldEvent::SkillRemainSec(SkillRemainSec { values: [1, ME, 1204, 2, 0, 0, 2] }));
+        earlier(&mut world, 1, 1900);
+        world.tick(0.1);
+        assert!(casts(&world, 1));
+        earlier(&mut world, 1, 100);
+        world.tick(0.1);
+        assert!(!casts(&world, 1));
+        // Death ends a cast; another cast takes its place.
+        world.apply_world(&WorldEvent::MagicSkillUse(cast(1, ME)));
+        world.apply_world(&WorldEvent::MagicSkillUse(MagicSkillUse { skill_id: 1177, ..cast(1, ME) }));
+        assert_eq!(world.entities[&1].casting.unwrap().skill_id, 1177);
+        world.apply_world(&WorldEvent::Die(Die { object_id: 1, to_village: false, to_hideout: false, to_castle: false, to_siege_hq: false, sweepable: false, to_fixed_spot: false }));
+        assert!(!casts(&world, 1));
+        // The player does not walk ahead while its own cast lasts, launched or not, and does when it is over.
+        let spot = world.me.as_ref().unwrap().position + Vec3::new(300.0, 0.0, 0.0);
+        world.apply_world(&WorldEvent::MagicSkillUse(cast(ME, 1)));
+        world.apply_world(&launch(ME));
+        world.walk_ahead(spot);
+        assert_eq!(world.me.as_ref().unwrap().dest, None);
+        earlier(&mut world, ME, 4000);
+        world.walk_ahead(spot);
+        assert_eq!(world.me.as_ref().unwrap().dest, Some(spot));
+        world.tick(0.0);
+        assert!(!casts(&world, ME));
     }
 
     #[test]

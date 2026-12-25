@@ -398,7 +398,7 @@ impl ModernHud {
         let painter=ctx.layer_painter(LayerId::new(Order::Background,Id::new("modern-combat")));
         let viewport=Vec2::new(ui.desktop.size.0 as f32,ui.desktop.size.1 as f32)*scale;
         let anchor=|id|labels.iter().find(|label|label.object_id==id).map(|label|Pos2::new(label.screen[0],label.screen[1])*scale);
-        let cast=me.casting.as_ref().filter(|cast|cast.hit_time>0 && now.saturating_duration_since(cast.started).as_millis()<(cast.hit_time as u128));
+        let cast=me.casting.as_ref().filter(|cast|!cast.over(now));
         let gauge=world.gauge.as_ref().filter(|gauge|gauge.remaining(now)>0);
         if (cast.is_some() || gauge.is_some())
             && let Some(label)=labels.iter().find(|label|label.object_id==me.object_id) {
