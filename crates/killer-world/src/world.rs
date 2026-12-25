@@ -1318,6 +1318,8 @@ pub struct World {
 pub const SOCIAL_LEVEL_UP: i32 = 15;
 /// `SocialAction` id the server broadcasts when a character takes up a cursed weapon.
 pub const SOCIAL_CURSED_WEAPON: i32 = 17;
+/// `SocialAction` id the server broadcasts when a character takes the hero status.
+pub const SOCIAL_HERO: i32 = 20016;
 
 impl World {
     pub fn apply(&mut self, event: &SessionEvent) {
@@ -1951,7 +1953,7 @@ impl World {
                 trim_oldest(&mut self.dice, HISTORY_LIMIT);
             }
             WorldEvent::SocialAction(s) => {
-                if matches!(s.action, SOCIAL_LEVEL_UP | SOCIAL_CURSED_WEAPON) {
+                if matches!(s.action, SOCIAL_LEVEL_UP | SOCIAL_CURSED_WEAPON | SOCIAL_HERO) {
                     self.effects.social_effects.push_back((s.object_id, s.action));
                 }
                 if s.action > 0 {
@@ -3580,7 +3582,8 @@ mod tests {
         assert!(world.effects.take_social_effects().is_empty());
         world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 9, action: SOCIAL_LEVEL_UP }));
         world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 4, action: SOCIAL_CURSED_WEAPON }));
-        assert_eq!(world.effects.take_social_effects(), [(9, SOCIAL_LEVEL_UP), (4, SOCIAL_CURSED_WEAPON)]);
+        world.apply_world(&WorldEvent::SocialAction(SocialAction { object_id: 9, action: SOCIAL_HERO }));
+        assert_eq!(world.effects.take_social_effects(), [(9, SOCIAL_LEVEL_UP), (4, SOCIAL_CURSED_WEAPON), (9, SOCIAL_HERO)]);
         assert!(world.effects.take_social_effects().is_empty());
     }
 
