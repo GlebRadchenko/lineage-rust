@@ -37,7 +37,7 @@ pub fn select(ui: &GameUi, world: &World, hovered: Option<(i32, u64)>) -> Reques
     }
     if ui.window_under(ui.cursor.0, ui.cursor.1).is_some()
         || ui.keys.minimized.captured()
-        || ui.keys.minimized.hit(&ui.desktop, ui.cursor.0, ui.cursor.1) {
+        || ui.minimized_at(ui.cursor.0, ui.cursor.1) {
         return Request::Normal;
     }
     world_cursor(world, hovered, ui.keys.ctrl)

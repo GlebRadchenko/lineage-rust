@@ -301,6 +301,7 @@ impl UiApi for ScriptHost {
     fn show_window(&mut self, name: &str) {
         log::debug!("script {}: ShowWindow({name})", self.current);
         let shown = self.overlay.shown.insert(name.to_string(), true) == Some(true);
+        self.controls.minimized.remove(name);
         // a script may show its window again in `OnShow`
         if !shown || self.control_name(name).is_none() {
             self.queue.push(HostEvent::ShowWindow(name.to_string()));
@@ -309,6 +310,7 @@ impl UiApi for ScriptHost {
     fn hide_window(&mut self, name: &str) {
         log::debug!("script {}: HideWindow({name})", self.current);
         self.overlay.shown.insert(name.to_string(), false);
+        self.controls.minimized.remove(name);
         self.queue.push(HostEvent::HideWindow(name.to_string()));
     }
     fn clear(&mut self, name: &str) {

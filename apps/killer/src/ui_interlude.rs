@@ -7,10 +7,12 @@ use killer_ui::chat::ChatEntry;
 use killer_ui::color::Argb;
 use killer_ui::draw::DrawList;
 use killer_ui::font::BitmapFont;
+use killer_ui::interface_sound;
 use killer_ui::inventory::{InventoryView, body_part_to_slot, thousands};
 use killer_ui::keys::MainTab;
 use killer_ui::list_scroll::TailScroll;
 use killer_ui::mainwnd::{MAIN_SIZE, MainWndView};
+use killer_ui::minimized::IconView;
 use killer_ui::party::PartyView;
 use killer_ui::shortcut::{SLOTS, ShortcutView};
 use killer_ui::status::StatusView;
@@ -348,6 +350,8 @@ pub struct InterludeUi {
     pub drawers: Vec<Drawer>,
     /// Script windows that a native window opens beside itself in the classic HUD (the party matching waiting list).
     pub extra_visible: Vec<String>,
+    /// The window whose icon is under the held mouse button.
+    icon_held: Option<String>,
     /// The candidate the Rm. Invite button of the waiting list asked to invite: name and level (the native popup that
     /// makes the room takes it from here).
     pub invite_request: Option<(String, i32)>,
@@ -699,6 +703,7 @@ impl InterludeUi {
             script,
             drawers: Vec::new(),
             extra_visible: Vec::new(),
+            icon_held: None,
             invite_request: None,
             edit_focus: None,
             edit_input: Default::default(),
@@ -1423,6 +1428,87 @@ impl InterludeUi {
         Some((combo, killer_ui::xdat_paint_lists::combo_lines_rect(place, lines.len()), lines))
     }
 
+    /// Puts a window away behind its icon (`NWindow.dll` 0x1001de60). Its script may choose another picture first.
+    pub fn minimize(&mut self, name: &str, (x, y): (i32, i32)) {
+        use crate::interlude_script::UiApi;
+        self.runtime.minimize(name);
+        let owner = self.id_of(name).unwrap_or(WindowId(0));
+        let Some(window) = self.xdat.window(name) else { return };
+        let host = &mut self.runtime.host;
+        let (texture, tooltip) = host.controls.icons.get(name).cloned().unwrap_or_else(|| (window.icon_name.clone(), window.tooltip_idx));
+        let title = u32::try_from(tooltip).ok().and_then(|index| host.sysstrings.get(&index)).cloned().unwrap_or_default();
+        host.play_sound(interface_sound::TABLE[interface_sound::WINDOW_CLOSE]);
+        host.hide_window(name);
+        let mut icon = IconView::new(owner, texture, title);
+        icon.show_at(x.max(0), y, false);
+        host.controls.minimized.insert(name.to_string(), icon);
+    }
+
+    /// The window whose icon is at a point of the screen.
+    pub fn icon_at(&self, x: i32, y: i32) -> Option<&str> {
+        self.runtime.host.controls.minimized.iter().rev().find(|(_, icon)| icon.hit(x, y)).map(|(name, _)| name.as_str())
+    }
+
+    pub fn press_icon(&mut self, x: i32, y: i32) -> bool {
+        self.icon_held = self.icon_at(x, y).map(str::to_string);
+        let Some(name) = &self.icon_held else { return false };
+        if let Some(icon) = self.runtime.host.controls.minimized.get_mut(name) {
+            icon.mouse_down(x, y);
+        }
+        true
+    }
+
+    pub fn move_icons(&mut self, x: i32, y: i32) -> bool {
+        let over = self.icon_at(x, y).map(str::to_string);
+        for (name, icon) in &mut self.runtime.host.controls.minimized {
+            icon.mouse_move(x, y, self.icon_held.as_ref() == Some(name));
+            icon.update_drag(x, y);
+            icon.hovered = over.as_ref() == Some(name);
+        }
+        over.is_some() || self.icon_held.is_some()
+    }
+
+    /// Lets go of the held icon. If it was not dragged, its window opens where the icon is.
+    pub fn release_icon(&mut self, desktop: &mut Desktop) -> bool {
+        use crate::interlude_script::UiApi;
+        let Some(name) = self.icon_held.take() else { return false };
+        let id = self.id_of(&name);
+        let host = &mut self.runtime.host;
+        let Some(icon) = host.controls.minimized.get_mut(&name) else { return true };
+        if icon.mouse_up().is_none() {
+            return true;
+        }
+        let (x, y) = (icon.rect.x, icon.rect.y);
+        let rect = match id {
+            Some(id) => {
+                desktop.bring_to_front(id);
+                desktop.window_mut(id).map(|window| &mut window.rect)
+            }
+            None => self.generic.iter_mut().find(|entry| entry.name == name).map(|entry| &mut entry.rect),
+        };
+        if let Some(rect) = rect {
+            (rect.x, rect.y) = (x, y);
+        }
+        host.play_sound(interface_sound::TABLE[interface_sound::WINDOW_OPEN]);
+        host.show_window(&name);
+        true
+    }
+
+    /// A window of the HUD that a key has opened meanwhile needs no icon.
+    pub fn tick_icons(&mut self, desktop: &Desktop, seconds: f32) {
+        let open = |name: &str| WINDOWS.iter().any(|(id, known)| *known == name && desktop.window(*id).is_some_and(|window| window.visible));
+        let icons = &mut self.runtime.host.controls.minimized;
+        icons.retain(|name, _| !open(name));
+        icons.values_mut().for_each(|icon| icon.tick(seconds));
+    }
+
+    pub fn paint_icons(&self, list: &mut DrawList, font: &BitmapFont, screen_width: i32) {
+        for icon in self.runtime.host.controls.minimized.values() {
+            icon.paint(list);
+            icon.paint_tooltip(list, font, screen_width);
+        }
+    }
+
     pub fn generic_at(&self, desktop: &Desktop, x: i32, y: i32) -> Option<usize> {
         if let Some((combo, lines, _)) = self.open_combo()
             && lines.contains(x, y)
@@ -1478,6 +1564,11 @@ impl InterludeUi {
             switch_height(&mut self.runtime, window, &mut entry.layout);
             entry.rect.h = entry.layout.size.1;
             entry.grip = grip_of(window, &entry.layout);
+            return;
+        }
+        if xdat_view::frame_mini_button(window, entry.layout.size).is_some_and(|button| button.contains(lx, ly)) {
+            let corner = (entry.rect.x, entry.rect.y);
+            self.minimize(&name, corner);
             return;
         }
         if xdat_view::frame_close_button(window, entry.layout.size).is_some_and(|button| button.contains(lx, ly)) {
@@ -1831,7 +1922,7 @@ impl InterludeUi {
         if xdat_view::frame_close_button(window, layout.size).is_some_and(|button| button.contains(x, y)) {
             return Some(Action::Close);
         }
-        if id == WindowId::INVENTORY && xdat_view::frame_mini_button(window, layout.size).is_some_and(|button| button.contains(x, y)) {
+        if xdat_view::frame_mini_button(window, layout.size).is_some_and(|button| button.contains(x, y)) {
             return Some(Action::Minimize);
         }
         if xdat_view::frame_expand_button(window).is_some_and(|button| button.contains(x, y)) {

@@ -4996,14 +4996,17 @@ impl KeyWindows {
         }
     }
 
-    pub fn tick_command_channel(&mut self, now: Instant) {
+    /// Returns the seconds since the last call.
+    pub fn tick_command_channel(&mut self, now: Instant) -> f32 {
         let last = self.command_channel_tick.replace(now);
-        self.party_match.tick(last.map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32()));
+        let seconds = last.map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32());
+        self.party_match.tick(seconds);
         let elapsed = last.map_or(0, |last| now.saturating_duration_since(last).as_millis().min(u128::from(u32::MAX)) as u32);
         self.command_channel.tick(elapsed);
         self.party_room.tick(elapsed);
         self.minimized.tick(elapsed);
         self.minimap.tick(elapsed.min(i32::MAX as u32) as i32);
+        seconds
     }
 
     fn grade_texture(&self, grade: usize) -> Option<String> {

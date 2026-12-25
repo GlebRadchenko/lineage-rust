@@ -173,6 +173,10 @@ impl Runtime {
         self.call_script(window, "OnHide", Vec::new(), |script, api| script.on_hide(api))
     }
 
+    pub fn minimize(&mut self, window: &str) -> bool {
+        self.call_script(window, "OnMinimize", Vec::new(), |script, api| script.on_minimize(api))
+    }
+
     pub fn default_position(&mut self, window: &str) -> bool {
         self.call_script(window, "OnDefaultPosition", Vec::new(), |script, api| script.on_default_position(api))
     }
