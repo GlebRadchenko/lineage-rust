@@ -139,9 +139,10 @@ flag is remembered in `graphics.ini` next to the other preferences:
 | `--model-smoothing 0\|1` | Subdivide character and monster models when they load and round them along their normals, so low-polygon silhouettes look less angular (0 = off; takes effect for models loaded after the change) |
 | `--foliage-cutout on\|off` | Draw tree crowns as cut-out leaves instead of the original's soft translucent cards (takes effect when an area is loaded) |
 | `--texture-pack <dir>\|off` | Use the higher-resolution textures of a texture pack in place of the client's own (see below) |
+| `--texture-pack-max-size N` | The largest side, in texels, a texture of the pack is used at (0 = full size) |
 | `--graphics-window` | Start with the graphics window open |
 
-Every one of these except the texture pack can also be changed while the client runs: press
+Every one of these except the two of the texture pack can also be changed while the client runs: press
 `Ctrl+Shift+G` (in the world or a lobby screen) to open a `Graphics` window that lists the options and
 applies each change as it is made, remembering it in `graphics.ini` like the flags are.
 
@@ -161,6 +162,17 @@ cargo run --release -p killer-cli -- texture-pack build work/up path/to/pack
 # 4. use it (remembered in graphics.ini)
 cargo run --release -p killer -- --texture-pack path/to/pack
 ```
+
+A pack enlarged four times is large, on the disk and in video memory. Two ways to make it smaller:
+
+```sh
+# rewrite the pack in place with textures at most twice the client's own size; --dry-run only counts what it frees
+cargo run --release -p killer-cli -- texture-pack shrink path/to/pack --scale 2
+# or leave the files alone and load no texture larger than 1024 (remembered in graphics.ini, 0 = full size)
+cargo run --release -p killer -- --texture-pack-max-size 1024
+```
+
+`shrink` cannot be undone: keep a copy of the pack, or build it again from the upscaled PNGs.
 
 The interface keeps laying textures out by their original size, so interface textures can be in a pack too.
 A pack is desktop-only for now.
