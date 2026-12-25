@@ -134,6 +134,7 @@ impl WebLobby {
         self.ambient_sounds.play(audible,frame.time,|name|sounds.get(client,name).flatten(),||cache.crt_rand(),&mut out);
         let credits=self.c4.as_ref().is_some_and(|c4|c4.credits_visible());
         if let Err(error)=self.audio.set_credits(std::path::Path::new("/client"),frame,credits,(self.audio_time*1000.0) as u32) {log::warn!("credits music: {error}");}
+        self.audio.load_tracks();
         let dt=self.lobby.tick(std::time::Duration::from_secs_f32(dt));
         self.play_ready_sounds();
         let instances=self.lobby.instances(&mut self.cache,&self.tables,dt,size);

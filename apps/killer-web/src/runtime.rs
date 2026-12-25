@@ -412,6 +412,7 @@ impl Runtime {
     pub fn left_the_place(&mut self,renderer:&mut Renderer) {
         self.effects.left_the_place(renderer,&mut self.cache);
         self.sounds.left_the_place();
+        self.audio.forget_failed_tracks();
         self.waiting_voice=None;
     }
 
@@ -890,6 +891,7 @@ impl Runtime {
             let tables=&self.tables;
             let mut out=crate::audio::WorldMusic {audio:&mut self.audio,root:std::path::Path::new("/client"),frame,voice_suffix:&self.voice_suffix,wav_voices:&self.wav_voices};
             self.zone_music.tick(dt,self.music_times,pawn.as_ref(),Some(&mut out),|id|crate::zone_music::MusicNames {titles:&tables.musicinfo,today}.get(id,||cache.crt_rand()));
+            self.audio.load_tracks();
         }
         self.ui.audio_volumes=self.audio.available().then(||self.audio.config.volumes.ui_values());
         self.profile[0]+=started.elapsed().as_secs_f64()*1000.0;
