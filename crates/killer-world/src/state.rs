@@ -10,8 +10,8 @@ use l2_net::game::{
     PartySmallWindowAdd, PartySmallWindowAll, PetInfo, PetStatusUpdate, PlaySound, PledgeInfo, PledgeMember,
     PledgeShowInfoUpdate, PledgeShowMemberListAll, PrivateStoreListBuy, PrivateStoreListSell,
     PrivateStoreManageListBuy, PrivateStoreManageListSell, QuestState, SetupGauge, ShopList,
-    ShopPreviewInfo, ShopPreviewList, ShowBoard, ShowMinimap, ShowTownMap, SpecialCamera, SystemMessage, TradeItem,
-    TradeStart, VehicleDeparture, VehicleInfo, WarehouseList,
+    ShopPreviewInfo, ShopPreviewList, ShowBoard, ShowMinimap, ShowTownMap, SpecialCamera, SystemMessage,
+    SystemMessageArg, TradeItem, TradeStart, VehicleDeparture, VehicleInfo, WarehouseList,
 };
 use l2_net::game::{
     CastleSiegeInfo, CropInfo, ManorDefaultInfo, ManorEntry, MonRaceInfo, SeedInfo, SeedSetting, CropSettingInfo, SellCropList, ProcureCropDetail, HeroList, RecipeBookItemList, RecipeItemMakeInfo, RecipeShopItemInfo, RecipeShopManageList,
@@ -673,6 +673,8 @@ pub struct Friends {
 pub const FRIEND_ACTION_ADD: i32 = 1;
 pub const FRIEND_ACTION_UPDATE: i32 = 2;
 pub const FRIEND_ACTION_REMOVE: i32 = 3;
+/// "$s1 has been deleted from your friends list."
+pub const SYSMSG_FRIEND_DELETED: i32 = 481;
 
 impl Friends {
     pub fn sort(&mut self) {
@@ -705,6 +707,14 @@ impl Friends {
             friend.online = status.value != 0;
             friend.object_id = status.status;
             self.sort();
+        }
+    }
+
+    /// The server deletes a friend who is offline with this message alone, without an `L2Friend`. It has the name as the
+    /// player typed it.
+    pub fn apply_system_message(&mut self, message: &SystemMessage) {
+        if let (SYSMSG_FRIEND_DELETED, [SystemMessageArg::Text(name)]) = (message.id, message.args.as_slice()) {
+            self.list.retain(|friend| friend.name.to_lowercase() != name.to_lowercase());
         }
     }
 }
@@ -830,6 +840,18 @@ mod friend_tests {
         assert_eq!((friends.list[0].online, friends.list[0].object_id, friends.list[0].tail), (true, 44, 7));
         friends.apply_status(&L2FriendStatus { value: 0, name: "Other".into(), status: 1 });
         assert_eq!(friends.list.len(), 1);
+    }
+
+    #[test]
+    fn the_message_alone_removes_a_friend_who_is_offline() {
+        let mut friends = Friends::default();
+        friends.apply_packet(&packet(FRIEND_ACTION_ADD, 1, "Alice", 0, 0));
+        friends.apply_packet(&packet(FRIEND_ACTION_ADD, 2, "Bob", 0, 0));
+        let message = |id, name: &str| SystemMessage { id, args: vec![SystemMessageArg::Text(name.into())] };
+        friends.apply_system_message(&message(SYSMSG_FRIEND_DELETED + 1, "alice"));
+        assert_eq!(names(&friends), vec!["Alice", "Bob"]);
+        friends.apply_system_message(&message(SYSMSG_FRIEND_DELETED, "alice"));
+        assert_eq!(names(&friends), vec!["Bob"]);
     }
 
     #[test]
