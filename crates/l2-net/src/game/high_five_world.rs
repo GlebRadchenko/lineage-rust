@@ -2097,7 +2097,6 @@ pub fn read_pledge_show_member_list_update(body: &[u8]) -> Result<PledgeMember> 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PledgeShowMemberListAllExtrasHighFive {
     pub fort_id: i32,
-    pub reputation_rank: i32,
     pub reputation_score: i32,
 }
 
@@ -2116,7 +2115,7 @@ pub fn read_pledge_show_member_list_all(
     let castle_id = r.read_d()?;
     let hideout_id = r.read_d()?;
     let fort_id = r.read_d()?;
-    let reputation_rank = r.read_d()?;
+    let rank = r.read_d()?;
     let reputation_score = r.read_d()?;
     r.read_d()?;
     r.read_d()?;
@@ -2152,22 +2151,23 @@ pub fn read_pledge_show_member_list_all(
             level,
             castle_id,
             hideout_id,
+            rank,
             my_level: 0,
             dissolving: 0,
+            guilty: 0,
             ally_id,
             ally_name,
             ally_crest_id,
             at_war,
             members,
         },
-        PledgeShowMemberListAllExtrasHighFive { fort_id, reputation_rank, reputation_score },
+        PledgeShowMemberListAllExtrasHighFive { fort_id, reputation_score },
     ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PledgeShowInfoUpdateExtrasHighFive {
     pub fort_id: i32,
-    pub reputation_rank: i32,
     pub reputation_score: i32,
 }
 
@@ -2180,7 +2180,7 @@ pub fn read_pledge_show_info_update(body: &[u8]) -> Result<(PledgeShowInfoUpdate
     let castle_id = r.read_d()?;
     let hideout_id = r.read_d()?;
     let fort_id = r.read_d()?;
-    let reputation_rank = r.read_d()?;
+    let rank = r.read_d()?;
     let reputation_score = r.read_d()?;
     r.read_d()?;
     r.read_d()?;
@@ -2195,14 +2195,16 @@ pub fn read_pledge_show_info_update(body: &[u8]) -> Result<(PledgeShowInfoUpdate
             level,
             castle_id,
             hideout_id,
+            rank,
             leader_level: 0,
             dissolving: 0,
+            guilty: 0,
             ally_id,
             ally_name,
             ally_crest_id,
             at_war,
         },
-        PledgeShowInfoUpdateExtrasHighFive { fort_id, reputation_rank, reputation_score },
+        PledgeShowInfoUpdateExtrasHighFive { fort_id, reputation_score },
     ))
 }
 
@@ -3510,7 +3512,7 @@ mod tests {
         assert_eq!((all.crest_id, all.castle_id, all.hideout_id), (10, 100, 200));
         assert_eq!((all.ally_id, all.ally_name.as_str(), all.ally_crest_id, all.at_war), (9, "All\u{ee}ance", 11, true));
         assert_eq!(all.members.len(), 1);
-        assert_eq!((extra.fort_id, extra.reputation_rank, extra.reputation_score), (300, 1, 500));
+        assert_eq!((extra.fort_id, all.rank, extra.reputation_score), (300, 1, 500));
         assert_eq!((all.pledge_type, all.members[0].pledge_type, all.members[0].has_sponsor), (100, 100, true));
         for len in 0..body.len() {
             assert!(read_pledge_show_member_list_all(&body[..len]).is_err(), "len {len}");
@@ -3531,7 +3533,7 @@ mod tests {
         let (update, extra) = read_pledge_show_info_update(&body).unwrap();
         assert_eq!((update.pledge_id, update.crest_id, update.castle_id, update.hideout_id), (5, 10, 100, 200));
         assert_eq!((update.ally_id, update.ally_name.as_str(), update.ally_crest_id, update.at_war), (9, "All\u{ee}ance", 11, true));
-        assert_eq!((extra.fort_id, extra.reputation_rank, extra.reputation_score), (300, 1, 500));
+        assert_eq!((extra.fort_id, update.rank, extra.reputation_score), (300, 1, 500));
         for len in 0..body.len() {
             assert!(read_pledge_show_info_update(&body[..len]).is_err(), "len {len}");
         }

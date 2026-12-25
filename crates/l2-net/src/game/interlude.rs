@@ -369,6 +369,45 @@ pub fn request_pledge_rank_power(rank: i32, powers: &[u8; c4::PLEDGE_POWER_BYTES
     w.into_bytes()
 }
 
+pub const EX_PLEDGE_SKILL_LIST: u16 = 0x39;
+pub const EX_PLEDGE_SKILL_LIST_ADD: u16 = 0x3a;
+pub const EX_PLEDGE_RECEIVE_SUB_PLEDGE_CREATED: u16 = 0x3f;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PledgeSkill {
+    pub id: i32,
+    pub level: i32,
+}
+
+/// What the server says about the clan beside its members and the powers of a rank.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PledgeEvent {
+    Skills(Vec<PledgeSkill>),
+    SkillAdded(PledgeSkill),
+    /// L2J Mobius writes 1 in place of the clan id.
+    Unit { pledge_id: i32, pledge_type: i32, name: String, leader: String },
+}
+
+pub fn read_ex_pledge(body: &[u8]) -> Result<PledgeEvent> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    Ok(match r.read_h()? {
+        EX_PLEDGE_SKILL_LIST => {
+            let declared = r.read_d()?;
+            let count = counted(&r, declared, 8)?;
+            let skills = (0..count).map(|_| Ok(PledgeSkill { id: r.read_d()?, level: r.read_d()? }));
+            PledgeEvent::Skills(skills.collect::<Result<_>>()?)
+        }
+        EX_PLEDGE_SKILL_LIST_ADD => PledgeEvent::SkillAdded(PledgeSkill { id: r.read_d()?, level: r.read_d()? }),
+        _ => PledgeEvent::Unit {
+            pledge_id: r.read_d()?,
+            pledge_type: r.read_d()?,
+            name: r.read_s()?,
+            leader: r.read_s()?,
+        },
+    })
+}
+
 pub fn read_char_info(body: &[u8]) -> Result<CharInfo> {
     let mut s = Splice::new(body);
     s.keep(1 + 5 * 4)?;
@@ -2218,6 +2257,35 @@ mod tests {
         assert_eq!(info.details.unwrap().values, [10, 6, 0, 0, 2, 1500, 0, 0, 9]);
         assert_eq!(info.members, [("Alice".into(), [40, 18, 1, 2, 900]), ("Bob".into(), [40, 18, 1, 2, 900])]);
         assert!(read_gm_view_pledge_info(&body[..body.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn the_packets_of_the_clan_windows_are_read() {
+        fn d(value: i32) -> Vec<u8> {
+            value.to_le_bytes().to_vec()
+        }
+        fn s(text: &str) -> Vec<u8> {
+            text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+        }
+        let packet = |sub: u8, fields: &[Vec<u8>]| [vec![0xfe, sub, 0], fields.concat()].concat();
+        let skill = |id, level| PledgeSkill { id, level };
+        let cases = [
+            (
+                packet(0x39, &[d(2), d(370), d(1), d(371), d(3)]),
+                PledgeEvent::Skills(vec![skill(370, 1), skill(371, 3)]),
+            ),
+            (packet(0x3a, &[d(372), d(2)]), PledgeEvent::SkillAdded(skill(372, 2))),
+            (
+                packet(0x3f, &[d(1), d(100), s("Guard"), s("Bob")]),
+                PledgeEvent::Unit { pledge_id: 1, pledge_type: 100, name: "Guard".into(), leader: "Bob".into() },
+            ),
+        ];
+        for (body, event) in cases {
+            for len in 0..body.len() {
+                assert!(read_ex_pledge(&body[..len]).is_err(), "{event:?} {len}");
+            }
+            assert_eq!(read_ex_pledge(&body).unwrap(), event);
+        }
     }
 
     #[test]
