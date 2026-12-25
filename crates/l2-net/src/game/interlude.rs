@@ -228,8 +228,9 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
     let cubics = s.peek_h()?;
     s.keep(2 + cubics * 2)?;
     s.keep(1 + 4 + 1)?;
-    s.keep(4)?;
-    s.out.extend_from_slice(&[0u8; 28]);
+    let privileges = s.peek_d_at(s.at)?;
+    s.skip(4)?;
+    s.out.extend(powers_of_privileges(privileges as u32));
     s.keep_rest();
     let title_color = s.peek_d_at(body.len() - TITLE_COLOR_FROM_END)?;
     let mut head = UserInfoHead { exp, weapon_augmentation, title_color, ..c4::read_user_info_head(&s.out)? };
@@ -238,13 +239,13 @@ pub fn read_user_info(body: &[u8]) -> Result<UserInfoHead> {
 }
 
 /// The privileges of a clan rank and the bits that the C4 window uses for them. The Interlude bits are in the order of
-/// `ClanDrawerWnd` of the client.
+/// `ClanDrawerWnd` of the client; High Five has the same first ones.
 const PRIVILEGE_BITS: [(u32, usize); 11] =
     [(1, 0), (2, 1), (3, 2), (7, 3), (10, 4), (11, 5), (13, 6), (15, 7), (18, 8), (19, 9), (5, 10)];
 /// The privileges without a C4 bit are kept here, so that they survive a change of the others.
 const OTHER_PRIVILEGES: std::ops::Range<usize> = 4..8;
 
-fn powers_of_privileges(privileges: u32) -> [u8; c4::PLEDGE_POWER_BYTES] {
+pub(super) fn powers_of_privileges(privileges: u32) -> [u8; c4::PLEDGE_POWER_BYTES] {
     let mut powers = [0; c4::PLEDGE_POWER_BYTES];
     let mut others = privileges;
     for (bit, power) in PRIVILEGE_BITS {
@@ -255,7 +256,7 @@ fn powers_of_privileges(privileges: u32) -> [u8; c4::PLEDGE_POWER_BYTES] {
     powers
 }
 
-fn privileges_of_powers(powers: &[u8; c4::PLEDGE_POWER_BYTES]) -> u32 {
+pub fn privileges_of_powers(powers: &[u8; c4::PLEDGE_POWER_BYTES]) -> u32 {
     let others = u32::from_le_bytes([powers[4], powers[5], powers[6], powers[7]]);
     PRIVILEGE_BITS.iter().fold(others, |all, (bit, power)| all | u32::from(powers[power / 8] >> (power % 8) & 1) << bit)
 }
@@ -1499,6 +1500,30 @@ mod tests {
         assert_eq!((head.title.as_str(), head.name_color, head.title_color), ("Title", 0x00ff_ffff, 0x00ec_f9a2));
         assert_eq!(head.paperdoll[c4::PAPERDOLL_HAIR], c4::PaperdollSlot { object_id: 115, item_id: 215 });
         assert_eq!(head.paperdoll[c4::PAPERDOLL_HAIR2], c4::PaperdollSlot { object_id: 116, item_id: 216 });
+    }
+
+    #[test]
+    fn user_info_translates_the_rights_in_the_clan() {
+        let body = |clan_id: i32, privileges: u32| {
+            let mut w = Writer::new();
+            w.write_c(c4::OP_USER_INFO);
+            w.write_b(&[0; 5 * 4]);
+            w.write_s("Alice");
+            w.write_b(&[0; 4 * 4 + 8 + 14 * 4 + 2 * 17 * 4 + USER_AUGMENTATION_BLOCK + 20 * 4 + 4 * 8 + 4 * 4]);
+            w.write_s("Title");
+            w.write_d(clan_id);
+            w.write_b(&[0; 4 * 4 + 3 + 2 * 4 + 2 + 6]);
+            w.write_d(privileges as i32);
+            w.write_b(&[0; 60]);
+            read_user_info(&w.into_bytes()).unwrap().social
+        };
+        // invite, titles, crest, war
+        for (right, bit) in [1, 2, 7, 5].into_iter().enumerate() {
+            assert_eq!(body(7, 1 << bit).pledge_rights(), std::array::from_fn(|other| other == right));
+        }
+        let all = 0x00ff_fffe;
+        assert_eq!(privileges_of_powers(&body(7, all).pledge_powers), all);
+        assert_eq!(body(0, all).pledge_rights(), [false; 4]);
     }
 
     #[test]
