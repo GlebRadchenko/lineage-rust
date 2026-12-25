@@ -336,7 +336,10 @@ impl Renderer {
                 *tile -= 1;
             }
         }
-        let (removed_base, removed_count) = (self.tiles[index].zone_base, self.tiles[index].zone_count as u32);
+        let gone = self.tiles[index].zone_base..self.tiles[index].zone_base + self.tiles[index].zone_count as u32;
+        // An effect in a zone of the removed tile gets the first one, like an effect outside of every tile.
+        let mut others = self.tiles.iter().enumerate().filter(|&(tile, _)| tile != index);
+        let first = others.next().map_or(0, |(_, tile)| tile.zone_base);
         let mut kept = Vec::new();
         for mut actor in self.particle_actors.drain(..) {
             if actor.effect.is_none() && actor.tile == index {
@@ -346,13 +349,11 @@ impl Renderer {
                     actor.tile -= 1;
                     for draw in actor.draws.iter_mut().flatten() {
                         draw.tile -= 1;
-                        draw.zone -= removed_count;
-                        draw.material.context.zone = draw.zone;
                     }
                 }
                 if actor.effect.is_some() {
-                    for draw in actor.draws.iter_mut().flatten() {
-                        draw.zone = zone_after_removal(draw.zone, removed_base, removed_count);
+                    for draw in actor.draws.iter_mut().flatten().filter(|draw| gone.contains(&draw.zone)) {
+                        draw.zone = first;
                         draw.material.context.zone = draw.zone;
                     }
                 }
@@ -498,7 +499,7 @@ impl Renderer {
             self.particle_seeded_random = actor.system.seeded_random;
         }
         materials.sort_unstable_by_key(|&(slot, _)| slot);
-        let mut emit = |offset, bytes: &[u8]| self.queue.write_buffer(&self.materials.buffer, offset, bytes);
+        let mut emit = |first, blocks: &[u8]| self.materials.write_batch(&self.queue, first, blocks);
         for (slot, material) in &materials {
             self.material_upload.push(*slot, material, &mut emit);
         }
@@ -533,16 +534,6 @@ fn write_buffer(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &mut wgpu::B
         *buffer = dynamic_buffer(device, bytes.len() as u64, usage);
     }
     queue.write_buffer(buffer, 0, bytes);
-}
-
-/// The place of a zone after `count` zones from `first` on are removed; a zone among them becomes the first one, which
-/// is also what an effect outside of every tile gets.
-fn zone_after_removal(zone: u32, first: u32, count: u32) -> u32 {
-    if zone < first {
-        zone
-    } else {
-        zone.checked_sub(first + count).map_or(0, |later| first + later)
-    }
 }
 
 #[cfg(test)]
@@ -724,7 +715,7 @@ mod tests {
     }
 
     #[test]
-    fn zones_of_effects_and_flares_follow_the_removal_of_an_earlier_tile() {
+    fn effects_leave_the_zones_of_a_removed_tile_and_the_other_zones_stay() {
         let Ok(mut headless) = crate::headless::Headless::new(16, 16) else { return };
         let renderer = &mut headless.renderer;
         let flare = Flare { texture: "White".into(), offset: 0.5, scale: 1.0 };
@@ -746,7 +737,7 @@ mod tests {
         assert_eq!(effect_zones(renderer), [(2, 2), (4, 4)]);
         assert_eq!(renderer.flares[0].material.context.zone, 3);
         renderer.remove_tile("20_18");
-        assert_eq!(effect_zones(renderer), [(0, 0), (1, 1)]);
-        assert_eq!(renderer.flares[0].material.context.zone, 0);
+        assert_eq!(effect_zones(renderer), [(3, 3), (4, 4)]);
+        assert_eq!(renderer.flares[0].material.context.zone, 3);
     }
 }

@@ -1889,7 +1889,6 @@ mod tests {
         assert!(!headless.renderer.continue_tile("east", &east, &mut Checker, || false));
         headless.renderer.set_tile_visible("east", true);
         assert!(headless.render(&camera(), &noon()).unwrap() == alone);
-        // The zones of the east tile move while its second draw is still missing.
         headless.renderer.remove_tile("west");
         assert!(!headless.renderer.continue_tile("east", &east, &mut Checker, || false));
         assert!(headless.renderer.continue_tile("east", &east, &mut Checker, || true));
