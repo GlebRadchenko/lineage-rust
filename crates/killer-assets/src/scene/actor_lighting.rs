@@ -90,9 +90,9 @@ pub fn box_leaves(tree: &BspTree, bounds: Bounds) -> Vec<usize> {
     let extent = bounds.extent();
     let mut result = Vec::new();
     let mut stack = vec![0usize];
-    let mut visited = std::collections::HashSet::new();
-    while let Some(index) = stack.pop() {
-        if !visited.insert(index) { continue; }
+    // The walk of a tree reaches each node once at most; a broken one with a cycle ends here.
+    for _ in 0..tree.nodes.len() {
+        let Some(index) = stack.pop() else { break };
         let Some(node) = tree.nodes.get(index) else { continue };
         let normal = Vec3::new(node.plane[0], node.plane[1], node.plane[2]);
         let distance = normal.dot(center) - node.plane[3];
