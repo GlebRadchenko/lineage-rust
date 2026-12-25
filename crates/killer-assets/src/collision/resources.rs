@@ -3,7 +3,7 @@ use crate::client::Client;
 use crate::pace::{Pace,at_once};
 use l2_catalog::StaticCollision;
 use rustc_hash::{FxHashMap,FxHashSet};
-use std::{borrow::Cow, collections::{BTreeSet,HashMap}, sync::{Arc,Weak}};
+use std::{borrow::Cow, collections::{BTreeSet,HashMap}, sync::{Arc,OnceLock,Weak}};
 use ue2_level::{BspModel,Level,Placement};
 
 #[derive(Clone)]
@@ -22,12 +22,26 @@ pub struct Actor {
     pub pushable_mass: Option<f32>,
     /// `None` when the brush model is missing.
     pub placed: Option<Placed>,
+    /// The mesh of `primitive`, once a sweep has met it.
+    pub(super) mesh: OnceLock<Arc<StaticCollision>>,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Placed {
     pub transform: glam::Mat4,
+    pub world_to_local: glam::Mat4,
     pub corners: Option<(glam::Vec3,glam::Vec3)>,
+}
+
+impl Placed {
+    /// `actor` at `placement`, with the bounds of its shape in `bounds`.
+    pub(super) fn new(
+        actor: &ue2_level::Actor, placement: Placement, pre_pivot: [f32;3], bounds: Option<[[f32;3];2]>,
+    ) -> Self {
+        let transform = super::transform::actor(placement,actor.scale,pre_pivot);
+        let world_to_local = super::transform::world_to_local(placement,actor.draw_scale,actor.draw_scale_3d,pre_pivot);
+        Self { transform,world_to_local,corners:bounds.map(|bounds| super::world::world_box(bounds,transform)) }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,6 +282,7 @@ impl Resources {
                 immediately_stop: flags[7],
                 pushable_mass,
                 placed: Default::default(),
+                mesh: Default::default(),
             }))
         };
         let actors = pace.read_each(client,&level_actors,read_actor).await;
@@ -362,7 +377,7 @@ impl Resources {
         for (at,shape) in actors.iter_mut().enumerate() {
             let actor = &level.actors[shape.index];
             names.insert(actor.name.clone(),at);
-            let place = |client: &mut Client| self.place(client,shape,actor.placement,actor.scale,None).ok();
+            let place = |client: &mut Client| self.place(client,shape,actor,actor.placement,None).ok();
             shape.placed = pace.read(client,place).await;
             let bounds = match shape.primitive {
                 Primitive::Cylinder { radius,height } => {
@@ -447,17 +462,26 @@ impl Resources {
         Ok(bounds)
     }
 
-    /// The transform and the world bounds of an actor at `placement`, with `mesh` in place of its own.
+    /// The matrices and the world bounds of an actor at `placement`, with `mesh` in place of its own.
     pub(super) fn place(
-        &mut self, client: &mut Client, shape: &Actor, placement: Placement, scale: [f32;3], mesh: Option<&str>,
+        &mut self, client: &mut Client, shape: &Actor, actor: &ue2_level::Actor, placement: Placement, mesh: Option<&str>,
     ) -> Result<Placed,String> {
-        let transform = super::transform::actor(placement,scale,shape.pre_pivot);
         let bounds = match &shape.primitive {
             Primitive::Mesh(path) => Some(self.bounds(client,mesh.unwrap_or(path))?.bounds),
             Primitive::Model(path) => Some(self.model(client,path)?.bounding_box),
             Primitive::Cylinder { .. } => None,
         };
-        Ok(Placed { transform,corners:bounds.map(|bounds| super::world::world_box(bounds,transform)) })
+        Ok(Placed::new(actor,placement,shape.pre_pivot,bounds))
+    }
+
+    /// The mesh of an actor: its own one, or `posed` in place of it.
+    pub(super) fn mesh_of(
+        &mut self, client: &mut Client, shape: &Actor, path: &str, posed: Option<&str>,
+    ) -> Result<Arc<StaticCollision>,String> {
+        if let Some(path) = posed { return self.mesh(client,path); }
+        if let Some(mesh) = shape.mesh.get() { return Ok(mesh.clone()); }
+        let mesh = self.mesh(client,path)?;
+        Ok(shape.mesh.get_or_init(|| mesh).clone())
     }
 
     pub fn mesh(&mut self, client: &mut Client, path: &str) -> Result<Arc<StaticCollision>,String> {
@@ -525,6 +549,7 @@ mod tests {
                 immediately_stop: false,
                 pushable_mass: None,
                 placed: None,
+                mesh: Default::default(),
             };
             let level = Arc::new(Level::default());
             let tile = Tile { actors:vec![actor],..Default::default() };

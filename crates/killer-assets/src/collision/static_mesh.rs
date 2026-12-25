@@ -1,7 +1,7 @@
 use glam::Mat4;
 use super::BoxCheck;
+use rustc_hash::FxHashSet;
 use ue2_assets::{CollisionNode, CollisionTriangle};
-use std::collections::HashSet;
 use super::model::Hit;
 
 pub struct Mesh<'a> {
@@ -28,7 +28,7 @@ impl<'a> Mesh<'a> {
         let mut walk = Walk {
             mesh:self,local_to_world,flip:(determinant(local_to_world) as f32) < 0.0,start,end,extent,local_start,local_end,
             local_extent:box_extent(world_to_local,extent),delta,inverse:delta.map(|value| (1.0/f64::from(value)) as f32),
-            visited:HashSet::new(),hits:0,time:1.0,normal:[0.0;3],
+            visited:FxHashSet::default(),hits:0,time:1.0,normal:[0.0;3],
         };
         if !walk.trace() { return None; }
         Some(finish(start,end,walk.time,walk.normal))
@@ -133,7 +133,7 @@ struct Walk<'a, 'b> {
     local_extent: [f32;3],
     delta: [f32;3],
     inverse: [f32;3],
-    visited: HashSet<usize>,
+    visited: FxHashSet<usize>,
     hits: usize,
     time: f32,
     normal: [f32;3],

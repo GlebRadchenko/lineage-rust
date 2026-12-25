@@ -5,13 +5,13 @@ use rustc_hash::FxHashMap;
 use std::{cell::OnceCell,sync::Arc};
 use ue2_level::{Level,Placement};
 
-/// Collision tiles of the `+X`, `+Y` and diagonal neighbours of `name` among the loaded views.
-fn seam_tiles(client: &mut Client, resources: &mut Resources, views: &[View], name: &str) -> Result<[Option<Arc<Tile>>;3],String> {
-    let Some(id) = TileId::parse(name) else { return Ok([None,None,None]); };
+/// Collision tiles of the `+X`, `+Y` and diagonal neighbours of `view` among the loaded views.
+fn seam_tiles<'a>(client: &mut Client, resources: &mut Resources, views: &'a [View], view: &View) -> Result<[Option<&'a Tile>;3],String> {
+    let Some(id) = view.id() else { return Ok([None,None,None]); };
     let mut out = [None,None,None];
     for (slot,(dx,dy)) in out.iter_mut().zip([(1,0),(0,1),(1,1)]) {
         let wanted = Some(id.offset(dx,dy));
-        if let Some(view) = views.iter().find(|view| TileId::parse(&view.name) == wanted) { *slot = Some(resources.tile(client,&view.name,&view.level)?); }
+        if let Some(view) = views.iter().find(|view| view.id() == wanted) { *slot = Some(view.tile(client,resources)?); }
     }
     Ok(out)
 }
@@ -26,9 +26,9 @@ struct SeamedGrid<'a> {
 }
 
 impl<'a> SeamedGrid<'a> {
-    fn new(own: &'a Vertices, seam: &'a [Option<Arc<Tile>>;3]) -> Self {
-        let first = |tile: &'a Option<Arc<Tile>>| tile.as_deref().and_then(|tile| tile.terrains.first());
-        Self { own,right:first(&seam[0]),top:first(&seam[1]),corner:first(&seam[2]) }
+    fn new(own: &'a Vertices, seam: [Option<&'a Tile>;3]) -> Self {
+        let [right,top,corner] = seam.map(|tile| tile.and_then(|tile| tile.terrains.first()));
+        Self { own,right,top,corner }
     }
 
     fn size(&self) -> [usize;2] {
@@ -67,12 +67,12 @@ impl<'a> SeamedGrid<'a> {
 /// column or row of a terrain, so is the neighbour whose heights that seam ends on. Views that are not tiles have no
 /// neighbours.
 pub fn ground_loaded(client: &mut Client, resources: &mut Resources, views: &[View], point: Vec3) -> Result<bool,String> {
-    if views.iter().all(|view| TileId::parse(&view.name).is_none()) { return Ok(true); }
+    if views.iter().all(|view| view.id().is_none()) { return Ok(true); }
     let id = TileId::of(point.x,point.y);
-    let Some(view) = views.iter().find(|view| TileId::parse(&view.name) == Some(id)) else { return Ok(false); };
-    let tile = resources.tile(client,&view.name,&view.level)?;
-    let seam = seam_tiles(client,resources,views,&view.name)?;
-    let covered = |coords,own| SeamedGrid::new(own,&seam).covers(super::terrain::transform_point_by(coords,point.to_array()));
+    let Some(view) = views.iter().find(|view| view.id() == Some(id)) else { return Ok(false); };
+    let tile = view.tile(client,resources)?;
+    let seam = seam_tiles(client,resources,views,view)?;
+    let covered = |coords,own| SeamedGrid::new(own,seam).covers(super::terrain::transform_point_by(coords,point.to_array()));
     Ok(view.level.terrains.iter().zip(&tile.terrains).all(|(terrain,own)| terrain.native.to_heightmap.is_none_or(|coords| covered(coords,own))))
 }
 
@@ -87,6 +87,9 @@ pub struct Pose {
 pub struct Poses {
     by_name: FxHashMap<String,Pose>,
     moved: OnceCell<Vec<Moved>>,
+    /// The number and the tile of the view: they are looked up once, not once per trace.
+    id: OnceCell<Option<TileId>>,
+    tile: OnceCell<Arc<Tile>>,
 }
 
 /// A posed actor of the tile and where its pose puts it, `None` when its brush model is missing.
@@ -107,8 +110,7 @@ impl Poses {
             let place = |(name,pose): (&String,&Pose)| {
                 let at = *tile.names.get(name)?;
                 let shape = &tile.actors[at];
-                let scale = level.actors[shape.index].scale;
-                let placed = resources.place(client,shape,pose.placement,scale,pose.mesh.as_deref()).ok();
+                let placed = resources.place(client,shape,&level.actors[shape.index],pose.placement,pose.mesh.as_deref()).ok();
                 Some(Moved { at,placed })
             };
             let mut moved: Vec<_> = self.by_name.iter().filter_map(place).collect();
@@ -126,6 +128,19 @@ pub struct View {
     pub name: String,
     pub level: Arc<Level>,
     pub poses: Poses,
+}
+
+impl View {
+    /// `None` when the view is not a tile of the world.
+    fn id(&self) -> Option<TileId> {
+        *self.poses.id.get_or_init(|| TileId::parse(&self.name))
+    }
+
+    fn tile(&self, client: &mut Client, resources: &mut Resources) -> Result<&Tile,String> {
+        if let Some(tile) = self.poses.tile.get() { return Ok(tile); }
+        let tile = resources.tile(client,&self.name,&self.level)?;
+        Ok(self.poses.tile.get_or_init(|| tile))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -209,11 +224,11 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
     // Every loaded tile's terrain, not only the pawn's: a sweep across a tile border meets the neighbour's.
     for view in views {
     let level = &view.level;
-    let tile = resources.tile(client,&view.name,level)?;
-    let seam = seam_tiles(client,resources,views,&view.name)?;
+    let tile = view.tile(client,resources)?;
+    let seam = seam_tiles(client,resources,views,view)?;
     for &(zone,index) in &tile.terrain_zones {
         let terrain = &level.terrains[index];
-        let grid = SeamedGrid::new(&tile.terrains[index],&seam);
+        let grid = SeamedGrid::new(&tile.terrains[index],seam);
         let coords = terrain.native.to_heightmap.ok_or_else(|| format!("collision coordinates missing: {}.{}",view.name,terrain.name))?;
         let mut hit = None;
         QuadTrace { start:query.start.to_array(),end:end.to_array(),extent:query.extent.to_array(),to_heightmap:coords,alternate:None,size:grid.size() }
@@ -230,10 +245,10 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
     }
     let mut found = Vec::new();
     for view in views {
-        let tile = resources.tile(client,&view.name,&view.level)?;
+        let tile = view.tile(client,resources)?;
         let mut nearest = None;
-        let moved = view.poses.moved(client,resources,&tile,&view.level);
-        find_actors(&tile,moved,query.start,end,query.extent,&mut found);
+        let moved = view.poses.moved(client,resources,tile,&view.level);
+        find_actors(tile,moved,query.start,end,query.extent,&mut found);
         for &index in &found {
             let shape = &tile.actors[index];
             if shape.trace_flags & query.flags == 0 { continue; }
@@ -242,28 +257,23 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
             let pose = moved.and_then(|_| view.poses.by_name.get(&actor.name));
             if pose.is_some_and(|pose| pose.disabled) { continue; }
             let placement = pose.map_or(actor.placement,|pose| pose.placement);
-            let path = match &shape.primitive {
-                Primitive::Mesh(path) => Some(pose.and_then(|pose| pose.mesh.as_deref()).unwrap_or(path)),
-                _ => None,
-            };
+            let posed = pose.and_then(|pose| pose.mesh.as_deref());
             let placed = match moved.map_or(shape.placed,|moved| moved.placed) {
                 Some(placed) => placed,
-                None => resources.place(client,shape,placement,actor.scale,path)?,
+                None => resources.place(client,shape,actor,placement,posed)?,
             };
             let transform = placed.transform;
             if let Some((lo,hi)) = placed.corners && !touches(lo,hi,query.start,end,query.extent) { continue; }
             let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
             let hit = match &shape.primitive {
-                Primitive::Mesh(_) => {
-                    let Some(path) = path else { continue };
-                    let mesh = resources.mesh(client,path)?;
+                Primitive::Mesh(path) => {
+                    let mesh = resources.mesh_of(client,shape,path,posed)?;
                     let simple = if query.extent == Vec3::ZERO { mesh.simple_line } else { mesh.simple_box };
                     if simple && flags & 0x100 == 0 && let Some(path) = &mesh.model {
                         let data = resources.model(client,path)?;
                         Model { tree:&data.tree,data:&data.render,transform:Some(transform),unscaled }.trace(query.start.to_array(),end.to_array(),query.extent.to_array(),flags)
                     } else {
-                        let world_to_local = super::transform::world_to_local(placement,actor.draw_scale,actor.draw_scale_3d,shape.pre_pivot);
-                        Mesh { vertices:&mesh.positions,triangles:&mesh.triangles,nodes:&mesh.nodes,transform,world_to_local }
+                        Mesh { vertices:&mesh.positions,triangles:&mesh.triangles,nodes:&mesh.nodes,transform,world_to_local:placed.world_to_local }
                             .trace(query.start.to_array(),end.to_array(),query.extent.to_array())
                     }
                 }
@@ -280,7 +290,7 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
         }
         for piece in spawned {
             let [x,y,_] = piece.placement.location;
-            if crate::tiles::TileId::of(x,y).name() != view.name { continue; }
+            if Some(TileId::of(x,y)) != view.id() { continue; }
             let Some(shape) = resources.class_collision(client,&piece.class)? else { continue; };
             if shape.trace_flags & query.flags == 0 { continue; }
             if let Some(hit) = spawned_hit(client,resources,piece,&shape,query,end,flags)? {
@@ -289,8 +299,7 @@ fn line_check(client: &mut Client, resources: &mut Resources, views: &[View], qu
             }
         }
         for target in targets {
-            let tile = crate::tiles::TileId::of(target.position.x,target.position.y).name();
-            if tile != view.name { continue; }
+            if Some(TileId::of(target.position.x,target.position.y)) != view.id() { continue; }
             if let Some(hit) = super::cylinder::trace(target.position.to_array(),target.radius,target.height,query.start.to_array(),end.to_array(),query.extent.to_array()) {
                 let hit = TraceHit { position:Vec3::from(hit.position),normal:Vec3::from(hit.normal),time:hit.time*fraction,non_level_actor:true };
                 if nearest.as_ref().is_none_or(|old: &Selection| hit.time < old.hit.time) { nearest = Some(Selection { hit,target:Some(*target),surface:None,immediately_stop:false,pushable_mass:None,server_id:None,spawned:None }); }
@@ -313,11 +322,11 @@ pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View
     // Every loaded tile's terrain, not only the pawn's: a sweep across a tile border meets the neighbour's.
     for view in views {
     let level = &view.level;
-    let tile = resources.tile(client,&view.name,level)?;
-    let seam = seam_tiles(client,resources,views,&view.name)?;
+    let tile = view.tile(client,resources)?;
+    let seam = seam_tiles(client,resources,views,view)?;
     for &(zone,index) in &tile.terrain_zones {
         let terrain = &level.terrains[index];
-        let grid = SeamedGrid::new(&tile.terrains[index],&seam);
+        let grid = SeamedGrid::new(&tile.terrains[index],seam);
         let coords = terrain.native.to_heightmap.ok_or_else(|| format!("collision coordinates missing: {}.{}",view.name,terrain.name))?;
         let mut found = None;
         QuadTrace { start:low,end:high,extent:flat,to_heightmap:coords,alternate:None,size:grid.size() }
@@ -330,9 +339,9 @@ pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View
     }
     let mut found = Vec::new();
     for view in views {
-        let tile = resources.tile(client,&view.name,&view.level)?;
-        let moved = view.poses.moved(client,resources,&tile,&view.level);
-        find_actors(&tile,moved,location,location,extent,&mut found);
+        let tile = view.tile(client,resources)?;
+        let moved = view.poses.moved(client,resources,tile,&view.level);
+        find_actors(tile,moved,location,location,extent,&mut found);
         for &index in &found {
             let shape = &tile.actors[index];
             if shape.trace_flags & 0x86 == 0 { continue; }
@@ -341,27 +350,22 @@ pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View
             let pose = moved.and_then(|_| view.poses.by_name.get(&actor.name));
             if pose.is_some_and(|pose| pose.disabled) { continue; }
             let placement = pose.map_or(actor.placement,|pose| pose.placement);
-            let path = match &shape.primitive {
-                Primitive::Mesh(path) => Some(pose.and_then(|pose| pose.mesh.as_deref()).unwrap_or(path)),
-                _ => None,
-            };
+            let posed = pose.and_then(|pose| pose.mesh.as_deref());
             let placed = match moved.map_or(shape.placed,|moved| moved.placed) {
                 Some(placed) => placed,
-                None => resources.place(client,shape,placement,actor.scale,path)?,
+                None => resources.place(client,shape,actor,placement,posed)?,
             };
             let transform = placed.transform;
             if let Some((lo,hi)) = placed.corners && !touches(lo,hi,location,location,extent) { continue; }
             let unscaled = actor.draw_scale == 1.0 && actor.draw_scale_3d == [1.0;3];
             let blocked = match &shape.primitive {
-                Primitive::Mesh(_) => {
-                    let Some(path) = path else { continue };
-                    let mesh = resources.mesh(client,path)?;
+                Primitive::Mesh(path) => {
+                    let mesh = resources.mesh_of(client,shape,path,posed)?;
                     if mesh.simple_box && let Some(model) = &mesh.model {
                         let data = resources.model(client,model)?;
                         !Model { tree:&data.tree,data:&data.render,transform:Some(transform),unscaled }.point_check(at,size,0).0
                     } else {
-                        let world_to_local = super::transform::world_to_local(placement,actor.draw_scale,actor.draw_scale_3d,shape.pre_pivot);
-                        Mesh { vertices:&mesh.positions,triangles:&mesh.triangles,nodes:&mesh.nodes,transform,world_to_local }.point_check(at,size,&mut hit)
+                        Mesh { vertices:&mesh.positions,triangles:&mesh.triangles,nodes:&mesh.nodes,transform,world_to_local:placed.world_to_local }.point_check(at,size,&mut hit)
                     }
                 }
                 Primitive::Model(path) => {
@@ -374,7 +378,7 @@ pub fn point_check(client: &mut Client, resources: &mut Resources, views: &[View
         }
         for piece in spawned {
             let [x,y,_] = piece.placement.location;
-            if crate::tiles::TileId::of(x,y).name() != view.name { continue; }
+            if Some(TileId::of(x,y)) != view.id() { continue; }
             let Some(shape) = resources.class_collision(client,&piece.class)? else { continue; };
             if shape.trace_flags & 0x86 == 0 { continue; }
             if let Some((radius,height)) = shape.cylinder {
@@ -511,9 +515,8 @@ fn volume_hit<P>(
         Some(placed) => placed,
         None => {
             let placement = pose.map_or(actor.placement,|pose| pose.placement);
-            let transform = super::transform::actor(placement,actor.scale,volume.pre_pivot);
-            let corners = Some(world_box(resources.model(client,&volume.brush)?.bounding_box,transform));
-            let placed = Placed { transform,corners };
+            let bounds = resources.model(client,&volume.brush)?.bounding_box;
+            let placed = Placed::new(actor,placement,volume.pre_pivot,Some(bounds));
             if pose.is_none() { let _ = volume.placed.set(placed); }
             placed
         }
@@ -528,7 +531,7 @@ fn volume_hit<P>(
 pub fn physics_volume_at(client: &mut Client, resources: &mut Resources, views: &[View], point: Vec3) -> Result<PhysicsProps,String> {
     let mut best = None::<PhysicsProps>;
     for view in views {
-        let tile = resources.tile(client,&view.name,&view.level)?;
+        let tile = view.tile(client,resources)?;
         if let Some(default) = tile.default_volume && best.is_none() {
             best = Some(PhysicsProps { priority: DEFAULT_VOLUME_PRIORITY,..default });
         }
@@ -543,7 +546,7 @@ pub fn physics_volume_at(client: &mut Client, resources: &mut Resources, views: 
 pub fn music_volume_at(client: &mut Client, resources: &mut Resources, views: &[View], point: Vec3) -> Result<Option<MusicZone>,String> {
     let mut found = None;
     for view in views {
-        let tile = resources.tile(client,&view.name,&view.level)?;
+        let tile = view.tile(client,resources)?;
         for volume in &tile.music_volumes {
             if crosses_volume(client,resources,view,volume,point,point+Vec3::Z*0.01)? {
                 let MusicProps { music_id,force_play,looped } = volume.props;
@@ -565,7 +568,7 @@ pub struct MusicZone {
 
 pub fn water_surface_crossed(client: &mut Client, resources: &mut Resources, views: &[View], from: Vec3, to: Vec3) -> Result<bool,String> {
     for view in views {
-        let tile = resources.tile(client,&view.name,&view.level)?;
+        let tile = view.tile(client,resources)?;
         for volume in tile.volumes.iter().filter(|volume| volume.props.l2_water) {
             if crosses_volume(client,resources,view,volume,from,to)? { return Ok(true); }
         }
@@ -583,7 +586,7 @@ pub fn water_surface(
 ) -> Result<Option<Vec3>, String> {
     let mut first = None::<Hit>;
     for view in views {
-        let tile = resources.tile(client, &view.name, &view.level)?;
+        let tile = view.tile(client, resources)?;
         for volume in tile.volumes.iter().filter(|volume| volume.props.l2_water) {
             if let Some(hit) = volume_hit(client, resources, view, volume, from, to)?
                 && first.is_none_or(|first| hit.time < first.time)
@@ -602,24 +605,19 @@ mod tests {
     #[test]
     fn the_seam_quads_of_a_terrain_wait_for_the_neighbour_they_end_on() {
         let terrain = || Vertices { size: [3, 3], points: vec![[0.0; 3]; 9] };
-        let neighbour = || {
-            let grid = super::super::grid::Grid::default();
-            let (actors, names, volumes, music_volumes) = (Vec::new(), Default::default(), Vec::new(), Vec::new());
-            let terrains = vec![terrain()];
-            let terrain_zones = Vec::new();
-            Some(Arc::new(Tile { actors, grid, names, volumes, default_volume: None, music_volumes, terrains, terrain_zones }))
-        };
+        let tile = Tile { terrains: vec![terrain()], ..Default::default() };
+        let neighbour = Some(&tile);
         let own = terrain();
-        let covers = |seam: &[Option<Arc<Tile>>; 3], x: f32, y: f32| SeamedGrid::new(&own, seam).covers([x, y, 0.0]);
+        let covers = |seam: [Option<&Tile>; 3], x: f32, y: f32| SeamedGrid::new(&own, seam).covers([x, y, 0.0]);
         let alone = [None, None, None];
-        assert!(covers(&alone, 0.5, 1.5), "a quad of the tile itself");
-        assert!(!covers(&alone, 2.5, 0.5) && !covers(&alone, 0.5, 2.5) && !covers(&alone, 2.5, 2.5));
-        let right = [neighbour(), None, None];
-        assert!(covers(&right, 2.5, 0.5) && !covers(&right, 0.5, 2.5) && !covers(&right, 2.5, 2.5));
-        let top = [None, neighbour(), None];
-        assert!(covers(&top, 0.5, 2.5) && !covers(&top, 2.5, 0.5) && !covers(&top, 2.5, 2.5));
-        assert!(covers(&[neighbour(), neighbour(), neighbour()], 2.5, 2.5));
-        assert!(covers(&alone, -0.5, 1.0) && covers(&alone, 3.5, 1.0), "outside the terrain");
+        assert!(covers(alone, 0.5, 1.5), "a quad of the tile itself");
+        assert!(!covers(alone, 2.5, 0.5) && !covers(alone, 0.5, 2.5) && !covers(alone, 2.5, 2.5));
+        let right = [neighbour, None, None];
+        assert!(covers(right, 2.5, 0.5) && !covers(right, 0.5, 2.5) && !covers(right, 2.5, 2.5));
+        let top = [None, neighbour, None];
+        assert!(covers(top, 0.5, 2.5) && !covers(top, 2.5, 0.5) && !covers(top, 2.5, 2.5));
+        assert!(covers([neighbour, neighbour, neighbour], 2.5, 2.5));
+        assert!(covers(alone, -0.5, 1.0) && covers(alone, 3.5, 1.0), "outside the terrain");
     }
 
     #[test]
@@ -639,7 +637,7 @@ mod tests {
             terrains: Vec::new(),
             terrain_zones: Vec::new(),
         };
-        let moved = |at, x| Moved { at, placed: Some(Placed { transform: Mat4::IDENTITY, corners: Some(place(x)) }) };
+        let moved = |at, x| Moved { at, placed: Some(Placed { transform: Mat4::IDENTITY, world_to_local: Mat4::IDENTITY, corners: Some(place(x)) }) };
         let near = |moved: &[Moved]| {
             let mut found = vec![7];
             find_actors(&tile, moved, Vec3::splat(90.0), Vec3::splat(120.0), Vec3::ONE, &mut found);
