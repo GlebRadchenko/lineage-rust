@@ -119,7 +119,7 @@ pub fn sync(
                     size_scale: Some(owner.collision_radius / HEAL_RADIUS),
                     ..EffectModifiers::default()
                 };
-                cache.spawn_following_effect(item.owner, HEAL_CLASS, place, size.clone());
+                cache.spawn_following_effect(item.owner, HEAL_CLASS, place, size);
                 let delay = Some((HEAL_LIGHT_DELAY, true, 0));
                 cache.spawn_following_effect(item.owner, HEAL_LIGHT_CLASS, place, EffectModifiers { delay, ..size });
             }
