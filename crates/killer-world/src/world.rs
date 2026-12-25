@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use killer_platform::time::Instant;
+use killer_platform::time::{Duration, Instant};
 
 use glam::Vec3;
 use l2_net::game::packets::{
@@ -32,6 +32,7 @@ use crate::inventory::Inventory;
 use crate::magic::{self, AcceptedCast, CastContext, CastTarget, CastVariant, MagicInfo, MagicState};
 use crate::movement;
 use crate::session::SessionEvent;
+use killer_assets::weather::ENV_RED_SKY;
 use l2_dat::animnames::AnimSet;
 use l2_net::game::interlude::DuelEvent;
 use l2_net::game::{
@@ -876,6 +877,7 @@ pub enum WorldEvent {
     PetDelete(PetDelete),
     VehicleStart(VehicleStart),
     Earthquake(Earthquake),
+    RedSky { duration: i32 },
     FlyToLocation(FlyToLocation),
     SpecialCamera(SpecialCamera),
     NicknameChanged(NicknameChanged),
@@ -1206,6 +1208,7 @@ pub struct World {
     pub entities: rustc_hash::FxHashMap<i32, Entity>,
     pub spawn_sequence: u64,
     pub clock: Option<GameClock>,
+    pub red_sky_until: Option<Instant>,
     pub target: Option<i32>,
     pub etc_status: Option<EtcStatusUpdate>,
     pub buffs: Vec<Buff>,
@@ -1323,6 +1326,15 @@ impl World {
             }
             _ => {}
         }
+    }
+
+    /// The type of the sky that the server asked for and whether the change to it is immediate: the red sky while it
+    /// lasts, else the one of the last `SSQInfo`.
+    pub fn sky(&self, now: Instant) -> Option<(u8, bool)> {
+        if self.red_sky_until.is_some_and(|until| now < until) {
+            return Some((ENV_RED_SKY, false));
+        }
+        self.rare.ssq_sky.map(|info| (info.env(), info.immediate()))
     }
 
     fn set_clock_minutes(&mut self, minutes: i32) {
@@ -1854,6 +1866,10 @@ impl World {
                     self.effects.earthquakes.pop_front();
                 }
                 self.effects.earthquakes.push_back(*q);
+            }
+            WorldEvent::RedSky { duration } => {
+                let duration = Duration::from_secs(u64::try_from(*duration).unwrap_or(0));
+                self.red_sky_until = Some(Instant::now() + duration);
             }
             WorldEvent::SpecialCamera(c) => {
                 self.effects.camera_commands.push_back(CameraCommand::Special(*c));
@@ -5839,6 +5855,19 @@ mod party_and_vehicle_tests {
         world.entities.get_mut(&8).unwrap().position = Vec3::new(1000.0, 0.0, 500.0);
         world.apply_world(&WorldEvent::ValidateLocationInVehicle(ValidateLocationInVehicle { values: [8, 50, 0, 50, 0, 0] }));
         assert!((world.entities[&8].position - Vec3::new(950.0, 0.0, 0.0)).length() < 1e-3);
+    }
+
+    #[test]
+    fn the_red_sky_lasts_its_seconds_and_gives_way_to_the_seven_signs() {
+        let mut world = World::default();
+        let now = Instant::now();
+        assert_eq!(world.sky(now), None);
+        world.apply_world(&WorldEvent::SsqInfo(SsqInfo { sky: 257 }));
+        world.apply_world(&WorldEvent::RedSky { duration: 10 });
+        assert_eq!(world.sky(now + Duration::from_secs(9)), Some((ENV_RED_SKY, false)));
+        assert_eq!(world.sky(now + Duration::from_secs(20)), Some((1, true)));
+        world.apply_world(&WorldEvent::RedSky { duration: -1 });
+        assert_eq!(world.sky(Instant::now()), Some((1, true)));
     }
 
     #[test]

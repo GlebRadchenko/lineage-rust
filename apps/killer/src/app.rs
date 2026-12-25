@@ -3958,11 +3958,11 @@ impl App {
         self.request_hover();
         self.animate_lobby(dt);
         self.request_characters();
-        let hour = self.game_hour(Instant::now());
+        let now = Instant::now();
+        let hour = self.game_hour(now);
         if let Some(view) = self.world_view.as_mut() {
-            let last = self.world.rare.ssq_sky.map(|info| (info.env(), info.immediate()));
-            if let Err(error) = view.weather.follow(last, hour) {
-                log::warn!("SSQInfo: ChangeEnv refused: {error:?}");
+            if let Err(error) = view.weather.follow(self.world.sky(now), hour) {
+                log::warn!("sky: ChangeEnv refused: {error:?}");
             }
             view.weather.state.update(hour);
         }

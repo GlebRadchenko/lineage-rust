@@ -451,6 +451,7 @@ pub const EX_CURSED_WEAPON_LOCATION: u16 = 0x46;
 pub const EX_SHOW_SCREEN_MESSAGE: u16 = 0x38;
 pub const EX_PC_CAFE_POINT_INFO: u16 = 0x31;
 pub const EX_SET_COMPASS_ZONE_CODE: u16 = 0x32;
+pub const EX_RED_SKY: u16 = 0x40;
 pub const EX_USE_SHARED_GROUP_ITEM: u16 = 0x49;
 pub const EX_DUEL_ASK_START: u16 = 0x4b;
 pub const EX_DUEL_READY: u16 = 0x4c;
@@ -592,6 +593,14 @@ pub fn read_ex_show_screen_message(body: &[u8]) -> Result<ScreenMessage> {
 /// The kind of the place where the player stands: 8 and 9 altered, 11 siege, 12 peace, 13 Seven Signs, 14 PvP,
 /// 15 field.
 pub fn read_ex_set_compass_zone_code(body: &[u8]) -> Result<i32> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    r.read_d()
+}
+
+/// How many seconds the sky is red: a cursed weapon has appeared.
+pub fn read_ex_red_sky(body: &[u8]) -> Result<i32> {
     let mut r = Reader::new(body);
     r.read_c()?;
     r.read_h()?;
@@ -1767,6 +1776,17 @@ mod tests {
         let body = w.into_bytes();
         assert_eq!(read_ex_set_compass_zone_code(&body), Ok(12));
         assert!(read_ex_set_compass_zone_code(&body[..body.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn the_red_sky_is_a_number_of_seconds() {
+        let mut w = Writer::new();
+        w.write_c(0xfe);
+        w.write_h(EX_RED_SKY);
+        w.write_d(10);
+        let body = w.into_bytes();
+        assert_eq!(read_ex_red_sky(&body), Ok(10));
+        assert!(read_ex_red_sky(&body[..body.len() - 1]).is_err());
     }
 
     #[test]

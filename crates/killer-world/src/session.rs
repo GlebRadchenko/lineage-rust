@@ -414,6 +414,11 @@ impl Session {
                 world(il::read_ex_set_compass_zone_code(body).map(WorldEvent::CompassZone))
             }
             l2_net::game::OP_EX_PACKET
+                if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_RED_SKY) =>
+            {
+                world(il::read_ex_red_sky(body).map(|duration| WorldEvent::RedSky { duration }))
+            }
+            l2_net::game::OP_EX_PACKET
                 if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_SHOW_SCREEN_MESSAGE) =>
             {
                 world(il::read_ex_show_screen_message(body).map(WorldEvent::ScreenMessage))

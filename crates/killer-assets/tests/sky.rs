@@ -1,6 +1,7 @@
 use killer_assets::client::Client;
 use killer_assets::options::ClientOptions;
 use killer_assets::scene::sky::{SkyTint, load_shared};
+use killer_assets::weather::{ENV_RED_SKY, Weather};
 use std::path::PathBuf;
 
 fn test_client() -> Option<Client> {
@@ -60,6 +61,19 @@ fn the_moon_skins_that_are_shaders_draw_the_diffuse_texture_with_the_brighten_bl
         let body = killer_assets::scene::sky::body_material_over(material);
         let pass = &body.passes[0];
         assert_eq!((pass.src, pass.dst, pass.z_write, pass.two_sided), (l2_catalog::BlendFactor::SrcAlpha, l2_catalog::BlendFactor::One, false, true), "{skin}");
+    }
+}
+
+#[test]
+#[ignore]
+fn the_client_has_a_red_sky() {
+    let Some(mut client) = test_client() else { return };
+    let weather = Weather::load(&mut client).unwrap();
+    let red_sky = weather.env(ENV_RED_SKY).unwrap();
+    for hour in (0..24).map(|hour| hour as f32) {
+        let [red, green, blue] = red_sky.sky_box_color(hour);
+        assert!(red == 255.0 && green < 200.0 && blue < 200.0, "{hour}: {red} {green} {blue}");
+        assert!(weather.base().sky_box_color(hour)[0] < 200.0, "{hour}");
     }
 }
 
