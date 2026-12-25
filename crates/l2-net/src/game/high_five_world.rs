@@ -1427,6 +1427,8 @@ pub fn read_etc_status_update(body: &[u8]) -> Result<EtcStatusUpdate> {
     values[2] = chat_blocked;
     values[3] = danger_zone;
     values[4] = (weapon_penalty != 0 || armor_penalty != 0) as i32;
+    values[5] = r.read_d()?;
+    values[6] = r.read_d()?;
     Ok(EtcStatusUpdate { values })
 }
 
@@ -3211,8 +3213,8 @@ mod tests {
 
     #[test]
     fn etc_status_shortcuts_and_extended_packets() {
-        let etc = read_etc_status_update(&ds(OP_ETC_STATUS_UPDATE, &[2, 1, 0, 1, 0, 3, 0, 0, 0])).unwrap();
-        assert_eq!(etc.values, [2, 1, 0, 1, 1]);
+        let etc = read_etc_status_update(&ds(OP_ETC_STATUS_UPDATE, &[2, 1, 0, 1, 0, 3, 1, 4, 0])).unwrap();
+        assert_eq!(etc.values, [2, 1, 0, 1, 1, 1, 4]);
         assert!(read_etc_status_update(&ds(OP_ETC_STATUS_UPDATE, &[2, 1])).is_err());
         let mut w = Writer::new();
         w.write_c(OP_SHORT_CUT_INIT);

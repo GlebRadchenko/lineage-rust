@@ -1682,7 +1682,10 @@ pub fn read_spawn_item(body: &[u8]) -> Result<SpawnItem> {
     Ok(SpawnItem { object_id, item_id, x, y, z, stackable, count, heading })
 }
 
-pub const ETC_STATUS_VALUES: usize = 5;
+/// C4 sends the first five values. The other two, Charm of Courage and the level of the Death Penalty, came with
+/// Interlude.
+pub const ETC_STATUS_VALUES: usize = 7;
+const ETC_STATUS_VALUES_C4: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EtcStatusUpdate {
@@ -1693,7 +1696,7 @@ pub fn read_etc_status_update(body: &[u8]) -> Result<EtcStatusUpdate> {
     let mut r = Reader::new(body);
     r.read_c()?;
     let mut values = [0i32; ETC_STATUS_VALUES];
-    for value in &mut values {
+    for value in &mut values[..ETC_STATUS_VALUES_C4] {
         *value = r.read_d()?;
     }
     Ok(EtcStatusUpdate { values })
@@ -3348,7 +3351,7 @@ mod live_tests {
     #[test]
     fn etc_status_update_reads_five_values() {
         let e = read_etc_status_update(&ds(OP_ETC_STATUS_UPDATE, &[1, 2, 3, 4, 5])).unwrap();
-        assert_eq!(e.values, [1, 2, 3, 4, 5]);
+        assert_eq!(e.values, [1, 2, 3, 4, 5, 0, 0]);
         assert!(read_etc_status_update(&ds(OP_ETC_STATUS_UPDATE, &[1, 2, 3, 4])).is_err());
         assert!(read_etc_status_update(&ds(OP_ETC_STATUS_UPDATE, &[1, 2, 3, 4, 5, 6])).is_ok());
     }
