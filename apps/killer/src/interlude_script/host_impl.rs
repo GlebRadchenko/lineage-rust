@@ -397,8 +397,8 @@ impl UiApi for ScriptHost {
         self.overlay.anchors.remove(name);
         self.overlay.cleared_anchors.push(name.to_string());
     }
-    fn set_tooltip_text(&mut self, _name: &str, _text: &str) {
-        self.skip("set_tooltip_text");
+    fn set_tooltip_text(&mut self, name: &str, text: &str) {
+        self.controls.custom_tooltips.insert(name.to_string(), CustomTooltip::of_text(text));
     }
     fn set_text(&mut self, name: &str, text: &str) {
         self.overlay.texts.insert(name.to_string(), text.to_string());
@@ -1002,8 +1002,8 @@ impl UiApi for ScriptHost {
     fn item_set_row(&mut self, name: &str, row: i32) {
         self.controls.item_windows.entry(name.to_string()).or_default().rows = Some(row);
     }
-    fn set_tooltip_string(&mut self, _name: &str, _text: &str) {
-        self.skip("set_tooltip_string");
+    fn set_tooltip_string(&mut self, name: &str, text: &str) {
+        self.set_tooltip_text(name, text);
     }
     fn request_use_item(&mut self, _server_id: i32) {
         self.skip("request_use_item");
