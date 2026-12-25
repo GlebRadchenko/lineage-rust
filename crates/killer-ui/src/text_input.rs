@@ -41,9 +41,11 @@ pub trait TextField {
     }
 
     /// Paints the text with its selection and, when focused, the caret and what the input method is composing.
+    #[allow(clippy::too_many_arguments)]
     fn paint_field(&self, list: &mut DrawList, x: i32, y: i32, width: i32, focused: bool, color: Argb, font: &BitmapFont);
 
     /// `paint_field` without what the input method is composing.
+    #[allow(clippy::too_many_arguments)]
     fn paint_text(&self, list: &mut DrawList, x: i32, y: i32, width: i32, focused: bool, color: Argb, font: &BitmapFont) {
         let first = self.scroll_to_caret(width, font);
         let shown: String = self.field_text().chars().skip(first).collect();
