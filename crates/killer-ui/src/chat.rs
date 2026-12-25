@@ -413,6 +413,7 @@ pub struct ChatView {
     pub split_scroll: [usize; 5],
     pub tab_press: Option<(usize, i32, i32)>,
     pub input_drag: bool,
+    input_left: i32,
     pub lists: [Vec<ChatEntry>; 5],
     pub prefiltered: bool,
 }
@@ -466,6 +467,7 @@ impl ChatView {
             split_scroll: [0; 5],
             tab_press: None,
             input_drag: false,
+            input_left: 0,
             lists: Default::default(),
             prefiltered: false,
         }
@@ -612,20 +614,26 @@ impl ChatView {
         if !(INPUT_X..INPUT_X + INPUT_WIDTH).contains(&lx) || !(top..top + INPUT_BOTTOM_INSET).contains(&ly) {
             return false;
         }
-        let at = self.input.index_at(lx - INPUT_X - INPUT_TEXT_INSET, font);
-        self.input.click(at, double);
-        if !double {
-            self.input.anchor = Some(self.input.cursor);
-            self.input_drag = true;
-        }
+        self.input_press(lx, INPUT_X + INPUT_TEXT_INSET, font, double);
         true
+    }
+
+    /// A press in an input line whose text begins at `left` of the window.
+    pub fn input_press(&mut self, lx: i32, left: i32, font: &BitmapFont, double: bool) {
+        // without the keyboard the line of a script window shows the start of its text
+        if !self.focused {
+            self.input.first_shown.set(0);
+        }
+        self.input_left = left;
+        self.input.press_at(lx - left, font, double);
+        self.input_drag = !double;
     }
 
     pub fn input_drag_to(&mut self, lx: i32, font: &BitmapFont) -> bool {
         if !self.input_drag {
             return false;
         }
-        self.input.cursor = self.input.index_at(lx - INPUT_X - INPUT_TEXT_INSET, font);
+        self.input.cursor = self.input.index_at(lx - self.input_left, font);
         true
     }
 

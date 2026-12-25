@@ -1,6 +1,8 @@
 use crate::draw::DrawList;
 use crate::scroll::{DOWN_BTN, DOWN_ON_BTN, SliderBar, UP_BTN, UP_ON_BTN};
 use crate::window::Rect;
+use crate::xdat_paint_tabs::ScrollBar;
+use std::cell::Cell;
 
 pub const COLUMN_X: i32 = 5;
 pub const BUTTON: i32 = 15;
@@ -82,9 +84,96 @@ pub fn drag(list_height: i32, total: usize, visible: usize, offset: usize, grab:
     Some(hidden.saturating_sub((position.max(0) as usize).min(hidden)))
 }
 
+/// The place of a list that shows its newest rows, with the rows of its last frame.
+#[derive(Debug, Clone, Default)]
+pub struct TailScroll {
+    hidden: Cell<usize>,
+    total: Cell<usize>,
+    visible: Cell<usize>,
+    grab: Option<i32>,
+}
+
+impl TailScroll {
+    /// The rows below the last one on screen. A list that is scrolled up keeps its rows in place when new ones come.
+    pub fn follow(&self, total: usize, visible: usize) -> usize {
+        let added = total.saturating_sub(self.total.replace(total));
+        self.visible.set(visible);
+        if self.hidden.get() > 0 {
+            self.place(self.hidden.get() + added);
+        }
+        self.hidden.get()
+    }
+
+    fn place(&self, hidden: usize) {
+        self.hidden.set(hidden.min(self.total.get().saturating_sub(self.visible.get())));
+    }
+
+    pub fn scroll_by(&self, lines: i32) {
+        self.place(self.hidden.get().saturating_add_signed(lines as isize));
+    }
+
+    pub fn bar(&self, area: Rect) -> ScrollBar {
+        let first = self.total.get().saturating_sub(self.visible.get() + self.hidden.get());
+        crate::xdat_paint_tabs::scroll_bar((area.w, area.h), self.total.get() as i32, self.visible.get() as i32, first as i32)
+    }
+
+    /// A press on the bar that ends at the right side of `area`; false beside it.
+    pub fn press(&mut self, area: Rect, x: i32, y: i32) -> bool {
+        let (x, y) = (x - area.x, y - area.y);
+        let bar = self.bar(area);
+        if bar.up.contains(x, y) {
+            self.scroll_by(1);
+        } else if bar.down.contains(x, y) {
+            self.scroll_by(-1);
+        } else if bar.track.contains(x, y) {
+            self.grab = press_thumb(bar.track.h + TRACK_INSET, self.total.get(), self.visible.get(), self.hidden.get(), y - bar.track.y);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub fn drag(&self, area: Rect, y: i32) -> bool {
+        let Some(grab) = self.grab else { return false };
+        let track = self.bar(area).track;
+        if let Some(hidden) = drag(track.h + TRACK_INSET, self.total.get(), self.visible.get(), self.hidden.get(), grab, y - area.y - track.y) {
+            self.place(hidden);
+        }
+        true
+    }
+
+    pub fn release(&mut self) {
+        self.grab = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_that_is_scrolled_up_keeps_its_rows_when_new_ones_come() {
+        let mut list = TailScroll::default();
+        let area = Rect::new(4, 10, 20, 130);
+        assert_eq!(list.follow(30, 10), 0);
+        assert_eq!(list.follow(32, 10), 0, "at the end the newest rows are shown");
+        assert!(list.press(area, 10, 12));
+        assert_eq!(list.follow(35, 10), 4);
+        list.scroll_by(100);
+        assert_eq!(list.follow(35, 10), 25);
+        let thumb = list.bar(area).thumb.unwrap();
+        assert!(list.press(area, 10, area.y + thumb.y + 3));
+        assert!(list.drag(area, area.y + area.h));
+        assert_eq!(list.follow(35, 10), 0);
+        assert!(list.drag(area, 0));
+        assert_eq!(list.follow(35, 10), 25);
+        list.release();
+        assert!(!list.drag(area, area.h));
+        assert!(!list.press(area, 40, 12), "beside the bar");
+        assert_eq!(list.follow(3, 10), 0, "the next character begins with a short list");
+        assert!(list.press(area, 10, 12));
+        assert_eq!(list.follow(3, 10), 0);
+    }
 
     #[test]
     fn the_column_has_the_buttons_at_the_ends_and_the_track_between_them() {
