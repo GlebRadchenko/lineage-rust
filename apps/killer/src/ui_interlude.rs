@@ -675,6 +675,13 @@ impl InterludeUi {
                 let entry = host.clans.entry(clan_id).or_default();
                 entry.name = name.to_string();
                 entry.alliance_name = world.ally_name(clan_id).unwrap_or_default().to_string();
+                let record = world.pledges.get(&clan_id);
+                entry.crest_texture = record
+                    .filter(|record| world.pledge_window.crests.contains_key(&record.crest_id))
+                    .map(|record| crate::ui2d::crest_texture(record.crest_id));
+                entry.alliance_crest_texture = record
+                    .filter(|record| world.pledge_window.ally_crests.contains_key(&record.ally_crest_id))
+                    .map(|record| crate::ui2d::ally_crest_texture(record.ally_crest_id));
             }
         }
         host.player = world.me.as_ref().map(|me| {
