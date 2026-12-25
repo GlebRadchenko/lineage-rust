@@ -74,6 +74,43 @@ fn particle_zwrite_off_preserves_later_geometry_behind_and_culling_uses_actor_ra
 }
 
 #[test]
+fn an_effect_on_a_wide_surface_is_not_painted_over_and_one_below_it_is() {
+    let mut gpu = Headless::new(256, 256).unwrap();
+    let camera = Camera {
+        eye: Vec3::new(0.0, -300.0, 200.0),
+        target: Vec3::new(0.0, 60.0, 0.0),
+        fov_x_deg: 60.0,
+        near: 1.0,
+        far: 10000.0,
+    };
+    // Its middle is nearer than the effect
+    let mut rug = background();
+    rug.kind = DrawKind::StaticMesh;
+    rug.pass = Pass::Translucent;
+    rug.material = particle_material(&SpriteEmitter { draw_style: DrawStyle::AlphaBlend, ..Default::default() }, "alpha", false, true);
+    for (vertex, [x, y]) in rug.vertices.iter_mut().zip([[-100.0, -250.0], [100.0, -250.0], [-100.0, 100.0], [100.0, 100.0]]) {
+        vertex.position = [x, y, 0.0];
+        vertex.normal = [0.0, 0.0, 1.0];
+    }
+    let mut pixel = |z: f32, z_write: bool, with_rug: bool| -> [u8; 3] {
+        let mut effect = emitter(DrawStyle::Regular, "green", 60.0, 10.0, false);
+        effect.definition.location[2] = z;
+        rug.material.passes[0].z_write = z_write;
+        let draws = if with_rug { vec![rug.clone()] } else { Vec::new() };
+        gpu.upload(&Scene { draws, emitters: vec![effect], ..Default::default() }, &mut Textures);
+        gpu.renderer_mut().set_particle_delta(Some(1.0 / 30.0));
+        let image = gpu.render(&camera, &Environment::default()).unwrap();
+        let at = camera.view_proj(1.0).project_point3(Vec3::new(0.0, 60.0, z));
+        let (x, y) = (((at.x + 1.0) * 128.0) as usize, ((1.0 - at.y) * 128.0) as usize);
+        image[(y * 256 + x) * 4..][..3].try_into().unwrap()
+    };
+    for z_write in [true, false] {
+        assert_eq!(pixel(12.0, z_write, true), pixel(12.0, z_write, false));
+        assert_ne!(pixel(-12.0, z_write, true), pixel(-12.0, z_write, false));
+    }
+}
+
+#[test]
 fn sprite_106ac0d0_blends_second_uv_with_diffuse_alpha_without_losing_texture_alpha() {
     let mut gpu = Headless::new(256, 256).unwrap();
     let mut actor = emitter(DrawStyle::AlphaBlend, "atlas", 0.0, 300.0, false);
