@@ -20,6 +20,7 @@ pub mod options;
 pub mod pace;
 pub mod pawn;
 pub mod pawn_rotation;
+pub mod pawn_script;
 pub mod pawn_light;
 pub mod projectile;
 pub mod ribbon_point;

@@ -1,13 +1,15 @@
 use crate::characters::{self, AppearanceKey, CharacterCache, TransientSpawn};
-use killer_assets::{projectile::Projectile, characters::CharacterMesh, client::Client, options::ClientOptions, pawn::PawnEffect, scene::emitters::EmitterAsset, textures::{BankSource, TextureBank}};
+use killer_assets::{projectile::Projectile, characters::CharacterMesh, client::Client, options::ClientOptions, pawn::PawnEffect, pawn_script::DeathEffect, scene::emitters::EmitterAsset, textures::{BankSource, TextureBank}};
 use killer_render::renderer::{Renderer, EffectId, EffectPlacement};
 use killer_render::skinned::{CharacterId, CharacterInstance};
 use killer_world::World;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct Effects {
     weapons: HashMap<(i32, usize), (AppearanceKey, EffectId)>,
+    /// The NPCs with an effect at their death that were alive in the last frame.
+    living: HashSet<i32>,
     active: HashMap<u64, EffectId>,
     spawned: HashMap<u64, TransientSpawn>,
     respawn: Vec<TransientSpawn>,
@@ -706,10 +708,31 @@ impl Effects {
         self.arrows.clear();
     }
 
+    /// The effects that the script of a pawn class spawns when the pawn dies. A pawn that is first seen as a body has died
+    /// before and shows none.
+    pub fn deaths(&mut self, cache: &mut CharacterCache, world: &World, zone_of: impl Fn(glam::Vec3) -> u8) {
+        self.living.retain(|id| world.entities.contains_key(id));
+        for entity in world.entities.values().filter(|entity| matches!(entity.kind, killer_world::EntityKind::Npc { .. })) {
+            let character = characters::entity_key(entity).and_then(|key| cache.get(key));
+            let Some(character) = character.filter(|character| !character.death_effects.is_empty()) else { continue };
+            if !entity.dead {
+                self.living.insert(entity.object_id);
+            } else if self.living.remove(&entity.object_id) {
+                let zone = zone_of(entity.position);
+                let spawn = |effect| death_spawn(effect, entity, zone);
+                let spawns: Vec<_> = character.death_effects.iter().map(spawn).collect();
+                for spawn in spawns {
+                    cache.push_world_spawn(spawn);
+                }
+            }
+        }
+    }
+
     pub fn clear(&mut self, renderer: &mut Renderer) {
         self.drop_flights(renderer);
         for id in self.camera.drain(..) {renderer.remove_effect(id);}
         for (_, (_, id)) in self.weapons.drain() {renderer.remove_effect(id);}
+        self.living.clear();
         for (handle, id) in self.active.drain() {
             renderer.remove_effect(id);
             if let Some(spawn) = self.spawned.remove(&handle) {
@@ -738,6 +761,26 @@ impl Effects {
             }
             caster != stopped
         });
+    }
+}
+
+fn death_spawn(effect: &DeathEffect, entity: &killer_world::Entity, zone: u8) -> characters::WorldSpawn {
+    let height = entity.collision_height;
+    let delay = (effect.delay > 0.0).then_some((effect.delay, true, 0));
+    characters::WorldSpawn {
+        class: effect.class.clone(),
+        location: entity.position + effect.location.at(height),
+        rotation: [0, entity.heading, 0],
+        zone,
+        modifiers: characters::EffectModifiers { delay, ..Default::default() },
+        owner: Some(characters::OwnerSpawn {
+            object_id: entity.object_id,
+            pre_pivot: effect.relative_trail.unwrap_or(effect.pre_pivot).at(height),
+            turned: effect.relative_trail.is_some(),
+        }),
+        projectile: None,
+        trailer_physics: effect.relative_trail.map(|_| (killer_assets::client::PHYS_TRAILER, true, false)),
+        cast: None,
     }
 }
 
@@ -1305,6 +1348,73 @@ mod tests {
             effects.clear(gpu.renderer_mut());
             assert_eq!(gpu.renderer_mut().effect_count(),0);
             assert_eq!(gpu.render(&camera,&Environment::default()).unwrap(),empty);
+        }
+    }
+
+    #[test]
+    fn a_pawn_that_dies_in_sight_shows_its_effects_once_and_a_body_none() {
+        let below = killer_assets::pawn_script::Offset { fixed: glam::Vec3::ZERO, per_height: glam::Vec3::NEG_Z };
+        let left = DeathEffect {
+            class: "LineageEffect.e_u070_a".into(),
+            delay: 7.0,
+            location: below,
+            pre_pivot: Default::default(),
+            relative_trail: None,
+        };
+        let behind = killer_assets::pawn_script::Offset { fixed: glam::Vec3::new(-20.0, 0.0, 0.0), ..below };
+        let trailing = DeathEffect { location: Default::default(), relative_trail: Some(behind), ..left.clone() };
+        let mut world = World::default();
+        let npc = |id, npc_id| {
+            let kind = killer_world::EntityKind::Npc { npc_id, rhand: 0, chest: 0, lhand: 0, attackable: true };
+            characters::demo_entity(id, kind, glam::Vec3::new(10.0, 20.0, 30.0), 100, 24.0)
+        };
+        world.entities.extend([(1, npc(1, 5)), (2, npc(2, 5)), (3, npc(3, 6))]);
+        world.entities.get_mut(&2).unwrap().dead = true;
+        let (mut cache, mut effects) = (CharacterCache::default(), Effects::default());
+        for (id, death_effects) in [(1, vec![left, trailing]), (3, Vec::new())] {
+            let mut character = characters::LoadedCharacter::new(Vec::new(), None, 1.0, 0).unwrap();
+            character.death_effects = death_effects;
+            cache.insert(characters::entity_key(&world.entities[&id]).unwrap(), character);
+        }
+        let mut frame = |world: &World| {
+            effects.deaths(&mut cache, world, |_| 4);
+            cache.take_world_spawns()
+        };
+        assert_eq!(frame(&world), [], "a body has died before it was seen");
+        for entity in world.entities.values_mut() {
+            entity.dead = true;
+        }
+        let spawns = frame(&world);
+        let [left, trailing] = &spawns[..] else { panic!("{spawns:?}") };
+        let pawn = &world.entities[&1];
+        let feet = pawn.position - glam::Vec3::Z * pawn.collision_height;
+        assert_eq!((left.location, left.rotation, left.zone, left.modifiers.delay), (feet, [0, 100, 0], 4, Some((7.0, true, 0))));
+        assert_eq!((left.trailer_physics, left.owner.unwrap().turned), (None, false));
+        let pre_pivot = glam::Vec3::new(-20.0, 0.0, -pawn.collision_height);
+        assert_eq!(trailing.owner, Some(characters::OwnerSpawn { object_id: 1, pre_pivot, turned: true }));
+        assert_eq!(trailing.trailer_physics, Some((killer_assets::client::PHYS_TRAILER, true, false)));
+        assert_eq!(frame(&world), [], "once");
+        world.entities.get_mut(&1).unwrap().dead = false;
+        assert_eq!(frame(&world), []);
+        world.entities.get_mut(&1).unwrap().dead = true;
+        assert_eq!(frame(&world).len(), 2, "it was raised and died again");
+    }
+
+    #[test]
+    #[ignore = "needs KILLER_CLIENT_DIR"]
+    fn every_effect_of_a_death_ends_by_itself_and_has_no_place_of_its_own() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let mut client = Client::open(&root).unwrap();
+        let pawns = ["Monster.mimic_even", "Monster2.tomb_guard_a", "Monster2.anakim", "Monster.baium"];
+        let pawns = pawns.map(|pawn| format!("Lineage{pawn}"));
+        let shown = pawns.iter().flat_map(|pawn| killer_assets::pawn_script::death_effects(&mut client, pawn).unwrap());
+        let mut classes: Vec<_> = shown.map(|effect| effect.class).collect();
+        classes.push("LineageEffect.e_u005_d".to_owned());
+        for class in classes {
+            let emitter = client.emitter_class(&class).expect(&class);
+            assert!(!plays_on(&emitter), "{class}");
+            let own = client.class_vector_defaults(&class, &["TrailerPrePivot", "RelativeTrailOffset"]).unwrap();
+            assert!(own.is_empty(), "{class}: {own:?}");
         }
     }
 }

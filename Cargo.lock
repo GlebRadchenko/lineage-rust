@@ -2856,6 +2856,7 @@ dependencies = [
  "l2-catalog",
  "l2-crypto",
  "l2-dat",
+ "l2-uscript",
  "log",
  "png",
  "rustc-hash 2.1.3",

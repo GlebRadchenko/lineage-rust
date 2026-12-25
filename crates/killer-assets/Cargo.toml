@@ -12,6 +12,7 @@ l2-crypto = { path = "../l2-crypto" }
 killer-font = { path = "../killer-font" }
 l2-dat = { path = "../l2-dat" }
 l2-catalog = { path = "../l2-catalog" }
+l2-uscript = { path = "../l2-uscript" }
 ue2-package = { path = "../ue2-package" }
 ue2-assets = { path = "../ue2-assets" }
 ue2-level = { path = "../ue2-level" }

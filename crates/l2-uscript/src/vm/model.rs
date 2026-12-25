@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{Value, Vm};
 use crate::objects::{Kind, PropertyKind, PropertyTag};
@@ -235,7 +235,7 @@ impl Vm {
     }
 }
 
-pub fn build(vm: &mut Vm) {
+pub fn build(vm: &mut Vm, classes: Option<&[&str]>) {
     for package in 0..vm.packages.len() {
         for export in 0..vm.packages[package].script.objects.len() {
             let path = vm.export_path(package, export);
@@ -253,7 +253,7 @@ pub fn build(vm: &mut Vm) {
     build_structs(vm);
     build_classes(vm);
     build_functions(vm);
-    build_layouts(vm);
+    build_layouts(vm, classes);
 }
 
 fn prop_kind(vm: &Vm, package: usize, kind: &PropertyKind) -> ValueKind {
@@ -476,8 +476,14 @@ fn build_functions(vm: &mut Vm) {
 }
 
 /// The layout and the default values of a class are those of its parent with its own at the end.
-fn build_layouts(vm: &mut Vm) {
-    let mut order: Vec<GlobalRef> = vm.classes.keys().copied().collect();
+fn build_layouts(vm: &mut Vm, classes: Option<&[&str]>) {
+    let mut order: Vec<GlobalRef> = match classes {
+        Some(classes) => {
+            let wanted = classes.iter().filter_map(|path| vm.by_path.get(*path));
+            wanted.flat_map(|class| vm.class_chain(*class)).collect::<HashSet<_>>().into_iter().collect()
+        }
+        None => vm.classes.keys().copied().collect(),
+    };
     order.sort_by_cached_key(|key| vm.class_chain(*key).len());
     for key in order {
         let Some(meta) = vm.classes.get(&key) else { continue };

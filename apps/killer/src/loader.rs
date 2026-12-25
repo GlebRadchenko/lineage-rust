@@ -34,6 +34,7 @@ pub enum LoadRequest {
 pub struct PawnLoad {
     pub defaults: killer_assets::damage_act::PawnDefaults,
     pub damage_effect: Option<String>,
+    pub death_effects: Vec<killer_assets::pawn_script::DeathEffect>,
 }
 
 pub fn pawn_load(client: &mut Client, appearance: &Appearance) -> PawnLoad {
@@ -45,7 +46,13 @@ pub fn pawn_load(client: &mut Client, appearance: &Appearance) -> PawnLoad {
         }
     });
     let damage_effect = appearance.damage_effect.clone().filter(|name| client.class_is_a(name, "Engine.Emitter").unwrap_or(false));
-    PawnLoad { defaults, damage_effect }
+    let death_effects = appearance.class_name.as_deref().map_or_else(Vec::new, |name| {
+        killer_assets::pawn_script::death_effects(client, name).unwrap_or_else(|error| {
+            log::warn!("script of {name}: {error}");
+            Vec::new()
+        })
+    });
+    PawnLoad { defaults, damage_effect, death_effects }
 }
 
 pub struct EffectLoad {

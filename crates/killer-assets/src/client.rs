@@ -16,7 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 use ue2_level::Level;
-use ue2_package::{ObjectRef, Package};
+use ue2_package::{Export, ObjectRef, Package};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TrailerClass {
@@ -600,25 +600,59 @@ impl Client {
             if !visited.insert(current.to_ascii_lowercase()) {
                 return Err(AssetError::Package(format!("cyclic inheritance: {current}")));
             }
-            let (package_name,class) = current.split_once('.')
-                .filter(|(package,class)| !package.is_empty() && !class.is_empty())
-                .ok_or_else(|| AssetError::Package(format!("class without a package: {current}")))?;
-            let key = package_name.to_ascii_lowercase();
-            if !matches!(self.script_packages.get(&key),Some(Some(_))) {
-                let file = self.read_system_file(&format!("{package_name}.u"))?;
-                let package = Package::parse(&file).map_err(|e| AssetError::Package(format!("{package_name}: {e:?}")))?;
-                self.script_packages.insert(key.clone(),Some((file,package)));
-            }
-            let (_,package) = self.script_packages.get(&key).and_then(Option::as_ref)
-                .ok_or_else(|| AssetError::NotFound(current.clone()))?;
-            let export = package.exports().iter().find(|export| package.class_name(export)=="Class" && package.name(export.name).eq_ignore_ascii_case(class))
-                .ok_or_else(|| AssetError::NotFound(current.clone()))?;
-            current = match export.super_class {
-                ObjectRef::Null => return Ok(false),
-                ObjectRef::Export(_) => format!("{package_name}.{}",package.object_path(export.super_class)),
-                ObjectRef::Import(_) => package.object_path(export.super_class),
-            };
+            let (package, export) = self.class_export(&current)?;
+            let Some(parent) = parent_class(&current, package, export) else { return Ok(false) };
+            current = parent;
         }
+    }
+
+    /// The classes from `path` up to the parent below `base`, when one of them has one of `functions` in its script.
+    pub fn scripted_classes(&mut self, path: &str, base: &str, functions: &[&str]) -> Result<Option<Vec<String>>, AssetError> {
+        let mut classes: Vec<String> = Vec::new();
+        let mut scripted = false;
+        let mut current = path.to_owned();
+        while !current.eq_ignore_ascii_case(base) {
+            if classes.contains(&current) {
+                return Err(AssetError::Package(format!("cyclic inheritance: {current}")));
+            }
+            let (package, class) = self.class_export(&current)?;
+            scripted |= package.exports().iter().any(|export| {
+                package.class_name(export) == "Function"
+                    && matches!(export.outer, ObjectRef::Export(outer) if std::ptr::eq(&package.exports()[outer], class))
+                    && functions.iter().any(|name| package.name(export.name).eq_ignore_ascii_case(name))
+            });
+            let Some(parent) = parent_class(&current, package, class) else { return Ok(None) };
+            classes.push(std::mem::replace(&mut current, parent));
+        }
+        Ok(scripted.then_some(classes))
+    }
+
+    pub fn script(&mut self, package: &str) -> Result<l2_uscript::Script, AssetError> {
+        let (file, _) = self.script_package(package)?;
+        l2_uscript::Script::parse(file).map_err(|error| AssetError::Package(format!("{package}: {error}")))
+    }
+
+    fn script_package(&mut self, name: &str) -> Result<&(Vec<u8>, Package), AssetError> {
+        let key = name.to_ascii_lowercase();
+        if !matches!(self.script_packages.get(&key), Some(Some(_))) {
+            let file = self.read_system_file(&format!("{name}.u"))?;
+            let package = Package::parse(&file).map_err(|e| AssetError::Package(format!("{name}: {e:?}")))?;
+            self.script_packages.insert(key.clone(), Some((file, package)));
+        }
+        let package = self.script_packages.get(&key).and_then(Option::as_ref);
+        package.ok_or_else(|| AssetError::NotFound(format!("system/{name}.u")))
+    }
+
+    fn class_export(&mut self, path: &str) -> Result<(&Package, &Export), AssetError> {
+        let (package_name, class) = path
+            .split_once('.')
+            .filter(|(package, class)| !package.is_empty() && !class.is_empty())
+            .ok_or_else(|| AssetError::Package(format!("class without a package: {path}")))?;
+        let (_, package) = self.script_package(package_name)?;
+        let export = package.exports().iter().find(|export| {
+            package.class_name(export) == "Class" && package.name(export.name).eq_ignore_ascii_case(class)
+        });
+        Ok((package, export.ok_or_else(|| AssetError::NotFound(path.to_owned()))?))
     }
 
     pub fn write_system_text(&mut self, name: &str, text: &str) -> Result<(), AssetError> {
@@ -862,6 +896,16 @@ pub fn find_file_by_name(dir: &Path, name: &str) -> Option<PathBuf> {
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+}
+
+/// The path of the class that `path` extends.
+fn parent_class(path: &str, package: &Package, class: &Export) -> Option<String> {
+    let parent = || package.object_path(class.super_class);
+    match class.super_class {
+        ObjectRef::Null => None,
+        ObjectRef::Export(_) => Some(format!("{}.{}", path.split_once('.')?.0, parent())),
+        ObjectRef::Import(_) => Some(parent()),
+    }
 }
 
 #[cfg(test)]

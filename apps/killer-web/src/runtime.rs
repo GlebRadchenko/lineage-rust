@@ -1021,6 +1021,13 @@ impl Runtime {
         deferred_io::dispatch();
         self.effects.set_viewer(camera.eye,killer_assets::scene::transform::vector_rotation(camera.target-camera.eye),self.neighbours.zone_at(camera.eye).unwrap_or_else(||{let zone=self.level.bsp_tree.zone_at(camera.eye.to_array());if usize::from(zone)<self.zones {zone}else{0}}));
         self.abnormal.sync(&mut self.cache,&mut self.world,&drawn,&mut self.client,&self.tables,dt);
+        let zone_at = |position: Vec3| {
+            self.neighbours.zone_at(position).unwrap_or_else(|| {
+                let zone = self.level.bsp_tree.zone_at(position.to_array());
+                if usize::from(zone) < self.zones { zone } else { 0 }
+            })
+        };
+        self.effects.deaths(&mut self.cache, &self.world, zone_at);
         self.effects.sync(renderer,&mut self.cache,&mut self.client,&self.world,&self.options);
         self.effects.fly(renderer,&mut self.cache,&self.world,dt);
         self.effects.firecrackers(renderer,&mut self.cache,&mut self.client,&mut self.world,&self.options,dt);

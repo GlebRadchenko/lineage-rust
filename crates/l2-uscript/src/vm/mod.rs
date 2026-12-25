@@ -261,6 +261,16 @@ pub const MAX_DEPTH: usize = 256;
 
 impl Vm {
     pub fn load(packages: Vec<(String, Script)>) -> Self {
+        Self::build(packages, None)
+    }
+
+    /// `load` for a caller that needs objects of a few classes: only `classes` (paths in lower case) and their parents
+    /// get their properties. That is most of the work.
+    pub fn load_classes(packages: Vec<(String, Script)>, classes: &[&str]) -> Self {
+        Self::build(packages, Some(classes))
+    }
+
+    fn build(packages: Vec<(String, Script)>, classes: Option<&[&str]>) -> Self {
         let packages = packages.into_iter().map(|(name, script)| LoadedPackage { name, script }).collect();
         let mut vm = Vm {
             packages,
@@ -280,7 +290,7 @@ impl Vm {
             depth: 0,
             rng: 0x1234_5678,
         };
-        model::build(&mut vm);
+        model::build(&mut vm, classes);
         vm
     }
 
