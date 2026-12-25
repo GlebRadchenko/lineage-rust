@@ -230,9 +230,32 @@ pub fn read_level(package: &Package, file: &[u8]) -> Result<Level, Error> {
 }
 
 pub fn read_level_in(package: &Package, file: &[u8], package_name: Option<&str>) -> Result<Level, Error> {
-    let mut level = Level { detail_mode: 2, ..Level::default() };
-    let mut scenes = Vec::new();
-    for (index, export) in package.exports().iter().enumerate() {
+    let mut reader = LevelReader::new(package, file, package_name);
+    for index in 0..package.exports().len() {
+        reader.read(index)?;
+    }
+    reader.finish()
+}
+
+/// Reads a level export by export, for a caller that cannot stay until all of them are read.
+pub struct LevelReader<'a> {
+    package: &'a Package,
+    file: &'a [u8],
+    package_name: Option<&'a str>,
+    level: Level,
+    scenes: Vec<(Option<String>, Vec<Property<'a>>)>,
+}
+
+impl<'a> LevelReader<'a> {
+    pub fn new(package: &'a Package, file: &'a [u8], package_name: Option<&'a str>) -> Self {
+        Self { package, file, package_name, level: Level { detail_mode: 2, ..Level::default() }, scenes: Vec::new() }
+    }
+
+    /// Adds what the export at `index` has for the level.
+    pub fn read(&mut self, index: usize) -> Result<(), Error> {
+        let Self { package, file, package_name, level, scenes } = self;
+        let (package, file, package_name) = (*package, *file, *package_name);
+        let Some(export) = package.exports().get(index) else { return Ok(()) };
         // Brushes keep empty models of their own; the level's is the one with polygons.
         if package.class_name(export).eq_ignore_ascii_case("Model") {
             if let Some(model) = bsp::read(package, file, export)?
@@ -243,22 +266,22 @@ pub fn read_level_in(package: &Package, file: &[u8], package_name: Option<&str>)
                 level.zones = model.zones;
                 level.bsp_render = model.render;
             }
-            continue;
+            return Ok(());
         }
         if export.serial_size == 0 || matches!(export.class, ObjectRef::Null) {
-            continue;
+            return Ok(());
         }
         let properties = object_properties(package, file, export)?;
         if package.class_name(export).eq_ignore_ascii_case("AmbientSoundObject") {
             level.ambient_sounds.extend(ambient::read(package, &properties));
-            continue;
+            return Ok(());
         }
         if find(&properties, "Level").is_none() {
-            continue;
+            return Ok(());
         }
         // The editor saves a deleted actor when something still refers to it, but not in the level's actor list.
         if find(&properties, "bDeleteMe").and_then(Property::bool).unwrap_or(false) {
-            continue;
+            return Ok(());
         }
         let actor = actor(package, file, index, &properties, package_name)?;
         if actor.class.eq_ignore_ascii_case("LevelInfo") {
@@ -293,15 +316,20 @@ pub fn read_level_in(package: &Package, file: &[u8], package_name: Option<&str>)
             level.sky.moons.push(sky::sky_body(package, &properties, true));
         }
         level.actors.push(actor);
+        Ok(())
     }
-    for (tag, properties) in scenes {
-        let Some(tag) = tag else { continue };
-        level.shots.insert(tag.clone(), shots::read(package, file, &properties)?);
-        if let Some(warp) = first_warp(package, file, &properties)? {
-            level.warps.insert(tag, warp);
+
+    pub fn finish(self) -> Result<Level, Error> {
+        let Self { package, file, mut level, scenes, .. } = self;
+        for (tag, properties) in scenes {
+            let Some(tag) = tag else { continue };
+            level.shots.insert(tag.clone(), shots::read(package, file, &properties)?);
+            if let Some(warp) = first_warp(package, file, &properties)? {
+                level.warps.insert(tag, warp);
+            }
         }
+        Ok(level)
     }
-    Ok(level)
 }
 
 fn actor(package: &Package, file: &[u8], export: usize, properties: &[Property<'_>], package_name: Option<&str>) -> Result<Actor, Error> {

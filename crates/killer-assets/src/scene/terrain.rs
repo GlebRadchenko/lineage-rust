@@ -1,6 +1,7 @@
 use super::lights::{PointLight, TERRAIN_POINT_SCALE, point_term, sector_lights};
 use super::{DrawKind, LightmapGroup, MeshDraw, Pass, SectorBounds, Vertex, resolve_material, terrain_normals};
 use crate::client::Client;
+use crate::pace::{Pace, at_once};
 use crate::textures::{TextureFormatKind, alpha_map_image};
 use glam::Vec3;
 use l2_catalog::{BlendFactor, Material};
@@ -338,7 +339,21 @@ pub(super) fn used_vertices(vertices: &[Vertex], indices: &mut [u32]) -> Vec<Ver
 }
 
 pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool, intensity: Option<usize>, lights: &[PointLight], seam: &TerrainSeam<'_>) -> Vec<MeshDraw> {
-    let Some(grid) = seamed_grid(client, terrain, seam) else { return Vec::new() };
+    at_once(async |pace| paced(pace, client, terrain, zone, sun_affect, intensity, lights, seam).await)
+}
+
+#[expect(clippy::too_many_arguments, reason = "one terrain with the zone, light and seam it is drawn under")]
+pub(super) async fn paced(
+    pace: &Pace,
+    client: &mut Client,
+    terrain: &Terrain,
+    zone: u8,
+    sun_affect: bool,
+    intensity: Option<usize>,
+    lights: &[PointLight],
+    seam: &TerrainSeam<'_>,
+) -> Vec<MeshDraw> {
+    let Some(grid) = pace.read(client, |client| seamed_grid(client, terrain, seam)).await else { return Vec::new() };
     if grid.width < 3 || grid.height < 3 {
         return Vec::new();
     }
@@ -353,9 +368,17 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
     );
     let visible = seamless_visibility(&terrain.visible_quads, hx, hy);
     let faces = terrain_normals::face_buffer(terrain, &grid).unwrap_or_default();
-    let materials: Vec<Material> = terrain.layers.iter().map(|layer| resolve_material(client, &layer.material)).collect();
+    pace.rest().await;
+    let read = |client: &mut Client, layer: &TerrainLayer| resolve_material(client, &layer.material);
+    let materials = pace.read_each(client, &terrain.layers, read).await;
     let layers: Vec<(&TerrainLayer, &Material)> = terrain.layers.iter().zip(&materials).collect();
-    let mut alpha_maps: HashMap<String, Option<AlphaMap>> = HashMap::new();
+    let stored_all = |sector: &TerrainSector, k: usize| sector.layer_all.get(k).copied().unwrap_or(LAYER_ALL_UNKNOWN);
+    let scans: Vec<usize> = (0..layers.len())
+        .filter(|&k| terrain.sectors.iter().any(|sector| stored_all(sector, k) == LAYER_ALL_UNKNOWN))
+        .collect();
+    let read = |client: &mut Client, &k: &usize| alpha_map(client, terrain.layers[k].alpha_map.as_deref()?);
+    let maps = pace.read_each(client, &scans, read).await;
+    let alpha_maps: HashMap<usize, Option<AlphaMap>> = scans.into_iter().zip(maps).collect();
     let mut draws = Vec::new();
     for sector in &terrain.sectors {
         let quads = runtime_quads(sector).map(|quads| quads as usize);
@@ -366,14 +389,13 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
         }
         let mut scanned: HashMap<(usize, u16), bool> = HashMap::new();
         let is_all = |k: usize, value: u16| -> bool {
-            let cached = sector.layer_all.get(k).copied().unwrap_or(LAYER_ALL_UNKNOWN);
+            let cached = stored_all(sector, k);
             if cached != LAYER_ALL_UNKNOWN {
                 return cached == value;
             }
             *scanned.entry((k, value)).or_insert_with(|| {
-                let Some(path) = terrain.layers[k].alpha_map.as_deref() else { return false };
-                let map = alpha_maps.entry(path.to_lowercase()).or_insert_with(|| alpha_map(client, path));
-                map.as_ref().is_some_and(|map| sector_all(map, sector, hx, value as u8))
+                let map = alpha_maps.get(&k).and_then(Option::as_ref);
+                map.is_some_and(|map| sector_all(map, sector, hx, value as u8))
             })
         };
         let passes = sector_passes(&layers, is_all);
@@ -442,6 +464,7 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
                 actor: None,
             });
         }
+        pace.rest().await;
     }
     draws
 }

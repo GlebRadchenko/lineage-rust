@@ -1,5 +1,6 @@
 use super::{DrawKind, LightmapGroup, MeshDraw, Vertex, ZoneLighting, draw_pass, resolve_material, sun_affect};
 use crate::client::Client;
+use crate::pace::Pace;
 use std::collections::BTreeMap;
 use ue2_level::{BspRender, BspSection, BspTree, HIDDEN_SURFACE_FLAGS, NodeDraw};
 
@@ -44,7 +45,13 @@ fn push_polygon(section: &BspSection, node: &NodeDraw, vertices: &mut Vec<Vertex
     }));
 }
 
-pub fn build(client: &mut Client, tree: &BspTree, render: &BspRender, zones: &[ZoneLighting]) -> Vec<MeshDraw> {
+pub async fn build(
+    pace: &Pace,
+    client: &mut Client,
+    tree: &BspTree,
+    render: &BspRender,
+    zones: &[ZoneLighting],
+) -> Vec<MeshDraw> {
     let mut by_section: Vec<Vec<usize>> = vec![Vec::new(); render.sections.len()];
     for (index, draw) in render.node_draws.iter().enumerate() {
         if let Ok(section) = usize::try_from(draw.section)
@@ -55,14 +62,13 @@ pub fn build(client: &mut Client, tree: &BspTree, render: &BspRender, zones: &[Z
             nodes.push(index);
         }
     }
+    let sections: Vec<_> = render.sections.iter().zip(&by_section).filter(|(_, nodes)| !nodes.is_empty()).collect();
+    let read = |client: &mut Client, (section, _): &(&BspSection, &Vec<usize>)| {
+        resolve_material(client, section.material.as_deref().unwrap_or_default())
+    };
+    let materials = pace.read_each(client, &sections, read).await;
     let mut draws = Vec::new();
-    for (index, section) in render.sections.iter().enumerate() {
-        let nodes = &by_section[index];
-        if nodes.is_empty() {
-            continue;
-        }
-        let material_path = section.material.clone().unwrap_or_default();
-        let mut material = resolve_material(client, &material_path);
+    for ((section, nodes), mut material) in sections.into_iter().zip(materials) {
         let unlit = section.poly_flags & PF_UNLIT != 0;
         if unlit {
             for pass in &mut material.passes {
@@ -139,7 +145,8 @@ mod tests {
         for hidden in [0x0040_A000, 0x0000_2000, 0x0000_0001, 0x0000_0080, 0x0400_0000] {
             let node_draws = vec![node(0, PF_UNLIT), node(3, hidden)];
             let render = BspRender { sections: vec![section.clone()], node_draws, ..Default::default() };
-            let draws = build(&mut client, &BspTree::default(), &render, &[]);
+            let tree = BspTree::default();
+            let draws = crate::pace::at_once(async |pace| build(pace, &mut client, &tree, &render, &[]).await);
             let triangles: usize = draws.iter().map(|draw| draw.indices.len() / 3).sum();
             assert_eq!(triangles, 1, "surface flags {hidden:#x}");
         }

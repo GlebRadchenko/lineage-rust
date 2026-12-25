@@ -3,6 +3,7 @@ use super::terrain::{Grid, TerrainSeam, mask_uv, quad_visible, runtime_quads, se
 use super::transform::placement_matrix;
 use super::{DecorationInstance, DrawKind, MeshDraw, Pass, Vertex, draw_pass, resolve_material};
 use crate::client::Client;
+use crate::pace::Pace;
 use glam::Vec3;
 use l2_catalog::RawTexture;
 use std::collections::HashMap;
@@ -340,24 +341,34 @@ pub fn points(client: &mut Client, terrain: &Terrain, render_deco: bool) -> Vec<
     points
 }
 
-pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool, intensity: Option<usize>, render_deco: bool) -> Vec<MeshDraw> {
+pub async fn build(
+    pace: &Pace,
+    client: &mut Client,
+    terrain: &Terrain,
+    zone: u8,
+    sun_affect: bool,
+    intensity: Option<usize>,
+    render_deco: bool,
+) -> Vec<MeshDraw> {
     let layers: Vec<&DecoLayer> = terrain.deco_layers.iter().filter(|layer| render_deco || layer.force_render).collect();
     if layers.is_empty() {
         return Vec::new();
     }
-    let Some(grid) = seamed_grid(client, terrain, &TerrainSeam::NONE) else { return Vec::new() };
-    let mut materials: HashMap<String, l2_catalog::Material> = HashMap::new();
-    let mut draws = Vec::new();
-    for layer in layers {
-        let Some(mesh) = client.catalog().static_mesh(&layer.static_mesh) else { continue };
-        let Some(density) = density_map(client, &layer.density_map) else { continue };
+    let read_grid = |client: &mut Client| seamed_grid(client, terrain, &TerrainSeam::NONE);
+    let Some(grid) = pace.read(client, read_grid).await else { return Vec::new() };
+    let read = |client: &mut Client, layer: &&DecoLayer| {
+        let mesh = client.catalog().static_mesh(&layer.static_mesh)?;
+        let density = density_map(client, &layer.density_map)?;
         let scale_map = layer.scale_map.as_deref().and_then(|path| color_map(client, path));
-        let mesh_materials: Vec<l2_catalog::Material> = (0..mesh.mesh.sections.len())
-            .map(|index| {
-                let path = section_material(&[], &mesh.materials, index).unwrap_or_default();
-                materials.entry(path.to_lowercase()).or_insert_with(|| resolve_material(client, &path)).clone()
-            })
+        let materials: Vec<l2_catalog::Material> = (0..mesh.mesh.sections.len())
+            .map(|index| resolve_material(client, &section_material(&[], &mesh.materials, index).unwrap_or_default()))
             .collect();
+        Some((mesh, density, scale_map, materials))
+    };
+    let assets = pace.read_each(client, &layers, read).await;
+    let mut draws = Vec::new();
+    for (layer, assets) in layers.into_iter().zip(assets) {
+        let Some((mesh, density, scale_map, mesh_materials)) = assets else { continue };
         let topology: Vec<_> = mesh.mesh.sections.iter().map(|section| {
             let first = section.first_index as usize;
             mesh.mesh.indices.get(first..first + section.index_count() as usize).map(SectionTopology::new)
@@ -394,6 +405,7 @@ pub fn build(client: &mut Client, terrain: &Terrain, zone: u8, sun_affect: bool,
                     actor: None,
                 });
             }
+            pace.rest().await;
         }
     }
     draws

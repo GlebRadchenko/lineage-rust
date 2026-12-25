@@ -3,19 +3,22 @@ use crate::trace::{Hit, TraceMesh};
 use glam::Vec3;
 use killer_assets::client::Client;
 use killer_assets::options::ClientOptions;
+use killer_assets::pace::Pace;
+#[cfg(target_arch = "wasm32")]
+use killer_assets::pace::Paced;
 use killer_assets::scene::actor_lighting::LightMap;
-use killer_assets::scene::{MeshDraw, Neighbours, Scene, build_scene_with, seam_draws, terrain_draws, zone_lighting};
+use killer_assets::scene::{MeshDraw, Neighbours, Scene, paced_scene, paced_terrain_draws, seam_draws, zone_lighting};
 use killer_assets::textures::{BankSource, TextureBank};
 use killer_assets::tiles::{LoadRequest, TileId, TileWindow};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use killer_platform::time::{Duration, Instant};
 use killer_render::renderer::Renderer;
 use ue2_level::{BspTree, Level};
 
-/// What a frame spends on the upload of a neighbour: a quarter of a frame at 60 Hz.
-const UPLOAD_TIME: Duration = Duration::from_millis(4);
+/// What a frame spends on the load or the upload of a neighbour: a quarter of a frame at 60 Hz.
+pub const NEIGHBOUR_TIME: Duration = Duration::from_millis(4);
 
 /// One loaded level besides the main one, with what the app queries on the CPU.
 pub struct NeighbourTile {
@@ -35,7 +38,16 @@ pub struct LoadedNeighbour {
     pub scene: Scene,
     pub bank: TextureBank,
     pub collision: killer_assets::collision::resources::Resources,
+    /// Has the index of every package that the upload looks at.
+    pub client: Client,
     pub elapsed: Duration,
+}
+
+impl LoadedNeighbour {
+    pub async fn build_floor(&mut self, pace: &Pace) {
+        self.tile.trace = TraceMesh::paced(pace, &self.scene).await;
+        self.tile.ground = GroundGrid::paced(pace, &self.scene).await;
+    }
 }
 
 pub struct Reseamed {
@@ -194,44 +206,67 @@ fn neighbours_of(levels: &[Option<Arc<Level>>; 3]) -> Neighbours<'_> {
     Neighbours { right: levels[0].as_deref(), top: levels[1].as_deref(), corner: levels[2].as_deref() }
 }
 
-fn decode_textures(client: &mut Client, bank: &mut TextureBank, draws: &[MeshDraw]) {
+async fn decode_textures<'a>(
+    pace: &Pace,
+    client: &mut Client,
+    draws: impl Iterator<Item = &'a MeshDraw>,
+) -> TextureBank {
+    let mut bank = TextureBank::new();
+    let (mut textures, mut masks) = (BTreeSet::new(), BTreeSet::new());
     for draw in draws {
-        for path in draw.material.texture_paths() {
-            bank.texture(client.catalog(), path);
-        }
-        if let Some(mask) = &draw.mask {
-            bank.alpha_map(client.catalog(), mask);
-        }
+        textures.extend(draw.material.texture_paths());
+        masks.extend(draw.mask.as_deref());
     }
+    let textures: Vec<&str> = textures.into_iter().collect();
+    let masks: Vec<&str> = masks.into_iter().collect();
+    pace.read_each(client, &textures, |client, path| drop(bank.texture(client.catalog(), path))).await;
+    pace.read_each(client, &masks, |client, path| drop(bank.alpha_map(client.catalog(), path))).await;
+    bank
 }
 
-pub fn load_neighbour(root: &Path, tile: TileId, options: &ClientOptions, seam: [Option<Arc<Level>>; 3]) -> Result<LoadedNeighbour, String> {
+/// A neighbour with its floor and trace mesh, ready for the upload.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn load_neighbour(
+    pace: &Pace,
+    root: &Path,
+    tile: TileId,
+    options: &ClientOptions,
+    seam: [Option<Arc<Level>>; 3],
+) -> Result<LoadedNeighbour, String> {
+    let started = Instant::now();
+    let mut loaded = read_neighbour(pace, root, tile, options, seam).await?;
+    loaded.build_floor(pace).await;
+    loaded.elapsed = started.elapsed();
+    log::info!("neighbor {}: {} draws in {:.1?}", loaded.tile.name, loaded.tile.draws, loaded.elapsed);
+    Ok(loaded)
+}
+
+/// Everything of a neighbour but what `LoadedNeighbour::build_floor` adds.
+pub async fn read_neighbour(
+    pace: &Pace,
+    root: &Path,
+    tile: TileId,
+    options: &ClientOptions,
+    seam: [Option<Arc<Level>>; 3],
+) -> Result<LoadedNeighbour, String> {
     let started = Instant::now();
     let name = tile.name();
-    let mut client = Client::open(root).map_err(|e| e.to_string())?;
-    let loaded = client.load_level(&name).map_err(|e| e.to_string())?;
+    let mut client = pace.open(root).await.map_err(|e| e.to_string())?;
+    let loaded = client.paced_level(pace, &name).await.map_err(|e| e.to_string())?;
     let level = Arc::new(loaded.level);
-    let scene = build_scene_with(&mut client, &level, options, neighbours_of(&seam));
-    let mut bank = TextureBank::new();
-    decode_textures(&mut client, &mut bank, &scene.draws);
-    for part in scene.emitters.iter().flat_map(|a| &a.parts) {
-        decode_textures(&mut client, &mut bank, &part.draws);
-    }
-    for actor in &scene.moving {
-        decode_textures(&mut client, &mut bank, &actor.draws);
-        for grade in &actor.grades { decode_textures(&mut client, &mut bank, grade); }
-    }
+    let scene = paced_scene(pace, &mut client, &level, options, neighbours_of(&seam)).await;
+    let bank = decode_textures(pace, &mut client, scene.material_draws()).await;
     let mut collision = killer_assets::collision::resources::Resources::default();
-    if let Err(error) = collision.tile(&mut client, &name, &level) {
+    if let Err(error) = collision.load_tile(pace, &mut client, &name, &level).await {
         log::warn!("collision of the neighbour {name}: {error}");
     }
-    let trace = TraceMesh::from_scene(&scene);
-    let ground = GroundGrid::build(&scene);
+    client.catalog().release_files();
+    pace.rest().await;
     let lighting = LightMap::new(&level, &scene.lights);
     let tile = NeighbourTile {
-        name: name.clone(),
-        trace,
-        ground,
+        name,
+        trace: TraceMesh::default(),
+        ground: GroundGrid::default(),
         bsp_tree: level.bsp_tree.clone(),
         zones: scene.zones.len(),
         lighting,
@@ -239,90 +274,51 @@ pub fn load_neighbour(root: &Path, tile: TileId, options: &ClientOptions, seam: 
         draws: scene.draws.len(),
         triangles: scene.draws.iter().map(|d| d.world_index_count() / 3).sum(),
     };
-    log::info!("neighbor {name}: {} draws in {:.1?}", scene.draws.len(), started.elapsed());
-    Ok(LoadedNeighbour { tile, scene, bank, collision, elapsed: started.elapsed() })
+    Ok(LoadedNeighbour { tile, scene, bank, collision, client, elapsed: started.elapsed() })
 }
 
 /// Uploads the next parts of a neighbour that `Renderer::begin_tile` made room for; `true` when it is whole.
-pub fn upload_neighbour(
-    renderer: &mut Renderer,
-    name: &str,
-    scene: &Scene,
-    bank: &mut TextureBank,
-    client: &mut Client,
-) -> bool {
-    let end = Instant::now() + UPLOAD_TIME;
+pub fn upload_neighbour(renderer: &mut Renderer, loaded: &mut LoadedNeighbour) -> bool {
+    let LoadedNeighbour { tile, scene, bank, client, .. } = loaded;
+    let end = Instant::now() + NEIGHBOUR_TIME;
     let mut source = BankSource { bank, catalog: client.catalog() };
-    let whole = renderer.continue_tile(name, scene, &mut source, || Instant::now() < end);
+    let whole = renderer.continue_tile(&tile.name, scene, &mut source, || Instant::now() < end);
     if whole {
         client.catalog().release_files();
     }
     whole
 }
 
-/// A neighbour of the web client, which has no thread to load it: reading, upload and collision take their own frames.
+/// What the web client, which has no thread to load a neighbour, continues in every frame.
 #[cfg(target_arch = "wasm32")]
-pub struct ArrivingNeighbour {
-    name: String,
-    client: Client,
+pub enum Arriving {
+    Load(Paced<Result<LoadedNeighbour, String>>),
+    Upload(Box<LoadedNeighbour>),
+    /// It is on the GPU, hidden until it has its floor.
+    Floor(Paced<Box<LoadedNeighbour>>),
+    Reseam(Paced<Result<Reseamed, String>>),
+}
+
+pub async fn reseam(
+    pace: &Pace,
+    root: &Path,
+    name: &str,
     level: Arc<Level>,
-    scene: Scene,
-    bank: TextureBank,
-}
-
-#[cfg(target_arch = "wasm32")]
-impl ArrivingNeighbour {
-    pub fn read(
-        root: &Path,
-        tile: TileId,
-        options: &ClientOptions,
-        seam: [Option<Arc<Level>>; 3],
-    ) -> Result<Self, String> {
-        let name = tile.name();
-        let mut client = Client::open(root).map_err(|e| e.to_string())?;
-        let loaded = client.load_level(&name).map_err(|e| e.to_string())?;
-        let level = Arc::new(loaded.level);
-        let scene = build_scene_with(&mut client, &level, options, neighbours_of(&seam));
-        Ok(Self { name, client, level, scene, bank: TextureBank::new() })
-    }
-
-    pub fn begin(&self, renderer: &mut Renderer) {
-        renderer.begin_tile(&self.name, &self.scene);
-    }
-
-    pub fn upload(&mut self, renderer: &mut Renderer) -> bool {
-        upload_neighbour(renderer, &self.name, &self.scene, &mut self.bank, &mut self.client)
-    }
-
-    pub fn finish(self) -> NeighbourTile {
-        let Self { name, level, mut scene, bank, .. } = self;
-        drop(bank);
-        scene.lightmaps = Vec::new();
-        let ground = GroundGrid::build(&scene);
-        let lighting = LightMap::new(&level, &scene.lights);
-        let zones = scene.zones.len();
-        let draws = scene.draws.len();
-        let triangles = scene.draws.iter().map(|draw| draw.world_index_count() / 3).sum();
-        let trace = TraceMesh::from_owned_scene(scene);
-        let bsp_tree = level.bsp_tree.clone();
-        NeighbourTile { name, trace, ground, bsp_tree, zones, lighting, level, draws, triangles }
-    }
-}
-
-pub fn reseam(root: &Path, name: &str, level: Arc<Level>, seam: [Option<Arc<Level>>; 3]) -> Result<Reseamed, String> {
-    let mut client = Client::open(root).map_err(|e| e.to_string())?;
+    seam: [Option<Arc<Level>>; 3],
+) -> Result<Reseamed, String> {
+    let mut client = pace.open(root).await.map_err(|e| e.to_string())?;
     let zones = zone_lighting(&level);
-    let draws = terrain_draws(&mut client, &level, &zones, neighbours_of(&seam));
-    let ground = TerrainFloor::build(&draws);
+    let draws = paced_terrain_draws(pace, &mut client, &level, &zones, neighbours_of(&seam)).await;
+    let ground = TerrainFloor::paced(pace, &draws).await;
     let draws = seam_draws(draws);
-    let mut bank = TextureBank::new();
-    decode_textures(&mut client, &mut bank, &draws);
+    let bank = decode_textures(pace, &mut client, draws.iter()).await;
     Ok(Reseamed { name: name.to_owned(), draws, bank, ground })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use killer_assets::pace::at_once;
     use killer_assets::tiles::{Direction, TILE_SIZE};
 
     fn empty_level() -> Arc<Level> {
@@ -399,7 +395,8 @@ mod tests {
         assert_eq!(tile, TileId { x: 22, y: 24 });
         let seam = set.seam_levels(tile);
         assert!(seam[0].is_some() && seam[1].is_none() && seam[2].is_none());
-        let loaded = load_neighbour(&root, tile, &ClientOptions::default(), seam).unwrap();
+        let options = ClientOptions::default();
+        let loaded = at_once(async |pace| load_neighbour(pace, &root, tile, &options, seam).await).unwrap();
         assert!(loaded.tile.draws > 1000 && loaded.tile.trace.triangles() > 10000);
         assert!(set.attach(loaded.tile, position).is_empty());
         assert!(set.jobs.is_empty());
@@ -411,6 +408,31 @@ mod tests {
         let west_point = Vec3::new(cx - 20000.0, cy, -3500.0);
         assert!(set.zone_at(west_point).is_some());
         assert!(set.ground_at(west_point, &GroundGrid::default()).triangle_count() > 0);
+    }
+
+    #[test]
+    #[ignore = "reads the client"]
+    fn a_neighbour_loaded_over_many_frames_is_the_one_a_thread_loads() {
+        let root = std::path::PathBuf::from(std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR"));
+        let tile = TileId { x: 19, y: 16 };
+        let options = ClientOptions::default();
+        let load = async move |pace: &Pace| load_neighbour(pace, &root, tile, &options, Default::default()).await;
+        let whole = at_once(load.clone()).unwrap();
+        let mut load = killer_assets::pace::Paced::new(load);
+        let mut frames = 0;
+        let paced = loop {
+            frames += 1;
+            if let Some(loaded) = load.advance(Duration::from_millis(1)) {
+                break loaded.unwrap();
+            }
+        };
+        assert!(frames > 50, "{frames}");
+        assert!(paced.scene == whole.scene, "the scenes differ");
+        assert!(paced.tile.trace == whole.tile.trace, "the trace meshes differ");
+        assert_eq!(paced.tile.ground.triangle_count(), whole.tile.ground.triangle_count());
+        assert!(paced.tile.lighting == whole.tile.lighting, "the light maps differ");
+        assert!(paced.bank.textures().eq(whole.bank.textures()), "the textures differ");
+        assert!(paced.bank.alpha_maps().eq(whole.bank.alpha_maps()), "the alpha maps differ");
     }
 
     #[test]
@@ -426,6 +448,21 @@ mod tests {
         set.running = Some(Job::Reseam("22_22".into()));
         set.cancel_all();
         assert!(set.jobs.is_empty() && set.running.is_none());
+    }
+
+    #[test]
+    fn a_tile_the_player_left_while_it_loaded_goes_with_the_next_follow() {
+        let mut set = NeighbourSet::new(TileId { x: 22, y: 22 }, empty_level());
+        let [cx, cy] = TileId { x: 22, y: 22 }.center();
+        set.follow(Vec3::new(cx - 9000.0, cy, 0.0));
+        set.running = set.jobs.pop_front();
+        assert!(matches!(set.running, Some(Job::Load(t)) if t == TileId { x: 21, y: 22 }));
+        let away = Vec3::new(cx + 9000.0, cy, 0.0);
+        assert!(set.follow(away).is_empty() && set.jobs.is_empty());
+        set.running = None;
+        set.attach(tile("21_22"), away);
+        assert_eq!(set.follow(away), ["21_22"]);
+        assert!(set.tiles.is_empty());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use super::grid::Grid;
 use crate::client::Client;
+use crate::pace::{Pace,at_once};
 use l2_catalog::StaticCollision;
 use rustc_hash::FxHashMap;
 use std::{borrow::Cow, collections::HashMap, mem::size_of, sync::{Arc,Weak}};
@@ -110,6 +111,13 @@ pub struct Tile {
     pub terrains: Vec<super::terrain::Vertices>,
 }
 
+enum Volume {
+    Physics(VolumeActor<PhysicsProps>),
+    /// The level's `DefaultPhysicsVolume`, which holds wherever no other volume does.
+    Default(PhysicsProps),
+    Music(VolumeActor<MusicProps>),
+}
+
 struct CachedMesh {
     mesh: Arc<StaticCollision>,
     used: u64,
@@ -141,14 +149,25 @@ impl Resources {
     pub fn tile(&mut self, client: &mut Client, name: &str, level: &Arc<Level>) -> Result<Arc<Tile>,String> {
         self.tiles.retain(|(level,_)| level.strong_count() > 0);
         if let Some((_,tile)) = self.tiles.iter().find(|(key,_)| key.ptr_eq(&Arc::downgrade(level))) { return Ok(tile.clone()); }
+        at_once(async |pace| self.load_tile(pace,client,name,level).await)
+    }
+
+    pub async fn load_tile(
+        &mut self,
+        pace: &Pace,
+        client: &mut Client,
+        name: &str,
+        level: &Arc<Level>,
+    ) -> Result<Arc<Tile>,String> {
         let fields = COLLISION_FIELDS;
         let mut classes = HashMap::new();
         let mut sizes = HashMap::new();
         let mut static_mesh_actors = HashMap::new();
         let mut decorations = HashMap::new();
         let mut masses = HashMap::new();
-        let mut actors = Vec::new();
-        for (index,actor) in level.actors.iter().enumerate() {
+        let level_actors = level.actors.iter().enumerate().collect::<Vec<_>>();
+        type Indexed<'a> = (usize,&'a ue2_level::Actor);
+        let read_actor = |client: &mut Client,&(index,actor): &Indexed<'_>| -> Result<Option<Actor>,String> {
             let path = format!("{name}.{}",actor.name);
             let (class,flags,pre_pivot,brush,size,mass) = client.catalog().inspect_object(&path,"",|package,file,export| {
                 let properties = ue2_assets::object_properties(package,file,export).ok()?;
@@ -168,7 +187,7 @@ impl Resources {
             }
             let defaults = &classes[&class];
             let flags: [bool;9] = std::array::from_fn(|i| flags[i].or_else(|| defaults.get(fields[i]).copied()).unwrap_or(false));
-            let Some(trace_flags) = eligible_trace_flags(actor.mover.is_some(),&flags) else { continue; };
+            let Some(trace_flags) = eligible_trace_flags(actor.mover.is_some(),&flags) else { return Ok(None); };
             let resolved = actor.static_mesh.as_ref().filter(|mesh| client.catalog().inspect_object(mesh,"StaticMesh",|_,_,_| Some(())).is_some());
             let primitive = if !flags[3] && let Some(mesh) = resolved {
                 self.bounds(client,mesh)?;
@@ -200,13 +219,25 @@ impl Resources {
             } else {
                 None
             };
-            actors.push(Actor { index,trace_flags,primitive,pre_pivot,static_mesh_actor:static_mesh_actors[&class],immediately_stop:flags[7],pushable_mass,placed:Default::default() });
-        }
+            Ok(Some(Actor {
+                index,
+                trace_flags,
+                primitive,
+                pre_pivot,
+                static_mesh_actor: static_mesh_actors[&class],
+                immediately_stop: flags[7],
+                pushable_mass,
+                placed: Default::default(),
+            }))
+        };
+        let actors = pace.read_each(client,&level_actors,read_actor).await;
+        let mut actors = actors.into_iter().filter_map(Result::transpose).collect::<Result<Vec<_>,String>>()?;
         let mut volumes = Vec::new();
         let mut music_volumes = Vec::new();
         let mut default_volume = None;
-        for (index,actor) in level.actors.iter().enumerate() {
-            if !actor.class.to_ascii_lowercase().ends_with("volume") { continue; }
+        let volume_actors = level_actors.iter().copied()
+            .filter(|(_,actor)| actor.class.to_ascii_lowercase().ends_with("volume")).collect::<Vec<_>>();
+        let read_volume = |client: &mut Client,&(index,actor): &Indexed<'_>| -> Result<Option<Volume>,String> {
             let path = format!("{name}.{}",actor.name);
             let (class,props_brush) = client.catalog().inspect_object(&path,"",|package,file,export| {
                 let properties = ue2_assets::object_properties(package,file,export).ok()?;
@@ -230,7 +261,7 @@ impl Resources {
             }).ok_or_else(|| format!("volume properties missing: {path}"))?;
             let (brush,pre_pivot,(vectors,floats,bools,ints,(music_id,music_flags),veil_color)) = props_brush;
             if client.class_is_a(&class,"Engine.MusicVolume").map_err(|e| format!("inheritance of {class}: {e}"))? {
-                if let Some(brush) = brush {
+                return if let Some(brush) = brush {
                     let int_defaults = client.class_int_defaults(&class,&["nMusicID"]).map_err(|e| format!("defaults {class}: {e}"))?;
                     let bool_defaults = client.class_boolean_defaults(&class,&["bForcePlayMusic","bLoopMusic"]).map_err(|e| format!("defaults {class}: {e}"))?;
                     let flag = |own: Option<bool>,field: &str| own.or_else(|| bool_defaults.get(field).copied()).unwrap_or(false);
@@ -238,11 +269,14 @@ impl Resources {
                         music_id: music_id.or_else(|| int_defaults.get("nMusicID").copied()).unwrap_or(0),
                         force_play: flag(music_flags[0],"bForcePlayMusic"),looped: flag(music_flags[1],"bLoopMusic"),
                     };
-                    music_volumes.push(VolumeActor { index,brush,pre_pivot,props,placed:Default::default() });
-                }
-                continue;
+                    Ok(Some(Volume::Music(VolumeActor { index,brush,pre_pivot,props,placed:Default::default() })))
+                } else {
+                    Ok(None)
+                };
             }
-            if !client.class_is_a(&class,"Engine.PhysicsVolume").map_err(|e| format!("inheritance of {class}: {e}"))? { continue; }
+            if !client.class_is_a(&class,"Engine.PhysicsVolume").map_err(|e| format!("inheritance of {class}: {e}"))? {
+                return Ok(None);
+            }
             let vector_defaults = client.class_vector_defaults(&class,&["Gravity","ZoneVelocity"]).map_err(|e| format!("defaults {class}: {e}"))?;
             let float_defaults = client.class_float_defaults(&class,&["GroundFriction","TerminalVelocity","FluidFriction"]).map_err(|e| format!("defaults {class}: {e}"))?;
             let bool_defaults = client.class_boolean_defaults
@@ -262,23 +296,33 @@ impl Resources {
                 priority: int(ints[0],"Priority"),step_sound_id: int(ints[1],"StepSoundID"),
                 veil,
             };
-            if class.eq_ignore_ascii_case("Engine.DefaultPhysicsVolume") {
-                default_volume = Some(props);
-            } else if let Some(brush) = brush {
-                volumes.push(VolumeActor { index,brush,pre_pivot,props,placed:Default::default() });
+            Ok(if class.eq_ignore_ascii_case("Engine.DefaultPhysicsVolume") {
+                Some(Volume::Default(props))
+            } else {
+                let volume = |brush| VolumeActor { index,brush,pre_pivot,props,placed:Default::default() };
+                brush.map(|brush| Volume::Physics(volume(brush)))
+            })
+        };
+        for volume in pace.read_each(client,&volume_actors,read_volume).await {
+            match volume? {
+                Some(Volume::Physics(volume)) => volumes.push(volume),
+                Some(Volume::Default(props)) => default_volume = Some(props),
+                Some(Volume::Music(volume)) => music_volumes.push(volume),
+                None => {}
             }
         }
-        let terrains = level.terrains.iter().map(|terrain| {
+        let terrains = pace.read_each(client,&level.terrains,|client,terrain| {
             let heightmap = client.catalog().heightmap_with_base(&terrain.heightmap,terrain.base_height)
                 .ok_or_else(|| format!("collision heightmap missing: {}",terrain.heightmap))?;
             super::terrain::Vertices::new(terrain,[heightmap.width,heightmap.height],&heightmap.samples)
-        }).collect::<Result<_,_>>()?;
+        }).await.into_iter().collect::<Result<_,_>>()?;
         let mut grid = Grid::default();
         let mut names = FxHashMap::default();
         for (at,shape) in actors.iter_mut().enumerate() {
             let actor = &level.actors[shape.index];
             names.insert(actor.name.clone(),at);
-            shape.placed = self.place(client,shape,actor.placement,actor.scale,None).ok();
+            let place = |client: &mut Client| self.place(client,shape,actor.placement,actor.scale,None).ok();
+            shape.placed = pace.read(client,place).await;
             let bounds = match shape.primitive {
                 Primitive::Cylinder { radius,height } => {
                     let location = glam::Vec3::from(actor.placement.location);

@@ -59,7 +59,7 @@ pub struct Runtime {
     level: Arc<ue2_level::Level>,
     zones: usize,
     neighbours: crate::tiles::NeighbourSet,
-    arriving: Option<crate::tiles::ArrivingNeighbour>,
+    arriving: Option<crate::tiles::Arriving>,
     moving_trace: crate::trace::MovingTrace,
     options: killer_assets::options::ClientOptions,
     video: Option<options::Video>,
@@ -1020,53 +1020,77 @@ impl Runtime {
     }
 
     fn advance_neighbours(&mut self,renderer: &mut Renderer) {
-        use crate::tiles::Job;
+        use crate::tiles::{Arriving,Job,NEIGHBOUR_TIME};
+        use killer_assets::pace::Paced;
         let Some(position)=self.world.me.as_ref().map(|me|me.position) else {return;};
         for name in self.neighbours.follow(position) {renderer.remove_tile(&name);}
-        if let Some(mut arriving)=self.arriving.take() {
-            if arriving.upload(renderer) {
-                let loaded=arriving.finish();
-                self.neighbours.running=None;
-                if let Err(error)=self.shared.collision.tile(&mut self.client,&loaded.name,&loaded.level) {
-                    log::warn!("collision of neighbour {}: {error}",loaded.name);
+        match self.arriving.take() {
+            Some(Arriving::Load(mut load))=>match load.advance(NEIGHBOUR_TIME) {
+                None=>self.arriving=Some(Arriving::Load(load)),
+                Some(Ok(loaded))=>{
+                    renderer.begin_tile(&loaded.tile.name,&loaded.scene);
+                    self.arriving=Some(Arriving::Upload(Box::new(loaded)));
                 }
-                for name in self.neighbours.attach(loaded,position) {renderer.remove_tile(&name);}
-            } else {
-                self.arriving=Some(arriving);
+                Some(Err(error))=>{
+                    if let Some(Job::Load(tile))=self.neighbours.running.take() {self.neighbours.fail(tile);}
+                    log::error!("neighbor: {error}");
+                }
             }
-        } else if let Some(job)=self.neighbours.jobs.pop_front() {
-            let root=std::path::Path::new("/client");
-            match job {
-                Job::Load(tile)=>{
-                    let seam=self.neighbours.seam_levels(tile);
-                    match crate::tiles::ArrivingNeighbour::read(root,tile,&self.options,seam) {
-                        Ok(arriving)=>{
-                            arriving.begin(renderer);
-                            self.neighbours.running=Some(job);
-                            self.arriving=Some(arriving);
-                        }
-                        Err(error)=>{self.neighbours.fail(tile);log::error!("neighbor: {error}");}
-                    }
+            Some(Arriving::Upload(mut loaded))=>{
+                let whole=crate::tiles::upload_neighbour(renderer,&mut loaded);
+                self.arriving=Some(if whole {
+                    renderer.set_tile_visible(&loaded.tile.name,false);
+                    loaded.bank=TextureBank::new();
+                    loaded.scene.lightmaps=Vec::new();
+                    Arriving::Floor(Paced::new(async move |pace| {loaded.build_floor(pace).await;loaded}))
+                } else {
+                    Arriving::Upload(loaded)
+                });
+            }
+            Some(Arriving::Floor(mut floor))=>match floor.advance(NEIGHBOUR_TIME) {
+                None=>self.arriving=Some(Arriving::Floor(floor)),
+                Some(loaded)=>{
+                    let crate::tiles::LoadedNeighbour {tile,collision,..}=*loaded;
+                    self.neighbours.running=None;
+                    self.shared.collision.absorb(collision);
+                    for name in self.neighbours.attach(tile,position) {renderer.remove_tile(&name);}
                 }
-                Job::Reseam(name)=>{
-                    if let Some(id)=killer_assets::tiles::TileId::parse(&name)
-                        && let Some(level)=self.neighbours.level_of(id) {
-                        match crate::tiles::reseam(root,&name,level,self.neighbours.seam_levels(id)) {
-                            Ok(mut seamed)=>{
-                                let terrain=std::mem::take(&mut seamed.ground);
-                                match self.neighbours.tiles.get_mut(&name) {
-                                    Some(tile)=>tile.ground.set_terrain(terrain),
-                                    None if name==self.tile=>self.ground.set_terrain(terrain),
-                                    None=>{}
-                                }
-                                let tile=if name==self.tile {""} else {&name};
-                                renderer.replace_terrain(tile,&seamed.draws,&mut BankSource {bank:&mut seamed.bank,catalog:self.client.catalog()});
-                                self.client.catalog().release_files();
-                            }
-                            Err(error)=>log::error!("terrain seam: {error}"),
-                        }
+            }
+            Some(Arriving::Reseam(mut reseam))=>match reseam.advance(NEIGHBOUR_TIME) {
+                None=>self.arriving=Some(Arriving::Reseam(reseam)),
+                Some(Ok(mut seamed))=>{
+                    self.neighbours.running=None;
+                    let terrain=std::mem::take(&mut seamed.ground);
+                    match self.neighbours.tiles.get_mut(&seamed.name) {
+                        Some(tile)=>tile.ground.set_terrain(terrain),
+                        None if seamed.name==self.tile=>self.ground.set_terrain(terrain),
+                        None=>{}
                     }
+                    let tile=if seamed.name==self.tile {""} else {&seamed.name};
+                    let mut source=BankSource {bank:&mut seamed.bank,catalog:self.client.catalog()};
+                    renderer.replace_terrain(tile,&seamed.draws,&mut source);
+                    self.client.catalog().release_files();
                 }
+                Some(Err(error))=>{self.neighbours.running=None;log::error!("terrain seam: {error}");}
+            }
+            None=>if let Some(job)=self.neighbours.jobs.pop_front() {
+                let root=std::path::Path::new("/client");
+                self.arriving=match &job {
+                    &Job::Load(tile)=>{
+                        let (options,seam)=(self.options.clone(),self.neighbours.seam_levels(tile));
+                        Some(Arriving::Load(Paced::new(async move |pace| {
+                            crate::tiles::read_neighbour(pace,root,tile,&options,seam).await
+                        })))
+                    }
+                    Job::Reseam(name)=>killer_assets::tiles::TileId::parse(name).and_then(|id|{
+                        let (name,level)=(name.clone(),self.neighbours.level_of(id)?);
+                        let seam=self.neighbours.seam_levels(id);
+                        Some(Arriving::Reseam(Paced::new(async move |pace| {
+                            crate::tiles::reseam(pace,root,&name,level,seam).await
+                        })))
+                    }),
+                };
+                if self.arriving.is_some() {self.neighbours.running=Some(job);}
             }
         }
         let drawn=self.neighbours.drawn(position,self.options.clipping.actor);

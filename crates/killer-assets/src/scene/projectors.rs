@@ -2,6 +2,7 @@ use super::props::{mirror_winding, section_material, vertex_alpha};
 use super::terrain_normals::safe_normal;
 use super::{DrawKind, MeshDraw, Neighbours, Pass, Vertex, terrain, terrain_normals, transform::placement_matrix};
 use crate::client::Client;
+use crate::pace::Pace;
 use glam::{Mat4, Vec3, Vec4};
 use l2_catalog::{AlphaOp, BlendFactor, ColorOp, CoordSource, DynamicProjectorParameters, FogMode, Material, Stage, StageSource};
 use ue2_level::projectors::Projector;
@@ -338,7 +339,8 @@ pub fn build_with_states(
     (draws, states)
 }
 
-pub(super) fn build_static_mesh_with_states(
+pub(super) async fn build_static_mesh(
+    pace: &Pace,
     client: &mut Client,
     level: &ue2_level::Level,
     start_index: usize,
@@ -351,8 +353,12 @@ pub(super) fn build_static_mesh_with_states(
             continue;
         }
         let Some(texture) = projector.texture.as_deref() else { continue };
-        let Some(projection) = projector_projection(client, projector) else { continue };
-        let parameters = projector_parameters(client, projector, &projection);
+        let read = |client: &mut Client| {
+            let projection = projector_projection(client, projector)?;
+            let parameters = projector_parameters(client, projector, &projection);
+            Some((projection, parameters))
+        };
+        let Some((projection, parameters)) = pace.read(client, read).await else { continue };
         for actor in level.actors.iter().filter(|actor| actor.l2_movement.is_none() && actor.mover.is_none() && !actor.hidden) {
             let Some(mesh_path) = actor.static_mesh.as_deref() else { continue };
             let Some(mesh) = meshes.mesh(client, mesh_path) else { continue };
@@ -375,8 +381,9 @@ pub(super) fn build_static_mesh_with_states(
                 }
                 let material_path = section_material(&actor.skins, &mesh.materials, section_index);
                 let base = material_path.as_deref();
-                let material = client.catalog().dynamic_projector_material(texture, base, &parameters);
-                let Some(material) = material else { continue };
+                let read =
+                    |client: &mut Client| client.catalog().dynamic_projector_material(texture, base, &parameters);
+                let Some(material) = pace.read(client, read).await else { continue };
                 let first = section.first_index as usize;
                 let count = section.index_count() as usize;
                 let Some(section_indices) = mesh.mesh.indices.get(first..first + count) else { continue };

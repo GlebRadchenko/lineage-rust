@@ -75,6 +75,9 @@ impl TextureBank {
             Some(raw) => Arc::new(build_texture_data(&alpha_map_raw(raw))),
             None => self.texture(catalog, path),
         };
+        if killer_platform::deferred_io::blocked() {
+            return data;
+        }
         self.alpha_maps.insert(key, data.clone());
         data
     }
@@ -105,6 +108,10 @@ impl TextureBank {
             && let Ok(aliased) = catalog.try_texture_raw(&alias)
         {
             raw = Ok(aliased);
+        }
+        if raw.is_err() && killer_platform::deferred_io::blocked() {
+            // Its bytes are still on their way.
+            return self.checker_data.clone();
         }
         if let Err(why) = &raw
             && self.warned.insert(key.clone())

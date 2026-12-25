@@ -83,6 +83,8 @@ Local changes (kept minimal; describe each one here):
   `MeshEmitter.UseMeshBlendMode` is true. The values are those of the Interlude `Engine.u` and `GamePlay.u`.
 - `ue2-level`: an actor with `bDeleteMe` is skipped (UnrealEd keeps it in the file while something refers to it), and
   `Emitter.unlit` holds `bUnlit`, true by default. `Emitter.life_span` holds `LifeSpan`, 0 for no limit.
+- `ue2-level`: `LevelReader` reads a level export by export, and `read_level_in` runs it over all of them. A load that
+  shares its thread with the frame can stop between two exports.
 - `ue2-assets`: the collision model and the two distance meshes of a static mesh go through `Package::object_at`, so a
   reference outside the tables is an error; a motion without bone indices lays its tracks from its start bone;
   `Notify.import` is the path of a notify that another package holds, with its class taken from the import.

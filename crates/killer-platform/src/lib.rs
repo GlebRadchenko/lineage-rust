@@ -151,6 +151,18 @@ pub mod deferred_io {
         { Ticket }
     }
 
+    /// The result of `read`, or a ticket for the bytes it did not find; they are asked for with the next `dispatch`.
+    pub fn attempt<T>(read: impl FnOnce() -> T) -> Result<T, Ticket> {
+        take_blocked();
+        take_ticket();
+        set(true);
+        let result = read();
+        set(false);
+        let blocked = take_blocked();
+        let ticket = take_ticket();
+        if blocked { Err(ticket) } else { Ok(result) }
+    }
+
     pub fn ready(ticket: &Ticket) -> bool {
         #[cfg(target_arch = "wasm32")]
         { crate::fs::ready(ticket) }
