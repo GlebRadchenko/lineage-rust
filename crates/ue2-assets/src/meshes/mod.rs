@@ -31,7 +31,12 @@ pub(crate) fn array<'a, T>(
     if len > reader.remaining().len() {
         return Err(Error::BadMesh);
     }
-    (0..len).map(|_| item(reader)).collect()
+    // Collected through a `Result`, the vector would grow by doubling and keep what it has too much.
+    let mut items = Vec::with_capacity(len);
+    for _ in 0..len {
+        items.push(item(reader)?);
+    }
+    Ok(items)
 }
 
 pub(crate) fn vector(reader: &mut Reader<'_>) -> Result<[f32; 3], Error> {
@@ -43,4 +48,18 @@ pub(crate) fn skip_array(reader: &mut Reader<'_>, size: usize) -> Result<(), Err
     let len = count(reader)?.checked_mul(size).ok_or(Error::BadMesh)?;
     reader.bytes(len)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_array_takes_no_more_room_than_its_items() {
+        let bytes = [9, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let items = array(&mut Reader::at(&bytes, 0), |reader| Ok(reader.u8()?)).unwrap();
+        assert_eq!(items, bytes[1..]);
+        assert_eq!(items.capacity(), items.len());
+        assert!(array(&mut Reader::at(&bytes[..9], 0), |reader| Ok(reader.u8()?)).is_err());
+    }
 }
