@@ -9,13 +9,11 @@ pub struct MinimizedWindows {
     pub party_room: IconView,
     pub gm_event: IconView,
     pub map: IconView,
-    pub inventory: IconView,
     captured: Option<WindowId>,
     match_position: Option<(i32, i32)>,
     room_position: Option<(i32, i32)>,
     gm_position: Option<(i32, i32)>,
     map_position: Option<(i32, i32)>,
-    inventory_position: Option<(i32, i32)>,
 }
 
 impl Default for MinimizedWindows {
@@ -25,19 +23,17 @@ impl Default for MinimizedWindows {
             party_room: IconView::new(WindowId::PARTY_ROOM, minimized::PARTY_MATCH_TEXTURE, ""),
             gm_event: IconView::new(WindowId::GM_EVENT, minimized::GM_EVENT_TEXTURE, ""),
             map: IconView::new(WindowId::MAP_COVER, minimized::MAP_TEXTURE, ""),
-            inventory: IconView::new(WindowId::INVENTORY, minimized::INVENTORY_TEXTURE, ""),
             captured: None,
             match_position: None,
             room_position: None,
             gm_position: None,
             map_position: None,
-            inventory_position: None,
         }
     }
 }
 
-const OWNERS: [WindowId; 5] = [WindowId::PARTY_MATCH, WindowId::PARTY_ROOM, WindowId::GM_EVENT, WindowId::MAP_COVER, WindowId::INVENTORY];
-const FRAME_OWNERS: [WindowId; 2] = [WindowId::MAP_COVER, WindowId::INVENTORY];
+const OWNERS: [WindowId; 4] = [WindowId::PARTY_MATCH, WindowId::PARTY_ROOM, WindowId::GM_EVENT, WindowId::MAP_COVER];
+const FRAME_OWNERS: [WindowId; 1] = [WindowId::MAP_COVER];
 
 impl MinimizedWindows {
     fn icon(&self, owner: WindowId) -> &IconView {
@@ -45,7 +41,6 @@ impl MinimizedWindows {
             WindowId::PARTY_ROOM => &self.party_room,
             WindowId::GM_EVENT => &self.gm_event,
             WindowId::MAP_COVER => &self.map,
-            WindowId::INVENTORY => &self.inventory,
             _ => &self.party_match,
         }
     }
@@ -55,7 +50,6 @@ impl MinimizedWindows {
             WindowId::PARTY_ROOM => (&mut self.party_room, &mut self.room_position),
             WindowId::GM_EVENT => (&mut self.gm_event, &mut self.gm_position),
             WindowId::MAP_COVER => (&mut self.map, &mut self.map_position),
-            WindowId::INVENTORY => (&mut self.inventory, &mut self.inventory_position),
             _ => (&mut self.party_match, &mut self.match_position),
         }
     }
@@ -92,8 +86,6 @@ impl MinimizedWindows {
             minimized::minimize_gm_event(&mut backend);
         } else if owner == WindowId::MAP_COVER {
             minimized::minimize_with_icon(&mut backend, minimized::MAP_TEXTURE, minimized::MAP_TIP_SYSSTRING, true);
-        } else if owner == WindowId::INVENTORY {
-            minimized::minimize_with_icon(&mut backend, minimized::INVENTORY_TEXTURE, minimized::INVENTORY_TIP_SYSSTRING, true);
         } else {
             minimized::minimize_party_match(&mut backend);
         }
@@ -146,7 +138,6 @@ impl MinimizedWindows {
         self.party_room.tick(seconds);
         self.gm_event.tick(seconds);
         self.map.tick(seconds);
-        self.inventory.tick(seconds);
     }
 
     pub fn mouse_down(&mut self, desktop: &mut Desktop, x: i32, y: i32) -> bool {

@@ -1928,7 +1928,10 @@ impl GameUi {
 
     pub fn tick_command_channel(&mut self, now: Instant) {
         self.keys.minimized.sync_owner(&self.desktop);
-        self.keys.tick_command_channel(now);
+        let seconds = self.keys.tick_command_channel(now);
+        if let Some(interlude) = &mut self.interlude {
+            interlude.tick_icons(&self.desktop, seconds);
+        }
     }
 
     pub fn tick_html_forms(&mut self, now: Instant) {
@@ -2128,6 +2131,9 @@ impl GameUi {
         }
         drop(button_map);
         scripts(&mut list, false);
+        if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()) {
+            interlude.paint_icons(&mut list, &self.small, self.desktop.size.0);
+        }
         if self.shortcut.modern.is_none() && let Some(window) = self.desktop.window(WindowId::CHAT).filter(|w| w.visible) {
             self.chat.paint_filter(&mut list, window.rect.x, window.rect.y, &self.small);
         }
@@ -2493,6 +2499,9 @@ impl GameUi {
     /// and the augmentation of a weapon.
     pub fn end_script_session(&mut self) {
         use crate::interlude_script::events::{EVENT_DUEL_END, EVENT_PC_CAFE_POINTS, EVENT_PLEDGE_MEMBER_LIST};
+        if let Some(interlude) = self.interlude.as_mut() {
+            interlude.runtime.host.controls.minimized.clear();
+        }
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
             interlude.deliver(EVENT_DUEL_END, "");
             interlude.deliver(EVENT_PC_CAFE_POINTS, "TotalPoint=0 AddPoint=0 PeriodType=0");
@@ -3359,8 +3368,13 @@ impl GameUi {
         self.keys.take_commands()
     }
 
+    /// The icon of a minimised window is at a point of the screen.
+    pub fn minimized_at(&self, x: i32, y: i32) -> bool {
+        self.keys.minimized.hit(&self.desktop, x, y) || self.interlude.as_ref().is_some_and(|interlude| interlude.icon_at(x, y).is_some())
+    }
+
     pub fn window_under(&self, x: i32, y: i32) -> Option<(WindowId, i32, i32)> {
-        if self.keys.minimized.hit(&self.desktop, x, y) { return None; }
+        if self.minimized_at(x, y) { return None; }
         if let Some(window) = self.desktop.window(WindowId::SELECT_DELIVERY).filter(|window| window.visible)
             && self.keys.select_delivery.combo.open
             && self.keys.select_delivery.combo.expanded_rect().contains(x - window.rect.x, y - window.rect.y)
@@ -3651,6 +3665,16 @@ impl GameUi {
     }
 
     fn press(&mut self, x: i32, y: i32, now: Instant, world: &World) -> bool {
+        if let Some(interlude) = self.interlude.as_mut()
+            && interlude.press_icon(x, y)
+        {
+            interlude.edit_focus = None;
+            interlude.combo = None;
+            self.chat.focused = false;
+            self.blur_fields(None);
+            self.cursor = (x, y);
+            return true;
+        }
         let over_script_window = self.interlude.as_ref().filter(|interlude| interlude.scripts_on_screen()).and_then(|interlude| interlude.generic_at(&self.desktop, x, y));
         if over_script_window.is_none()
             && let Some(interlude) = self.interlude.as_mut()
@@ -3884,8 +3908,14 @@ impl GameUi {
                     }
                 }
                 Some(crate::ui_interlude::Action::Minimize) => {
-                    let title = self.keys.sysstrings.get(&killer_ui::minimized::INVENTORY_TIP_SYSSTRING).cloned().unwrap_or_default();
-                    self.keys.minimized.minimize_frame(&mut self.desktop, id, &title);
+                    let corner = (x - lx, y - ly);
+                    if let Some(interlude) = self.interlude.as_mut()
+                        && let Some(name) = interlude.name_of(id)
+                    {
+                        interlude.minimize(name, corner);
+                        let pending = interlude.runtime.drain();
+                        self.apply_script_events(pending);
+                    }
                 }
                 Some(crate::ui_interlude::Action::Button(button)) => {
                     let pending = self
@@ -4266,7 +4296,10 @@ impl GameUi {
             self.keys.multisell.view.quantity_mouse_move(x - window.rect.x, &self.small);
         }
         self.keys.minimized.sync_owner(&self.desktop);
-        if self.keys.minimized.mouse_move(&self.desktop, x, y) { self.keys.tooltip = None; return true; }
+        if self.keys.minimized.mouse_move(&self.desktop, x, y) || self.interlude.as_mut().is_some_and(|interlude| interlude.move_icons(x, y)) {
+            self.keys.tooltip = None;
+            return true;
+        }
         for id in [WindowId::MANOR_SEED_CHANGE, WindowId::MANOR_CROP_CHANGE, WindowId::MANOR_CROP_SELL_CHANGE] {
             if let Some(window) = self.desktop.window(id).filter(|window| window.visible) {
                 self.keys.manor_setting.mouse_move(id, x - window.rect.x, y - window.rect.y, &self.small);
@@ -4499,6 +4532,13 @@ impl GameUi {
         }
         self.keys.multisell.view.quantity.mouse_up();
         if self.keys.minimized_mouse_up(&mut self.desktop) { return None; }
+        if let Some(interlude) = self.interlude.as_mut()
+            && interlude.release_icon(&mut self.desktop)
+        {
+            let pending = interlude.runtime.drain();
+            self.apply_script_events(pending);
+            return None;
+        }
         self.status_resize.release();
         self.chat.tab_press = None;
         let dragged = self.desktop.dragging();
@@ -4861,7 +4901,7 @@ impl GameUi {
     }
 
     pub fn wheel_over(&mut self, x: i32, y: i32, ticks: f32, chat: &[ChatEntry]) -> bool {
-        if self.keys.minimized.hit(&self.desktop, x, y) { return true; }
+        if self.minimized_at(x, y) { return true; }
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
             && let Some(index) = interlude.generic_at(&self.desktop, x, y)
             && interlude.wheel_generic(index, x, y, ticks, &self.small)
@@ -11896,6 +11936,68 @@ pub(crate) mod tests {
         let before = overlay(&mut ui).checks.clone();
         press(&mut ui, damage);
         assert_eq!(overlay(&mut ui).checks, before, "it is off");
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn a_script_window_goes_behind_its_icon_and_a_click_on_the_icon_opens_it_there() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info, &ui.small).ok();
+        ui.html_tables = Some(tables.clone());
+        ui.enable_interlude_hud(true);
+        let world = world();
+        let sync = |ui: &mut GameUi| {
+            ui.sync_windows(&world, Some(&tables), Instant::now());
+            ui.tick_command_channel(Instant::now());
+            ui.frame(&world, &[], &[], None, &world_views(&world, Some(&tables), Instant::now()))
+        };
+        let icon = |list: &DrawList, texture: &str| list.quads.iter().find(|quad| (quad.w, quad.h) == (32.0, 32.0) && quad.texture.ends_with(texture)).map(|quad| (quad.x as i32, quad.y as i32));
+        let click = |ui: &mut GameUi, x: i32, y: i32| {
+            ui.mouse_move(x, y);
+            ui.mouse_down_at(x, y, Instant::now(), &world);
+            ui.mouse_up_in(&world);
+        };
+        let shown = |ui: &GameUi| {
+            let interlude = ui.interlude.as_ref().unwrap();
+            let index = interlude.generic.iter().position(|entry| entry.name == "SystemMenuWnd").unwrap();
+            interlude.generic_shown(index).then(|| interlude.generic[index].rect)
+        };
+        sync(&mut ui);
+        crate::interlude_script::UiApi::show_window(&mut ui.interlude.as_mut().unwrap().runtime.host, "SystemMenuWnd");
+        sync(&mut ui);
+        // the client may have saved other places
+        for entry in ui.interlude.as_mut().unwrap().generic.iter_mut().filter(|entry| entry.name == "SystemMenuWnd") {
+            (entry.rect.x, entry.rect.y) = (400, 200);
+        }
+        let rect = shown(&ui).unwrap();
+        // left of the close button
+        click(&mut ui, rect.x + rect.w - 33, rect.y + 10);
+        assert_eq!(shown(&ui), None);
+        assert_eq!(icon(&sync(&mut ui), "Menuicon4"), Some((rect.x, rect.y)));
+        // dragged, it stays an icon
+        ui.mouse_down_at(rect.x + 5, rect.y + 5, Instant::now(), &world);
+        ui.mouse_move(rect.x - 95, rect.y + 45);
+        ui.mouse_up_in(&world);
+        assert_eq!((shown(&ui), icon(&sync(&mut ui), "Menuicon4")), (None, Some((rect.x - 100, rect.y + 40))));
+        ui.chat.focused = true;
+        click(&mut ui, rect.x - 90, rect.y + 50);
+        assert!(!ui.chat.focused);
+        assert_eq!(shown(&ui), Some(Rect::new(rect.x - 100, rect.y + 40, rect.w, rect.h)));
+        assert_eq!(icon(&sync(&mut ui), "Menuicon4"), None);
+        crate::interlude_script::UiApi::hide_window(&mut ui.interlude.as_mut().unwrap().runtime.host, "SystemMenuWnd");
+        // a window of the HUD, which a key opens again
+        let inventory = ui.desktop.window_mut(WindowId::INVENTORY).unwrap();
+        (inventory.visible, inventory.rect.x, inventory.rect.y) = (true, 300, 100);
+        sync(&mut ui);
+        let rect = ui.desktop.window(WindowId::INVENTORY).unwrap().rect;
+        click(&mut ui, rect.x + rect.w - 33, rect.y + 10);
+        assert!(!ui.desktop.window(WindowId::INVENTORY).unwrap().visible);
+        assert_eq!(icon(&sync(&mut ui), "Menuicon2"), Some((rect.x, rect.y)));
+        ui.desktop.window_mut(WindowId::INVENTORY).unwrap().visible = true;
+        assert_eq!(icon(&sync(&mut ui), "Menuicon2"), None);
     }
 
     #[test]

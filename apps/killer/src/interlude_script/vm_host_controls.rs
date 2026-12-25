@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use killer_ui::color::Argb;
+use killer_ui::minimized::IconView;
 use killer_ui::xdat_paint_tree::{NodeBack, NodeBar, NodeButton, NodeLook};
 use l2_uscript::vm::{StructValue, Value};
 
@@ -564,7 +565,8 @@ pub struct ControlState {
     pub resize_frames: HashMap<String, (i32, i32)>,
     pub size_rels: HashMap<String, (f32, f32, i32, i32)>,
     pub icons: HashMap<String, (String, i32)>,
-    pub alarms: Vec<String>,
+    /// The script windows that are put away, and the icon that stands for each.
+    pub minimized: BTreeMap<String, IconView>,
     pub text_aligns: HashMap<String, i32>,
     pub status_icon_sizes: HashMap<String, i32>,
     pub effect_buttons: HashMap<String, i32>,
@@ -1521,9 +1523,11 @@ impl ScriptHost {
                 Value::Int(self.overlay.alphas.get(&name).copied().unwrap_or(255))
             }
             ("UIAPI_WINDOW" | "WindowHandle", "IsAnchored") => Value::Bool(self.overlay.anchors.contains_key(&name)),
-            ("UIAPI_WINDOW" | "WindowHandle", "IsMinimizedWindow") => Value::Bool(false),
+            ("UIAPI_WINDOW" | "WindowHandle", "IsMinimizedWindow") => Value::Bool(self.controls.minimized.contains_key(&name)),
             ("UIAPI_WINDOW" | "WindowHandle", "NotifyAlarm") => {
-                self.controls.alarms.push(name);
+                if let Some(icon) = self.controls.minimized.get_mut(&name) {
+                    icon.start_blink();
+                }
                 Value::None
             }
             ("UIAPI_WINDOW" | "WindowHandle", "Iconize") => {
