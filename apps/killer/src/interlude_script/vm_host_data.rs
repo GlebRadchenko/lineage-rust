@@ -7,7 +7,7 @@ use l2_uscript::vm::{StructValue, Value};
 use super::host_impl::ScriptHost;
 use super::events::param_add_int;
 use super::vm_host::{color_value, int64_value, pet_info_value, user_info_value};
-use super::{HennaInfo, ItemInfo, SkillInfo, UserInfo, Vector};
+use super::{HennaInfo, ItemInfo, SkillInfo, UiApi, UserInfo, Vector};
 
 pub const SYSTEMMSG_FILE: &str = "systemmsg-e.dat";
 pub const QUESTNAME_FILE: &str = "questname-e.dat";
@@ -579,7 +579,12 @@ impl ScriptHost {
             }
             ("UIDATA_NPC", "IsValidData") => Value::Bool(self.tables().is_some_and(|t| t.npcname.contains_key(&(int(0) as u32)))),
             ("UIDATA_NPC", "GetNPCName") => Value::Str(self.tables().and_then(|t| t.npcname.get(&(int(0) as u32))).map(|n| n.name.clone()).unwrap_or_default()),
-            ("UIDATA_NPC", "GetNpcProperty") => Value::Bool(false),
+            ("UIDATA_NPC", "GetNpcProperty") => {
+                let skills = self.npc_property(int(0));
+                let any = skills.is_some();
+                out(args, 1, Value::Array(skills.unwrap_or_default().into_iter().map(Value::Int).collect()));
+                Value::Bool(any)
+            }
             ("UIDATA_QUEST", "GetFirstID") => {
                 let ids = self.quest_ids();
                 Self::cursor_first(&ids, &mut self.quest_cursor)

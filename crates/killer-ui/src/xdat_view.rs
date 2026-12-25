@@ -110,6 +110,13 @@ pub trait Data {
     fn lines(&self, _ctrl: &str) -> Vec<(Argb, String)> {
         Vec::new()
     }
+    /// The title that a script gave the window.
+    fn window_title(&self, _window: &str) -> Option<String> {
+        None
+    }
+    fn tree(&self, _ctrl: &str) -> Option<crate::xdat_paint_tree::Tree<'_>> {
+        None
+    }
     fn list_records(&self, _ctrl: &str) -> Vec<Vec<crate::xdat_paint_lists::ListCell>> {
         Vec::new()
     }
@@ -200,6 +207,9 @@ pub fn title_sysstring(window: &Window) -> Option<i32> {
 }
 
 pub fn title(window: &Window, data: &dyn Data) -> Option<String> {
+    if let Some(title) = data.window_title(&window.base.name) {
+        return Some(title);
+    }
     let id = title_sysstring(window)?;
     data.sysstring(id).or_else(|| data.text(&format!("{}.Title", window.base.name)))
 }
@@ -391,7 +401,7 @@ pub fn paint_bar(list: &mut DrawList, has_texture: &dyn Fn(&str) -> bool, rect: 
 /// Text boxes narrower than this do not clip their text.
 const MIN_CLIPPING_TEXT_BOX: i32 = 20;
 
-fn clip(list: &mut DrawList, start: usize, rect: Rect) {
+pub(crate) fn clip(list: &mut DrawList, start: usize, rect: Rect) {
     if rect.w > 0 && rect.h > 0 {
         list.clip_from(start, rect);
     }
@@ -647,10 +657,10 @@ impl Layout {
         self.placed.iter().rev().filter(|p| !hidden.iter().any(|h| p.path.starts_with(h))).find(|p| p.class == "EditBox" && p.rect.contains(x, y))
     }
 
-    /// The list control under a point: `hit` leaves lists out, a list is pressed only when no button covers the point.
+    /// The list or tree control under a point: `hit` leaves them out, one is pressed only when no button covers the point.
     pub fn hit_list(&self, window: &Window, state: &State, x: i32, y: i32) -> Option<&Placed> {
         let hidden = self.hidden_paths(window, state);
-        self.placed.iter().rev().filter(|p| !hidden.iter().any(|h| p.path.starts_with(h))).find(|p| p.class == "ListCtrl" && p.rect.contains(x, y))
+        self.placed.iter().rev().filter(|p| !hidden.iter().any(|h| p.path.starts_with(h))).find(|p| matches!(p.class, "ListCtrl" | "TreeCtrl") && p.rect.contains(x, y))
     }
 }
 
@@ -1319,6 +1329,12 @@ pub fn paint(
                 );
                 if let Some(bar) = layout.scroll.filter(|_| data.list_scroll_bar_shown(&key)) {
                     paint_bar(list, &|name| data.has_texture(name), rect, &bar, alpha);
+                }
+            }
+            Kind::TreeCtrl(_) => {
+                if let Some(tree) = data.tree(&key) {
+                    let pointer = state.cursor.map(|(cx, cy)| (cx + x - rect.x, cy + y - rect.y));
+                    crate::xdat_paint_tree::paint(list, rect, &tree, pointer, &|name| data.has_texture(name), font, alpha);
                 }
             }
             Kind::TextListBox(spec) => {

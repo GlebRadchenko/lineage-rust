@@ -813,8 +813,9 @@ impl UiApi for ScriptHost {
     fn pet_id(&self) -> i32 {
         0
     }
-    fn npc_property(&self, _class_id: i32) -> Option<Vec<i32>> {
-        None
+    fn npc_property(&self, class_id: i32) -> Option<Vec<i32>> {
+        let skills = &self.tables.as_deref()?.npcgrp.get(u32::try_from(class_id).ok()?)?.skills;
+        (!skills.is_empty()).then(|| skills.iter().flat_map(|&(id, level)| [id as i32, level as i32]).collect())
     }
     fn clan_name(&self, _clan_id: i32) -> String {
         String::new()
@@ -892,7 +893,8 @@ impl UiApi for ScriptHost {
         self.controls.scroll_bars.insert(name.to_string(), show);
     }
     fn tree_insert_node(&mut self, name: &str, parent: &str, node: &TreeNodeInfo) -> String {
-        self.controls.trees.entry(name.to_string()).or_default().insert_node(parent, node.clone())
+        let look = killer_ui::xdat_paint_tree::NodeLook { offset: (node.offset_x, node.offset_y), ..Default::default() };
+        self.controls.trees.entry(name.to_string()).or_default().insert_node(parent, node.clone(), look)
     }
     fn tree_insert_node_item(&mut self, name: &str, node: &str, item: &TreeNodeItemInfo) {
         let item = super::vm_host_controls::TreeItemState { info: item.clone(), ..Default::default() };

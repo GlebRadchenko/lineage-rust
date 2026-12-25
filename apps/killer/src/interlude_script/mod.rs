@@ -13,6 +13,7 @@ pub mod vm_host;
 pub mod vm_host_data;
 pub mod vm_host_script;
 pub mod vm_host_controls;
+pub mod tree_view;
 pub mod inventory_wnd;
 pub mod menu_wnd;
 pub mod minimap_wnd;

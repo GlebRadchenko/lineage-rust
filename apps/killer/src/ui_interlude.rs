@@ -23,6 +23,8 @@ use killer_ui::xdat_view::{
     MinimapState, State, TOWN_MAP_GROUP, TownMap,
 };
 use killer_world::World;
+use crate::interlude_script::tree_view::{TreePress, TreeThumb};
+use crate::interlude_script::vm_host_controls::{ControlState, TreeState};
 use l2_xdat::{Alignment, Anchor, Kind, TextAlign, TextureLayer, Window, Xdat};
 use std::collections::HashMap;
 
@@ -341,6 +343,7 @@ pub struct InterludeUi {
     pub generic_drag: Option<(usize, i32, i32)>,
     /// A list control's scroll thumb being dragged.
     pub list_drag: Option<ListDrag>,
+    pub tree_drag: Option<TreeDrag>,
     buff_size: i32,
     sysstrings: HashMap<u32, String>,
     town_maps: HashMap<u32, TownMap>,
@@ -690,6 +693,7 @@ impl InterludeUi {
             generic,
             generic_drag: None,
             list_drag: None,
+            tree_drag: None,
             buff_size,
             sysstrings,
             town_maps,
@@ -756,6 +760,13 @@ impl InterludeUi {
             max_mp: entity.mp.map_or(0, |mp| mp.1),
             clan_id: entity.clan_id,
             npc: !matches!(entity.kind, killer_world::EntityKind::Player { .. }),
+            class_id: match entity.kind {
+                killer_world::EntityKind::Player { class_id, .. } => class_id,
+                killer_world::EntityKind::Npc { npc_id, .. } => npc_id,
+                killer_world::EntityKind::Item { .. } => 0,
+            },
+            can_be_attacked: matches!(entity.kind, killer_world::EntityKind::Npc { attackable: true, .. }),
+            pet: world.pet.as_ref().is_some_and(|pet| pet.info.object_id == entity.object_id),
             loc: crate::interlude_script::Vector { x: entity.position.x, y: entity.position.y, z: entity.position.z },
             ..Default::default()
         });
@@ -1375,6 +1386,20 @@ impl InterludeUi {
             return;
         }
         if hit.is_none()
+            && let Some(hit) = layout.hit_list(window, &self.state, lx, ly).filter(|hit| hit.class == "TreeCtrl")
+        {
+            let (rect, names) = (hit.rect, script_list_names(&name, &hit.name));
+            let Some((tree, state)) = filled_tree(&mut self.runtime.host.controls, &names) else { return };
+            match state.press((rect.w, rect.h), lx - rect.x, ly - rect.y, font) {
+                Some(TreePress::Node(node)) => {
+                    self.runtime.click(&name, &node);
+                }
+                Some(TreePress::Thumb(thumb)) => self.tree_drag = Some(TreeDrag { window: index, tree, top: rect.y, thumb }),
+                None => {}
+            }
+            return;
+        }
+        if hit.is_none()
             && let Some(list) = layout.hit_list(window, &self.state, lx, ly).cloned()
             && let Some(node) = xdat_view::node_at(window, &list.path)
             && let Kind::ListCtrl(ctrl) = &node.kind
@@ -1447,12 +1472,18 @@ impl InterludeUi {
     }
 
     /// The wheel over a list control of a script window moves its first visible row.
-    pub fn wheel_generic(&mut self, index: usize, x: i32, y: i32, ticks: f32) -> bool {
+    pub fn wheel_generic(&mut self, index: usize, x: i32, y: i32, ticks: f32, font: &BitmapFont) -> bool {
         let Some(entry) = self.generic.get(index) else { return false };
         let name = entry.name.clone();
         let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
         let Some(window) = self.xdat.window(&name) else { return false };
         let Some(hit) = entry.layout.hit_list(window, &self.state, lx, ly).cloned() else { return false };
+        if hit.class == "TreeCtrl" {
+            let names = script_list_names(&name, &hit.name);
+            let Some((_, tree)) = filled_tree(&mut self.runtime.host.controls, &names) else { return false };
+            tree.wheel((hit.rect.w, hit.rect.h), ticks.round() as i32, font);
+            return true;
+        }
         let Some(node) = xdat_view::node_at(window, &hit.path) else { return false };
         let Kind::ListCtrl(ctrl) = &node.kind else { return false };
         let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
@@ -1461,6 +1492,14 @@ impl InterludeUi {
     }
 
     pub fn drag_generic(&mut self, x: i32, y: i32) {
+        if let Some(drag) = &self.tree_drag
+            && let Some(entry) = self.generic.get(drag.window)
+        {
+            if let Some(tree) = self.runtime.host.controls.trees.get_mut(&drag.tree) {
+                tree.scroll = drag.thumb.scroll(y - entry.rect.y - drag.top);
+            }
+            return;
+        }
         if let Some(drag) = &self.list_drag
             && let Some(entry) = self.generic.get(drag.window)
         {
@@ -1477,6 +1516,7 @@ impl InterludeUi {
 
     pub fn end_drag_generic(&mut self) {
         self.list_drag = None;
+        self.tree_drag = None;
         self.generic_drag = None;
     }
 
@@ -1936,6 +1976,21 @@ fn script_list_names(window: &str, key: &str) -> Vec<String> {
     names
 }
 
+/// The scroll bar of a tree held by the pointer.
+pub struct TreeDrag {
+    window: usize,
+    tree: String,
+    /// The top of the control in its window.
+    top: i32,
+    thumb: TreeThumb,
+}
+
+/// The tree that a script fills under one of the names of a control.
+fn filled_tree<'a>(controls: &'a mut ControlState, names: &[String]) -> Option<(String, &'a mut TreeState)> {
+    let name = names.iter().find(|name| controls.tree(name).is_some())?;
+    controls.trees.get_mut(name).map(|tree| (name.clone(), tree))
+}
+
 fn filled_list<'a>(controls: &'a mut crate::interlude_script::vm_host_controls::ControlState, names: &[String]) -> Option<&'a mut crate::interlude_script::vm_host_controls::ListCtrlState> {
     let name = names.iter().find(|name| controls.list_ctrl(name).is_some_and(|list| !list.records.is_empty()))?;
     controls.list_ctrls.get_mut(name)
@@ -2219,6 +2274,14 @@ impl Data for WindowData<'_> {
             "barMP" => self.target.and_then(|target| target.mp).map(point),
             _ => None,
         }
+    }
+
+    fn window_title(&self, window: &str) -> Option<String> {
+        self.controls.window_titles.get(window).cloned()
+    }
+
+    fn tree(&self, key: &str) -> Option<killer_ui::xdat_paint_tree::Tree<'_>> {
+        self.script_names(key).iter().find_map(|name| self.controls.tree(name)).map(|tree| tree.view())
     }
 
     fn list_records(&self, key: &str) -> Vec<Vec<killer_ui::xdat_paint_lists::ListCell>> {
