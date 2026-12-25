@@ -3950,9 +3950,12 @@ impl GameUi {
                         self.apply_script_events(pending);
                     }
                 }
-                // its script asks for the script window, which stays shut
+                // the scripts of these two ask for the script window, which stays shut
                 Some(crate::ui_interlude::Action::Button(button)) if button == crate::ui_interlude::PARTY_MATCH_BUTTON => {
                     self.keys.toggle_party_match(&mut self.desktop);
+                }
+                Some(crate::ui_interlude::Action::Button(button)) if button == crate::ui_interlude::SYSTEM_MENU_BUTTON => {
+                    self.menu_button(MenuButton::System, world);
                 }
                 Some(crate::ui_interlude::Action::Button(button)) => {
                     let pending = self
@@ -12041,32 +12044,32 @@ pub(crate) mod tests {
         };
         let shown = |ui: &GameUi| {
             let interlude = ui.interlude.as_ref().unwrap();
-            let index = interlude.generic.iter().position(|entry| entry.name == "SystemMenuWnd").unwrap();
+            let index = interlude.generic.iter().position(|entry| entry.name == "PetWnd").unwrap();
             interlude.generic_shown(index).then(|| interlude.generic[index].rect)
         };
         sync(&mut ui);
-        crate::interlude_script::UiApi::show_window(&mut ui.interlude.as_mut().unwrap().runtime.host, "SystemMenuWnd");
+        crate::interlude_script::UiApi::show_window(&mut ui.interlude.as_mut().unwrap().runtime.host, "PetWnd");
         sync(&mut ui);
         // the client may have saved other places
-        for entry in ui.interlude.as_mut().unwrap().generic.iter_mut().filter(|entry| entry.name == "SystemMenuWnd") {
+        for entry in ui.interlude.as_mut().unwrap().generic.iter_mut().filter(|entry| entry.name == "PetWnd") {
             (entry.rect.x, entry.rect.y) = (400, 200);
         }
         let rect = shown(&ui).unwrap();
         // left of the close button
         click(&mut ui, rect.x + rect.w - 33, rect.y + 10);
         assert_eq!(shown(&ui), None);
-        assert_eq!(icon(&sync(&mut ui), "Menuicon4"), Some((rect.x, rect.y)));
+        assert_eq!(icon(&sync(&mut ui), "PetIcon"), Some((rect.x, rect.y)));
         // dragged, it stays an icon
         ui.mouse_down_at(rect.x + 5, rect.y + 5, Instant::now(), &world);
         ui.mouse_move(rect.x - 95, rect.y + 45);
         ui.mouse_up_in(&world);
-        assert_eq!((shown(&ui), icon(&sync(&mut ui), "Menuicon4")), (None, Some((rect.x - 100, rect.y + 40))));
+        assert_eq!((shown(&ui), icon(&sync(&mut ui), "PetIcon")), (None, Some((rect.x - 100, rect.y + 40))));
         ui.chat.focused = true;
         click(&mut ui, rect.x - 90, rect.y + 50);
         assert!(!ui.chat.focused);
         assert_eq!(shown(&ui), Some(Rect::new(rect.x - 100, rect.y + 40, rect.w, rect.h)));
-        assert_eq!(icon(&sync(&mut ui), "Menuicon4"), None);
-        crate::interlude_script::UiApi::hide_window(&mut ui.interlude.as_mut().unwrap().runtime.host, "SystemMenuWnd");
+        assert_eq!(icon(&sync(&mut ui), "PetIcon"), None);
+        crate::interlude_script::UiApi::hide_window(&mut ui.interlude.as_mut().unwrap().runtime.host, "PetWnd");
         // a window of the HUD, which a key opens again
         let inventory = ui.desktop.window_mut(WindowId::INVENTORY).unwrap();
         (inventory.visible, inventory.rect.x, inventory.rect.y) = (true, 300, 100);
@@ -12280,6 +12283,16 @@ pub(crate) mod tests {
             assert!(!ui.desktop.window(WindowId::PARTY_MATCH).unwrap().visible);
             let asks = |command: &crate::ui_keys::UiCommand| matches!(command, crate::ui_keys::UiCommand::Net(NetCommand::PartyMatchList { .. }));
             assert_eq!(ui.take_commands().iter().any(asks), open);
+        }
+
+        // the button of the system menu opens the same window as its key
+        let button = ui.interlude.as_ref().unwrap().control_rect(WindowId::MENU, crate::ui_interlude::SYSTEM_MENU_BUTTON).unwrap();
+        let menu = ui.desktop.window(WindowId::MENU).unwrap().rect;
+        for open in [true, false] {
+            ui.mouse_down_at(menu.x + button.x + 3, menu.y + button.y + 3, Instant::now(), &world);
+            ui.mouse_up_in(&world);
+            assert_eq!(ui.desktop.window(WindowId::SYSTEM_MENU).unwrap().visible, open);
+            assert_eq!(scripts(&ui), Vec::<String>::new());
         }
     }
 
