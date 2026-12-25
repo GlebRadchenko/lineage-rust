@@ -1666,8 +1666,17 @@ impl LoadedCharacter {
         *self.sequences.entry(name.to_ascii_lowercase()).or_insert_with(|| sequence_index(animation, name))
     }
 
+    /// The size from the server, or the reach of the meshes where that is more: a banner that hangs 500 units up has a
+    /// radius of 0.01.
     pub fn bounding_radius(&self, collision_radius: f32, collision_height: f32) -> f32 {
-        (collision_height + collision_radius) * BOUNDS_SCALE * self.draw_scale
+        let collision = (collision_height + collision_radius) * BOUNDS_SCALE * self.draw_scale;
+        collision.max(self.mesh_reach())
+    }
+
+    /// How far the meshes go from the position of the pawn, by their bounding spheres.
+    fn mesh_reach(&self) -> f32 {
+        let (center, radius) = self.light_sphere(Vec3::ZERO, 0);
+        center.length() + radius
     }
 
     pub fn light_sphere(&self, position: Vec3, heading: i32) -> (Vec3, f32) {
@@ -2789,7 +2798,10 @@ pub fn instances_drawn(
                 other => notifies.push((entity.object_id, key, other)),
             }
         }
-        if !visible(entity.position, character.bounding_radius(entity.collision_radius, entity.collision_height)) {
+        // The rider sits inside the sphere of the mount.
+        let radius = character.bounding_radius(entity.collision_radius, entity.collision_height)
+            + mount_slot.as_deref().map_or(0.0, LoadedCharacter::mesh_reach);
+        if !visible(entity.position, radius) {
             cache.effect_targets.remove(&entity.object_id);
             cache.hand_positions.remove(&entity.object_id);
             continue;
@@ -6617,6 +6629,37 @@ mod tests {
         world.entities.insert(1, entity(EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: true }, Vec3::ZERO));
         assert!(instances(&mut world, &mut cache, &tables, &frame(0.0), |_| 0, |_| Sample::default(), |_, _| false).is_empty());
         assert!(cache.take_wanted(usize::MAX).is_empty());
+    }
+
+    #[test]
+    fn a_pawn_is_culled_by_its_mesh_where_that_is_larger_than_its_collision() {
+        let mut mesh = CharacterMesh::empty();
+        mesh.placement = Placement::Master;
+        mesh.bounding_sphere = [0.0, 0.0, 400.0, 400.0];
+        let character = LoadedCharacter::new(vec![(CharacterId(0), Arc::new(mesh))], None, 0.5, 0).unwrap();
+        assert!((character.bounding_radius(0.01, 0.01) - 400.0).abs() < 0.01);
+        assert!((character.bounding_radius(300.0, 200.0) - 500.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_rider_is_culled_with_the_mount() {
+        let tables = synthetic_tables();
+        let mut cache = CharacterCache::default();
+        let kind = EntityKind::Npc { npc_id: 1, rhand: 0, chest: 0, lhand: 0, attackable: false };
+        let mut rider = entity(kind, Vec3::ZERO);
+        rider.mount = Some(killer_world::Mount { ride_type: 2, ride_class_id: 1_012_527 });
+        let mut wyvern = CharacterMesh::empty();
+        wyvern.placement = Placement::Master;
+        wyvern.bounding_sphere = [0.0, 0.0, 0.0, 350.0];
+        let wyvern = LoadedCharacter::new(vec![(CharacterId(0), Arc::new(wyvern))], None, 1.0, 0).unwrap();
+        cache.insert(entity_key(&rider).unwrap(), synthetic_character(0));
+        cache.insert(mount_key(&rider).unwrap(), wyvern);
+        let mut world = World::default();
+        world.entities.insert(1, rider);
+        let asked = std::cell::Cell::new(0.0);
+        let visible = |_, radius| { asked.set(radius); false };
+        instances(&mut world, &mut cache, &tables, &frame(0.1), |_| 0, |_| Sample::default(), visible);
+        assert!(asked.get() >= 350.0, "{}", asked.get());
     }
 
     #[test]
