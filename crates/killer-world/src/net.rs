@@ -196,6 +196,7 @@ pub enum NetCommand {
     ShowMinimap,
     CursedWeaponList,
     CursedWeaponLocation,
+    RaidRecord,
     DuelStart { name: String, party: bool },
     DuelAnswer { party: bool, refusing: bool, accept: bool },
     DuelSurrender,
@@ -284,6 +285,7 @@ pub fn encode_for(chronicle: l2_dat::Chronicle, command: &NetCommand) -> Option<
         match command {
             NetCommand::CursedWeaponList => return Some(l2_net::game::interlude::request_cursed_weapon_list()),
             NetCommand::CursedWeaponLocation => return Some(l2_net::game::interlude::request_cursed_weapon_location()),
+            NetCommand::RaidRecord => return Some(l2_net::game::interlude::request_get_boss_record()),
             NetCommand::DuelStart { name, party } => return Some(l2_net::game::interlude::request_duel_start(name, *party)),
             NetCommand::DuelAnswer { party, refusing, accept } => {
                 return Some(l2_net::game::interlude::request_duel_answer_start(*party, *refusing, *accept));
@@ -657,6 +659,7 @@ pub fn encode(command: &NetCommand) -> Option<Vec<u8>> {
         // These came with Interlude; C4 has no such requests.
         NetCommand::CursedWeaponList
         | NetCommand::CursedWeaponLocation
+        | NetCommand::RaidRecord
         | NetCommand::DuelStart { .. }
         | NetCommand::DuelAnswer { .. }
         | NetCommand::DuelSurrender

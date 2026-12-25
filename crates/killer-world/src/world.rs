@@ -990,6 +990,7 @@ pub enum WorldEvent {
     ShowMinimap(ShowMinimap),
     CursedWeaponList(Vec<i32>),
     CursedWeaponLocation(Vec<l2_net::game::interlude::CursedWeaponLocation>),
+    RaidRecord(l2_net::game::interlude::RaidRecord),
     UseSharedGroupItem(l2_net::game::interlude::SharedGroupItem),
     Duel(DuelEvent),
     TutorialShowHtml(TutorialShowHtml),
@@ -2161,7 +2162,7 @@ impl World {
                 self.stores.buy_messages.insert(msg.object_id, msg.message.clone());
             }
             WorldEvent::ShowMinimap(map) => self.windows.minimap = Some(*map),
-            WorldEvent::CursedWeaponList(_) | WorldEvent::CursedWeaponLocation(_) => {}
+            WorldEvent::CursedWeaponList(_) | WorldEvent::CursedWeaponLocation(_) | WorldEvent::RaidRecord(_) => {}
             WorldEvent::Duel(DuelEvent::Ask { challenger, party }) => {
                 self.dialogs.push(Dialog::Duel { challenger: challenger.clone(), party: *party });
             }

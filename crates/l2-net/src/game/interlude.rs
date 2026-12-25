@@ -419,6 +419,44 @@ pub struct CursedWeaponLocation {
     pub position: [i32; 3],
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaidPoints {
+    pub npc_id: i32,
+    pub season: i32,
+    pub total: i32,
+}
+
+/// The raid bosses that the player took part in killing. Rank 0 is no rank.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaidRecord {
+    pub rank: i32,
+    pub season_points: i32,
+    pub bosses: Vec<RaidPoints>,
+}
+
+pub const EX_GET_BOSS_RECORD: u16 = 0x33;
+
+pub fn read_ex_get_boss_record(body: &[u8]) -> Result<RaidRecord> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    r.read_h()?;
+    let rank = r.read_d()?;
+    let season_points = r.read_d()?;
+    let declared = r.read_d()?;
+    let bosses = (0..counted(&r, declared, 3 * 4)?)
+        .map(|_| Ok(RaidPoints { npc_id: r.read_d()?, season: r.read_d()?, total: r.read_d()? }))
+        .collect::<Result<_>>()?;
+    Ok(RaidRecord { rank, season_points, bosses })
+}
+
+pub fn request_get_boss_record() -> Vec<u8> {
+    let mut w = Writer::new();
+    w.write_c(0xd0);
+    w.write_h(0x18);
+    w.write_d(0);
+    w.into_bytes()
+}
+
 pub fn read_ex_cursed_weapon_location(body: &[u8]) -> Result<Vec<CursedWeaponLocation>> {
     let mut r = Reader::new(body);
     r.read_c()?;
@@ -1347,6 +1385,26 @@ mod tests {
         }
         let reuse = SharedGroupItem { item_id: 8627, group_id: 6, remaining: 280, total: 300 };
         assert_eq!(read_ex_use_shared_group_item(&w.into_bytes()).unwrap(), reuse);
+    }
+
+    #[test]
+    fn a_raid_record_has_the_rank_the_points_and_the_bosses() {
+        let packet = |values: &[i32]| {
+            let mut w = Writer::new();
+            w.write_c(0xfe);
+            w.write_h(EX_GET_BOSS_RECORD);
+            values.iter().for_each(|value| w.write_d(*value));
+            w.into_bytes()
+        };
+        let body = packet(&[3, 520, 2, 25001, 120, 0, 25004, 400, 7]);
+        let bosses =
+            vec![RaidPoints { npc_id: 25001, season: 120, total: 0 }, RaidPoints { npc_id: 25004, season: 400, total: 7 }];
+        assert_eq!(read_ex_get_boss_record(&body), Ok(RaidRecord { rank: 3, season_points: 520, bosses }));
+        assert!(read_ex_get_boss_record(&body[..body.len() - 1]).is_err());
+        // a player without points: a server may send more zeros than the empty list needs
+        let none = RaidRecord { rank: 0, season_points: 0, bosses: Vec::new() };
+        assert_eq!(read_ex_get_boss_record(&packet(&[0, 0, 0, 0, 0, 0])), Ok(none));
+        assert_eq!(request_get_boss_record(), [0xd0, 0x18, 0, 0, 0, 0, 0]);
     }
 
     #[test]
