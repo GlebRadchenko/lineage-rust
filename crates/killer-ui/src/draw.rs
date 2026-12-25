@@ -105,6 +105,8 @@ pub struct Quad {
     pub rotation: f32,
     pub depth: f32,
     pub additive: bool,
+    /// An `<img>` of a page: opaque unless its texture is marked as one with alpha.
+    pub page_image: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -298,7 +300,7 @@ impl DrawList {
                 color[3] = self.window_alpha(color[3]);
                 color
             },
-            rotation: 0.0, depth: 0.0, additive: false,
+            rotation: 0.0, depth: 0.0, additive: false, page_image: false,
         });
     }
 
@@ -329,6 +331,14 @@ impl DrawList {
         self.push(x, y, size_w, size_h, 0, 0, size_w, size_h, texture, [r, g, b, alpha]);
         if let Some(quad) = self.quads.last_mut() {
             quad.additive = true;
+        }
+    }
+
+    /// An `<img>` of a page.
+    pub fn draw_page_image(&mut self, x: i32, y: i32, w: i32, h: i32, texture: &str, alpha: f32) {
+        self.draw_texture(x, y, w, h, 0, 0, w, h, texture, alpha);
+        if let Some(quad) = self.quads.last_mut() {
+            quad.page_image = true;
         }
     }
 
@@ -540,7 +550,7 @@ impl DrawList {
             vh: vh as f32,
             texture,
             color,
-            rotation: 0.0, depth: 0.0, additive: false,
+            rotation: 0.0, depth: 0.0, additive: false, page_image: false,
         });
     }
 }

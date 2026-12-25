@@ -16,6 +16,8 @@ pub struct UiVertex {
     /// The part of the texture the quad shows (min u, min v, max u, max v); the fragment shader keeps its samples half a
     /// texel inside it, so a UI scaled to 125% does not blend in the texel across the `Repeat` edge (a seam).
     pub uv_rect: [f32; 4],
+    /// 1 for a texture whose alpha is not used, 0 otherwise.
+    pub alpha_floor: f32,
 }
 
 impl UiVertex {
@@ -40,6 +42,7 @@ struct ScreenUniform {
 struct Resolved {
     key: Arc<str>,
     size: [f32; 2],
+    uses_alpha: bool,
 }
 
 struct Batch {
@@ -332,12 +335,15 @@ impl UiRenderer {
             }
             let quad = &run[0];
             let cached = self.resolved.get(quad.texture.as_str()).filter(|r| self.bind_groups.contains_key(&*r.key));
-            let (key, size) = match cached {
-                Some(r) => (r.key.clone(), r.size),
+            let (key, size, uses_alpha) = match cached {
+                Some(r) => (r.key.clone(), r.size, r.uses_alpha),
                 None => {
-                    let (view, size) = match self.external.get(&quad.texture.to_lowercase()) {
-                        Some((view, size)) => (view.clone(), *size),
-                        None => textures.sized_view(device, queue, source, &quad.texture),
+                    let (view, size, uses_alpha) = match self.external.get(&quad.texture.to_lowercase()) {
+                        Some((view, size)) => (view.clone(), *size, true),
+                        None => {
+                            let (view, size) = textures.sized_view(device, queue, source, &quad.texture);
+                            (view, size, source.texture_uses_alpha(&quad.texture))
+                        }
                     };
                     let key: Arc<str> = quad.texture.to_lowercase().into();
                     if !self.bind_groups.contains_key(&*key) {
@@ -352,12 +358,12 @@ impl UiRenderer {
                         self.texture_views.insert(key.to_string(), view);
                         self.bind_groups.insert(key.to_string(), group);
                     }
-                    self.resolved.insert(quad.texture.to_string(), Resolved { key: key.clone(), size });
-                    (key, size)
+                    self.resolved.insert(quad.texture.to_string(), Resolved { key: key.clone(), size, uses_alpha });
+                    (key, size, uses_alpha)
                 }
             };
             let start = (vertices.len() / 4 * 6) as u32;
-            for quad in run { vertices.extend(quad_vertices(quad, size)); }
+            for quad in run { vertices.extend(quad_vertices(quad, size, uses_alpha)); }
             let end = (vertices.len() / 4 * 6) as u32;
             match self.batches.last_mut() {
                 Some(batch) if batch.texture == key && batch.additive == quad.additive && !fresh => batch.indices.end = end,
@@ -526,7 +532,7 @@ mod stretched_tests {
     }
 }
 
-fn quad_vertices(quad: &Quad, size: [f32; 2]) -> [UiVertex; 4] {
+fn quad_vertices(quad: &Quad, size: [f32; 2], uses_alpha: bool) -> [UiVertex; 4] {
     let (u0, v0) = (quad.u / size[0], quad.v / size[1]);
     let (u1, v1) = ((quad.u + quad.uw) / size[0], (quad.v + quad.vh) / size[1]);
     let (x0, y0, x1, y1) = (quad.x, quad.y, quad.x + quad.w, quad.y + quad.h);
@@ -540,7 +546,8 @@ fn quad_vertices(quad: &Quad, size: [f32; 2]) -> [UiVertex; 4] {
         [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos]
     };
     let uv_rect = [u0.min(u1), v0.min(v1), u0.max(u1), v0.max(v1)];
-    let vertex = |position: [f32; 2], uv: [f32; 2]| UiVertex { position: [position[0],position[1],quad.depth], uv, color: quad.color, uv_rect };
+    let alpha_floor = if quad.page_image && !uses_alpha { 1.0 } else { 0.0 };
+    let vertex = |position: [f32; 2], uv: [f32; 2]| UiVertex { position: [position[0],position[1],quad.depth], uv, color: quad.color, uv_rect, alpha_floor };
     [
         vertex(place(x0, y0), [u0, v0]),
         vertex(place(x1, y0), [u1, v0]),
@@ -550,8 +557,8 @@ fn quad_vertices(quad: &Quad, size: [f32; 2]) -> [UiVertex; 4] {
 }
 
 fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4];
+    const ATTRIBUTES: [wgpu::VertexAttribute; 5] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32];
     wgpu::VertexBufferLayout {
         array_stride: size_of::<UiVertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -656,16 +663,16 @@ mod tests {
             vh: 20.0,
             texture: "mid".into(),
             color: [1.0; 4],
-            rotation: 0.0, depth: 0.0, additive: false,
+            rotation: 0.0, depth: 0.0, additive: false, page_image: false,
         };
-        let v = quad_vertices(&quad, [16.0, 32.0]);
+        let v = quad_vertices(&quad, [16.0, 32.0], true);
         assert_eq!(v[0].position, [16.0, 0.0, 0.0]);
         assert_eq!(v[2].position, [284.0, 20.0, 0.0]);
         assert_eq!(v[0].uv, [0.0, 0.0]);
         assert_eq!(v[2].uv, [2.0, 0.625]);
         assert!(v.iter().all(|vertex| vertex.uv_rect == [0.0, 0.0, 2.0, 0.625]));
         let turned = Quad { x: 0.0, y: 0.0, w: 10.0, h: 10.0, rotation: std::f32::consts::FRAC_PI_2, ..quad };
-        let v = quad_vertices(&turned, [16.0, 32.0]);
+        let v = quad_vertices(&turned, [16.0, 32.0], true);
         assert!((v[0].position[0] - 10.0).abs() < 1e-4 && v[0].position[1].abs() < 1e-4);
         assert!((v[1].position[0] - 10.0).abs() < 1e-4 && (v[1].position[1] - 10.0).abs() < 1e-4);
     }
@@ -729,6 +736,29 @@ mod tests {
         let rgba = headless.render(&camera(), &env()).unwrap();
         let p = pixel(&rgba, 32, 32);
         assert!(p[0] > CLEAR_RGBA[0] && p[0] < 255, "{p:?}");
+    }
+
+    #[test]
+    fn a_page_image_ignores_the_alpha_of_a_texture_without_the_alpha_flags() {
+        struct Clear(bool);
+        impl TextureSource for Clear {
+            fn texture(&mut self, _path: &str) -> Arc<TextureData> { Arc::new(solid(2, 2, [200, 100, 40, 0])) }
+            fn texture_uses_alpha(&mut self, _path: &str) -> bool { self.0 }
+        }
+        let Ok(mut headless) = Headless::new(64, 64) else { return };
+        let mut list = DrawList::default();
+        list.draw_page_image(0, 0, 20, 20, "picture", 1.0);
+        list.draw_page_image(20, 0, 20, 20, "picture", 0.5);
+        list.draw_texture(40, 0, 20, 20, 0, 0, 20, 20, "picture", 1.0);
+        headless.renderer_mut().set_ui(&list, &mut Clear(false));
+        let rgba = headless.render(&camera(), &env()).unwrap();
+        assert_eq!(pixel(&rgba, 10, 10)[..3], [200, 100, 40]);
+        let faded = pixel(&rgba, 30, 10)[0];
+        assert!(faded > CLEAR_RGBA[0] && faded < 200, "{faded}");
+        assert!(!covered(&rgba, 50, 10));
+        headless.renderer_mut().clear_ui();
+        headless.renderer_mut().set_ui(&list, &mut Clear(true));
+        assert!(!covered(&headless.render(&camera(), &env()).unwrap(), 10, 10));
     }
 
     #[test]

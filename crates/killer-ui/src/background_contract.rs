@@ -96,6 +96,7 @@ impl BackgroundContract {
             rotation: 0.0,
             depth: 0.0,
             additive: false,
+            page_image: false,
         });
         Ok(())
     }
