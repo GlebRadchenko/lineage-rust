@@ -1195,6 +1195,7 @@ fn read_item(r: &mut Reader) -> Result<(InventoryItem, ItemExtrasHighFive)> {
         enchant,
         custom_type2,
         augmentation: 0,
+        mana: None,
     };
     let extras = ItemExtrasHighFive {
         location,

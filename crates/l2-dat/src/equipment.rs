@@ -159,7 +159,7 @@ mod tests {
     use crate::armorgrp::ArmorRow;
 
     fn armor(id: u32, body_part: u32) -> Armor {
-        Armor { id, drop_sound:String::new(), equip_sound:String::new(), boots_sounds:vec![], body_part, rows: vec![ArmorRow::default(); 15], npc_meshes: vec![], npc_textures: vec![], damage_effect: String::new(), attributes_58c: [0; 6], crystallizable: false }
+        Armor { id, drop_sound:String::new(), equip_sound:String::new(), boots_sounds:vec![], body_part, rows: vec![ArmorRow::default(); 15], npc_meshes: vec![], npc_textures: vec![], damage_effect: String::new(), attributes_58c: [0; 6], crystallizable: false, durability: -1 }
     }
 
     fn weapon(id: u32, body_part: u32, handness: u32) -> Weapon {
@@ -182,6 +182,7 @@ mod tests {
             effects: vec![],
             enchant_meshes: vec![],
             crystallizable: false,
+            durability: -1,
             variation_types: [-1; 2],
         }
     }

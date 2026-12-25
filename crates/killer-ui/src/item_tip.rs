@@ -1,7 +1,7 @@
 use crate::item_stats;
 use crate::multisell_detail::{speed_name, type_name, weapon_name};
 use crate::color::Argb;
-use crate::tooltip::{SetLine, TooltipLine, VALUE_COLOR};
+use crate::tooltip::{LABEL_COLOR, SetLine, TooltipLine, VALUE_COLOR};
 
 pub const SYS_PATK: u32 = 94;
 pub const SYS_PDEF: u32 = 95;
@@ -25,6 +25,8 @@ pub const SYS_SELECTED_NUMBER: u32 = 671;
 pub const SYS_PURCHASE_PRICE: u32 = 744;
 pub const SYS_AUGMENTATION: u32 = 1490;
 pub const SYS_NO_TRADE: u32 = 1491;
+pub const SYS_SHADOW_ITEM: u32 = 1492;
+pub const SYS_MANA: u32 = 1493;
 pub const ETC_PET_COLLAR: i32 = 7;
 pub const ETC_LOTTO: i32 = 13;
 pub const ETC_RACE_TICKET: i32 = 14;
@@ -57,11 +59,12 @@ impl Augmentation {
         }
     }
 
-    pub fn lines(&self, lookup: &impl Fn(u32) -> Option<String>) -> Vec<(String, Argb)> {
+    pub fn lines(&self, lookup: &impl Fn(u32) -> Option<String>) -> Vec<TooltipLine> {
         let head = lookup(SYS_AUGMENTATION).map(|text| (text, Argb(0xFFFFFFFF)));
         // the table breaks a long effect with a written \n
         let effects = self.effects.iter().flat_map(|effect| effect.split("\\n")).map(|line| (line.to_owned(), self.color()));
-        head.into_iter().chain(effects).chain(lookup(SYS_NO_TRADE).map(|text| (text, self.color()))).collect()
+        let lines = head.into_iter().chain(effects).chain(lookup(SYS_NO_TRADE).map(|text| (text, self.color())));
+        lines.map(|(value, color)| TooltipLine { label: String::new(), value, color }).collect()
     }
 }
 
@@ -90,6 +93,9 @@ pub struct ItemTipData {
     pub etc_stackable: i32,
     pub custom1: i32,
     pub custom2: i32,
+    /// The mana of a new shadow item, in minutes.
+    pub durability: i32,
+    pub mana: Option<i32>,
     pub set: ItemSet,
 }
 
@@ -141,7 +147,20 @@ impl ItemSet {
 }
 
 impl ItemTipData {
+    /// The block of a shadow item in the Interlude tooltip script: the last five minutes are red.
+    pub fn shadow_lines(&self, lookup: &impl Fn(u32) -> Option<String>) -> Vec<TooltipLine> {
+        let Some(mana) = self.mana.filter(|_| self.durability > 0) else { return Vec::new() };
+        let plain = |id, color| lookup(id).map(|value| TooltipLine { label: String::new(), value, color });
+        let left = TooltipLine {
+            label: lookup(SYS_MANA).map(|text| text + " ").unwrap_or_default(),
+            value: format!("{mana}/{}", self.durability),
+            color: if mana < 5 { Argb(0xFFFF0000) } else { VALUE_COLOR },
+        };
+        plain(SYS_SHADOW_ITEM, Argb(0xFFFFFFFF)).into_iter().chain([left]).chain(plain(SYS_NO_TRADE, LABEL_COLOR)).collect()
+    }
+
     pub fn with_weapon(mut self, weapon: &l2_dat::Weapon) -> Self {
+        self.durability = weapon.durability;
         self.weapon_kind = weapon.weapon_type as i32;
         self.grade = weapon.attributes_dc[0].max(0) as usize;
         self.physical_attack = weapon.attributes_cc[1];
@@ -157,6 +176,7 @@ impl ItemTipData {
     }
 
     pub fn with_armor(mut self, armor: &l2_dat::Armor) -> Self {
+        self.durability = armor.durability;
         self.armor_type = armor.attributes_58c[0];
         self.grade = armor.attributes_58c[1].max(0) as usize;
         self.evasion = armor.attributes_58c[2];
@@ -323,11 +343,24 @@ mod tests {
         let lookup = |id| [(SYS_AUGMENTATION, "<Effects>"), (SYS_NO_TRADE, "No trade")].iter().find(|row| row.0 == id).map(|row| row.1.to_string());
         let lines = augmentation.lines(&lookup);
         assert_eq!(
-            lines.iter().map(|line| line.0.as_str()).collect::<Vec<_>>(),
+            lines.iter().map(|line| line.value.as_str()).collect::<Vec<_>>(),
             ["<Effects>", "P. Def. +15.4", "Active: a bigger hea", "d.", "No trade"]
         );
-        assert_eq!(lines[0].1, Argb(0xFFFFFFFF));
-        assert!(lines[1..].iter().all(|line| line.1 == Argb(0xFFC170CA)));
+        assert_eq!(lines[0].color, Argb(0xFFFFFFFF));
+        assert!(lines[1..].iter().all(|line| line.color == Argb(0xFFC170CA)));
+    }
+
+    #[test]
+    fn the_mana_of_a_shadow_item_turns_red_in_its_last_five_minutes() {
+        let lookup = |id| [(SYS_SHADOW_ITEM, "<Shadow>"), (SYS_MANA, "Mana:"), (SYS_NO_TRADE, "No trade")].iter().find(|row| row.0 == id).map(|row| row.1.to_string());
+        let data = |mana, durability| ItemTipData { mana, durability, ..Default::default() };
+        for (mana, color) in [(600, VALUE_COLOR), (5, VALUE_COLOR), (4, Argb(0xFFFF0000)), (0, Argb(0xFFFF0000))] {
+            let lines = data(Some(mana), 600).shadow_lines(&lookup);
+            assert_eq!(values(&lines), [("", "<Shadow>"), ("Mana: ", format!("{mana}/600").as_str()), ("", "No trade")]);
+            assert_eq!(lines[1].color, color);
+        }
+        assert!(data(None, 600).shadow_lines(&lookup).is_empty());
+        assert!(data(Some(3), -1).shadow_lines(&lookup).is_empty());
     }
 
     #[test]

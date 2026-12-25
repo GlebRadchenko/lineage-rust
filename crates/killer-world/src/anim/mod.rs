@@ -174,6 +174,7 @@ mod tests {
             effects: vec![],
             enchant_meshes: vec![],
             crystallizable: false,
+            durability: -1,
             variation_types: [-1; 2],
         };
         let bow = Weapon { id: 13, body_part: 14, handness: anim_type::BOW, ..sword.clone() };

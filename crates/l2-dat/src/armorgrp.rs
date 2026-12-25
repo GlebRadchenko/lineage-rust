@@ -59,6 +59,8 @@ pub struct Armor {
     pub damage_effect: String,
     pub attributes_58c: [i32; 6],
     pub crystallizable: bool,
+    /// The mana of a new shadow item in minutes, `-1` for an item without mana.
+    pub durability: i32,
 }
 
 impl Armor {
@@ -100,6 +102,7 @@ pub struct ItemHead {
     pub id: u32,
     pub drop: ItemDrop,
     pub icons: [String; ICONS],
+    pub durability: i32,
     pub weight: u32,
     pub crystallizable: bool,
     pub type1: u32,
@@ -132,7 +135,7 @@ pub fn item_head_as(r: &mut DatReader<'_>, chronicle: crate::Chronicle) -> Resul
     for icon in &mut icons {
         *icon = r.unicode()?;
     }
-    r.i32()?;
+    let durability = r.i32()?;
     let weight = r.u32()?;
     r.u32()?;
     let crystallizable = r.u32()? != 0;
@@ -142,13 +145,14 @@ pub fn item_head_as(r: &mut DatReader<'_>, chronicle: crate::Chronicle) -> Resul
         r.u32()?;
         r.unicode()?;
     }
-    Ok(ItemHead { tag, id, drop, icons, weight, crystallizable, type1 })
+    Ok(ItemHead { tag, id, drop, icons, durability, weight, crystallizable, type1 })
 }
 
 fn record(r: &mut DatReader<'_>, chronicle: crate::Chronicle) -> Result<Armor, Error> {
     let head = item_head_as(r, chronicle)?;
     let mut armor = body_as(r, head.id, chronicle)?;
     armor.crystallizable = head.crystallizable;
+    armor.durability = head.durability;
     Ok(armor)
 }
 
@@ -209,7 +213,7 @@ pub fn body_as(r: &mut DatReader<'_>, id: u32, chronicle: crate::Chronicle) -> R
     if high_five {
         r.i32()?;
     }
-    Ok(Armor { id, drop_sound, equip_sound, boots_sounds, body_part, rows, npc_meshes, npc_textures, damage_effect, attributes_58c, crystallizable: false })
+    Ok(Armor { id, drop_sound, equip_sound, boots_sounds, body_part, rows, npc_meshes, npc_textures, damage_effect, attributes_58c, crystallizable: false, durability: -1 })
 }
 
 #[cfg(test)]

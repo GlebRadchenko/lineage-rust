@@ -32,6 +32,8 @@ pub struct Weapon {
     pub effects: Vec<WeaponEffect>,
     pub enchant_meshes: Vec<EnchantMesh>,
     pub crystallizable: bool,
+    /// The mana of a new shadow item in minutes, `-1` for an item without mana.
+    pub durability: i32,
     /// The `variationeffectgrp` weapon type of the right and the left mesh, `-1` for none.
     pub variation_types: [i32; 2],
 }
@@ -85,6 +87,7 @@ fn record_as(r: &mut DatReader<'_>, chronicle: crate::Chronicle) -> Result<Weapo
     let head = item_head_as(r, chronicle)?;
     let mut weapon = body_as(r, head.id, chronicle)?;
     weapon.crystallizable = head.crystallizable;
+    weapon.durability = head.durability;
     Ok(weapon)
 }
 
@@ -160,7 +163,7 @@ pub fn body_as(r: &mut DatReader<'_>, id: u32, chronicle: crate::Chronicle) -> R
             r.unicode()?;
         }
     }
-    Ok(Weapon { id, drop_sound, equip_sound, attack_sounds, body_part, handness, meshes, textures, weapon_type, attributes_cc, attributes_dc, curvature, sub_mesh_skipped, crest_texture, hero_weapon, effects, enchant_meshes, crystallizable: false, variation_types })
+    Ok(Weapon { id, drop_sound, equip_sound, attack_sounds, body_part, handness, meshes, textures, weapon_type, attributes_cc, attributes_dc, curvature, sub_mesh_skipped, crest_texture, hero_weapon, effects, enchant_meshes, crystallizable: false, durability: -1, variation_types })
 }
 
 #[cfg(test)]

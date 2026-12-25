@@ -865,6 +865,7 @@ mod tests {
             damage_effect: "LineageEffect.p_u000_a".into(),
             attributes_58c: [0; 6],
             crystallizable: false,
+            durability: -1,
         }
     }
 
@@ -888,6 +889,7 @@ mod tests {
             effects: vec![],
             enchant_meshes: vec![],
             crystallizable: false,
+            durability: -1,
             variation_types: [-1; 2],
         }
     }

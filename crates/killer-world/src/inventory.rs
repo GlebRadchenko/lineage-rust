@@ -74,6 +74,7 @@ mod tests {
             enchant: 0,
             custom_type2: 0,
             augmentation: 0,
+            mana: None,
         }
     }
 
