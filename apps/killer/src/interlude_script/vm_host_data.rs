@@ -299,8 +299,9 @@ impl ScriptHost {
             && let Ok(rows) = l2_dat::questname::read_interlude(&body)
         {
             for (quest, extra) in rows {
-                self.quest_zones.insert((quest.id, quest.level), extra.extra[0]);
-                self.own_quests.insert((quest.id, quest.level), quest);
+                let [.., zone] = extra.extra;
+                self.quest_zones.insert((quest.id, quest.state), zone);
+                self.own_quests.insert((quest.id, quest.state), quest);
             }
         }
         if let Some(body) = read_dat(client, HUNTINGZONE_FILE) {
@@ -384,7 +385,7 @@ impl ScriptHost {
         {
             found = tables.questname.values().filter(|quest| quest.id == id).collect();
         }
-        found.sort_by_key(|quest| quest.level);
+        found.sort_by_key(|quest| quest.state);
         found.first().map(|quest| (*quest).clone())
     }
 
@@ -862,6 +863,25 @@ mod tests {
             requirement: "req".into(),
             intro: "intro".into(),
         }
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn quests_have_the_territories_of_the_guide_and_a_text_for_each_step() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = Client::open(std::path::Path::new(&root)).unwrap();
+        let mut host = ScriptHost::default();
+        host.load_data(&mut client);
+        let territories: Vec<i32> = host.hunting_zones.values().map(|zone| zone.territory).collect();
+        let ids = host.quest_ids();
+        assert!(!ids.is_empty());
+        for id in ids {
+            let zone = call(&mut host, "UIDATA_QUEST", "GetQuestZone", &mut [Value::Int(id), Value::Int(1)]).as_int();
+            assert!(zone > 0 && territories.contains(&zone), "quest {id}: {zone}");
+        }
+        // the lowest level of quest 1 is 2
+        let mut step = |step| call(&mut host, "UIDATA_QUEST", "GetQuestDescription", &mut [Value::Int(1), Value::Int(step)]);
+        assert_ne!(step(2), step(4));
     }
 
     #[test]
