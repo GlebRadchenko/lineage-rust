@@ -9,6 +9,7 @@ use super::packets::{
     ItemOrder, PartyMember, PartySmallWindowAdd, PartySmallWindowAll, PledgeMember, PledgeShowInfoUpdate,
     PledgeShowMemberListAll, RelationChanged, TradeAdd, TradeItem, TradeStart,
     BuyOffer, CropProcure, CropSetting, SellToStoreItem, StoreBuyOrder, StoreOffer, PLEDGE_POWER_BYTES,
+    EQUIP_LRHAND, EQUIP_RHAND, PAPERDOLL_LR_HAND, PAPERDOLL_R_HAND,
 };
 use crate::wire::{Reader, Result, WireError, Writer};
 
@@ -589,6 +590,14 @@ fn read_paperdoll_block(r: &mut Reader, slots: usize) -> Result<Vec<i32>> {
     Ok(values)
 }
 
+/// The server may fill the two-handed slot, the right hand or both.
+fn weapon_augmentation(augmentations: &[i32], right_hand: usize, two_handed: usize) -> i32 {
+    match augmentations[right_hand] {
+        0 => augmentations[two_handed],
+        augmentation => augmentation,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserInfoExtrasHighFive {
     pub vehicle_id: i32,
@@ -826,7 +835,7 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
         name_color,
         social,
         enchant_effect,
-        weapon_augmentation: 0,
+        weapon_augmentation: weapon_augmentation(&paperdoll_augmentations, PAPERDOLL_R_HAND, PAPERDOLL_LR_HAND),
     };
     let extras = UserInfoExtrasHighFive {
         vehicle_id,
@@ -1011,7 +1020,7 @@ pub fn read_char_info(body: &[u8]) -> Result<(CharInfo, CharInfoExtrasHighFive)>
         mount_npc_id,
         active_class_id,
         enchant_effect,
-        weapon_augmentation: 0,
+        weapon_augmentation: weapon_augmentation(&paperdoll_augmentations, EQUIP_RHAND, EQUIP_LRHAND),
         team,
         large_crest_id,
         noble,
@@ -1207,8 +1216,8 @@ fn read_item(r: &mut Reader) -> Result<(InventoryItem, ItemExtrasHighFive)> {
         body_part,
         enchant,
         custom_type2,
-        augmentation: 0,
-        mana: None,
+        augmentation,
+        mana: (mana >= 0).then_some(mana),
     };
     let extras = ItemExtrasHighFive {
         location,
@@ -2681,7 +2690,7 @@ mod tests {
     use super::*;
     use crate::game::packets::{
         ARGUMENT_ITEM_NAME, ARGUMENT_NUMBER, ARGUMENT_SKILL_NAME, ARGUMENT_TEXT, CHAT_ALL, CHAT_SHOUT, MacroCommand,
-        PAPERDOLL_CHEST, PAPERDOLL_HAIR, PAPERDOLL_HAIR2, PAPERDOLL_R_HAND,
+        PAPERDOLL_CHEST, PAPERDOLL_HAIR, PAPERDOLL_HAIR2,
     };
 
     fn ds(op: u8, values: &[i32]) -> Vec<u8> {
@@ -2788,6 +2797,7 @@ mod tests {
         assert_eq!(head.paperdoll[PAPERDOLL_HAIR2].item_id, 1016);
         assert_eq!(extras.paperdoll_items.len(), 26);
         assert_eq!(extras.paperdoll_augmentations[25], 2025);
+        assert_eq!(head.weapon_augmentation, 2000 + PAPERDOLL_R_HAND as i32);
         assert_eq!((extras.talisman_slots, extras.can_equip_cloak), (3, true));
         assert_eq!((head.stats.p_atk, head.stats.atk_spd, head.stats.p_def), (101, 300, 102));
         assert_eq!((head.stats.evasion, head.stats.accuracy, head.stats.critical), (50, 60, 70));
@@ -2906,6 +2916,7 @@ mod tests {
         assert_eq!((info.name.as_str(), info.race, info.sex, info.class_id), ("Other", 1, 0, 10));
         assert_eq!(info.equipped, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         assert_eq!(extras.paperdoll_augmentations[0], 101);
+        assert_eq!(info.weapon_augmentation, extras.paperdoll_augmentations[EQUIP_RHAND]);
         assert_eq!((info.pvp_flag, info.karma, info.m_atk_speed, info.p_atk_speed), (2, 1, 333, 444));
         assert_eq!(info.run_speed, 120);
         assert_eq!((info.walk_speed, info.swim_run_speed, info.swim_walk_speed), (80, 50, 40));
@@ -2992,6 +3003,10 @@ mod tests {
     }
 
     fn item_bytes(w: &mut Writer, object_id: i32, item_id: i32, count: i64, equipped: bool) {
+        item_bytes_with_mana(w, object_id, item_id, count, equipped, -1);
+    }
+
+    fn item_bytes_with_mana(w: &mut Writer, object_id: i32, item_id: i32, count: i64, equipped: bool, mana: i32) {
         w.write_d(object_id);
         w.write_d(item_id);
         w.write_d(-1);
@@ -3003,7 +3018,7 @@ mod tests {
         w.write_h(3);
         w.write_h(0);
         w.write_d(88);
-        w.write_d(-1);
+        w.write_d(mana);
         w.write_d(-9999);
         w.write_h(1);
         w.write_h(20);
@@ -3012,6 +3027,15 @@ mod tests {
         }
         for v in [7u16, 8, 9] {
             w.write_h(v);
+        }
+    }
+
+    #[test]
+    fn the_augmentation_of_a_weapon_is_in_either_slot() {
+        for slot in [EQUIP_RHAND, EQUIP_LRHAND] {
+            let mut augmentations = [0; CHAR_INFO_PAPERDOLL_SLOTS];
+            augmentations[slot] = 77;
+            assert_eq!(weapon_augmentation(&augmentations, EQUIP_RHAND, EQUIP_LRHAND), 77);
         }
     }
 
@@ -3025,7 +3049,7 @@ mod tests {
         w.write_h(1);
         w.write_h(2);
         item_bytes(&mut w, 501, 57, 99_000_000_000, false);
-        item_bytes(&mut w, 502, 1463, 1, true);
+        item_bytes_with_mana(&mut w, 502, 1463, 1, true, 45);
         w.write_h(0);
         let body = w.into_bytes();
         assert_eq!(body.len(), 5 + 2 * INVENTORY_ITEM_BYTES + 2);
@@ -3037,7 +3061,8 @@ mod tests {
         assert_eq!(extras[0].count, 99_000_000_000);
         assert!(list.items[1].equipped && !list.items[0].equipped);
         assert_eq!((list.items[1].type2, list.items[1].body_part, list.items[1].enchant), (5, 0x4000, 3));
-        assert_eq!((extras[1].location, extras[1].augmentation, extras[1].mana, extras[1].remaining_seconds), (-1, 88, -1, -9999));
+        assert_eq!((extras[1].location, extras[1].augmentation, extras[1].mana, extras[1].remaining_seconds), (-1, 88, 45, -9999));
+        assert_eq!(list.items.iter().map(|item| (item.augmentation, item.mana)).collect::<Vec<_>>(), [(88, None), (88, Some(45))]);
         assert_eq!(extras[1].attack_element, [1, 20]);
         assert_eq!(extras[1].defence_elements, [1, 2, 3, 4, 5, 6]);
         assert_eq!(extras[1].enchant_options, [7, 8, 9]);

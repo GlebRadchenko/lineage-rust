@@ -115,7 +115,6 @@ pub struct CharSelectEntryHighFive {
     pub pk_kills: i32,
     pub pvp_kills: i32,
     pub paperdoll_items: [i32; PAPERDOLL_SLOTS],
-    pub augmentation: i32,
     pub pet: PetSummary,
     pub pet_max_hp: f64,
     pub pet_max_mp: f64,
@@ -217,7 +216,7 @@ pub fn read_char_select_info(body: &[u8]) -> Result<CharSelectionInfoHighFive> {
             class_id,
             last_used,
             enchant_effect,
-            weapon_augmentation: 0,
+            weapon_augmentation: augmentation,
         };
         characters.push(CharSelectEntryHighFive {
             entry,
@@ -226,7 +225,6 @@ pub fn read_char_select_info(body: &[u8]) -> Result<CharSelectionInfoHighFive> {
             pk_kills,
             pvp_kills,
             paperdoll_items,
-            augmentation,
             pet,
             pet_max_hp,
             pet_max_mp,
@@ -403,7 +401,7 @@ mod tests {
         assert_eq!(first.session_key, 0x1234);
         assert_eq!(first.exp_percent, 33.5);
         assert_eq!((first.pk_kills, first.pvp_kills), (2, 5));
-        assert_eq!(first.augmentation, 77);
+        assert_eq!(first.entry.weapon_augmentation, 77);
         assert_eq!(first.pet, PetSummary { id: 11, level: 12, max_food: 13, food: 14 });
         assert_eq!((first.pet_max_hp, first.pet_max_mp), (1.5, 2.5));
         assert_eq!(first.vitality, 20000);
