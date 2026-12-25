@@ -522,16 +522,37 @@ impl Pledge {
         self.listed.get(index).copied().unwrap_or_else(|| self.members.get(index).is_some_and(|m| m.online_object_id > 0))
     }
 
+    /// Takes the members of one unit of the clan. The clan itself is unit 0; the academy, the royal guards and the
+    /// orders of knights can follow it with a list of their own.
+    pub fn apply_list(&mut self, list: &PledgeShowMemberListAll) {
+        if list.pledge_type == 0 {
+            self.members.clear();
+            self.listed.clear();
+            self.list_reset = self.list_reset.wrapping_add(1);
+            self.info = Some(list.clone());
+        } else {
+            let unit = self.members.iter().filter(|member| member.pledge_type == list.pledge_type);
+            for name in unit.map(|member| member.name.clone()).collect::<Vec<_>>() {
+                self.remove(&name);
+            }
+        }
+        for member in &list.members {
+            self.upsert(member);
+        }
+    }
+
     pub fn update_existing(&mut self, member: &PledgeMember) {
         self.align_listed();
         let Some(index) = self.find(&member.name) else { return };
         let known = &mut self.members[index];
         known.level = member.level;
+        known.has_sponsor = member.has_sponsor;
         if member.online_object_id > 0 {
             if member.class_id > -1 {
                 known.class_id = member.class_id;
             }
             known.online_object_id = member.online_object_id;
+            known.pledge_type = member.pledge_type;
             self.listed[index] = true;
         } else {
             self.listed[index] = false;
@@ -564,6 +585,7 @@ impl Pledge {
                 if member.class_id > -1 {
                     known.class_id = member.class_id;
                 }
+                known.pledge_type = member.pledge_type;
                 self.listed[index] = member.online_object_id > 0;
             }
             None => {
@@ -883,7 +905,7 @@ mod pledge_rows_tests {
     use super::*;
 
     fn member(name: &str, level: i32, class_id: i32, online: i32) -> PledgeMember {
-        PledgeMember { name: name.into(), level, class_id, unknown: 0, flag: 0, online_object_id: online }
+        PledgeMember { name: name.into(), level, class_id, online_object_id: online, ..Default::default() }
     }
 
     #[test]

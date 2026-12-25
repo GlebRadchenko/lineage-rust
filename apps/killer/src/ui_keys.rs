@@ -6016,13 +6016,13 @@ pub fn demo_fill(world: &mut World) {
         name: name.into(),
         level,
         class_id,
-        unknown: 0,
-        flag: 0,
         online_object_id: online,
+        ..Default::default()
     };
     world.pledge_window.members = vec![member("Luzal", 40, 2, 7), member("Kerchief", 31, 11, 0), member("Bremmer", 25, 22, 9)];
     world.pledge_window.info = Some(l2_net::game::PledgeShowMemberListAll {
         pledge_id: DEMO_PLEDGE_ID,
+        pledge_type: 0,
         name: "Killer".into(),
         leader_name: "Luzal".into(),
         crest_id: 0,
@@ -8668,7 +8668,7 @@ mod tests {
     #[test]
     fn the_member_sync_keeps_the_sorted_order_until_the_list_is_sent_again() {
         let (mut keys, _desktop, mut bar, mut world) = setup();
-        let member = |name: &str| l2_net::game::PledgeMember { name: name.into(), level: 5, class_id: 1, unknown: 0, flag: 0, online_object_id: 0 };
+        let member = |name: &str| l2_net::game::PledgeMember { name: name.into(), level: 5, class_id: 1, ..Default::default() };
         world.social.clan_id = 33;
         world.pledge_window.members = vec![member("b"), member("c"), member("a")];
         world.pledge_window.list_reset = 1;
@@ -8721,9 +8721,10 @@ mod tests {
         use l2_net::game::PledgeShowMemberListAll;
         let (mut keys, mut desktop, mut bar, mut world) = setup();
         world.social.clan_id = 33;
-        let member = |name: &str, online: i32| PledgeMember { name: name.into(), level: 40, class_id: 1, unknown: 0, flag: 0, online_object_id: online };
+        let member = |name: &str, online: i32| PledgeMember { name: name.into(), level: 40, class_id: 1, online_object_id: online, ..Default::default() };
         world.pledge_window.info = Some(PledgeShowMemberListAll {
             pledge_id: 33,
+            pledge_type: 0,
             name: "Canastra".into(),
             leader_name: "Leader".into(),
             crest_id: 0,

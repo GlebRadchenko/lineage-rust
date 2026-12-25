@@ -260,6 +260,74 @@ fn privileges_of_powers(powers: &[u8; c4::PLEDGE_POWER_BYTES]) -> u32 {
     PRIVILEGE_BITS.iter().fold(others, |all, (bit, power)| all | u32::from(powers[power / 8] >> (power % 8) & 1) << bit)
 }
 
+/// Interlude has the unit of the clan after its id, and a number before it that repeats whether it is a unit. Each
+/// member ends with whether there is a sponsor.
+pub fn read_pledge_show_member_list_all(body: &[u8]) -> Result<c4::PledgeShowMemberListAll> {
+    let mut s = Splice::new(body);
+    s.keep(1)?;
+    s.skip(4)?;
+    s.keep(4)?;
+    let pledge_type = s.peek_d_at(s.at)?;
+    s.skip(4)?;
+    s.keep_string()?;
+    s.keep_string()?;
+    s.keep(9 * 4)?;
+    s.keep_string()?;
+    s.keep(2 * 4)?;
+    let count = s.peek_d_at(s.at)?;
+    s.keep(4)?;
+    let mut sponsors = Vec::new();
+    for _ in 0..count {
+        s.keep_string()?;
+        s.keep(5 * 4)?;
+        sponsors.push(s.peek_d_at(s.at)? != 0);
+        s.skip(4)?;
+    }
+    let mut list = c4::read_pledge_show_member_list_all(&s.out)?;
+    list.pledge_type = pledge_type;
+    for (member, has_sponsor) in list.members.iter_mut().zip(sponsors) {
+        member.pledge_type = pledge_type;
+        member.has_sponsor = has_sponsor;
+    }
+    Ok(list)
+}
+
+pub fn read_pledge_show_member_list_add(body: &[u8]) -> Result<c4::PledgeMember> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    let member = c4::read_pledge_member(&mut r)?;
+    Ok(c4::PledgeMember { pledge_type: r.read_d()?, ..member })
+}
+
+pub fn read_pledge_show_member_list_update(body: &[u8]) -> Result<c4::PledgeMember> {
+    let mut r = Reader::new(body);
+    r.read_c()?;
+    let member = c4::read_pledge_member(&mut r)?;
+    Ok(c4::PledgeMember { pledge_type: r.read_d()?, has_sponsor: r.read_d()? != 0, ..member })
+}
+
+/// Interlude has the kind of the clan unit after the id of the clan, and whether a member has a sponsor.
+pub fn read_gm_view_pledge_info(body: &[u8]) -> Result<c4::GmViewPledgeInfo> {
+    let mut s = Splice::new(body);
+    s.keep(1)?;
+    s.keep_string()?;
+    s.keep(4)?;
+    s.skip(4)?;
+    s.keep_string()?;
+    s.keep_string()?;
+    s.keep(9 * 4)?;
+    s.keep_string()?;
+    s.keep(2 * 4)?;
+    let count = s.peek_d_at(s.at)?;
+    s.keep(4)?;
+    for _ in 0..count {
+        s.keep_string()?;
+        s.keep(5 * 4)?;
+        s.skip(4)?;
+    }
+    c4::read_gm_view_pledge_info(&s.out)
+}
+
 /// The rank of a clan member, 1 to 9, and what this rank may do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PledgeMemberPower {
@@ -2045,6 +2113,86 @@ mod tests {
         }
         let list = read_skill_list(&w.into_bytes()).unwrap();
         assert_eq!(list.skills.iter().map(|skill| skill.id).collect::<Vec<_>>(), [1177, 1184]);
+    }
+
+    #[test]
+    fn the_member_list_names_the_unit_and_the_sponsors() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_PLEDGE_SHOW_MEMBER_LIST_ALL);
+        for v in [1, 5, -1] {
+            w.write_d(v);
+        }
+        w.write_s("Falcons");
+        w.write_s("Alice");
+        for v in [10, 6, 3, 4, 2, 1500, 0, 0, 9] {
+            w.write_d(v);
+        }
+        w.write_s("Allies");
+        for v in [11, 1, 2] {
+            w.write_d(v);
+        }
+        for (name, sponsor) in [("Bob", 1), ("Carol", 0)] {
+            w.write_s(name);
+            for v in [40, 18, 1, 2, 900, sponsor] {
+                w.write_d(v);
+            }
+        }
+        let body = w.into_bytes();
+        let list = read_pledge_show_member_list_all(&body).unwrap();
+        assert_eq!((list.pledge_id, list.pledge_type, list.name.as_str()), (5, -1, "Falcons"));
+        assert_eq!((list.leader_name.as_str(), list.level, list.castle_id, list.hideout_id), ("Alice", 6, 3, 4));
+        assert_eq!((list.ally_id, list.ally_name.as_str(), list.ally_crest_id, list.at_war), (9, "Allies", 11, true));
+        let members = list.members.iter().map(|m| (m.name.as_str(), m.online_object_id, m.pledge_type, m.has_sponsor));
+        assert_eq!(members.collect::<Vec<_>>(), [("Bob", 900, -1, true), ("Carol", 900, -1, false)]);
+        for len in 0..body.len() {
+            assert!(read_pledge_show_member_list_all(&body[..len]).is_err(), "{len}");
+        }
+    }
+
+    #[test]
+    fn one_member_comes_with_the_unit_and_an_update_also_with_the_sponsor() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_PLEDGE_SHOW_MEMBER_LIST_UPDATE);
+        w.write_s("Bob");
+        for v in [40, 18, 1, 2, 900, 100, 1] {
+            w.write_d(v);
+        }
+        let body = w.into_bytes();
+        let member = read_pledge_show_member_list_update(&body).unwrap();
+        assert_eq!((member.online_object_id, member.pledge_type, member.has_sponsor), (900, 100, true));
+        assert!(read_pledge_show_member_list_update(&body[..body.len() - 1]).is_err());
+        let member = read_pledge_show_member_list_add(&body[..body.len() - 4]).unwrap();
+        assert_eq!((member.online_object_id, member.pledge_type, member.has_sponsor), (900, 100, false));
+    }
+
+    #[test]
+    fn the_clan_of_a_gm_view_has_a_sponsor_flag_for_each_member() {
+        let mut w = Writer::new();
+        w.write_c(c4::OP_GM_VIEW_PLEDGE_INFO);
+        w.write_s("Alice");
+        w.write_d(5);
+        w.write_d(0);
+        w.write_s("Falcons");
+        w.write_s("Bob");
+        for v in [10, 6, 0, 0, 2, 1500, 0, 0, 9] {
+            w.write_d(v);
+        }
+        w.write_s("Allies");
+        for v in [11, 1, 2] {
+            w.write_d(v);
+        }
+        for name in ["Alice", "Bob"] {
+            w.write_s(name);
+            for v in [40, 18, 1, 2, 900, 1] {
+                w.write_d(v);
+            }
+        }
+        let body = w.into_bytes();
+        let info = read_gm_view_pledge_info(&body).unwrap();
+        assert_eq!(info.header, ("Alice".into(), 5, "Falcons".into(), "Bob".into()));
+        assert_eq!(info.details.unwrap().values, [10, 6, 0, 0, 2, 1500, 0, 0, 9]);
+        assert_eq!(info.members, [("Alice".into(), [40, 18, 1, 2, 900]), ("Bob".into(), [40, 18, 1, 2, 900])]);
+        assert!(read_gm_view_pledge_info(&body[..body.len() - 1]).is_err());
     }
 
     #[test]

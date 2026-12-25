@@ -379,6 +379,18 @@ impl Session {
             OP_RECIPE_SHOP_MANAGE_LIST if in_world => {
                 world(il::read_recipe_shop_manage_list(body).map(WorldEvent::RecipeShopManageList))
             }
+            OP_PLEDGE_SHOW_MEMBER_LIST_ALL if in_world => {
+                world(il::read_pledge_show_member_list_all(body).map(WorldEvent::PledgeShowMemberListAll))
+            }
+            OP_PLEDGE_SHOW_MEMBER_LIST_ADD if in_world => {
+                world(il::read_pledge_show_member_list_add(body).map(WorldEvent::PledgeShowMemberListAdd))
+            }
+            OP_PLEDGE_SHOW_MEMBER_LIST_UPDATE if in_world => {
+                world(il::read_pledge_show_member_list_update(body).map(WorldEvent::PledgeShowMemberListUpdate))
+            }
+            OP_GM_VIEW_PLEDGE_INFO if in_world => {
+                world(il::read_gm_view_pledge_info(body).map(WorldEvent::GmViewPledgeInfo))
+            }
             OP_ACQUIRE_SKILL_INFO if in_world => world(il::read_acquire_skill_info(body).map(WorldEvent::AcquireSkillInfo)),
             l2_net::game::OP_EX_PACKET
                 if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_PLEDGE_RECEIVE_POWER_INFO) =>
