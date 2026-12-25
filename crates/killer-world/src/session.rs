@@ -223,7 +223,7 @@ impl Session {
                 (Some(SessionEvent::Refused("the game server refused AuthLogin".into())), Vec::new(), None)
             }
             hf::OP_CHAR_SELECTED => match hf::read_character_selected(body) {
-                Ok(_) => (Some(SessionEvent::Selected { minutes: None }), vec![hw::enter_world()], None),
+                Ok(selected) => (Some(SessionEvent::Selected { minutes: Some(selected.game_minutes) }), vec![hw::enter_world()], None),
                 Err(_) => malformed(),
             },
             hw::OP_RESTART_RESPONSE => match body.get(1..5) {
@@ -1881,7 +1881,7 @@ mod tests {
     fn high_five_session_enters_the_world_and_decodes_the_first_packets_of_the_oracle_sequence() {
         let mut s = high_five_entered_session();
         let (ev, out, _) = s.on_body(&high_five_selected_body());
-        assert!(matches!(ev, Some(SessionEvent::Selected { minutes: None })));
+        assert!(matches!(ev, Some(SessionEvent::Selected { minutes: Some(600) })));
         assert_eq!(out, vec![vec![0x11]]);
         assert_eq!(s.state(), SessionState::Entering);
 
