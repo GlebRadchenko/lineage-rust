@@ -749,6 +749,8 @@ impl WebClient {
             return;
         };
         if kind=="leave" {runtime.cursor=None;return;}
+        // nothing is pressed under the slides; what was held before them is let go
+        if kind=="down" && runtime.ui.slide_show().is_some() {return;}
         runtime.cursor=Some((x,y));
         match kind {
             "down" => {
@@ -797,6 +799,7 @@ impl WebClient {
     /// Wheel input in lines (`dx` > 0 moves the content right, `dy` > 0 down). `mouse` marks a whole wheel notch,
     /// which Chrome scales with the display, so 1.25 lines is still one notch and not a touchpad.
     pub fn wheel(&mut self, x: i32, y: i32, dx: f32, dy: f32, pinch: bool, mouse: bool) {
+        if self.runtime.as_ref().is_some_and(|runtime|runtime.ui.slide_show().is_some()) {return;}
         let dy = if mouse {dy.signum()*dy.abs().round().max(1.0)} else {dy};
         let now = killer_platform::time::Instant::now();
         let over = self.c4_lobby() || self.runtime.as_ref().is_none_or(|runtime|runtime.ui.window_under(x,y).is_some());
@@ -844,6 +847,7 @@ impl WebClient {
         }
         if self.runtime.is_none() && self.lobby_ui_enabled {self.lobby_ui.input.keyboard(text,vk,alt,pressed,repeat);return;}
         let Some(runtime) = &mut self.runtime else {return};
+        if pressed && runtime.ui.slide_show().is_some() {return;}
         runtime.ui.keys.alt=alt;
         if vk==0x11 {runtime.ui.keys.ctrl=pressed;}
         if vk==0x10 {runtime.ui.keys.shift=pressed;runtime.ui.shift_changed(pressed);}

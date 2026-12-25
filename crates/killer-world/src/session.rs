@@ -454,6 +454,11 @@ impl Session {
                 world(il::read_ex_show_screen_message(body).map(WorldEvent::ScreenMessage))
             }
             l2_net::game::OP_EX_PACKET
+                if in_world && l2_net::game::read_ex_subopcode(body).ok() == Some(il::EX_SHOW_SLIDESHOW_KAMAEL) =>
+            {
+                world(Ok(WorldEvent::SlideShow))
+            }
+            l2_net::game::OP_EX_PACKET
                 if in_world
                     && matches!(l2_net::game::read_ex_subopcode(body), Ok(il::EX_SHOW_VARIATION_MAKE_WINDOW..=il::EX_VARIATION_CANCEL_RESULT)) =>
             {
@@ -1116,6 +1121,12 @@ mod tests {
             assert!(matches!(event, Some(SessionEvent::Unknown { opcode: OP_USER_INFO, .. })) && out.is_empty());
             assert_eq!(s.state(), SessionState::AwaitingCharacters);
         }
+    }
+
+    #[test]
+    fn the_slide_show_of_the_kamael_quest_is_an_event_of_the_world() {
+        let outcome = in_world().on_body_interlude(0xFE, &[0xFE, 0x5B, 0x00]);
+        assert!(matches!(outcome, Some((Some(SessionEvent::World(WorldEvent::SlideShow)), _, None))));
     }
 
     #[test]

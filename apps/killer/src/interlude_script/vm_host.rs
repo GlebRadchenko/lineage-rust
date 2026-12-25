@@ -1413,13 +1413,13 @@ impl ScriptHost {
                 self.register_state(&s0, &s1);
                 Value::None
             }
-            (_, "SetUiState") => {
+            (_, "SetUIState") => {
                 let a0 = args.first().cloned().unwrap_or_default();
                 let s0 = a0.as_str();
                 self.set_ui_state(&s0);
                 Value::None
             }
-            (_, "GetUiState") => Value::Str(self.get_ui_state()),
+            (_, "GetUIState") => Value::Str(self.get_ui_state()),
             (_, "GetOptionBool") => {
                 let a0 = args.first().cloned().unwrap_or_default();
                 let s0 = a0.as_str();

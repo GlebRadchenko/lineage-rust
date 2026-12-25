@@ -168,7 +168,7 @@ impl ModernHud {
         self.windows.clear();
         self.overlays.clear();
         self.minimized = killer_ui::draw::DrawList { capture_text: true, ..Default::default() };
-        if ui.shortcut.modern.is_none() || ui.keys.hidden {return;}
+        if ui.shortcut.modern.is_none() || ui.hud_hidden() {return;}
         for window in ui.desktop.windows.iter().filter(|window|window.visible && crate::ui_modern_windows::supports(window.id)) {
             let mut list=killer_ui::draw::DrawList {capture_text:true,..Default::default()};
             ui.paint_window(&mut list,window,world,lines,target,views);
@@ -342,7 +342,7 @@ impl ModernHud {
 
     pub fn paint_combat(&self, ctx: &Context, ui: &GameUi, world: &World, labels: &[crate::characters::Label], scale: f32) {
         self.name_shapes.borrow_mut().clear();
-        if ui.shortcut.modern.is_none() || ui.keys.hidden {return;}
+        if ui.shortcut.modern.is_none() || ui.hud_hidden() {return;}
         let scale=scale/ctx.pixels_per_point();
         let names=ctx.layer_painter(LayerId::new(Order::Background,Id::new("modern-names")));
         let mut name_clips=vec![ctx.content_rect()];
@@ -451,7 +451,7 @@ impl ModernHud {
     }
 
     pub fn paint(&self, ctx: &Context, ui: &GameUi, world: &World, lines: &[ChatEntry], scale: f32) {
-        if ui.shortcut.modern.is_none() || ui.keys.hidden { return; }
+        if ui.shortcut.modern.is_none() || ui.hud_hidden() { return; }
         let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("modern-hud")));
         let scale = scale / ctx.pixels_per_point();
         for (index, window) in ui.desktop.windows.iter().enumerate() {

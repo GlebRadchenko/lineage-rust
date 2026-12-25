@@ -203,6 +203,14 @@ pub struct ScriptHost {
     pub unhandled_natives: Vec<String>,
     pub script_objects: HashMap<String, usize>,
     pub language: String,
+    /// Set by `SetUIState`.
+    pub ui_state: String,
+    /// The size of the screen for `GetCurrentResolution`.
+    pub screen: (i32, i32),
+    /// The file that the script of the slide show plays.
+    pub slide_voice: Option<String>,
+    /// The windows that come and go in a time of their own, with the seconds of both.
+    pub window_fades: HashMap<String, (f32, f32)>,
     pub tables: Option<std::sync::Arc<killer_assets::client::DatTables>>,
     pub own_systemmsg: HashMap<u32, String>,
     pub own_quests: HashMap<(i32, i32), l2_dat::questname::QuestName>,
@@ -304,6 +312,10 @@ impl UiApi for ScriptHost {
     fn show_window(&mut self, name: &str) {
         log::debug!("script {}: ShowWindow({name})", self.current);
         let shown = self.overlay.shown.insert(name.to_string(), true) == Some(true);
+        if let Some(&(seconds, _)) = self.window_fades.get(name).filter(|_| !shown) {
+            self.set_alpha(name, 0, 0.0);
+            self.set_alpha(name, 255, seconds);
+        }
         self.controls.minimized.remove(name);
         // a script may show its window again in `OnShow`
         if !shown || self.control_name(name).is_none() {
@@ -312,7 +324,11 @@ impl UiApi for ScriptHost {
     }
     fn hide_window(&mut self, name: &str) {
         log::debug!("script {}: HideWindow({name})", self.current);
-        self.overlay.shown.insert(name.to_string(), false);
+        let shown = self.overlay.shown.insert(name.to_string(), false) == Some(true);
+        if let Some(&(_, seconds)) = self.window_fades.get(name).filter(|_| shown) {
+            self.set_alpha(name, 255, 0.0);
+            self.set_alpha(name, 0, seconds);
+        }
         self.controls.minimized.remove(name);
         self.queue.push(HostEvent::HideWindow(name.to_string()));
     }
@@ -621,11 +637,11 @@ impl UiApi for ScriptHost {
     fn register_state(&mut self, _window: &str, _state: &str) {
         self.skip("register_state");
     }
-    fn set_ui_state(&mut self, _state: &str) {
-        self.skip("set_ui_state");
+    fn set_ui_state(&mut self, state: &str) {
+        self.ui_state = state.to_string();
     }
     fn get_ui_state(&self) -> String {
-        String::new()
+        self.ui_state.clone()
     }
     fn execute_event(&mut self, event_id: i32, param: &str) {
         self.queue.push(HostEvent::ExecuteEvent(event_id, param.to_string()));
