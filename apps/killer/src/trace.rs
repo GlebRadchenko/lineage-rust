@@ -51,7 +51,7 @@ impl TraceBuilder {
     }
 
     pub fn push(&mut self, draw: killer_assets::scene::MeshDraw) {
-        if matches!(draw.pass, Pass::Translucent | Pass::Projector) || self.sky[draw.zone as usize] { return; }
+        if !is_solid(&draw, self.sky[draw.zone as usize]) { return; }
         let mut positions = Vec::with_capacity(draw.world_vertex_count());
         positions.extend(draw.world_vertices().map(|vertex| vertex.position));
         let indices = if draw.instances.is_empty() { draw.indices } else {
@@ -93,7 +93,7 @@ impl TraceMesh {
     #[cfg(any(test, target_arch = "wasm32"))]
     pub fn from_owned_scene(mut scene: Scene) -> Self {
         let mut draws = std::mem::take(&mut scene.draws);
-        draws.retain(|draw| !matches!(draw.pass, Pass::Translucent | Pass::Projector) && !scene.zone(draw.zone).is_sky);
+        draws.retain(|draw| is_solid(draw, scene.zone(draw.zone).is_sky));
         drop(scene);
         at_once(async |pace| Self::from_meshes(pace, draws).await)
     }
@@ -326,7 +326,13 @@ fn slab(origin: Vec3, inv: Vec3, min: Vec3, max: Vec3, tmax: f32) -> bool {
 }
 
 fn solid_draws(scene: &Scene) -> impl Iterator<Item = &killer_assets::scene::MeshDraw> {
-    scene.draws.iter().filter(|d| !matches!(d.pass, Pass::Translucent | Pass::Projector) && !scene.zone(d.zone).is_sky)
+    scene.draws.iter().filter(|draw| is_solid(draw, scene.zone(draw.zone).is_sky))
+}
+
+/// Whether a draw stops a ray: the ground, the walls and the props outside the sky. A terrain layer only repeats
+/// triangles of the opaque pass under it, and grass, which is drawn as a layer too, has no collision.
+fn is_solid(draw: &killer_assets::scene::MeshDraw, in_sky: bool) -> bool {
+    draw.pass == Pass::Opaque && !in_sky
 }
 
 fn ray_triangle(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
@@ -490,7 +496,12 @@ mod tests {
     #[test]
     fn streamed_scene_keeps_the_same_tree_and_all_collision_filters() {
         let draws = (0..257).map(|index| {
-            let pass = match index % 7 { 0 => Pass::Translucent, 1 => Pass::Projector, _ => Pass::Opaque };
+            let pass = match index % 7 {
+                0 => Pass::Translucent,
+                1 => Pass::Projector,
+                2 => Pass::Layer(1),
+                _ => Pass::Opaque,
+            };
             let mut draw = wall_in(index as f32, pass, u8::from(index % 11 == 0));
             if index % 3 == 0 { draw.kind = DrawKind::Terrain; }
             draw
@@ -588,6 +599,37 @@ mod tests {
         assert_eq!(mesh.nearest_hit(Vec3::ZERO, Vec3::new(230.0, 0.0, 0.0)), None);
         assert_eq!(mesh.nearest_hit(Vec3::ZERO, Vec3::new(0.0, 230.0, 0.0)), None);
         assert_eq!(TraceMesh::from_scene(&Scene::default()).nearest_hit(Vec3::ZERO, Vec3::X), None);
+    }
+
+    #[test]
+    fn a_ray_passes_the_grass_and_meets_the_ground_once() {
+        let terrain = |x, pass| MeshDraw { kind: DrawKind::Terrain, ..wall(x, pass) };
+        let grass = Pass::Layer(u16::MAX);
+        let draws = vec![terrain(20.0, grass), terrain(50.0, Pass::Opaque), terrain(50.0, Pass::Layer(1))];
+        let scene = Scene { draws, ..Default::default() };
+        let mut streamed = TraceBuilder::new(&scene);
+        scene.draws.iter().for_each(|draw| streamed.push(draw.clone()));
+        for mesh in [TraceMesh::from_scene(&scene), streamed.build(), TraceMesh::from_owned_scene(scene)] {
+            assert_eq!(mesh.triangles(), 2);
+            assert_eq!(mesh.nearest(Vec3::ZERO, Vec3::X * 230.0), Some(Hit { distance: 50.0, terrain: true }));
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn a_tall_plant_does_not_take_the_sun_from_a_character() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let level = client.load_level("22_16").unwrap().level;
+        let options = killer_assets::options::ClientOptions { render_deco: true, ..Default::default() };
+        let scene = killer_assets::scene::build_scene_with(&mut client, &level, &options, Default::default());
+        let mesh = TraceMesh::from_scene(&scene);
+        // 40 units from a plant of the decoration layer, which stands between this place and the sun.
+        let character = Vec3::new(85_363.84, -60_776.9, -2_342.19);
+        let to_sun = -killer_render::environment::sun_direction(15.0) * 65_536.0;
+        assert_eq!(mesh.nearest(character, character + to_sun), None);
+        let ground = mesh.nearest(character, character - Vec3::Z * 100.0).unwrap();
+        assert!(ground.terrain && (ground.distance - 23.0).abs() < 0.1, "{ground:?}");
     }
 
     #[test]
