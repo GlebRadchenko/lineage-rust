@@ -511,8 +511,13 @@ impl UiApi for ScriptHost {
     fn tab_get_top_index(&self, name: &str) -> i32 {
         self.overlay.tabs.get(name).copied().unwrap_or(0)
     }
-    fn tab_set_disable(&mut self, _name: &str, _index: i32, _disabled: bool) {
-        self.skip("tab_set_disable");
+    fn tab_set_disable(&mut self, name: &str, index: i32, disabled: bool) {
+        let tab = (name.to_string(), index);
+        if disabled {
+            self.overlay.disabled_tabs.insert(tab);
+        } else {
+            self.overlay.disabled_tabs.remove(&tab);
+        }
     }
     fn tab_merge(&mut self, name: &str, index: i32) {
         self.controls.tab_merges.push((name.to_string(), index));

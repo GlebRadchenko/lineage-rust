@@ -432,6 +432,8 @@ pub struct InterludeUi {
     status_page: Option<Layout>,
     /// What the status page on the screen shows.
     status_page_of: Option<StatusPageOf>,
+    /// The clan and the alliance of the player for which the script of the chat set its tabs.
+    chat_tabs_of: Option<(i32, i32)>,
     missing: Vec<String>,
     pub saved: Vec<(WindowId, Rect, Rect, bool)>,
     pub state: State,
@@ -784,6 +786,7 @@ impl InterludeUi {
             layouts,
             status_page,
             status_page_of: None,
+            chat_tabs_of: None,
             missing,
             saved: Vec::new(),
             state: State::default(),
@@ -887,6 +890,15 @@ impl InterludeUi {
             self.runtime.event(crate::interlude_script::events::EVENT_USER_INFO, "");
         }
         self.status_page_of = page;
+    }
+
+    /// The script of the chat switches the tabs of the clan and of the alliance on and off.
+    pub fn refresh_chat_tabs(&mut self) {
+        let player = self.runtime.host.player.as_ref().map(|player| (player.clan_id, player.alliance_id));
+        if player != self.chat_tabs_of {
+            self.runtime.event(crate::interlude_script::events::EVENT_PARTY_COUNT_CHAT, "");
+            self.chat_tabs_of = player;
+        }
     }
 
     pub fn script_event(&mut self, event_id: i32, param: &str) -> Vec<crate::interlude_script::host_impl::HostEvent> {
@@ -1769,7 +1781,10 @@ impl InterludeUi {
                     return;
                 }
                 Kind::Tab(tab) => {
-                    if let Some(tab_index) = xdat_view::tab_at(tab, hit.rect, lx, ly) {
+                    let key = xdat_view::key_of(window, &hit.path, &hit.name);
+                    if let Some(tab_index) = xdat_view::tab_at(tab, hit.rect, lx, ly)
+                        && !tab_disabled(&self.runtime.host.overlay, &name, &key, tab_index)
+                    {
                         self.state.select_tab(&hit.name, tab_index);
                         // the script hears a tab press as a button named after the tab and its index
                         self.runtime.click(&name, &format!("{}{tab_index}", hit.name));
@@ -2052,6 +2067,10 @@ impl InterludeUi {
             }
             Kind::Tab(tab) => {
                 let index = xdat_view::tab_at(tab, hit.rect, x, y)?;
+                let key = xdat_view::key_of(window, &hit.path, &hit.name);
+                if tab_disabled(&self.runtime.host.overlay, &window.base.name, &key, index) {
+                    return None;
+                }
                 self.state.select_tab(&hit.name, index);
                 if hit.name == CHAT_TABS {
                     self.chat_scroll = TailScroll::default();
@@ -2568,6 +2587,10 @@ fn chat_scroll_bar(script: Script, list: &str) -> (i32, i32, i32) {
     }
 }
 
+fn tab_disabled(overlay: &crate::interlude_script::host::Overlay, window: &str, key: &str, index: usize) -> bool {
+    overlay.disabled_tabs.contains(&(format!("{window}.{key}"), index as i32))
+}
+
 impl Data for WindowData<'_> {
     fn hidden(&self, key: &str) -> bool {
         if let Some(shown) = self.set(&self.overlay.shown, key) {
@@ -2579,6 +2602,10 @@ impl Data for WindowData<'_> {
         key.strip_prefix(PARTY_MEMBER)
             .and_then(|rest| rest.parse::<usize>().ok())
             .is_some_and(|index| index >= self.party.members.len())
+    }
+
+    fn tab_disabled(&self, key: &str, index: usize) -> bool {
+        tab_disabled(self.overlay, self.window, key, index)
     }
 
     fn font_package(&self) -> &str {

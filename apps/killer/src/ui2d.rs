@@ -2423,6 +2423,7 @@ impl GameUi {
             interlude.runtime.host.inventory_limit = self.keys.inventory.limit;
             let status_open = self.keys.main.tab == killer_ui::keys::MainTab::Status && self.desktop.window(WindowId::MAIN).is_some_and(|window| window.visible);
             interlude.refresh_status_page(world, status_open);
+            interlude.refresh_chat_tabs();
             interlude.place_generic(self.desktop.size);
             let pending = interlude.drain();
             for error in interlude.runtime.errors.drain(..) {
@@ -2567,6 +2568,12 @@ impl GameUi {
         if self.interlude.as_ref().is_some_and(|interlude| interlude.answer_is_late(event_id)) {
             return;
         }
+        // the first events of a session come before the first frame
+        if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.runtime.host.tables.is_none())
+            && let Some(tables) = &self.html_tables
+        {
+            interlude.runtime.host.attach_tables(tables.clone());
+        }
         // the classic HUD runs scripts only for what it opens beside its own windows: the waiting list takes just its events
         let waiting_list = matches!(event_id, EVENT_PARTY_WAIT_LIST_START | EVENT_PARTY_WAIT_LIST);
         // and the windows that have no native one; `sync_windows` takes what their scripts ask for
@@ -2583,11 +2590,6 @@ impl GameUi {
         ) && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
         {
             interlude.runtime.load();
-            if interlude.runtime.host.tables.is_none()
-                && let Some(tables) = &self.html_tables
-            {
-                interlude.runtime.host.attach_tables(tables.clone());
-            }
             interlude.place_generic(self.desktop.size);
             interlude.deliver(event_id, param);
             return;
@@ -11692,6 +11694,48 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_chat_of_the_interlude_hud_has_a_clan_and_an_alliance_tab_only_for_a_member() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        // no places and windows from the options of the client
+        let info = Default::default();
+        ui.interlude =
+            crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &info, &ui.small).ok();
+        ui.html_tables = Some(tables.clone());
+        ui.enable_interlude_hud(true);
+        let mut world = world();
+        // the tabs that a press opens, for a clan and an alliance
+        let mut open = |clan_id: i32, ally_id: i32| {
+            let me = world.me.as_mut().unwrap();
+            (me.clan_id, me.ally_id) = (clan_id, ally_id);
+            ui.sync_windows(&world, Some(&tables), Instant::now());
+            let chat = ui.desktop.window(WindowId::CHAT).unwrap().rect;
+            let interlude = ui.interlude.as_ref().unwrap();
+            let tabs = interlude.control_rect(WindowId::CHAT, crate::ui_interlude::CHAT_TABS).unwrap();
+            let pressed: Vec<usize> = (0..5)
+                .filter(|index| {
+                    ui.mouse_down(chat.x + tabs.x + *index as i32 * tabs.w / 5 + 10, chat.y + tabs.y + 5);
+                    ui.mouse_up();
+                    ui.chat.active_tab == *index
+                })
+                .collect();
+            let color = killer_ui::color::BUTTON_TEXT_DISABLED.rgba();
+            let place = Rect::new(chat.x + tabs.x, chat.y + tabs.y, tabs.w, tabs.h);
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            let mut quads = list.quads.iter().filter(|quad| place.contains(quad.x as i32, quad.y as i32));
+            let gray = quads.any(|quad| quad.color[..3] == color[..3]);
+            (pressed, gray)
+        };
+        assert_eq!(open(0, 0), (vec![0, 1, 2], true));
+        assert_eq!(open(7, 0), (vec![0, 1, 2, 3], true));
+        assert_eq!(open(7, 9), (vec![0, 1, 2, 3, 4], false));
+        assert_eq!(open(0, 0), (vec![0, 1, 2], true));
+    }
+
+    #[test]
     fn enter_focuses_the_chat_types_and_sends() {
         let mut ui = game_ui((1558, 933));
         assert_eq!(ui.key(InputKey::Char('w')), KeyAction::Ignored);
@@ -11993,6 +12037,8 @@ pub(crate) mod tests {
     fn the_clan_page_and_its_drawer_are_the_windows_of_the_client_in_both_huds() {
         use l2_net::game::{PledgeMember, PledgeShowMemberListAll};
         const TARGET: i32 = 30;
+        /// The first hall of Gludio.
+        const CLAN_HALL: i32 = 22;
         let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
         let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
         let tables = std::sync::Arc::new(client.tables().unwrap());
@@ -12015,6 +12061,7 @@ pub(crate) mod tests {
             name: "Wolves".into(),
             leader_name: "Bob".into(),
             level: 5,
+            hideout_id: CLAN_HALL,
             members: vec![member("Alice", 3), member("Bob", 0)],
             ..Default::default()
         };
@@ -12068,6 +12115,8 @@ pub(crate) mod tests {
             assert!(shown(&ui, "ClanWnd") && !shown(&ui, "ClanDrawerWnd"));
             let interlude = ui.interlude.as_ref().unwrap();
             assert_eq!(interlude.runtime.host.controls.list_ctrls["ClanWnd.ClanMemberList"].records.len(), 2);
+            let hall = &tables.castlename[&(CLAN_HALL as u32)].name;
+            assert_eq!(interlude.runtime.host.overlay.texts.get("ClanWnd.ClanAgitText"), Some(hall));
 
             // the page goes with its window: another window in front of it has the press
             let rows = place(&ui, "ClanWnd", "ClanMemberList");

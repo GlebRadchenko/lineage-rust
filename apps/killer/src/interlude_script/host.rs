@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use killer_ui::color::Argb;
 
@@ -21,6 +21,8 @@ pub struct Overlay {
     pub checks: HashMap<String, bool>,
     pub disabled: HashMap<String, bool>,
     pub tabs: HashMap<String, i32>,
+    /// The tabs that a script switched off: they take no press.
+    pub disabled_tabs: HashSet<(String, i32)>,
     pub moves: HashMap<String, (i32, i32)>,
     pub sizes: HashMap<String, (i32, i32)>,
     pub anchors: HashMap<String, (String, String, String, i32, i32)>,

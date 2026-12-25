@@ -802,6 +802,11 @@ impl ScriptHost {
                 }
                 None => Value::Bool(false),
             },
+            // the table of the castles has the clan halls too
+            ("UIScript", "GetCastleName") => {
+                let castle = u32::try_from(int(0)).ok().and_then(|id| self.tables.as_ref()?.castlename.get(&id));
+                Value::Str(castle.map(|castle| castle.name.clone()).unwrap_or_default())
+            }
             ("UIScript", "GetSystemString") => Value::Str(self.sysstrings.get(&u32::try_from(int(0)).unwrap_or(0)).cloned().unwrap_or_default()),
             ("UIScript", "GetSystemMessage") => Value::Str(self.system_message_text(u32::try_from(int(0)).unwrap_or(0))),
             ("UIScript", "GetPartyMemberCount") => Value::Int(self.party_members.len() as i32),
@@ -882,6 +887,24 @@ mod tests {
         // the lowest level of quest 1 is 2
         let mut step = |step| call(&mut host, "UIDATA_QUEST", "GetQuestDescription", &mut [Value::Int(1), Value::Int(step)]);
         assert_ne!(step(2), step(4));
+    }
+
+    #[test]
+    fn a_castle_has_the_name_of_its_table() {
+        let mut tables = DatTables::default();
+        let castle = l2_dat::castlename::Castle {
+            index: 0,
+            present: 1,
+            id: 22,
+            name: "Hall".into(),
+            location: String::new(),
+            description: String::new(),
+        };
+        tables.castlename.insert(castle.id, castle);
+        let mut host = ScriptHost::default();
+        host.attach_tables(tables.into());
+        assert_eq!(call(&mut host, "UIScript", "GetCastleName", &mut [Value::Int(22)]), Value::Str("Hall".into()));
+        assert_eq!(call(&mut host, "UIScript", "GetCastleName", &mut [Value::Int(23)]), Value::Str(String::new()));
     }
 
     #[test]
