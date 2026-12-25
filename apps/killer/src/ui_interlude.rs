@@ -18,7 +18,8 @@ use killer_ui::xdat_paint_html::{
 };
 use killer_ui::xdat_paint_tabs::{SCROLL_DOWN_BTN, SCROLL_THUMB_BOTTOM, SCROLL_THUMB_CENTER, SCROLL_THUMB_TOP, SCROLL_UP_BTN};
 use killer_ui::xdat_view::{
-    self, BarPoint, BuffCell, Cell, Data, FRAME_BACK_LEFT, FRAME_BACK_MID, FRAME_BACK_RIGHT, FRAME_CLOSE_BTN, Layout,
+    self, BarPoint, BuffCell, Cell, Data, FRAME_BACK_LEFT, FRAME_BACK_MID, FRAME_BACK_RIGHT, FRAME_CLOSE_BTN, FRAME_EXPAND_BTN,
+    FRAME_EXPAND_ON_BTN, Layout,
     MinimapState, State, TOWN_MAP_GROUP, TownMap,
 };
 use killer_world::World;
@@ -44,12 +45,14 @@ pub const SILENT_DEBUFFS: [i32; 57] = [
 
 pub const SYSSTRING_FILE: &str = "sysstring-e.dat";
 pub const NATIVE_HTML: [WindowId; 2] = [WindowId::NPC_HTML, WindowId::ITEM_HTML];
-const NATIVE_TEXTURES: [&str; 10] = [
+const NATIVE_TEXTURES: [&str; 12] = [
     NPC_WND_BACK,
     FRAME_BACK_LEFT,
     FRAME_BACK_MID,
     FRAME_BACK_RIGHT,
     FRAME_CLOSE_BTN,
+    FRAME_EXPAND_BTN,
+    FRAME_EXPAND_ON_BTN,
     SCROLL_UP_BTN,
     SCROLL_DOWN_BTN,
     SCROLL_THUMB_TOP,
@@ -185,6 +188,7 @@ pub const PARTY_MEMBER: &str = "PartyStatusWnd";
 pub enum Action {
     Close,
     Minimize,
+    Expand,
     Tab(String, usize),
     Cell(String, usize),
     Button(String),
@@ -1198,6 +1202,14 @@ impl InterludeUi {
         Some(grip_of(window, layout))
     }
 
+    /// The new height and grip of the window whose expand button was clicked.
+    pub fn expand(&mut self, id: WindowId) -> Option<(i32, Rect)> {
+        let window = self.xdat.window(self.name_of(id)?)?;
+        let (_, layout) = self.layouts.iter_mut().find(|(known, _)| *known == id)?;
+        switch_height(&mut self.runtime, window, layout);
+        Some((layout.size.1, grip_of(window, layout)))
+    }
+
     pub fn name_of(&self, id: WindowId) -> Option<&'static str> {
         WINDOWS.iter().find(|(known, _)| *known == id).map(|(_, name)| *name)
     }
@@ -1328,6 +1340,13 @@ impl InterludeUi {
         let name = entry.name.clone();
         let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
         let Some(window) = self.xdat.window(&name) else { return };
+        if xdat_view::frame_expand_button(window).is_some_and(|button| button.contains(lx, ly)) {
+            let entry = &mut self.generic[index];
+            switch_height(&mut self.runtime, window, &mut entry.layout);
+            entry.rect.h = entry.layout.size.1;
+            entry.grip = grip_of(window, &entry.layout);
+            return;
+        }
         if xdat_view::frame_close_button(window, entry.layout.size).is_some_and(|button| button.contains(lx, ly)) {
             self.runtime.host.overlay.shown.insert(name.clone(), false);
             self.runtime.hide(&name);
@@ -1622,6 +1641,9 @@ impl InterludeUi {
         if id == WindowId::INVENTORY && xdat_view::frame_mini_button(window, layout.size).is_some_and(|button| button.contains(x, y)) {
             return Some(Action::Minimize);
         }
+        if xdat_view::frame_expand_button(window).is_some_and(|button| button.contains(x, y)) {
+            return Some(Action::Expand);
+        }
         let hit = layout.hit(window, &self.state, x, y)?.clone();
         let node = xdat_view::node_at(window, &hit.path)?;
         match &node.kind {
@@ -1688,6 +1710,14 @@ impl InterludeUi {
 "))
         })
     }
+}
+
+/// The window has its new height before its script hears of the click, as in the client.
+fn switch_height(runtime: &mut crate::interlude_script::runtime::Runtime, window: &Window, layout: &mut Layout) {
+    let expand = !xdat_view::frame_expanded(window, layout.size);
+    let height = if expand { window.expand_exp_height } else { window.expand_org_height };
+    *layout = xdat_view::layout_sized(window, (layout.size.0, height));
+    runtime.expand_frame(&window.base.name, expand);
 }
 
 const STATUS_NAME_ORANGE: Argb = Argb(0xFFE6994D);
@@ -1806,10 +1836,9 @@ fn pair_text(value: Option<(i32, i32)>) -> Option<String> {
 }
 
 impl WindowData<'_> {
-    /// What a script set on a control.
+    /// What a script set on a control: under the name of its own window first, StatusWnd has a "UserName" too.
     fn set<'a, T>(&self, map: &'a HashMap<String, T>, key: &str) -> Option<&'a T> {
-        let own = self.scripted.then(|| map.get(&format!("{}.{key}", self.window))).flatten();
-        own.or_else(|| crate::interlude_script::host::Overlay::lookup(map, key))
+        map.get(&format!("{}.{key}", self.window)).or_else(|| crate::interlude_script::host::Overlay::lookup(map, key))
     }
 
     /// The painter keys a control by its innermost child window ("QuestTab.QuestListCtrl"); scripts name it from the
@@ -2005,13 +2034,17 @@ impl Data for WindowData<'_> {
     }
 
     fn script_text(&self, key: &str) -> Option<String> {
-        let full = self.scripted.then(|| format!("{}.{key}", self.window))?;
+        let full = format!("{}.{key}", self.window);
         let button = || self.controls.button_names.get(&full).map(|(_, text)| text);
         self.overlay.texts.get(&full).or_else(button).cloned()
     }
 
     fn disabled(&self, key: &str) -> bool {
         self.scripted && self.overlay.disabled.get(&format!("{}.{key}", self.window)).copied().unwrap_or(false)
+    }
+
+    fn position(&self, key: &str) -> Option<(i32, i32)> {
+        self.set(&self.overlay.moves, key).copied()
     }
 
     fn offset(&self, key: &str) -> (i32, i32) {

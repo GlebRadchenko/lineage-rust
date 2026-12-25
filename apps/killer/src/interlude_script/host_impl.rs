@@ -248,6 +248,9 @@ impl ScriptHost {
     }
 }
 
+/// `IME_ENG` of `EIMEType`: the chat line shows its picture.
+const IME_ENGLISH: i32 = 2;
+
 impl UiApi for ScriptHost {
     fn is_show_window(&self, name: &str) -> bool {
         self.overlay.shown.get(name).copied().or_else(|| self.initial_shown.get(name).copied()).unwrap_or(false)
@@ -315,7 +318,9 @@ impl UiApi for ScriptHost {
         }
     }
     fn move_to(&mut self, name: &str, x: i32, y: i32) {
-        self.overlay.moves.insert(name.to_string(), (x, y));
+        // a control stays in its window: its script counts from the corner that `GetRect` gave
+        let corner = name.split_once('.').map(|(window, _)| self.get_rect(window)).unwrap_or_default();
+        self.overlay.moves.insert(name.to_string(), (x - corner.x, y - corner.y));
     }
     fn iconize(&mut self, name: &str, texture: &str, tooltip: i32) {
         self.controls.icons.insert(name.to_string(), (texture.to_string(), tooltip));
@@ -655,7 +660,7 @@ impl UiApi for ScriptHost {
         self.skip("set_tooltip_simple_text");
     }
     fn get_current_ime_lang(&self) -> i32 {
-        0
+        IME_ENGLISH
     }
     fn process_chat_message(&mut self, message: &str, chat_type: i32) {
         self.queue.push(HostEvent::Request(ScriptRequest::ChatLine { message: message.to_string(), kind: chat_type }));
