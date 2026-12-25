@@ -128,8 +128,10 @@ impl LightMap {
                 ambient = ambient.max(*vector);
                 sun_affect |= sun;
             }
+            // A leaf names each light once, so only the lights of the other leaves can repeat.
+            let earlier = lights.len();
             for light in candidates {
-                if !lights.contains(light) { lights.push(*light); }
+                if !lights[..earlier].contains(light) { lights.push(*light); }
             }
         }
         Sample { lights: select(&lights, query.center, query.radius, false, 4, false), ambient: ambient_color(ambient, glow, time), sun_affect }
@@ -176,5 +178,22 @@ mod tests {
         let front = Bounds { min: Vec3::ZERO, max: Vec3::ONE };
         assert_eq!(box_leaves(&map.tree, front), [0]);
         assert!(box_leaves(&map.tree, Bounds::default()).is_empty());
+    }
+
+    #[test]
+    fn a_light_of_two_touched_leaves_counts_once() {
+        let node = BspNode {
+            flags: 0, vertices: 0, coplanar: -1, collision_bound: -1, render_bound: -1, surface: -1,
+            plane: [1.0, 0.0, 0.0, 0.0], front: -1, back: -1, zone_front: 1, zone_back: 2, leaf_front: 0, leaf_back: 1,
+        };
+        let light = |source: usize| PointLight {
+            source, position: Vec3::ZERO, radius: 100.0, color: [1.0; 3], brightness: 1.0 - source as f32 * 0.1,
+            direction: Vec3::X, effect: 0, cone: 0, special_lit: false,
+        };
+        let leaves = vec![(0, vec![light(0), light(1)]), (0, vec![light(1), light(2)])];
+        let map = LightMap { tree: BspTree { nodes: vec![node] }, leaves, zones: Vec::new() };
+        let bounds = Bounds { min: -Vec3::ONE, max: Vec3::ONE };
+        let sample = map.sample(Query { position: Vec3::ZERO, center: Vec3::ZERO, radius: 1.0, bounds }, 0, 0.0);
+        assert_eq!(sample.lights.iter().map(|light| light.source).collect::<Vec<_>>(), [0, 1, 2]);
     }
 }
