@@ -355,23 +355,26 @@ pub struct RaceMonster {
     pub end: [i32; 3],
     pub collision_height: f64,
     pub collision_radius: f64,
-    pub unknown: i32,
+    /// The run speed of the pawn, which the client divides `speeds` by (Interlude engine.dll 0x10430aa4).
+    pub run_speed: i32,
     pub speeds: [u8; RACE_SPEED_STEPS],
     pub tail: i32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonRaceInfo {
-    pub state: i32,
-    pub second: i32,
+    /// Milliseconds since the start, below zero before it.
+    pub elapsed: i32,
+    /// The time in milliseconds at which the runners stop if no other packet comes. With -1 the client reads no monsters.
+    pub stop: i32,
     pub monsters: Vec<RaceMonster>,
 }
 
 pub fn read_mon_race_info(body: &[u8]) -> Result<MonRaceInfo> {
     let mut r = Reader::new(body);
     r.read_c()?;
-    let state = r.read_d()?;
-    let second = r.read_d()?;
+    let elapsed = r.read_d()?;
+    let stop = r.read_d()?;
     let declared = r.read_d()?;
     let count = counted(&r, declared, 8 * 4 + 16 + 4 + RACE_SPEED_STEPS + 4)?;
     let mut monsters = Vec::with_capacity(count);
@@ -382,7 +385,7 @@ pub fn read_mon_race_info(body: &[u8]) -> Result<MonRaceInfo> {
         let end = [r.read_d()?, r.read_d()?, r.read_d()?];
         let collision_height = r.read_f()?;
         let collision_radius = r.read_f()?;
-        let unknown = r.read_d()?;
+        let run_speed = r.read_d()?;
         let mut speeds = [0u8; RACE_SPEED_STEPS];
         for speed in &mut speeds {
             *speed = r.read_c()?;
@@ -395,12 +398,12 @@ pub fn read_mon_race_info(body: &[u8]) -> Result<MonRaceInfo> {
             end,
             collision_height,
             collision_radius,
-            unknown,
+            run_speed,
             speeds,
             tail,
         });
     }
-    Ok(MonRaceInfo { state, second, monsters })
+    Ok(MonRaceInfo { elapsed, stop, monsters })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1197,7 +1200,7 @@ mod tests {
         assert_eq!((m.object_id, m.npc_id), (900, 31003));
         assert_eq!(m.origin, [14107, 181875, -3566]);
         assert_eq!(m.end, [12080, 181875, -3566]);
-        assert_eq!((m.collision_height, m.collision_radius, m.unknown), (10.0, 5.0, 120));
+        assert_eq!((m.collision_height, m.collision_radius, m.run_speed), (10.0, 5.0, 120));
         assert_eq!(m.speeds[19], 19);
         assert!(read_mon_race_info(&body[..body.len() - 1]).is_err());
     }

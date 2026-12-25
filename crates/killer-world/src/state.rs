@@ -817,10 +817,57 @@ impl Recipes {
     }
 }
 
+/// `FNMonsterRaceInfo` of the Interlude engine: a runner changes its speed after every 100 units of the track.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Runner {
+    pub object_id: i32,
+    pub start: Vec3,
+    /// The speeds of the packet and the one of the finish behind them.
+    speeds: [f32; l2_net::game::RACE_SPEED_STEPS + 1],
+    section: usize,
+}
+
+const RACE_SECTION: f32 = 100.0;
+const RACE_FINISH_SPEED: f32 = 150.0;
+
+impl Runner {
+    pub fn new(monster: &l2_net::game::RaceMonster) -> Runner {
+        let speed = |step| monster.speeds.get(step).map_or(RACE_FINISH_SPEED, |&speed| f32::from(speed));
+        let start = Vec3::from(monster.origin.map(|v| v as f32));
+        Runner { object_id: monster.object_id, start, speeds: std::array::from_fn(speed), section: 0 }
+    }
+
+    /// `SetSection` (0x1040bb00) and `SetPawnSpeed` (0x1040bd10). A frame ends behind the border of the section, so the
+    /// next speed makes up for the part that was run with the old one. Behind the last section the speed is zero.
+    pub fn speed_at(&mut self, distance: f32) -> f32 {
+        let over = distance - (self.section + 1) as f32 * RACE_SECTION;
+        if over >= 0.0 && self.section < self.speeds.len() {
+            if let Some([old, next, ..]) = self.speeds.get_mut(self.section..) {
+                *next = RACE_SECTION / (over / *old + (RACE_SECTION - over) / *next);
+            }
+            self.section += 1;
+        }
+        self.speeds.get(self.section).copied().unwrap_or(0.0)
+    }
+
+    /// How far the runner has come `seconds` after the start (`AdjustLocation`, 0x104bbd60).
+    pub fn distance_after(&self, mut seconds: f32) -> f32 {
+        let mut distance = 0.0;
+        for speed in self.speeds {
+            let section = RACE_SECTION / speed;
+            if seconds < section {
+                return distance + seconds * speed;
+            }
+            seconds -= section;
+            distance += RACE_SECTION;
+        }
+        distance
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonsterRace {
-    pub elapsed: f32,
-    pub runners: Vec<l2_net::game::RaceMonster>,
+    pub runners: Vec<Runner>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
