@@ -1717,10 +1717,6 @@ impl App {
             let post = killer_render::postprocess::PostProcessSettings::read(settings.post_process_type, settings.keep_min_frame_rate != 0, &self.video_env);
             stage.renderer.set_antialiasing(&stage.gpu.adapter, if post.active() { 0 } else { settings.antialiasing })?;
             stage.renderer.set_postprocess(post)?;
-            let detail = if settings.keep_min_frame_rate != 0 { 2 } else { settings.texture_detail };
-            let mut bank = crate::ui_video::reload_bank(&self.ui_bank);
-            let mut source = BankSource { bank: &mut bank, catalog: client.catalog() };
-            stage.renderer.reload_texture_detail(detail, &mut source);
             self.video_options = Some(runtime);
         }
         if let Some(runtime) = &mut self.video_options {
@@ -4530,7 +4526,10 @@ impl ApplicationHandler for App {
                 return;
             }
         };
-        let renderer = Renderer::new(gpu.device.clone(), gpu.queue.clone(), gpu.config.format);
+        let mut renderer = Renderer::new(gpu.device.clone(), gpu.queue.clone(), gpu.config.format);
+        if let Some(detail) = saved_texture_detail(&self.client_root) {
+            renderer.set_texture_detail(detail);
+        }
         let egui = EguiLayer::new(&window, &gpu.device, gpu.config.format);
         log::info!("window, GPU and pipelines in {:.1?}", self.started.elapsed());
         self.stage = Some(Stage { window, gpu, renderer, egui });
@@ -5019,6 +5018,13 @@ fn saved_maximized(root: &Path) -> bool {
         .ok()
         .and_then(|text| parse_ini(&text).bool(killer_ui::ini::SCREEN_SECTION, killer_ui::ini::MAXIMIZED_KEY))
         .unwrap_or(false)
+}
+
+/// The detail that the Settings window saved: the lowest one while they keep the minimum frame rate.
+fn saved_texture_detail(root: &Path) -> Option<i32> {
+    let option = parse_ini(&Client::open(root).ok()?.read_system_text(OPTION_INI).ok()?);
+    let lowest = option.bool("Video", "IsKeepMinFrameRate").unwrap_or(false);
+    Some(if lowest { 2 } else { option.int("Video", "TextureDetail").unwrap_or(0) })
 }
 
 const DEFAULT_VIEWPORT: LogicalSize<u32> = LogicalSize::new(1280, 720);
