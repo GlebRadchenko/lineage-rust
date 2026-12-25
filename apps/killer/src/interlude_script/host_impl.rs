@@ -231,6 +231,39 @@ pub struct ScriptHost {
     pub controls: super::vm_host_controls::ControlState,
 }
 
+const ADENA_SYSSTRING: u32 = 469;
+/// "Thousand, Million, Billion"
+const THOUSANDS_SYSSTRING: u32 = 1281;
+const AMOUNT_IN_WORDS_DIGITS: usize = 12;
+
+impl ScriptHost {
+    /// `ConvertNumToTextNoAdena` in an English client (`NWindow.dll` 0x100676e0), its spaces included:
+    /// 1234567 is "1  Million,234 Thousand,567 ". A longer number only gets commas.
+    pub(super) fn amount_in_words(&self, amount: &str) -> String {
+        if amount.len() > AMOUNT_IN_WORDS_DIGITS {
+            return self.make_cost_string(amount);
+        }
+        if amount == "0" || !amount.bytes().all(|digit| digit.is_ascii_digit()) {
+            return String::new();
+        }
+        let units = self.sysstrings.get(&THOUSANDS_SYSSTRING).map_or("", String::as_str);
+        let mut words = String::new();
+        for thousands in (0..amount.len().div_ceil(3)).rev() {
+            let end = amount.len() - 3 * thousands;
+            let digits = amount[end.saturating_sub(3)..end].trim_start_matches('0');
+            if digits.is_empty() {
+                continue;
+            }
+            if !words.is_empty() {
+                words.push(',');
+            }
+            let unit = thousands.checked_sub(1).and_then(|unit| units.split(',').nth(unit)).unwrap_or("");
+            words.extend([digits, " ", unit]);
+        }
+        words
+    }
+}
+
 impl ScriptHost {
     /// The one name of a control that a script names from its top window, by the whole path or, in its own window, alone.
     pub fn control_name(&self, name: &str) -> Option<&String> {
@@ -985,8 +1018,12 @@ impl UiApi for ScriptHost {
         let digits: Vec<u16> = digits.encode_utf16().collect();
         format!("{sign}{}", String::from_utf16_lossy(&killer_ui::edit_box::group_thousands(&digits)))
     }
-    fn convert_num_to_text(&self, _text: &str) -> String {
-        String::new()
+    fn convert_num_to_text(&self, text: &str) -> String {
+        let words = self.amount_in_words(text);
+        if words.is_empty() || text.len() > AMOUNT_IN_WORDS_DIGITS {
+            return words;
+        }
+        format!("{words} {}", self.sysstrings.get(&ADENA_SYSSTRING).map_or("", String::as_str))
     }
     fn check_item_limit(&self, _class_id: i32, _count: i32) -> bool {
         false

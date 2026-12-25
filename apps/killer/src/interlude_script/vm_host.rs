@@ -2005,6 +2005,7 @@ impl ScriptHost {
                 let s0 = a0.as_str();
                 Value::Str(self.convert_num_to_text(&s0))
             }
+            (_, "ConvertNumToTextNoAdena") => Value::Str(self.amount_in_words(&args.first().cloned().unwrap_or_default().as_str())),
             (_, "CheckItemLimit") => {
                 let a0 = args.first().cloned().unwrap_or_default();
                 let a1 = args.get(1).cloned().unwrap_or_default();
@@ -2136,5 +2137,28 @@ mod tests {
         for (name, amount) in [("MakeCostString", Value::Str("12345678".into())), ("MakeCostStringInt64", int64_value(12_345_678))] {
             assert_eq!(host.call_native("UIScript", name, None, &mut [amount]).unwrap(), Value::Str("12,345,678".into()));
         }
+    }
+
+    #[test]
+    fn an_amount_is_written_in_words() {
+        let mut host = ScriptHost::default();
+        host.sysstrings.insert(469, "Adena".into());
+        host.sysstrings.insert(1281, "Thousand, Million, Billion".into());
+        let mut text = |name: &str, amount: &str| host.call_native("UIScript", name, None, &mut [Value::Str(amount.into())]).unwrap();
+        for (amount, words) in [
+            ("1234567", "1  Million,234 Thousand,567  Adena"),
+            ("1000", "1 Thousand Adena"),
+            ("1050", "1 Thousand,50  Adena"),
+            ("2000000030", "2  Billion,30  Adena"),
+            ("0012", "12  Adena"),
+            ("1234567890123", "1,234,567,890,123"),
+            ("0", ""),
+            ("", ""),
+            ("1,000", ""),
+        ] {
+            assert_eq!(text("ConvertNumToText", amount), Value::Str(words.into()), "{amount}");
+        }
+        assert_eq!(text("ConvertNumToTextNoAdena", "1000"), Value::Str("1 Thousand".into()));
+        assert_eq!(text("ConvertNumToTextNoAdena", "0"), Value::Str(String::new()));
     }
 }
