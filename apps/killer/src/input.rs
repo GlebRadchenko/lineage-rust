@@ -13,15 +13,12 @@ pub fn pixel_ray(camera: &Camera, size: (u32, u32), pixel: (f32, f32)) -> Option
         return None;
     }
     let aspect = size.0 as f32 / size.1 as f32;
-    let inverse = camera.view_proj(aspect).inverse();
+    // With the eye at the origin: at world coordinates the near plane is too close to the eye for single precision.
+    let inverse = camera.relative_view_proj(aspect).inverse();
     let x = pixel.0 / size.0 as f32 * 2.0 - 1.0;
     let y = 1.0 - pixel.1 / size.1 as f32 * 2.0;
-    let unproject = |depth: f32| {
-        let p = inverse * Vec4::new(x, y, depth, 1.0);
-        p.truncate() / p.w
-    };
-    let near = unproject(0.0);
-    let dir = (near - camera.eye).try_normalize()?;
+    let near = inverse * Vec4::new(x, y, 0.0, 1.0);
+    let dir = (near.truncate() / near.w).try_normalize()?;
     (dir.is_finite() && camera.eye.is_finite()).then_some((camera.eye, dir))
 }
 
@@ -185,6 +182,20 @@ mod tests {
         let along = (origin - camera.eye).dot(forward);
         assert!((origin - camera.eye).length() < camera.near * 1.01 + 1e-2, "{origin:?}");
         assert!(along >= 0.0);
+    }
+
+    #[test]
+    fn the_ray_of_a_pixel_goes_through_that_pixel_far_from_the_origin() {
+        let (size, pixel) = ((1920, 1080), (1500.0, 200.0));
+        for step in 0..100 {
+            let eye = Vec3::new(180_000.0 + 13.0 * step as f32, 245_000.0 + 7.0 * step as f32, -3000.0);
+            let target = eye + Vec3::new(200.0, 210.0, -80.0);
+            let camera = Camera { eye, target, fov_x_deg: 60.0, near: 10.0, far: 20000.0 };
+            let (_, dir) = pixel_ray(&camera, size, pixel).unwrap();
+            let seen = camera.relative_view_proj(1920.0 / 1080.0).project_point3(dir * 1000.0);
+            let back = ((seen.x + 1.0) * 960.0, (1.0 - seen.y) * 540.0);
+            assert!((back.0 - pixel.0).abs() < 0.1 && (back.1 - pixel.1).abs() < 0.1, "step {step}: {back:?}");
+        }
     }
 
     #[test]
