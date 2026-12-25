@@ -1,6 +1,12 @@
-use killer_assets::cache::SourceStamp;
+use killer_assets::cache::{SceneCache, SourceStamp};
 use killer_assets::client::Client;
 use std::time::UNIX_EPOCH;
+
+/// The cache in the folder of the player. A test build has none: a test that loads a map would write into it and
+/// trim it.
+pub fn of_the_player() -> Option<SceneCache> {
+    if cfg!(test) { None } else { SceneCache::default_dir() }
+}
 
 pub fn stamp(client: &mut Client, raw: &[u8]) -> SourceStamp {
     with_pack(client, raw, env!("KILLER_GIT_HASH"), killer_assets::texture_pack::revision())
@@ -45,7 +51,7 @@ fn with_pack(client: &mut Client, raw: &[u8], revision: &str, pack: u64) -> Sour
 #[cfg(test)]
 mod tests {
     use super::*;
-    use killer_assets::cache::{CachedScene, SceneCache};
+    use killer_assets::cache::CachedScene;
     use killer_assets::scene::Scene;
 
     #[test]

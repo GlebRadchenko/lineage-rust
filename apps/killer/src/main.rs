@@ -326,6 +326,7 @@ fn run(args: Args, event_loop: Result<EventLoop<()>, winit::error::EventLoopErro
     }
     let mut app =
         app::App::new(args.client, args.tile, args.hour, args.screenshot, args.demo, args.demo_crowd, lobby_demo);
+    app.adopt_client_root();
     app.adopt_detected_chronicle();
     app.configure_hud(args.hud.as_deref());
     app.configure_graphics(graphics);
