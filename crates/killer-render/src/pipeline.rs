@@ -720,7 +720,7 @@ impl Pipelines {
         let sun_static = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sun shadow"),
             layout: Some(&sun_static_layout),
-            vertex: wgpu::VertexState { module: &sun_shader, entry_point: Some("vs_static"), buffers: &[Some(vertex_layout())], compilation_options: Default::default() },
+            vertex: wgpu::VertexState { module: &sun_shader, entry_point: Some("vs_static"), buffers: &[Some(vertex_layout()), Some(turn_instance_layout())], compilation_options: Default::default() },
             fragment: None,
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: Some(sun_depth()),

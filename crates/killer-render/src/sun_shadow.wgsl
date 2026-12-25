@@ -13,14 +13,21 @@ struct Camera {
 @group(0) @binding(0) var<uniform> camera: Camera;
 
 // Static meshes, BSP and terrain: the shadow of the vertex alone; every other vertex attribute is in the buffer
-// layout but not needed here.
+// layout but not needed here. The turn is the one of `shader.wgsl`'s `turned_input`: a door stands where its pose is,
+// not where its vertices were built.
 struct StaticInput {
     @location(0) position: vec3<f32>,
+    @location(12) pivot: vec4<f32>,
+    @location(13) row_x: vec4<f32>,
+    @location(14) row_y: vec4<f32>,
+    @location(15) row_z: vec4<f32>,
 };
 
 @vertex
 fn vs_static(input: StaticInput) -> @builtin(position) vec4<f32> {
-    return camera.view_proj * vec4<f32>(input.position, 1.0);
+    let offset = vec4<f32>(input.position - input.pivot.xyz, 1.0);
+    let position = vec3<f32>(dot(input.row_x, offset), dot(input.row_y, offset), dot(input.row_z, offset));
+    return camera.view_proj * vec4<f32>(position, 1.0);
 }
 
 struct Object {

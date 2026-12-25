@@ -619,6 +619,9 @@ pub struct Renderer {
     turn_values: Vec<TurnInstance>,
     turn_buffer: wgpu::Buffer,
     turn_capacity: usize,
+    /// The turns of the meshes in the sun's shadow map, one for each in the order they are drawn.
+    sun_turn_buffer: wgpu::Buffer,
+    sun_turn_capacity: usize,
     wind: Option<killer_assets::scene::sway::Wind>,
     frame_stamp: u64,
     lightmap_revision: u32,
@@ -688,6 +691,7 @@ impl Renderer {
         let world_text = UiRenderer::new_premultiplied(&device, COLOR_FORMAT);
         let lines = crate::lines::LineRenderer::new(&device, COLOR_FORMAT, 1);
         let fade_buffer = fade_buffer(&device, FADE_CAPACITY);
+        let sun_turn_buffer = turn_buffer(&device, FADE_CAPACITY);
         let turn_buffer = turn_buffer(&device, FADE_CAPACITY);
         let radar = radar_pass::RadarGpu::new(&device);
         let veil = crate::veil::VeilRenderer::new(&device);
@@ -773,6 +777,8 @@ impl Renderer {
             turn_values: Vec::new(),
             turn_buffer,
             turn_capacity: FADE_CAPACITY,
+            sun_turn_buffer,
+            sun_turn_capacity: FADE_CAPACITY,
             wind: None,
             frame_stamp: 0,
             lightmap_revision: 0,
@@ -2180,6 +2186,14 @@ impl Renderer {
             self.clear_group0_pool();
         }
         light.texel = 2.0 * crate::sun_shadow::SUN_SHADOW_EXTENT / side as f32;
+        // One turn for each mesh: what does not move stays where its vertices are.
+        let still = TurnInstance::new(glam::Vec3::ZERO, glam::Mat3::IDENTITY, glam::Vec3::ZERO);
+        let turns: Vec<TurnInstance> = shadow_meshes.iter().map(|&index| self.draws[index].moving.as_ref().and_then(|moving| moving.turn).unwrap_or(still)).collect();
+        if turns.len() > self.sun_turn_capacity {
+            self.sun_turn_capacity = turns.len().next_power_of_two();
+            self.sun_turn_buffer = turn_buffer(&self.device, self.sun_turn_capacity);
+        }
+        self.queue.write_buffer(&self.sun_turn_buffer, 0, bytemuck::cast_slice(&turns));
         let (_, sun_view) = self.sun_map.as_ref()?;
         let group0 = self.slot_group(&CameraUniform { view_proj: light.view_proj.to_cols_array_2d(), view: light.view.to_cols_array_2d(), eye: light.eye.extend(1.0).to_array(), soft: [0.0; 4], relative_view_proj: CameraUniform::relative(light.view_proj, light.eye) }, None, false);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2194,15 +2208,16 @@ impl Renderer {
         });
         pass.set_bind_group(0, &group0, &[]);
         pass.set_pipeline(&self.pipelines.sun_static);
+        pass.set_vertex_buffer(1, self.sun_turn_buffer.slice(..));
         let mut bound: Option<(&wgpu::Buffer, &wgpu::Buffer)> = None;
-        for index in &shadow_meshes {
+        for (turn, index) in (0..).zip(&shadow_meshes) {
             let draw = &self.draws[*index];
             if bound != Some((&draw.vertices, &draw.indices)) {
                 pass.set_vertex_buffer(0, draw.vertices.slice(..));
                 pass.set_index_buffer(draw.indices.slice(..), wgpu::IndexFormat::Uint32);
                 bound = Some((&draw.vertices, &draw.indices));
             }
-            pass.draw_indexed(draw.first_index..draw.first_index + draw.index_count, draw.base_vertex, 0..1);
+            pass.draw_indexed(draw.first_index..draw.first_index + draw.index_count, draw.base_vertex, turn..turn + 1);
         }
         pass.set_pipeline(&self.pipelines.sun_skinned);
         pass.set_bind_group(1, &self.object_buffers.bind_group, &[]);

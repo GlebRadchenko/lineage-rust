@@ -1976,6 +1976,38 @@ mod tests {
         assert_eq!(gpu.render(&camera(), &env).unwrap(), baseline);
     }
 
+    #[test]
+    fn the_sun_shadow_of_a_moved_mesh_falls_where_the_mesh_stands() {
+        use crate::video::Enhancements;
+        use ue2_level::Placement;
+        let Ok(mut gpu) = Headless::new(64, 64) else { return };
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+        let env = noon();
+        let mut scene = Scene::default();
+        scene.draws.push(draw_of(quad_vertices([0.0; 4], [0.0; 2]), DrawKind::StaticMesh, true, "", 0));
+        gpu.renderer_mut().add_tile("20_18", &scene, &mut Checker);
+        gpu.renderer_mut().set_enhancements(&adapter, Enhancements { sun_shadows: true, ..Default::default() });
+        // The blocker in the way of the sun, once built there and once built aside and moved in.
+        let blocker = blocker_between_the_sun(500.0, 0.6)(&env);
+        let aside = Vec3::new(3000.0, 0.0, 0.0);
+        let mut away = blocker.clone();
+        for vertex in &mut away.vertices {
+            vertex.position = (Vec3::from(vertex.position) + aside).to_array();
+        }
+        let place = |location: Vec3| Placement { location: location.to_array(), rotation: [0; 3] };
+        let bare = gpu.render(&camera(), &env).unwrap();
+        assert!(gpu.renderer_mut().add_moving_spawned(1, "20_18", &[blocker], &mut Checker));
+        let expected = gpu.render(&camera(), &env).unwrap();
+        gpu.renderer_mut().remove_spawned(1);
+        assert!(gpu.renderer_mut().add_moving_spawned(1, "20_18", &[away], &mut Checker));
+        assert_eq!(gpu.render(&camera(), &env).unwrap(), bare);
+        assert!(gpu.renderer_mut().move_spawned(1, place(aside), place(Vec3::ZERO)));
+        let moved = gpu.render(&camera(), &env).unwrap();
+        assert_ne!(rgba_rgb(&expected, 32, 32), rgba_rgb(&bare, 32, 32), "a shadow is there at all");
+        assert_eq!(rgba_rgb(&moved, 32, 32), rgba_rgb(&expected, 32, 32));
+        assert_eq!(rgba_rgb(&moved, 48, 32), rgba_rgb(&expected, 48, 32));
+    }
+
     // The sun's shadow pass and the lens flare's pass both take their camera uniform from the pooled group-0 slots
     // with the flags `(no scene depth, no shadow map)`. The pool is rewound to its first slot before the sun's pass,
     // so the flare, later in the same frame, must land on a different one: were the rewind to run after the sun's
