@@ -163,7 +163,8 @@ pub struct QuestView {
     pub location: bool,
     pub location_label: String,
     pub screen: (i32, i32),
-    pub minimap_only_flags: bool,
+    /// `shown` has its arrow and its point on the radar too, not only its mark on the map.
+    pub shown_on_radar: bool,
     pub shown: Option<QuestTarget>,
     font: Option<BitmapFont>,
     bar: ScrollWnd,
@@ -408,8 +409,7 @@ impl QuestView {
     pub fn toggle_location(&mut self) {
         self.location = !self.location;
         if !self.location {
-            self.minimap_only_flags = false;
-            self.shown = None;
+            self.clear_target();
         }
     }
 
@@ -451,19 +451,36 @@ impl QuestView {
 
     pub fn refresh_target_painted(&mut self, painted: bool) -> Option<QuestTarget> {
         if painted && let Some(target) = self.target() {
-            self.minimap_only_flags = !target.minimap_only;
+            self.shown_on_radar = !target.minimap_only;
             self.shown = Some(target);
         }
         self.shown.clone()
     }
 
+    pub fn clear_target(&mut self) {
+        self.shown_on_radar = false;
+        self.shown = None;
+    }
+
+    pub fn radar_target(&self) -> Option<[f32; 3]> {
+        self.shown.as_ref().filter(|_| self.shown_on_radar).map(|target| target.loc)
+    }
+
     pub fn show_info(&mut self, target: QuestTarget) {
         self.shown = Some(target);
-        self.minimap_only_flags = true;
+        self.shown_on_radar = true;
     }
 
     pub fn abort_target(&self) -> Option<i32> {
         self.selected.and_then(|index| self.quests.get(index)).map(|quest| quest.quest_id)
+    }
+
+    /// Takes the quest off the page and its target off the map and the radar, before the server sends the new list.
+    pub fn abort(&mut self, quest_id: i32) {
+        self.quests.retain(|quest| quest.quest_id != quest_id);
+        self.selected = None;
+        self.clear_target();
+        self.clamp_scroll();
     }
 
     pub fn apply_marked(&mut self) {
@@ -516,6 +533,9 @@ impl QuestView {
                 }
             }
             _ => {}
+        }
+        if self.target().is_none() {
+            self.clear_target();
         }
         self.clamp_scroll();
     }
@@ -726,11 +746,11 @@ mod tests {
         let mut view = view();
         let target = QuestTarget { name: "Gatekeeper".into(), loc: [1.0, 2.0, 3.0], id: 5, title: "A Quest".into(), minimap_only: false };
         view.show_info(target.clone());
-        assert!(view.minimap_only_flags);
+        assert!(view.shown_on_radar);
         assert_eq!(view.refresh_target_painted(false), Some(target.clone()));
         assert_eq!(view.refresh_target_painted(true), Some(target.clone()));
         view.toggle_location();
-        assert!(!view.minimap_only_flags);
+        assert!(!view.shown_on_radar);
         assert_eq!(view.refresh_target_painted(true), None);
     }
 
@@ -751,6 +771,30 @@ mod tests {
                 .collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_target_of_the_open_step_goes_to_the_radar_unless_it_is_for_the_map_only() {
+        let mut view = view();
+        view.quests = vec![quest(1, 1), quest(2, 1)];
+        for (index, quest) in view.quests.iter_mut().enumerate() {
+            quest.steps[0].target_name = format!("target{index}");
+            quest.steps[0].target_loc = [100.0 * index as f32, 0.0, 0.0];
+        }
+        view.quests[0].steps[0].minimap_only = true;
+        view.toggle(QuestHit::Quest(0));
+        assert_eq!(view.refresh_target().map(|target| target.id), Some(1));
+        assert_eq!(view.radar_target(), None);
+        view.toggle(QuestHit::Quest(1));
+        view.refresh_target();
+        assert_eq!(view.radar_target(), Some([100.0, 0.0, 0.0]));
+        view.toggle(QuestHit::Quest(1));
+        assert_eq!((view.refresh_target(), view.radar_target()), (None, None), "no quest is open");
+        view.toggle(QuestHit::Quest(1));
+        view.refresh_target();
+        view.abort(2);
+        assert_eq!((view.refresh_target(), view.radar_target()), (None, None));
+        assert_eq!(view.quests.iter().map(|quest| quest.quest_id).collect::<Vec<_>>(), [1]);
     }
 
     #[test]

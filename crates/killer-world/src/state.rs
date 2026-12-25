@@ -619,6 +619,10 @@ pub struct RadarState {
     pub points: Vec<[i32; 3]>,
     pub map_points: Vec<[i32; 3]>,
     pub show_time: bool,
+    /// Where the chosen step of a quest sends the player.
+    quest: Option<[f32; 3]>,
+    /// The arrow has led the player to `quest`.
+    quest_reached: bool,
 }
 
 fn remove_stepping_past(list: &mut Vec<[i32; 3]>, item: [i32; 3]) {
@@ -665,6 +669,35 @@ impl RadarState {
 
     pub fn delete(&mut self, point: [i32; 3]) {
         self.apply_control(1, 2, point);
+    }
+
+    pub fn set_quest(&mut self, target: Option<[f32; 3]>) {
+        if self.quest != target {
+            self.quest = target;
+            self.quest_reached = false;
+        }
+    }
+
+    pub fn quest(&self) -> Option<[f32; 3]> {
+        self.quest
+    }
+
+    /// The place the arrow points to. One that the server gives goes before the one of a quest.
+    pub fn arrow(&self) -> Option<[f32; 3]> {
+        if self.enabled {
+            Some(self.target.unwrap_or_default())
+        } else {
+            self.quest.filter(|_| !self.quest_reached)
+        }
+    }
+
+    /// Ends the arrow at its target.
+    pub fn arrived(&mut self) {
+        if self.enabled {
+            self.apply_control(2, 0, [0; 3]);
+        } else {
+            self.quest_reached = true;
+        }
     }
 }
 

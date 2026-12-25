@@ -1033,6 +1033,7 @@ impl Runtime {
         self.effects.firecrackers(renderer,&mut self.cache,&mut self.client,&mut self.world,&self.options,dt);
         self.effects.enter_events(renderer,&mut self.client,&mut self.world,&self.options);
         let arrow_option=self.ui.keys.option.checked(crate::quest_arrow::ARROW_CHECK);
+        self.world.windows.radar.set_quest(self.ui.keys.quest.radar_target());
         let zone=self.world.me.as_ref().map_or(0,|me|self.neighbours.zone_at(me.position).unwrap_or_else(||{let zone=self.level.bsp_tree.zone_at(me.position.to_array());if usize::from(zone)<self.zones {zone}else{0}}));
         self.effects.quest_arrow(renderer,&mut self.cache,&mut self.client,&mut self.world,&self.options,arrow_option,zone);
         self.sync_marks(renderer,dt);

@@ -599,11 +599,13 @@ pub fn radar_view(world: &World, camera: (i32, i32)) -> RadarView {
         .collect();
     let target = world.targeted().map(|e| delta(e.position.x, e.position.y));
     let radar = &world.windows.radar;
-    let arrow_to = radar.enabled.then(|| {
-        let t = radar.target.unwrap_or_default();
-        [t[0] - me.position.x, t[1] - me.position.y, t[2] - me.position.z]
-    });
-    let points = radar.points.iter().map(|p| delta(p[0] as f32, p[1] as f32)).collect();
+    let arrow_to = radar.arrow().map(|t| [t[0] - me.position.x, t[1] - me.position.y, t[2] - me.position.z]);
+    let points = radar
+        .points
+        .iter()
+        .map(|p| delta(p[0] as f32, p[1] as f32))
+        .chain(radar.quest().map(|p| delta(p[0], p[1])))
+        .collect();
     RadarView { camera_pitch: camera.1, camera_yaw: camera.0, camera_roll: 0, party, target, arrow_to, points, show_time: radar.show_time }
 }
 
@@ -1779,6 +1781,11 @@ impl GameUi {
             self.keys.manor_setting.answer(accept);
             KeyAction::Consumed
         } else {
+            if let DialogAnswer::AbortQuest { quest_id } = dialog.answer
+                && accept
+            {
+                self.keys.quest.abort(quest_id);
+            }
             KeyAction::Dialog(dialog.answer, accept)
         }
     }
@@ -7901,7 +7908,11 @@ pub(crate) mod tests {
         let shown = radar_view(&world, (0, 0));
         assert!(shown.show_time);
         assert_eq!(shown.arrow_to, Some([100.0, 0.0, -10.0]));
+        world.windows.radar.set_quest(Some([1300.0, 2000.0, 10.0]));
+        assert_eq!(radar_view(&world, (0, 0)).arrow_to, Some([100.0, 0.0, -10.0]), "the server goes first");
         world.windows.radar.enabled = false;
+        let quest = radar_view(&world, (0, 0));
+        assert_eq!((quest.arrow_to, quest.points), (Some([300.0, 0.0, 0.0]), vec![[300.0, 0.0]]));
         assert_eq!(radar_view(&World::default(), (0, 0)), RadarView::default());
         assert!(ui.radar_visible(&world));
         assert!(!ui.radar_visible(&World::default()));
