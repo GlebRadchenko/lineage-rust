@@ -1,4 +1,4 @@
-import {cacheKey,digest,validMetadata,discardUnpublished} from './preparation-cache.mjs';
+import {cacheKey,digest,validMetadata,discardUnusable} from './preparation-cache.mjs';
 import {config} from './config.mjs';
 const status=text=>postMessage({type:'status',text});
 const read=async(directory,name)=>(await directory.getFileHandle(name)).getFile();
@@ -43,10 +43,10 @@ async function prepare({files,settings,tile,trusted},exclusive=false) {
     const started=performance.now();
     if (!navigator.storage?.getDirectory) throw new Error('Local OPFS cache not available');
     const root=await (await navigator.storage.getDirectory()).getDirectoryHandle('killer-prepared-v1',{create:true});
-    await discardUnpublished(root,exclusive);
     const stable=Boolean(config.build);
     const bytes=stable?null:await wasmBytes();
     const build=stable?config.build:await digest(bytes);
+    await discardUnusable(root,exclusive,build);
     const key=await cacheKey(files,settings,tile,build);
     const directory=await root.getDirectoryHandle(key,{create:true});
     try {
@@ -79,6 +79,7 @@ async function prepare({files,settings,tile,trusted},exclusive=false) {
         sceneWriter.close();sceneWriter=null;
         traceWriter.close();traceWriter=null;
         metadata.version=1;
+        metadata.build=build;
         metadata.dependencies=trusted?'manifest':fingerprint_files(files,JSON.stringify(metadata.paths));
         const scene=await read(directory,'scene');
         const trace=await read(directory,'trace');

@@ -21,16 +21,19 @@ export function validMetadata(metadata,scene,trace) {
         metadata.sceneSize===scene.size && metadata.traceSize===trace.size;
 }
 
-export async function discardUnpublished(root,exclusive) {
+// Removes the tiles that no visit can use again: those that were never finished, and those that another build prepared.
+export async function discardUnusable(root,exclusive,build) {
     if (!exclusive) return 0;
     let removed=0;
     for await (const [name,directory] of root.entries()) {
         if (directory.kind!=='directory' || !/^[a-f0-9]{64}$/.test(name)) continue;
-        try {await directory.getFileHandle('metadata.json');}
-        catch (error) {
-            if (error?.name!=='NotFoundError') continue;
-            try {await root.removeEntry(name,{recursive:true});removed++;} catch {}
+        try {
+            const file=await (await directory.getFileHandle('metadata.json')).getFile();
+            if (JSON.parse(await file.text()).build===build) continue;
+        } catch (error) {
+            if (error?.name!=='NotFoundError' && !(error instanceof SyntaxError)) continue;
         }
+        try {await root.removeEntry(name,{recursive:true});removed++;} catch {}
     }
     return removed;
 }

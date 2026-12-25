@@ -1,25 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cacheKey,validMetadata,Preparation,discardUnpublished} from './preparation-cache.mjs';
+import {cacheKey,validMetadata,Preparation,discardUnusable} from './preparation-cache.mjs';
 
 const files=[['L2/maps/a.unr',{size:123,lastModified:4}],['L2/system/option.ini',{size:12,lastModified:5}]];
-test('cleanup removes only unpublished cache entries under the preparation lock',async()=>{
+test('cleanup removes unfinished tiles and those of another build, only under the preparation lock',async()=>{
     const removed=[];
-    const directory=error=>({kind:'directory',async getFileHandle(name){assert.equal(name,'metadata.json');if(error) throw {name:error};return {};}});
+    const directory=(error,text)=>({kind:'directory',async getFileHandle(name){assert.equal(name,'metadata.json');if(error) throw {name:error};return {async getFile(){return new Blob([text]);}};}});
     const root={
         async *entries(){
             yield ['a'.repeat(64),directory('NotFoundError')];
-            yield ['b'.repeat(64),directory()];
+            yield ['b'.repeat(64),directory(null,'{"build":"new"}')];
             yield ['c'.repeat(64),directory('NotAllowedError')];
             yield ['unrelated',directory('NotFoundError')];
             yield ['d'.repeat(64),{kind:'file'}];
+            yield ['e'.repeat(64),directory(null,'{"build":"old"}')];
+            yield ['f'.repeat(64),directory(null,'{"version":1}')];
+            yield ['0'.repeat(64),directory(null,'{"build":')];
         },
         async removeEntry(name,options){assert.deepEqual(options,{recursive:true});removed.push(name);},
     };
-    assert.equal(await discardUnpublished(root,false),0);
+    assert.equal(await discardUnusable(root,false,'new'),0);
     assert.deepEqual(removed,[]);
-    assert.equal(await discardUnpublished(root,true),1);
-    assert.deepEqual(removed,['a'.repeat(64)]);
+    assert.equal(await discardUnusable(root,true,'new'),4);
+    assert.deepEqual(removed,['a','e','f','0'].map(letter=>letter.repeat(64)));
 });
 test('cache namespace changes with original assets, options and compiled engine',async()=>{
     const original=await cacheKey(files,'{"b":"2","a":"1"}','a','build');
