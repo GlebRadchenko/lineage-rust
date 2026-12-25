@@ -66,10 +66,14 @@ pub const EVENT_SHORTCUT_LIST: i32 = 650;
 pub const EVENT_QUEST_LIST: i32 = 700;
 pub const EVENT_QUEST_LIST_DONE: i32 = 720;
 pub const EVENT_RECIPE_SHOP_SELL_LIST: i32 = 780;
+pub const EVENT_RECIPE_SHOP_SELL_ITEM: i32 = 790;
 pub const EVENT_RECIPE_SHOP_ITEM_INFO: i32 = 800;
 pub const EVENT_RECIPE_BOOK: i32 = 820;
+pub const EVENT_RECIPE_BOOK_ITEM: i32 = 830;
 pub const EVENT_RECIPE_MAKE_INFO: i32 = 840;
 pub const EVENT_RECIPE_SHOP_MANAGE: i32 = 850;
+pub const EVENT_RECIPE_SHOP_BOOK_ITEM: i32 = 860;
+pub const EVENT_RECIPE_SHOP_ITEM: i32 = 870;
 pub const EVENT_OLYMPIAD_USER: i32 = 920;
 pub const EVENT_BUFFS: i32 = 950;
 pub const EVENT_TARGET_SELECTED: i32 = 980;
@@ -105,8 +109,10 @@ pub const EVENT_PARTY_MATCH_LIST: i32 = 1570;
 pub const EVENT_PARTY_WAIT_LIST_START: i32 = 1610;
 pub const EVENT_PARTY_WAIT_LIST: i32 = 1620;
 pub const EVENT_HENNA_EQUIP_LIST: i32 = 1640;
+pub const EVENT_HENNA_EQUIP_ITEM: i32 = 1650;
 pub const EVENT_HENNA_ITEM_INFO: i32 = 1660;
 pub const EVENT_HENNA_UNEQUIP_LIST: i32 = 1670;
+pub const EVENT_HENNA_UNEQUIP_ITEM: i32 = 1680;
 pub const EVENT_HENNA_UNEQUIP_INFO: i32 = 1690;
 pub const EVENT_RADAR_ADD: i32 = 1730;
 pub const EVENT_RADAR_DELETE: i32 = 1740;
@@ -339,6 +345,34 @@ fn buffs_param(world: &World, tables: Option<&DatTables>) -> String {
     param
 }
 
+/// A row of the list of dyes (`NWindow.dll` 0x10158aa0) or of drawn symbols (0x10159640). What the tables of the client do
+/// not have gets no row.
+fn henna_row_param(offer: &game::HennaOffer, block: Option<killer_ui::henna::HennaBlock>) -> Option<String> {
+    let block = block?;
+    let mut param = String::new();
+    param_add(&mut param, "Name", &block.name);
+    param_add(&mut param, "Description", &block.add_name);
+    param_add(&mut param, "IconName", block.icon.trim());
+    int(&mut param, "HennaID", offer.symbol_id);
+    int(&mut param, "ClassID", offer.dye_item_id);
+    int(&mut param, "NumOfItem", offer.dye_amount);
+    int(&mut param, "Fee", offer.price);
+    Some(param)
+}
+
+fn recipe_param(recipe_id: i32) -> String {
+    let mut param = String::new();
+    int(&mut param, "RecipeID", recipe_id);
+    param
+}
+
+fn manufacture_param(item: &game::ManufactureItem) -> String {
+    let mut param = recipe_param(item.recipe_id);
+    int(&mut param, "CanbeMade", item.unknown);
+    int(&mut param, "MakingFee", item.cost);
+    param
+}
+
 fn henna_item_param(info: &game::HennaItemInfo, tables: Option<&DatTables>) -> String {
     let mut param = String::new();
     int(&mut param, "Adena", info.adena);
@@ -531,11 +565,15 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             let mut param = String::new();
             int(&mut param, "Adena", list.adena);
             out.push((EVENT_HENNA_EQUIP_LIST, param));
+            let rows = list.offers.iter().filter_map(|offer| henna_row_param(offer, crate::ui_henna::item_block(offer.dye_item_id, tables)));
+            out.extend(rows.map(|param| (EVENT_HENNA_EQUIP_ITEM, param)));
         }
         WorldEvent::HennaUnequipList(list) => {
             let mut param = String::new();
             int(&mut param, "Adena", list.adena);
             out.push((EVENT_HENNA_UNEQUIP_LIST, param));
+            let rows = list.offers.iter().filter_map(|offer| henna_row_param(offer, crate::ui_henna::symbol_block(offer.symbol_id, tables)));
+            out.extend(rows.map(|param| (EVENT_HENNA_UNEQUIP_ITEM, param)));
         }
         WorldEvent::HennaItemInfo(info) => out.push((EVENT_HENNA_ITEM_INFO, henna_item_param(info, tables))),
         WorldEvent::HennaUnequipInfo(info) => out.push((EVENT_HENNA_UNEQUIP_INFO, henna_item_param(info, tables))),
@@ -661,6 +699,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "Type", flag(!book.common));
             int(&mut param, "CurrentMP", world.me.as_ref().and_then(|me| me.mp).map_or(0, |mp| mp.0));
             out.push((EVENT_RECIPE_BOOK, param));
+            out.extend(book.recipes.iter().map(|&(recipe_id, _)| (EVENT_RECIPE_BOOK_ITEM, recipe_param(recipe_id))));
         }
         WorldEvent::RecipeItemMakeInfo(info) => {
             let mut param = String::new();
@@ -675,6 +714,8 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             let mut param = String::new();
             int(&mut param, "Type", flag(!list.common));
             out.push((EVENT_RECIPE_SHOP_MANAGE, param));
+            out.extend(list.recipes.iter().map(|&(recipe_id, _)| (EVENT_RECIPE_SHOP_BOOK_ITEM, recipe_param(recipe_id))));
+            out.extend(list.items.iter().map(|item| (EVENT_RECIPE_SHOP_ITEM, manufacture_param(item))));
         }
         WorldEvent::RecipeShopSellList(list) => {
             let mut param = String::new();
@@ -683,6 +724,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "MaxMP", list.max_mp);
             int(&mut param, "Adena", list.adena);
             out.push((EVENT_RECIPE_SHOP_SELL_LIST, param));
+            out.extend(list.items.iter().map(|item| (EVENT_RECIPE_SHOP_SELL_ITEM, manufacture_param(item))));
         }
         WorldEvent::RecipeShopItemInfo(info) => {
             let mut param = String::new();
@@ -1017,8 +1059,10 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 1620, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "Level", kind: ParamKind::Int }], source: "0x10167e30#1" },
     EventSpec { id: 1630, params: &[], source: "0x1016e780#1" },
     EventSpec { id: 1640, params: &[ParamSpec { name: "Adena", kind: ParamKind::Int }], source: "0x10156c10#1" },
+    EventSpec { id: 1650, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "Description", kind: ParamKind::Str }, ParamSpec { name: "IconName", kind: ParamKind::Str }, ParamSpec { name: "HennaID", kind: ParamKind::Int }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "NumOfItem", kind: ParamKind::Int }, ParamSpec { name: "Fee", kind: ParamKind::Int }], source: "0x10158aa0#1" },
     EventSpec { id: 1660, params: &[ParamSpec { name: "Adena", kind: ParamKind::Int }, ParamSpec { name: "DyeIconName", kind: ParamKind::Str }, ParamSpec { name: "DyeName", kind: ParamKind::Str }, ParamSpec { name: "HennaID", kind: ParamKind::Int }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "NumOfItem", kind: ParamKind::Int }, ParamSpec { name: "Fee", kind: ParamKind::Int }, ParamSpec { name: "TattooIconName", kind: ParamKind::Str }, ParamSpec { name: "TattooName", kind: ParamKind::Str }, ParamSpec { name: "TattooAddName", kind: ParamKind::Str }, ParamSpec { name: "INTnow", kind: ParamKind::Int }, ParamSpec { name: "INTchange", kind: ParamKind::Int }, ParamSpec { name: "STRnow", kind: ParamKind::Int }, ParamSpec { name: "STRchange", kind: ParamKind::Int }, ParamSpec { name: "CONnow", kind: ParamKind::Int }, ParamSpec { name: "CONchange", kind: ParamKind::Int }, ParamSpec { name: "MENnow", kind: ParamKind::Int }, ParamSpec { name: "MENchange", kind: ParamKind::Int }, ParamSpec { name: "DEXnow", kind: ParamKind::Int }, ParamSpec { name: "DEXchange", kind: ParamKind::Int }, ParamSpec { name: "WITnow", kind: ParamKind::Int }, ParamSpec { name: "WITchange", kind: ParamKind::Int }], source: "0x10157020#1" },
     EventSpec { id: 1670, params: &[ParamSpec { name: "Adena", kind: ParamKind::Int }], source: "0x101577b0#1" },
+    EventSpec { id: 1680, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "Description", kind: ParamKind::Str }, ParamSpec { name: "IconName", kind: ParamKind::Str }, ParamSpec { name: "HennaID", kind: ParamKind::Int }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "NumOfItem", kind: ParamKind::Int }, ParamSpec { name: "Fee", kind: ParamKind::Int }], source: "0x10159640#1" },
     EventSpec { id: 1690, params: &[ParamSpec { name: "Adena", kind: ParamKind::Int }, ParamSpec { name: "DyeIconName", kind: ParamKind::Str }, ParamSpec { name: "DyeName", kind: ParamKind::Str }, ParamSpec { name: "HennaID", kind: ParamKind::Int }, ParamSpec { name: "ClassID", kind: ParamKind::Int }, ParamSpec { name: "NumOfItem", kind: ParamKind::Int }, ParamSpec { name: "Fee", kind: ParamKind::Int }, ParamSpec { name: "TattooIconName", kind: ParamKind::Str }, ParamSpec { name: "TattooName", kind: ParamKind::Str }, ParamSpec { name: "TattooAddName", kind: ParamKind::Str }, ParamSpec { name: "INTnow", kind: ParamKind::Int }, ParamSpec { name: "INTchange", kind: ParamKind::Int }, ParamSpec { name: "STRnow", kind: ParamKind::Int }, ParamSpec { name: "STRchange", kind: ParamKind::Int }, ParamSpec { name: "CONnow", kind: ParamKind::Int }, ParamSpec { name: "CONchange", kind: ParamKind::Int }, ParamSpec { name: "MENnow", kind: ParamKind::Int }, ParamSpec { name: "MENchange", kind: ParamKind::Int }, ParamSpec { name: "DEXnow", kind: ParamKind::Int }, ParamSpec { name: "DEXchange", kind: ParamKind::Int }, ParamSpec { name: "WITnow", kind: ParamKind::Int }, ParamSpec { name: "WITchange", kind: ParamKind::Int }], source: "0x10157f20#1" },
     EventSpec { id: 1700, params: &[], source: "0x10160800#1" },
     EventSpec { id: 1750, params: &[], source: "0x1015f2f0#1" },
@@ -1205,6 +1249,41 @@ mod tests {
         let rights = "ClanMaster=0 Join=1 NickName=0 ClanCrest=0 War=0 Grade=0 ManageMaster=0 OustMember=0";
         assert_eq!(sent.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [420, 320, 340]);
         assert_eq!(sent[2].1, rights);
+    }
+
+    #[test]
+    fn a_list_of_dyes_or_recipes_is_followed_by_its_rows() {
+        let mut tables = DatTables::default();
+        let dye = l2_dat::ItemName { id: 4445, name: "Dye".into(), add_name: "STR+1".into(), description: String::new(), popup: 0 };
+        tables.itemname.insert(4445, dye);
+        let symbol = l2_dat::HennaGrp {
+            symbol_id: 1,
+            dye_item_id: 4445,
+            name: "Symbol".into(),
+            icon: "icon.s1".into(),
+            description: String::new(),
+            add_name: "CON-3".into(),
+        };
+        tables.hennagrp.insert(1, symbol);
+        let offer = |symbol_id, dye_item_id| game::HennaOffer { symbol_id, dye_item_id, dye_amount: 10, price: 100, available: true };
+        // the client does not know the second dye
+        let list = game::HennaEquipList { adena: 7, slots: 1, offers: vec![offer(1, 4445), offer(9, 99)] };
+        let sent = |event| bridge(&event, &World::default(), Some(&tables));
+        let quoted = |name: &str, value: &str| format!("{name}=\u{7f}{value}\u{7f}");
+        let numbers = "HennaID=1 ClassID=4445 NumOfItem=10 Fee=100";
+        let dye = format!("{} {} {numbers}", quoted("Name", "Dye"), quoted("Description", "STR+1"));
+        let symbol = format!("{} {} {} {numbers}", quoted("Name", "Symbol"), quoted("Description", "CON-3"), quoted("IconName", "icon.s1"));
+        assert_eq!(sent(WorldEvent::HennaEquipList(list.clone())), [(1640, "Adena=7".to_string()), (1650, dye)]);
+        assert_eq!(sent(WorldEvent::HennaUnequipList(list)), [(1670, "Adena=7".to_string()), (1680, symbol)]);
+
+        let item = game::ManufactureItem { recipe_id: 5, unknown: 1, cost: 300 };
+        let book = WorldEvent::RecipeBookItemList(game::RecipeBookItemList { common: true, max_mp: 1, recipes: vec![(5, 1), (6, 2)] });
+        assert_eq!(sent(book)[1..], [(830, "RecipeID=5".to_string()), (830, "RecipeID=6".to_string())]);
+        let made = "RecipeID=5 CanbeMade=1 MakingFee=300".to_string();
+        let shop = game::RecipeShopManageList { common: true, mp: 1, max_mp: 2, recipes: vec![(5, 1)], items: vec![item] };
+        assert_eq!(sent(WorldEvent::RecipeShopManageList(shop))[1..], [(860, "RecipeID=5".to_string()), (870, made.clone())]);
+        let shop = game::RecipeShopSellList { manufacturer_id: 2, mp: 1, max_mp: 2, adena: 3, items: vec![item] };
+        assert_eq!(sent(WorldEvent::RecipeShopSellList(shop))[1..], [(790, made)]);
     }
 
     #[test]

@@ -151,7 +151,7 @@ fn row(mode: HennaMode, symbol_id: i32, dye_item_id: i32, tables: Option<&DatTab
     Some(HennaRow { name: block.name, icon: block.icon, add_name: block.add_name, ..HennaRow::default() })
 }
 
-fn item_block(item_id: i32, tables: Option<&DatTables>) -> Option<HennaBlock> {
+pub fn item_block(item_id: i32, tables: Option<&DatTables>) -> Option<HennaBlock> {
     let tables = tables?;
     let id = u32::try_from(item_id).ok()?;
     let name = tables.itemname.get(&id)?;
@@ -159,7 +159,7 @@ fn item_block(item_id: i32, tables: Option<&DatTables>) -> Option<HennaBlock> {
     Some(HennaBlock { name: name.name.clone(), icon, add_name: name.add_name.clone() })
 }
 
-fn symbol_block(symbol_id: i32, tables: Option<&DatTables>) -> Option<HennaBlock> {
+pub fn symbol_block(symbol_id: i32, tables: Option<&DatTables>) -> Option<HennaBlock> {
     let tables = tables?;
     let henna = tables.hennagrp.get(&u32::try_from(symbol_id).ok()?)?;
     Some(HennaBlock { name: henna.name.clone(), icon: henna.icon.clone(), add_name: henna.add_name.clone() })
