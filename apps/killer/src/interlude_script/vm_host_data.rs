@@ -200,6 +200,30 @@ fn skill_info_value(info: &SkillInfo) -> Value {
     }))
 }
 
+/// `SystemMsgData`: window type 0 when the message has no text for the screen.
+fn system_message_value(row: Option<(&l2_dat::SystemMessage, &l2_dat::systemmsg::ScreenText)>) -> Value {
+    let int = |name: &str, value: i32| (name.to_string(), Value::Int(value));
+    let Some((message, screen)) = row else {
+        return Value::Struct(Box::new(StructValue { name: "SystemMsgData".into(), fields: vec![int("WindowType", 0)] }));
+    };
+    // the color is stored as blue, green, red
+    let [b, g, r] = message.color.map(i32::from);
+    let color = StructValue { name: "Color".into(), fields: vec![int("R", r), int("G", g), int("B", b), int("A", i32::from(message.alpha))] };
+    Value::Struct(Box::new(StructValue {
+        name: "SystemMsgData".into(),
+        fields: vec![
+            ("Color".into(), Value::Struct(Box::new(color))),
+            int("WindowType", screen.window),
+            int("FontType", screen.font),
+            int("LifeTime", screen.seconds),
+            int("AnimationType", screen.animation),
+            int("BackgroundType", screen.background),
+            ("SysMsg".into(), Value::Str(message.text.clone())),
+            ("OnScrMsg".into(), Value::Str(screen.text.clone())),
+        ],
+    }))
+}
+
 fn henna_value(info: &HennaInfo) -> Value {
     let int = |name: &str, value: i32| (name.to_string(), Value::Int(value));
     Value::Struct(Box::new(StructValue {
@@ -719,6 +743,11 @@ impl ScriptHost {
             ("UIDATA_RAID", "GetRaidDescription") => Value::Str(self.raids.get(&int(0)).map(|raid| raid.description.clone()).unwrap_or_default()),
             ("UIDATA_RAID" | "UIDATA_HUNTINGZONE", _) => return None,
             ("UIDATA_REFINERYOPTION", _) => return None,
+            ("UIScript", "GetSystemMsgInfo") => {
+                let id = u32::try_from(int(0)).unwrap_or(u32::MAX);
+                out(args, 1, system_message_value(self.tables().and_then(|tables| Some((tables.systemmsg.get(&id)?, tables.screen_texts.get(&id)?)))));
+                Value::None
+            }
             ("UIScript", "GetPlayerInfo") => match self.player.clone() {
                 Some(info) => {
                     out(args, 0, user_info_value(&info));

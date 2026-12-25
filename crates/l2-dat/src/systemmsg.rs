@@ -1,4 +1,5 @@
 use crate::{DatReader, Error};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemMessage {
@@ -14,9 +15,20 @@ pub struct SystemMessage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemMessageExtra {
-    pub numbers: [i32; 5],
-    pub screen_text: String,
+    pub screen: ScreenText,
     pub channel: String,
+}
+
+/// The text that the client also writes on the screen when the message comes. The names are those of `SystemMsgData`
+/// in nwindow.u; a message without such a text has window 0.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScreenText {
+    pub window: i32,
+    pub font: i32,
+    pub seconds: i32,
+    pub animation: i32,
+    pub background: i32,
+    pub text: String,
 }
 
 impl SystemMessage {
@@ -38,6 +50,22 @@ pub fn read_as(body: &[u8], chronicle: crate::Chronicle) -> Result<Vec<SystemMes
     }
 }
 
+/// The messages, and the texts for the screen by the id of their message (C4 has none).
+pub fn read_with_screen_texts(body: &[u8], chronicle: crate::Chronicle) -> Result<(Vec<SystemMessage>, HashMap<u32, ScreenText>), Error> {
+    if chronicle == crate::Chronicle::C4 {
+        return Ok((read(body)?, HashMap::new()));
+    }
+    let mut texts = HashMap::new();
+    let mut messages = Vec::new();
+    for (message, extra) in read_interlude(body)? {
+        if extra.screen.window != 0 {
+            texts.insert(message.id, extra.screen);
+        }
+        messages.push(message);
+    }
+    Ok((messages, texts))
+}
+
 pub fn read_interlude(body: &[u8]) -> Result<Vec<(SystemMessage, SystemMessageExtra)>, Error> {
     let mut reader = DatReader::new(body);
     let count = reader.u32()?;
@@ -45,8 +73,14 @@ pub fn read_interlude(body: &[u8]) -> Result<Vec<(SystemMessage, SystemMessageEx
         .map(|_| {
             let message = record(&mut reader)?;
             let extra = SystemMessageExtra {
-                numbers: [reader.i32()?, reader.i32()?, reader.i32()?, reader.i32()?, reader.i32()?],
-                screen_text: reader.ascf()?,
+                screen: ScreenText {
+                    window: reader.i32()?,
+                    font: reader.i32()?,
+                    seconds: reader.i32()?,
+                    animation: reader.i32()?,
+                    background: reader.i32()?,
+                    text: reader.ascf()?,
+                },
                 channel: reader.ascf()?,
             };
             Ok((message, extra))
@@ -132,11 +166,14 @@ mod tests {
         let rows = read_interlude(&body).unwrap();
         assert_eq!(rows.len(), 2);
         let first = &rows[0].1;
-        assert_eq!((first.numbers, first.screen_text.as_str(), first.channel.as_str()), ([0; 5], "", "server"));
+        assert_eq!((&first.screen, first.channel.as_str()), (&ScreenText::default(), "server"));
         let second = &rows[1].1;
-        assert_eq!((second.numbers, second.screen_text.as_str()), ([8, 0, 3, 1, 0], "Exit Game: $s1 second(s)"));
+        let shown = ScreenText { window: 8, font: 0, seconds: 3, animation: 1, background: 0, text: "Exit Game: $s1 second(s)".into() };
+        assert_eq!(second.screen, shown);
         assert_eq!((rows[1].0.id, rows[1].0.argb()), (1, 0xFFB09B79));
         assert!(read_interlude(&body[..body.len() - 1]).is_err());
         assert_eq!(read_as(&body, crate::Chronicle::Interlude).unwrap().len(), 2);
+        let (messages, texts) = read_with_screen_texts(&body, crate::Chronicle::Interlude).unwrap();
+        assert_eq!((messages.len(), texts), (2, HashMap::from([(1, shown)])));
     }
 }

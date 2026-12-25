@@ -109,6 +109,8 @@ pub const EVENT_TUTORIAL_HTML: i32 = 2430;
 pub const EVENT_ITEM_LIST: i32 = 2570;
 pub const EVENT_ITEM_LIST_SHOW: i32 = 2580;
 pub const EVENT_INVENTORY_TRADE: i32 = 2590;
+pub const EVENT_SHOW_SCREEN_MESSAGE: i32 = 140;
+pub const EVENT_SYSTEM_MESSAGE: i32 = 580;
 pub const EVENT_DUEL_READY: i32 = 2710;
 pub const EVENT_DUEL_START: i32 = 2720;
 pub const EVENT_DUEL_END: i32 = 2730;
@@ -635,6 +637,33 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             param_add(&mut param, "RoomName", &detail.title);
             out.push((EVENT_PARTY_ROOM_DETAIL, param));
         }
+        WorldEvent::ScreenMessage(message) => {
+            let mut param = String::new();
+            int(&mut param, "MsgType", message.kind);
+            int(&mut param, "MsgNo", message.message_id);
+            int(&mut param, "WindowType", message.window);
+            int(&mut param, "FontSize", message.font_size);
+            int(&mut param, "FontType", message.font);
+            int(&mut param, "MsgColor", message.color);
+            int(&mut param, "ShadowType", message.shadow);
+            int(&mut param, "BackgroundType", message.background);
+            int(&mut param, "LifeTime", message.life_time_ms);
+            int(&mut param, "AnimationType", message.animation);
+            param_add(&mut param, "Msg", &message.text);
+            out.push((EVENT_SHOW_SCREEN_MESSAGE, param));
+        }
+        // only `OnScreenMessageWnd` hears it, and only a message with a text for the screen matters to it
+        WorldEvent::SystemMessage(message) => {
+            let Some(tables) = tables else { return out };
+            if u32::try_from(message.id).is_ok_and(|id| tables.screen_texts.contains_key(&id)) {
+                let mut param = String::new();
+                int(&mut param, "Index", message.id);
+                for (name, arg) in ["Param1", "Param2"].into_iter().zip(&message.args) {
+                    param_add(&mut param, name, &crate::ui2d::argument(tables, arg).unwrap_or_default());
+                }
+                out.push((EVENT_SYSTEM_MESSAGE, param));
+            }
+        }
         // the native dialog asks
         WorldEvent::Duel(DuelEvent::Ask { .. }) => {}
         WorldEvent::Duel(DuelEvent::Ready { party }) => out.push((EVENT_DUEL_READY, format!("type={}", flag(*party)))),
@@ -668,7 +697,7 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 110, params: &[ParamSpec { name: "ZoneCode", kind: ParamKind::Int }], source: "0x10167540#1" },
     EventSpec { id: 120, params: &[ParamSpec { name: "RaidRank", kind: ParamKind::Int }, ParamSpec { name: "SeasonPoint", kind: ParamKind::Int }, ParamSpec { name: "Count", kind: ParamKind::Int }, ParamSpec { name: "MonsterID%d", kind: ParamKind::Loop }, ParamSpec { name: "CurrentPoint%d", kind: ParamKind::Loop }, ParamSpec { name: "TotalPoint%d", kind: ParamKind::Loop }], source: "0x10167630#1" },
     EventSpec { id: 130, params: &[], source: "0x10167840#1" },
-    EventSpec { id: 140, params: &[ParamSpec { name: "MsgType", kind: ParamKind::Int }, ParamSpec { name: "MsgNo", kind: ParamKind::Int }, ParamSpec { name: "WindowType", kind: ParamKind::Int }, ParamSpec { name: "FontSize", kind: ParamKind::Int }, ParamSpec { name: "FontType", kind: ParamKind::Int }, ParamSpec { name: "MsgColor", kind: ParamKind::Int }, ParamSpec { name: "ShadowType", kind: ParamKind::Int }, ParamSpec { name: "BackgroundType", kind: ParamKind::Int }, ParamSpec { name: "LifeTime", kind: ParamKind::Int }, ParamSpec { name: "AnimationType", kind: ParamKind::Int }], source: "0x10167900#1" },
+    EventSpec { id: 140, params: &[ParamSpec { name: "MsgType", kind: ParamKind::Int }, ParamSpec { name: "MsgNo", kind: ParamKind::Int }, ParamSpec { name: "WindowType", kind: ParamKind::Int }, ParamSpec { name: "FontSize", kind: ParamKind::Int }, ParamSpec { name: "FontType", kind: ParamKind::Int }, ParamSpec { name: "MsgColor", kind: ParamKind::Int }, ParamSpec { name: "ShadowType", kind: ParamKind::Int }, ParamSpec { name: "BackgroundType", kind: ParamKind::Int }, ParamSpec { name: "LifeTime", kind: ParamKind::Int }, ParamSpec { name: "AnimationType", kind: ParamKind::Int }, ParamSpec { name: "Msg", kind: ParamKind::Str }], source: "0x10167900#1" },
     EventSpec { id: 150, params: &[], source: "0x1006f070#1" },
     EventSpec { id: 160, params: &[], source: "0x1006f2c4#1" },
     EventSpec { id: 170, params: &[ParamSpec { name: "ServerAgeLimit", kind: ParamKind::Int }], source: "0x1014def0#1" },
@@ -706,7 +735,7 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 550, params: &[], source: "0x1015d270#1" },
     EventSpec { id: 560, params: &[ParamSpec { name: "String", kind: ParamKind::Str }], source: "0x10108850#1" },
     EventSpec { id: 572, params: &[ParamSpec { name: "Command", kind: ParamKind::Str }], source: "0x101b2260#1" },
-    EventSpec { id: 580, params: &[ParamSpec { name: "Index", kind: ParamKind::Int }], source: "0x1013cd50#1" },
+    EventSpec { id: 580, params: &[ParamSpec { name: "Index", kind: ParamKind::Int }, ParamSpec { name: "Param1", kind: ParamKind::Str }, ParamSpec { name: "Param2", kind: ParamKind::Str }], source: "0x1013cd50#1" },
     EventSpec { id: 630, params: &[ParamSpec { name: "ShortcutID", kind: ParamKind::Int }], source: "0x10046140#1" },
     EventSpec { id: 640, params: &[ParamSpec { name: "ShortcutPage", kind: ParamKind::Int }], source: "0x10046fe0#1" },
     EventSpec { id: 650, params: &[], source: "0x101586f0#1" },

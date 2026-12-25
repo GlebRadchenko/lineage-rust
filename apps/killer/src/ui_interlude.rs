@@ -219,7 +219,26 @@ pub const EVENT_RAID_RECORD: i32 = 120;
 pub const EMPTY_RAID_RECORD: &str = "RaidRank=0 SeasonPoint=0 Count=0";
 
 /// Script windows without a native one: in every HUD their script shows, fills and hides them.
-pub const SCRIPT_ONLY_WINDOWS: [&str; 1] = ["DuelManager"];
+pub const SCRIPT_ONLY_WINDOWS: [&str; 9] = [
+    "DuelManager",
+    SCREEN_MESSAGE_SCRIPT,
+    "OnScreenMessageWnd2",
+    "OnScreenMessageWnd3",
+    "OnScreenMessageWnd4",
+    "OnScreenMessageWnd5",
+    "OnScreenMessageWnd6",
+    "OnScreenMessageWnd7",
+    "OnScreenMessageWnd8",
+];
+/// The first of the eight places of a screen message; its script writes in all of them.
+pub const SCREEN_MESSAGE_SCRIPT: &str = "OnScreenMessageWnd1";
+/// The script fades a message by a step at each frame of the client; here a frame has a fixed length.
+const SCRIPT_FRAME: f32 = 1.0 / 60.0;
+const LONGEST_SCRIPT_PAUSE: f32 = 0.25;
+
+fn is_screen_message(window: &str) -> bool {
+    window.starts_with("OnScreenMessageWnd")
+}
 
 pub const DRAWER_SLIDE_SECONDS: f32 = 0.2;
 pub const DRAWER_CLOSE_BUTTON: &str = "CloseButton";
@@ -268,6 +287,11 @@ pub struct InterludeUi {
     pub saved: Vec<(WindowId, Rect, Rect, bool)>,
     pub state: State,
     pub enabled: bool,
+    /// Seconds since the last frame of the screen message script.
+    script_frame: f32,
+    script_clock: Option<killer_platform::time::Instant>,
+    /// The timers of the screen message script: id, milliseconds, the next time.
+    script_timers: Vec<(i32, i32, killer_platform::time::Instant)>,
     pub runtime: crate::interlude_script::runtime::Runtime,
 }
 
@@ -585,6 +609,9 @@ impl InterludeUi {
             saved: Vec::new(),
             state: State::default(),
             enabled: false,
+            script_clock: None,
+            script_frame: 0.0,
+            script_timers: Vec::new(),
             runtime,
         })
     }
@@ -694,6 +721,56 @@ impl InterludeUi {
                 }
             }
         }
+    }
+
+    fn screen_message_shown(&self) -> bool {
+        self.runtime.host.overlay.shown.iter().any(|(name, shown)| *shown && is_screen_message(name) && !name.contains('.'))
+    }
+
+    /// Lets the script take its message away. Its counters would not fit the next message if the text were only hidden.
+    pub fn finish_script_frames(&mut self, mut now: killer_platform::time::Instant) {
+        for _ in 0..16 {
+            if self.script_timers.is_empty() && !self.screen_message_shown() {
+                break;
+            }
+            now = self.script_timers.iter().map(|(.., due)| *due).fold(now, |last, due| last.max(due)) + std::time::Duration::from_secs_f32(LONGEST_SCRIPT_PAUSE);
+            self.advance_script_frames(now);
+        }
+        self.script_clock = None;
+    }
+
+    /// The screen message script counts its fades in frames and the time of a message with a timer, which goes on until
+    /// the script ends it.
+    pub fn advance_script_frames(&mut self, now: killer_platform::time::Instant) {
+        use crate::interlude_script::host_impl::HostEvent;
+        let since = self.script_clock.replace(now).map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32());
+        for index in 0..self.script_timers.len() {
+            let Some(&(id, period, due)) = self.script_timers.get(index) else { break };
+            if now >= due {
+                self.script_timers[index].2 = now + std::time::Duration::from_millis(u64::try_from(period).unwrap_or(0));
+                self.runtime.timer(SCREEN_MESSAGE_SCRIPT, id);
+            }
+        }
+        self.script_frame += since.min(LONGEST_SCRIPT_PAUSE);
+        while self.script_frame >= SCRIPT_FRAME {
+            self.script_frame -= SCRIPT_FRAME;
+            if self.screen_message_shown() {
+                self.runtime.tick_window(SCREEN_MESSAGE_SCRIPT);
+            }
+        }
+        let timers = &mut self.script_timers;
+        self.runtime.host.queue.retain(|event| match event {
+            HostEvent::SetTimer(window, id, period) if window == SCREEN_MESSAGE_SCRIPT => {
+                timers.retain(|(known, ..)| known != id);
+                timers.push((*id, *period, now + std::time::Duration::from_millis(u64::try_from(*period).unwrap_or(0))));
+                false
+            }
+            HostEvent::KillTimer(window, id) if window == SCREEN_MESSAGE_SCRIPT => {
+                timers.retain(|(known, ..)| known != id);
+                false
+            }
+            _ => true,
+        });
     }
 
     /// `GetRect` answers from here: the window on the screen and the windows inside it.
@@ -869,7 +946,8 @@ impl InterludeUi {
     pub fn place_generic(&mut self, viewport: (i32, i32)) {
         let screen = Rect::new(0, 0, viewport.0, viewport.1);
         for index in 0..self.generic.len() {
-            if self.generic[index].placed {
+            // nothing drags a screen message: it follows the size of the screen
+            if self.generic[index].placed && !is_screen_message(&self.generic[index].name) {
                 continue;
             }
             let Some(window) = self.xdat.window(&self.generic[index].name) else { continue };
@@ -960,7 +1038,7 @@ impl InterludeUi {
 
     pub fn generic_at(&self, x: i32, y: i32) -> Option<usize> {
         let hidden_part = |entry: &GenericWindow| self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name && x < drawer.edge);
-        (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
+        (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && !is_screen_message(&self.generic[*index].name) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
     }
 
     /// Drags the selection of the focused edit box to the pointer at screen `x`.
@@ -1162,7 +1240,12 @@ impl InterludeUi {
             let state = State { cursor: Some((cursor.0 - entry.rect.x, cursor.1 - entry.rect.y)), ..self.state.clone() };
             let start = list.quads.len();
             data.window = &entry.name;
+            let alpha = if window.always_full_alpha == 1 { 1.0 } else { alpha };
             xdat_view::paint(list, window, &entry.layout, entry.rect.x, entry.rect.y, &state, &data, font, alpha);
+            // the script fades the whole window, its texts too
+            if let Some(faded) = self.runtime.host.overlay.alphas.get(&entry.name) {
+                list.quads[start..].iter_mut().for_each(|quad| quad.color[3] *= *faded as f32 / 255.0);
+            }
             if let Some(drawer) = self.drawer.as_ref().filter(|drawer| drawer.name == entry.name) {
                 let visible = (entry.rect.x + entry.rect.w - drawer.edge).max(0);
                 list.clip_from(start, Rect::new(drawer.edge, entry.rect.y, visible, entry.rect.h));
@@ -1610,6 +1693,11 @@ impl Data for WindowData<'_> {
 
     fn font_package(&self) -> &str {
         self.font_package
+    }
+
+    fn text_color(&self, key: &str) -> Option<Argb> {
+        let full = format!("{}.{key}", self.window);
+        self.overlay.text_colors.get(&full).copied()
     }
 
     fn alpha_override(&self, key: &str) -> Option<i32> {

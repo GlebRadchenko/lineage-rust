@@ -2447,20 +2447,29 @@ impl GameUi {
         self.sync_option_window();
     }
 
-    /// The scripts outlive the session: a duel that the player leaves is over for them too.
+    pub fn tick_script_frames(&mut self, now: Instant) {
+        if let Some(interlude) = &mut self.interlude {
+            interlude.advance_script_frames(now);
+        }
+    }
+
+    /// The scripts outlive the session: a duel that the player leaves is over for them too, and so is a screen message.
     pub fn end_script_session(&mut self) {
         use crate::interlude_script::events::EVENT_DUEL_END;
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.script_only_hears(EVENT_DUEL_END)) {
             interlude.deliver(EVENT_DUEL_END, "");
+            interlude.finish_script_frames(Instant::now());
         }
     }
 
     pub fn interlude_event(&mut self, event_id: i32, param: &str) {
-        use crate::interlude_script::events::{EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START};
+        use crate::interlude_script::events::{
+            EVENT_DUEL_READY, EVENT_DUEL_USER_INFO, EVENT_PARTY_WAIT_LIST, EVENT_PARTY_WAIT_LIST_START, EVENT_SHOW_SCREEN_MESSAGE, EVENT_SYSTEM_MESSAGE,
+        };
         // the classic HUD runs scripts only for what it opens beside its own windows: the waiting list takes just its events
         let waiting_list = matches!(event_id, EVENT_PARTY_WAIT_LIST_START | EVENT_PARTY_WAIT_LIST);
         // and the windows that have no native one; `sync_windows` takes what their scripts ask for
-        if matches!(event_id, EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO)
+        if matches!(event_id, EVENT_DUEL_READY..=EVENT_DUEL_USER_INFO | EVENT_SHOW_SCREEN_MESSAGE | EVENT_SYSTEM_MESSAGE)
             && let Some(interlude) = self.interlude.as_mut().filter(|interlude| !interlude.enabled)
         {
             interlude.runtime.load();
@@ -5246,7 +5255,7 @@ pub fn format_system_message(format: &str, params: &[Option<String>]) -> String 
     out
 }
 
-fn argument(tables: &DatTables, arg: &SystemMessageArg) -> Option<String> {
+pub(crate) fn argument(tables: &DatTables, arg: &SystemMessageArg) -> Option<String> {
     match arg {
         SystemMessageArg::Text(text) => Some(text.clone()),
         SystemMessageArg::Number(n) => Some(n.to_string()),
@@ -5629,6 +5638,65 @@ pub(crate) mod tests {
         assert_eq!(window(&ui).map(|rect| rect.h), Some(46));
         ui.end_script_session();
         assert_eq!(window(&ui), None);
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn a_screen_message_fades_in_stays_and_fades_out_at_any_frame_rate() {
+        use l2_net::game::interlude::ScreenMessage;
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        let world = World { me: Some(me()), ..Default::default() };
+        let mut now = Instant::now();
+        let send = |ui: &mut GameUi, event: killer_world::WorldEvent| {
+            for (id, param) in crate::interlude_script::events::bridge(&event, &world, Some(&tables)) {
+                ui.interlude_event(id, &param);
+            }
+        };
+        // where the letters of a text stand and how much of them is seen
+        let letters = |ui: &GameUi| {
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            let glyph = list.quads.iter().filter(|quad| quad.texture == ui.small.atlas && quad.x > 300.0 && quad.y < 300.0);
+            glyph.map(|quad| (quad.y as i32, quad.color)).collect::<Vec<_>>()
+        };
+        for step in [1.0 / 30.0, 1.0 / 144.0] {
+            let message = ScreenMessage { kind: 1, message_id: -1, window: 2, life_time_ms: 1000, animation: 11, text: "one#two".into(), ..Default::default() };
+            send(&mut ui, killer_world::WorldEvent::ScreenMessage(message));
+            let (mut seen, mut full) = (0.0, 0.0);
+            loop {
+                now += Duration::from_secs_f32(step);
+                ui.tick_script_frames(now);
+                let shown = letters(&ui);
+                let Some((_, color)) = shown.last() else { break };
+                seen += step;
+                assert!(seen < 3.0, "the message never ends");
+                if color[3] == 1.0 {
+                    full += step;
+                    let mut rows: Vec<i32> = shown.iter().map(|(y, _)| *y).collect();
+                    rows.sort_unstable();
+                    rows.dedup();
+                    assert_eq!(rows, [150, 152, 180, 182], "two lines, each with its shadow");
+                }
+            }
+            assert!((full - 1.0).abs() < 0.1 && (seen - 1.55).abs() < 0.1, "{step}: {full} of {seen}");
+        }
+
+        // "$s1 is victorious!" of the end of a duel
+        send(&mut ui, killer_world::WorldEvent::SystemMessage(SystemMessage { id: 1950, args: vec![SystemMessageArg::Text("Alice".into())] }));
+        for _ in 0..60 {
+            now += Duration::from_millis(10);
+            ui.tick_script_frames(now);
+        }
+        let texts = &ui.interlude.as_ref().unwrap().runtime.host.overlay.texts;
+        assert_eq!(texts.get("OnScreenMessageWnd2.TextBox2").map(String::as_str), Some("Alice is victorious!"));
+        assert!(!letters(&ui).is_empty());
+        assert!(!ui.mouse_down_at(512, 160, now, &world), "a press goes through the text");
+        ui.end_script_session();
+        assert!(letters(&ui).is_empty());
     }
 
     #[test]
