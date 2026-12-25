@@ -607,6 +607,8 @@ impl Entity {
         entity.exp = p.exp;
         entity.collision_radius = p.collision_radius as f32;
         entity.collision_height = p.collision_height as f32;
+        entity.base_collision = [entity.collision_radius, entity.collision_height];
+        entity.abnormal_effect = p.abnormal_effect;
         entity.karma = p.karma;
         entity.pvp_flag = p.pvp_flag;
         entity
@@ -6201,6 +6203,19 @@ mod party_and_vehicle_tests {
             team: 0,
             soulshots_per_hit: 1,
             spiritshots_per_hit: 1,
+        }
+    }
+
+    #[test]
+    fn pet_info_gives_the_state_effects_and_the_size_they_grow_from() {
+        let mut world = world_with(&[]);
+        let mut info = pet_info(600, "Carol");
+        for mask in [0x40, 0x0001_0000, 0] {
+            info.abnormal_effect = mask;
+            world.apply_world(&WorldEvent::PetInfo(Box::new(info.clone())));
+            let pet = &world.entities[&600];
+            assert_eq!(pet.abnormal_effect, mask);
+            assert_eq!(pet.base_collision, [pet.collision_radius, pet.collision_height]);
         }
     }
 
