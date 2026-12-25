@@ -483,6 +483,8 @@ pub fn eval(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) ->
                         Value::None
                     }
                 }
+                // a class of a package that is not loaded, see `ObjectConst`
+                (Value::Name(_), _) => value,
                 _ => Value::None,
             }
         }

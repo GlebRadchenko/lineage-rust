@@ -3,6 +3,7 @@ use killer_assets::characters::{Appearance, CharacterMesh, Part, load_part};
 use killer_assets::client::{ClassRenderDefaults, Client};
 use killer_assets::options::ClientOptions;
 use killer_assets::pawn::{HERO_AURA_CLASS, PawnEffect};
+use killer_assets::pawn_script::{self, ScriptEffects, StandingEffect};
 use killer_assets::scene::draw_pass;
 use killer_assets::scene::emitters::{EmitterAsset, effect_asset};
 use killer_assets::textures::TextureBank;
@@ -34,7 +35,7 @@ pub enum LoadRequest {
 pub struct PawnLoad {
     pub defaults: killer_assets::damage_act::PawnDefaults,
     pub damage_effect: Option<String>,
-    pub death_effects: Vec<killer_assets::pawn_script::DeathEffect>,
+    pub script_effects: ScriptEffects,
 }
 
 pub fn pawn_load(client: &mut Client, appearance: &Appearance) -> PawnLoad {
@@ -46,13 +47,15 @@ pub fn pawn_load(client: &mut Client, appearance: &Appearance) -> PawnLoad {
         }
     });
     let damage_effect = appearance.damage_effect.clone().filter(|name| client.class_is_a(name, "Engine.Emitter").unwrap_or(false));
-    let death_effects = appearance.class_name.as_deref().map_or_else(Vec::new, |name| {
-        killer_assets::pawn_script::death_effects(client, name).unwrap_or_else(|error| {
+    let script_effects = appearance.class_name.as_deref().map_or_else(Default::default, |name| {
+        pawn_script::script_effects(client, name).unwrap_or_else(|error| {
             log::warn!("script of {name}: {error}");
-            Vec::new()
+            // a gate without a body names its effect in the defaults of the class too
+            let standing = class_emitter(client, name).map(|class| StandingEffect { class, ..Default::default() });
+            ScriptEffects { standing: standing.into_iter().collect(), ..Default::default() }
         })
     });
-    PawnLoad { defaults, damage_effect, death_effects }
+    PawnLoad { defaults, damage_effect, script_effects }
 }
 
 pub struct EffectLoad {
@@ -274,10 +277,13 @@ pub fn load_character(
                 Some((PawnEffect::Weapon(effect.clone()), effect_asset(client, &emitter, options)))
             }),
     );
-    if let Some(name) = appearance.class_name.as_deref().and_then(|class| class_emitter(client, class))
-        && let Some(emitter) = client.emitter_class(&name)
-    {
-        effects.push((PawnEffect::Class, effect_asset(client, &emitter, options)));
+    let pawn = Box::new(pawn_load(client, &appearance));
+    for effect in &pawn.script_effects.standing {
+        let Some(mut emitter) = client.emitter_class(&effect.class) else { continue };
+        if let Some(scale) = effect.size_scale {
+            killer_assets::weapon_effects::set_size_scale(&mut emitter, scale);
+        }
+        effects.push((PawnEffect::Script(effect.clone()), effect_asset(client, &emitter, options)));
     }
     let augmented = appearance.weapon_effects.iter().any(|effect| effect.variation);
     let colors = if augmented { &options.variation_mesh_colors } else { &options.enchant_mesh_colors };
@@ -332,7 +338,6 @@ pub fn load_character(
         effect_bank.texture(client.catalog(), path);
     }
     let weapon_type = appearance.weapon_type as usize;
-    let pawn = Box::new(pawn_load(client, &appearance));
     LoadResult::Character { key, render_defaults, pawn, parts, animation, draw_scale, weapon_type, bank: Box::new(bank), effects: Box::new(EffectLoad { effects, bank: effect_bank }) }
 }
 
@@ -476,7 +481,7 @@ mod tests {
     #[test]
     fn a_meshless_class_stands_only_when_its_class_emitter_loaded() {
         let appearance = Appearance { class_name: Some("LineageNPC.teleport_npc_sm".into()), ..Default::default() };
-        let emitter = || (PawnEffect::Class, EmitterAsset::default());
+        let emitter = || (PawnEffect::Script(Default::default()), EmitterAsset::default());
         assert!(bodyless_ok(&appearance, &[emitter()]));
         assert!(!bodyless_ok(&appearance, &[]), "without an emitter there is no body");
         let mut broken = appearance.clone();

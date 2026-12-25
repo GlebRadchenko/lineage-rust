@@ -1,3 +1,4 @@
+use crate::pawn_script::StandingEffect;
 use l2_dat::armorgrp::{TAG_ARMOR, TAG_WEAPON, body_part};
 use l2_dat::chargrp::CharRowHighFive;
 use l2_dat::equipment::{item_class_id, weapon_anim_type};
@@ -126,9 +127,9 @@ pub fn damage_effect_name(name: &str) -> Option<String> {
 pub enum PawnEffect {
     Weapon(WeaponEffect),
     HeroAura,
-    /// The `EmitterClass` in the pawn class defaults: the engine spawns it with the pawn, at its location and rotation,
-    /// so a bodyless pawn needs no bone.
-    Class,
+    /// An effect that the script of the pawn class spawns with the pawn. Without a bone it takes the location and the
+    /// rotation of the pawn, so a pawn without a body can have one.
+    Script(StandingEffect),
 }
 
 impl PawnEffect {
@@ -136,7 +137,7 @@ impl PawnEffect {
         match self {
             Self::Weapon(effect) => &effect.class,
             Self::HeroAura => HERO_AURA_CLASS,
-            Self::Class => "",
+            Self::Script(effect) => &effect.class,
         }
     }
 }

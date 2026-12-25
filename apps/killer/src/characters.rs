@@ -10,6 +10,7 @@ use killer_assets::pawn::{
     NpcPawn, Part, Placement, Player, RIGHT_HAND_BONE, SLOT_GLOVES, SLOT_HAIR_A, SLOT_HAIR_B, SLOT_LEFT_ARM,
     SLOT_LEFT_HAND, SLOT_RIGHT_ARM, SLOT_RIGHT_HAND, PawnEffect, WeaponEffect, is_dual_fist, weapon_scale,
 };
+use killer_assets::pawn_script::{self, StandingEffect};
 use killer_assets::scene::actor_lighting::{Bounds, Query, Sample};
 use killer_assets::scene::emitters::EmitterAsset;
 use killer_assets::scene::transform::{ortho_rotation, rotator_matrix, vector_rotation};
@@ -1686,7 +1687,7 @@ impl LoadedCharacter {
             self.damage_bones = killer_assets::damage_act::DamageBones::resolve(&pawn.defaults, |name| master.match_ref_bone(name));
         }
         self.damage_effect = pawn.damage_effect.clone();
-        self.death_effects.clone_from(&pawn.death_effects);
+        self.death_effects.clone_from(&pawn.script_effects.death);
         self
     }
 
@@ -1700,7 +1701,13 @@ impl LoadedCharacter {
                         master.as_ref().and_then(|master| master.match_held_bone(weapon.bone))
                     }
                     PawnEffect::HeroAura => master.is_some_and(|master| !master.bones.is_empty()).then_some(0),
-                    PawnEffect::Class => None,
+                    PawnEffect::Script(effect) => {
+                        let attached = effect.attached.as_ref().zip(master.as_ref());
+                        attached.and_then(|(attached, master)| match &attached.bone {
+                            pawn_script::Bone::Name(name) => master.match_ref_bone(name),
+                            pawn_script::Bone::Index(index) => (*index < master.bones.len()).then_some(*index),
+                        })
+                    }
                 };
                 LoadedEffect { bone, effect, asset }
             })
@@ -1743,21 +1750,22 @@ impl LoadedCharacter {
 
     pub fn effect_placement(&self, index: usize, pose: &[Mat4], position: Vec3, rotation: [i32; 3], weapon_scale: f32) -> Option<(Vec3, [i32; 3])> {
         let effect = self.effects.get(index)?;
-        if matches!(effect.effect, PawnEffect::Class) {
-            return Some((position, rotation));
-        }
-        let dual_fist = match &effect.effect {
-            PawnEffect::Weapon(weapon) => self.dual_fist_hand.map(|hand| DualFist::new(hand, !weapon.right)),
-            PawnEffect::HeroAura | PawnEffect::Class => None,
+        let (dual_fist, relative, turn) = match &effect.effect {
+            PawnEffect::Weapon(weapon) => (
+                self.dual_fist_hand.map(|hand| DualFist::new(hand, !weapon.right)),
+                Vec3::from(killer_assets::weapon_effects::relative_location(weapon, weapon_scale)),
+                [0; 3],
+            ),
+            PawnEffect::HeroAura => (None, Vec3::ZERO, [0; 3]),
+            PawnEffect::Script(StandingEffect { attached: Some(attached), .. }) => {
+                (None, attached.location, attached.rotation)
+            }
+            PawnEffect::Script(_) => return Some((position, rotation)),
         };
         let world = self.held_world(effect.bone?, dual_fist, pose, position, rotation)?;
         let axes = Mat3::from_mat4(world);
         let axes = Mat3::from_cols(axes.x_axis.normalize_or_zero(), axes.y_axis.normalize_or_zero(), axes.z_axis.normalize_or_zero());
-        let relative = match &effect.effect {
-            PawnEffect::Weapon(weapon) => Vec3::from(killer_assets::weapon_effects::relative_location(weapon, weapon_scale)),
-            PawnEffect::HeroAura | PawnEffect::Class => Vec3::ZERO,
-        };
-        Some((world.transform_point3(relative), ortho_rotation(axes)))
+        Some((world.transform_point3(relative), ortho_rotation(axes * rotator_matrix(turn))))
     }
 
     #[cfg(test)]
@@ -3121,7 +3129,8 @@ pub fn instances_drawn(
                 zone,
                 visible: match &effect.effect {
                     PawnEffect::Weapon(weapon) => !(if weapon.right { hide.right } else { hide.left }),
-                    PawnEffect::HeroAura | PawnEffect::Class => true,
+                    PawnEffect::HeroAura => true,
+                    PawnEffect::Script(effect) => !(effect.ends_at_death && entity.dead),
                 },
                 weapon_scale: scale,
                 collision_radius: collision.radius,
@@ -6480,7 +6489,7 @@ mod tests {
     #[test]
     fn a_bodyless_pawn_stands_without_a_master_mesh_and_anchors_the_class_emitter_to_itself() {
         let mut character = LoadedCharacter::new(Vec::new(), None, 1.0, 0).unwrap()
-            .with_effects(vec![(PawnEffect::Class, class_emitter_test())], TextureBank::new());
+            .with_effects(vec![(PawnEffect::Script(StandingEffect::default()), class_emitter_test())], TextureBank::new());
         assert!(character.parts().is_empty());
         assert!(character.master_mesh().is_none());
         assert!(character.animation().is_none());
@@ -6495,6 +6504,29 @@ mod tests {
         assert_eq!(character.light_bounds(here, yaw), Default::default());
         let mut memory = PoseMemory::default();
         assert!(character.master_pose(&Channel::default(), &mut memory).is_empty());
+    }
+
+    #[test]
+    fn an_effect_of_the_pawns_script_stands_on_its_bone_and_turns_with_it() {
+        use killer_assets::pawn_script::{Attached, Bone as At};
+        let mut mesh = CharacterMesh::empty();
+        mesh.bones = synthetic_bones();
+        mesh.placement = Placement::Master;
+        let effect = |bone| {
+            let attached = Some(Attached { bone, location: Vec3::new(0.0, 4.0, 0.0), rotation: [0, 0x4000, 0] });
+            (PawnEffect::Script(StandingEffect { attached, ..Default::default() }), EmitterAsset::default())
+        };
+        let bones = [At::Name("Bip01_Spine".into()), At::Index(1), At::Index(2), At::Name("Tail".into())];
+        let character = LoadedCharacter::new(vec![(CharacterId(0), Arc::new(mesh))], None, 1.0, 0)
+            .unwrap()
+            .with_effects(bones.map(effect).into(), TextureBank::new());
+        let pose = [Mat4::IDENTITY, Mat4::from_translation(Vec3::X * 5.0)];
+        let place = |index| character.effect_placement(index, &pose, Vec3::ZERO, [0; 3], 1.0);
+        let (location, rotation) = place(0).unwrap();
+        assert!(location.abs_diff_eq(Vec3::new(5.0, 4.0, 0.0), 1e-3), "{location}");
+        assert_eq!(rotation, [0, 0x4000, 0]);
+        assert_eq!(place(1), place(0));
+        assert_eq!((place(2), place(3)), (None, None), "the mesh has no such bone");
     }
 
     #[test]
