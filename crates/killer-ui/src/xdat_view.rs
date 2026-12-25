@@ -1,6 +1,7 @@
 use crate::color::{Argb, BUTTON_TEXT};
 use crate::draw::DrawList;
 use crate::font::BitmapFont;
+use crate::text_input::TextField;
 use crate::window::Rect;
 use l2_xdat::{Alignment, Anchor, EditKind, ItemWindow, Kind, Node, Tab, TextAlign, TextureKind, TextureLayer, Window};
 
@@ -45,8 +46,8 @@ pub trait Data {
     fn text_color(&self, _ctrl: &str) -> Option<Argb> {
         None
     }
-    /// The caret (in characters) and the selection of the edit box that has the keyboard.
-    fn edit_caret(&self, _ctrl: &str) -> Option<(usize, Option<(usize, usize)>)> {
+    /// The input of the edit box that has the keyboard.
+    fn edit_input(&self, _ctrl: &str) -> Option<&crate::chat::TextInput> {
         None
     }
     fn has_texture(&self, _file: &str) -> bool {
@@ -1389,18 +1390,12 @@ pub fn paint(
                 }
                 let text = data.text(&key).unwrap_or_default();
                 let shown = if edit.kind == EditKind::Password { "*".repeat(text.chars().count()) } else { text };
-                let text_x = rect.x + EDIT_TEXT_INSET;
-                let caret = data.edit_caret(&key);
-                let measure = |count: usize| font.measure(&shown.chars().take(count).collect::<String>()) as i32;
-                if let Some((start, end)) = caret.and_then(|(_, selection)| selection) {
-                    let (from, to) = (measure(start), measure(end));
-                    list.draw_texture(text_x + from, rect.y + 2, to - from, font.line_height as i32, 0, 0, 1, 1, crate::edit_box::SELECTION_TEXTURE, 0.5);
-                }
-                if !shown.is_empty() {
-                    list.draw_text(text_x, rect.y + 2, Argb(0xFFDCDCDC), &shown, font);
-                }
-                if let Some((cursor, _)) = caret {
-                    list.draw_text(text_x + measure(cursor) - crate::chat::CARET_BACK, rect.y + 2, Argb(0xFFDCDCDC), &crate::chat::CARET.to_string(), font);
+                let focused = data.edit_input(&key);
+                let field = crate::chat::TextInput { text: shown, ..focused.cloned().unwrap_or_default() };
+                let width = rect.w - 2 * EDIT_TEXT_INSET;
+                field.paint_field(list, rect.x + EDIT_TEXT_INSET, rect.y + 2, width, focused.is_some(), Argb(0xFFDCDCDC), font);
+                if let Some(input) = focused {
+                    input.first_shown.set(field.first_shown.get());
                 }
                 clip(list, start, rect);
             }

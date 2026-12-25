@@ -1013,16 +1013,7 @@ impl ChatView {
         let input_x = x + INPUT_X + INPUT_TEXT_INSET;
         let input_y = y + self.height - INPUT_BOTTOM_INSET + INPUT_TEXT_INSET;
         let input_width = INPUT_WIDTH - INPUT_TEXT_INSET;
-        if let Some((start, end)) = self.input.selection().filter(|_| self.focused) {
-            let measure = |count: usize| font.measure(&self.input.text.chars().take(count).collect::<String>()) as i32;
-            let (from, to) = (measure(start).min(input_width), measure(end).min(input_width));
-            list.draw_texture(input_x + from, input_y, to - from, font.line_height as i32, 0, 0, 1, 1, crate::edit_box::SELECTION_TEXTURE, 0.5);
-        }
-        list.draw_text_clipped(input_x, input_y, input_width, TEXT, &self.input.text, font);
-        if self.focused {
-            let caret_x = input_x + font.measure(self.input.before_cursor()) as i32 - CARET_BACK;
-            list.draw_text(caret_x, input_y, TEXT, &CARET.to_string(), font);
-        }
+        self.input.paint_field(list, input_x, input_y, input_width, self.focused, TEXT, font);
     }
 }
 
@@ -1414,6 +1405,55 @@ mod tests {
             edit(&mut input);
             assert_eq!(input.selection(), None);
         }
+    }
+
+    #[test]
+    fn a_text_longer_than_its_field_moves_with_the_caret() {
+        let font = font();
+        // the field has room for ten characters of 6 pixels and the caret
+        let caret_x = |input: &TextInput| {
+            let mut list = DrawList::default();
+            input.paint_field(&mut list, 100, 0, 66, true, TEXT, &font);
+            list.quads.last().map(|quad| quad.x)
+        };
+        let mut input = TextInput::new(&"0123456789".repeat(3));
+        assert_eq!(caret_x(&input), Some(159.0));
+        input.press_at(0, &font, false);
+        assert_eq!((input.cursor, caret_x(&input)), (20, Some(99.0)), "a click does not move the text");
+        input.drag_to(-1, &font);
+        assert_eq!((input.cursor, caret_x(&input)), (19, Some(99.0)), "a drag past the left edge does");
+        input.key(InputKey::End);
+        assert_eq!(caret_x(&input), Some(159.0));
+        for _ in 0..25 {
+            input.key(InputKey::Backspace);
+        }
+        assert_eq!((input.text.as_str(), caret_x(&input)), ("01234", Some(129.0)), "a short text starts at the left again");
+    }
+
+    #[test]
+    fn a_selection_and_composed_text_stay_in_the_field() {
+        let narrow = vec![[0, 6, 0, 13]; 95];
+        let wide = vec![[0, 12, 14, 13]; 2];
+        let bytes = gly(&[(0x20, &narrow), (0x4e00, &wide)], (1024, 128));
+        let font = BitmapFont::new("L2Font-e.SmallFont-e".into(), Glyphs::parse(&bytes).unwrap());
+        let paint = |input: &TextInput| {
+            let mut list = DrawList::default();
+            input.paint_field(&mut list, 100, 0, 66, true, TEXT, &font);
+            list.quads
+        };
+        let mut input = TextInput::new(&"0123456789".repeat(3));
+        input.anchor = Some(0);
+        let quads = paint(&input);
+        assert_eq!((quads[0].texture.as_str(), quads[0].x, quads[0].w), (crate::edit_box::SELECTION_TEXTURE, 100.0, 60.0));
+        for c in ['\u{4e00}', '\u{4e01}'] {
+            input.key(InputKey::Char(c));
+        }
+        assert_eq!((input.text.as_str(), paint(&input).last().unwrap().x), ("\u{4e00}\u{4e01}", 123.0));
+        for _ in 0..4 {
+            input.key(InputKey::Char('\u{4e00}'));
+        }
+        assert_eq!(paint(&input).last().unwrap().x, 159.0);
+        assert_eq!(input.index_at(0, &font), 1, "the first character is left of the field");
     }
 
     #[test]
