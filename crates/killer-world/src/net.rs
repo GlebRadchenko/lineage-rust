@@ -1,5 +1,5 @@
 use std::io;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SendError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use std::thread::{self, JoinHandle};
@@ -781,8 +781,35 @@ pub struct PacketRecord {
     pub body: Vec<u8>,
 }
 
+/// What the connection waits for: one queue, so that a command wakes it as a frame does.
+enum Input {
+    Command(NetCommand),
+    Frame(io::Result<Vec<u8>>),
+}
+
+pub struct CommandSender(Sender<Input>);
+
+impl CommandSender {
+    pub fn send(&self, command: NetCommand) -> Result<(), SendError<()>> {
+        self.0.send(Input::Command(command)).map_err(|_| SendError(()))
+    }
+}
+
+/// Passes the frames of the server on to `inputs` until the connection ends.
+fn read_frames(game: &mut GameConnection, inputs: Sender<Input>) -> io::Result<()> {
+    let mut reader = game.reader()?;
+    let read = move || loop {
+        let frame = reader.read();
+        let ended = frame.is_err();
+        if inputs.send(Input::Frame(frame)).is_err() || ended {
+            return;
+        }
+    };
+    thread::Builder::new().name("killer-net-read".into()).spawn(read).map(|_| ())
+}
+
 pub struct NetHandle {
-    pub commands: Sender<NetCommand>,
+    pub commands: CommandSender,
     pub events: Receiver<NetEvent>,
     pub packets: Option<Receiver<PacketRecord>>,
     pub recorder: Arc<Mutex<Recorder>>,
@@ -815,7 +842,6 @@ impl Drop for NetHandle {
     }
 }
 
-const IDLE_POLL: Duration = Duration::from_millis(20);
 const NET_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn spawn(host: String, port: u16, account: String, password: String) -> NetHandle {
@@ -850,7 +876,8 @@ fn spawn_inner(
     choosing: bool,
     tapped: bool,
 ) -> NetHandle {
-    let (cmd_tx, cmd_rx) = mpsc::channel();
+    let (cmd_tx, inputs) = mpsc::channel();
+    let frames = cmd_tx.clone();
     let (ev_tx, ev_rx) = mpsc::channel();
     let (tap_tx, tap_rx) = mpsc::channel();
     let recorder = Arc::new(Mutex::new(Recorder::new()));
@@ -862,16 +889,21 @@ fn spawn_inner(
     };
     let join = thread::Builder::new().name("killer-net".into()).spawn(move || {
         let _ = ev_tx.send(NetEvent::Connecting);
+        // The frames start with the game server, after the last of these questions.
+        let answer = || match inputs.recv() {
+            Ok(Input::Command(command)) => Some(command),
+            _ => None,
+        };
         let choose = |servers: &[GameServer]| {
             if !choosing {
                 return servers.first().map(|server| server.id);
             }
             let _ = ev_tx.send(NetEvent::ServerList(servers.to_vec()));
             loop {
-                match cmd_rx.recv() {
-                    Ok(NetCommand::ChooseServer(id)) => return Some(id),
-                    Ok(NetCommand::Logout | NetCommand::Shutdown) | Err(_) => return None,
-                    Ok(_) => {}
+                match answer() {
+                    Some(NetCommand::ChooseServer(id)) => return Some(id),
+                    Some(NetCommand::Logout | NetCommand::Shutdown) | None => return None,
+                    Some(_) => {}
                 }
             }
         };
@@ -881,10 +913,10 @@ fn spawn_inner(
             }
             let _ = ev_tx.send(NetEvent::Notice(*info));
             loop {
-                match cmd_rx.recv() {
-                    Ok(NetCommand::NoticeAnswer(agreed)) => return agreed,
-                    Ok(NetCommand::Logout | NetCommand::Shutdown) | Err(_) => return false,
-                    Ok(_) => {}
+                match answer() {
+                    Some(NetCommand::NoticeAnswer(agreed)) => return agreed,
+                    Some(NetCommand::Logout | NetCommand::Shutdown) | None => return false,
+                    Some(_) => {}
                 }
             }
         };
@@ -894,10 +926,10 @@ fn spawn_inner(
             }
             let _ = ev_tx.send(NetEvent::CardCheck { card_id, position, retry });
             loop {
-                match cmd_rx.recv() {
-                    Ok(NetCommand::CardAnswer(value)) => return Some(value),
-                    Ok(NetCommand::Logout | NetCommand::Shutdown) | Err(_) => return None,
-                    Ok(_) => {}
+                match answer() {
+                    Some(NetCommand::CardAnswer(value)) => return Some(value),
+                    Some(NetCommand::Logout | NetCommand::Shutdown) | None => return None,
+                    Some(_) => {}
                 }
             }
         };
@@ -917,7 +949,9 @@ fn spawn_inner(
         password.clear();
         password.shrink_to_fit();
         let _ = ev_tx.send(NetEvent::LoginOk(auth.server.clone()));
-        let mut game = match GameConnection::connect(&auth.server.address(), NET_TIMEOUT) {
+        let connected = GameConnection::connect(&auth.server.address(), NET_TIMEOUT)
+            .and_then(|mut game| read_frames(&mut game, frames).map(|()| game));
+        let mut game = match connected {
             Ok(g) => g,
             Err(e) => {
                 let _ = ev_tx.send(NetEvent::Error(e.to_string()));
@@ -934,44 +968,46 @@ fn spawn_inner(
             return;
         }
         loop {
-            while let Ok(cmd) = cmd_rx.try_recv() {
-                let body = match cmd {
-                    NetCommand::Select(slot) => session.select(slot),
-                    NetCommand::SelectTransfer { slot, position } => session.select_transfer(slot, position),
-                    NetCommand::Logout | NetCommand::Shutdown => {
-                        let _ = game.send(session.logout_packet());
+            let mut body = match inputs.recv() {
+                Ok(Input::Command(cmd)) => {
+                    let body = match cmd {
+                        NetCommand::Select(slot) => session.select(slot),
+                        NetCommand::SelectTransfer { slot, position } => session.select_transfer(slot, position),
+                        NetCommand::Logout | NetCommand::Shutdown => {
+                            let _ = game.send(session.logout_packet());
+                            let _ = ev_tx.send(NetEvent::Closed);
+                            return;
+                        }
+                        NetCommand::ChooseServer(_) | NetCommand::NoticeAnswer(_) | NetCommand::CardAnswer(_) => continue,
+                        NetCommand::DlgAnswer { message_id, answer, requester } if chronicle == l2_dat::Chronicle::Interlude => {
+                            l2_net::game::interlude::dlg_answer(message_id, answer, requester)
+                        }
+                        other => match encode_for(chronicle, &other) {
+                            Some(body) => body,
+                            None => continue,
+                        },
+                    };
+                    tap(true, &body);
+                    if let Err(e) = game.send(body) {
+                        let _ = ev_tx.send(NetEvent::Error(e.to_string()));
                         let _ = ev_tx.send(NetEvent::Closed);
                         return;
                     }
-                    NetCommand::ChooseServer(_) | NetCommand::NoticeAnswer(_) | NetCommand::CardAnswer(_) => continue,
-                    NetCommand::DlgAnswer { message_id, answer, requester } if chronicle == l2_dat::Chronicle::Interlude => {
-                        l2_net::game::interlude::dlg_answer(message_id, answer, requester)
-                    }
-                    other => match encode_for(chronicle, &other) {
-                        Some(body) => body,
-                        None => continue,
-                    },
-                };
-                tap(true, &body);
-                if let Err(e) = game.send(body) {
+                    continue;
+                }
+                Ok(Input::Frame(Ok(body))) => body,
+                Ok(Input::Frame(Err(e))) if e.kind() == io::ErrorKind::UnexpectedEof => {
+                    let _ = ev_tx.send(NetEvent::Closed);
+                    return;
+                }
+                Ok(Input::Frame(Err(e))) => {
                     let _ = ev_tx.send(NetEvent::Error(e.to_string()));
                     let _ = ev_tx.send(NetEvent::Closed);
                     return;
                 }
-            }
-            let body = match game.receive_timeout(IDLE_POLL) {
-                Ok(Some(b)) => b,
-                Ok(None) => continue,
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                    let _ = ev_tx.send(NetEvent::Closed);
-                    return;
-                }
-                Err(e) => {
-                    let _ = ev_tx.send(NetEvent::Error(e.to_string()));
-                    let _ = ev_tx.send(NetEvent::Closed);
-                    return;
-                }
+                Err(_) => return,
             };
+            game.decrypt(&mut body);
             tap(false, &body);
             if let Ok(mut recording) = packet_recorder.lock() {
                 recording.add_packet(now_seconds(), &body);
@@ -993,7 +1029,7 @@ fn spawn_inner(
             }
         }
     });
-    NetHandle { commands: cmd_tx, events: ev_rx, packets: tapped.then_some(tap_rx), recorder, replay: None, join: join.ok() }
+    NetHandle { commands: CommandSender(cmd_tx), events: ev_rx, packets: tapped.then_some(tap_rx), recorder, replay: None, join: join.ok() }
 }
 
 const REPLAY_POLL: Duration = Duration::from_millis(16);
@@ -1012,7 +1048,7 @@ pub fn spawn_replay(bytes: &[u8], chronicle: l2_dat::Chronicle) -> Result<NetHan
             let mut last = Instant::now();
             loop {
                 while let Ok(command) = cmd_rx.try_recv() {
-                    if matches!(command, NetCommand::Logout | NetCommand::Shutdown) {
+                    if matches!(command, Input::Command(NetCommand::Logout | NetCommand::Shutdown)) {
                         let _ = ev_tx.send(NetEvent::Closed);
                         return;
                     }
@@ -1051,7 +1087,7 @@ pub fn spawn_replay(bytes: &[u8], chronicle: l2_dat::Chronicle) -> Result<NetHan
         })
         .ok();
     Ok(NetHandle {
-        commands: cmd_tx,
+        commands: CommandSender(cmd_tx),
         events: ev_rx,
         packets: None,
         recorder: Arc::new(Mutex::new(Recorder::new())),
@@ -1064,42 +1100,20 @@ pub fn spawn_replay(bytes: &[u8], chronicle: l2_dat::Chronicle) -> Result<NetHan
 mod tests {
     use super::*;
     use std::io::Write;
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
 
     use l2_net::game::GameCrypt;
     use l2_net::game::packets::CHAT_TELL;
     use l2_net::login::LoginCipher;
     use l2_net::transport::frame;
 
-    #[test]
-    fn spawn_runs_login_and_reports_events_in_order() {
-        let game_listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let game_addr = game_listener.local_addr().unwrap();
-
-        let game_thread = thread::spawn(move || {
-            let (mut socket, _) = game_listener.accept().unwrap();
-            let _protocol_version = frame::read(&mut socket).unwrap();
-            let key_packet = vec![0u8, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
-            socket.write_all(&frame::encode(&key_packet)).unwrap();
-            let mut auth_login = frame::read(&mut socket).unwrap();
-            GameCrypt::from_key_packet(&key_packet).unwrap().decrypt(&mut auth_login);
-            assert_eq!(auth_login[0], 0x08);
-            let mut chars = vec![0x13u8];
-            chars.extend_from_slice(&0i32.to_le_bytes());
-            let mut crypt = GameCrypt::from_key_packet(&key_packet).unwrap();
-            crypt.decrypt(&mut vec![0u8; auth_login.len()]);
-            crypt.encrypt(&mut chars);
-            socket.write_all(&frame::encode(&chars)).unwrap();
-            let mut moved = frame::read(&mut socket).unwrap();
-            crypt.decrypt(&mut moved);
-            assert_eq!(moved, move_backward_to_location([100, 200, -30], [10, 20, -3]));
-        });
-
-        let login_listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let login_addr = login_listener.local_addr().unwrap();
-        let login_thread = thread::spawn(move || {
+    /// Admits one player and names the game server at `game_port`; returns the port of the login server.
+    fn login_server(game_port: u16) -> (u16, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
             let cipher = LoginCipher::c4();
-            let (mut socket, _) = login_listener.accept().unwrap();
+            let (mut socket, _) = listener.accept().unwrap();
             let mut init = vec![0u8];
             init.extend_from_slice(&[0u8; 8]);
             socket.write_all(&frame::encode(&init)).unwrap();
@@ -1109,7 +1123,7 @@ mod tests {
             socket.write_all(&frame::encode(&cipher.seal(&ok))).unwrap();
             let _list_req = cipher.open(&frame::read(&mut socket).unwrap()).unwrap();
             let mut list = vec![4u8, 1, 1, 1, 127, 0, 0, 1];
-            list.extend_from_slice(&(game_addr.port() as u32).to_le_bytes());
+            list.extend_from_slice(&u32::from(game_port).to_le_bytes());
             list.extend_from_slice(&[0, 1, 3, 0, 9, 0, 1, 0, 0, 0, 0, 0]);
             socket.write_all(&frame::encode(&cipher.seal(&list))).unwrap();
             let _play_req = cipher.open(&frame::read(&mut socket).unwrap()).unwrap();
@@ -1117,15 +1131,46 @@ mod tests {
             playok.extend_from_slice(&[3, 0, 0, 0, 4, 0, 0, 0]);
             socket.write_all(&frame::encode(&cipher.seal(&playok))).unwrap();
         });
+        (port, server)
+    }
 
-        let handle = spawn("127.0.0.1".into(), login_addr.port(), "alice".into(), "pass1".into());
+    /// Lets one player in up to an empty character list.
+    fn accept_player(listener: &TcpListener) -> (TcpStream, GameCrypt) {
+        let (mut socket, _) = listener.accept().unwrap();
+        let _protocol_version = frame::read(&mut socket).unwrap();
+        let key_packet = vec![0u8, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+        socket.write_all(&frame::encode(&key_packet)).unwrap();
+        let mut crypt = GameCrypt::from_key_packet(&key_packet).unwrap();
+        let mut auth_login = frame::read(&mut socket).unwrap();
+        crypt.decrypt(&mut auth_login);
+        assert_eq!(auth_login[0], 0x08);
+        let mut chars = vec![0x13u8];
+        chars.extend_from_slice(&0i32.to_le_bytes());
+        crypt.encrypt(&mut chars);
+        socket.write_all(&frame::encode(&chars)).unwrap();
+        (socket, crypt)
+    }
+
+    #[test]
+    fn spawn_runs_login_and_reports_events_in_order() {
+        let game_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let game_port = game_listener.local_addr().unwrap().port();
+        let game_thread = thread::spawn(move || {
+            let (mut socket, mut crypt) = accept_player(&game_listener);
+            let mut moved = frame::read(&mut socket).unwrap();
+            crypt.decrypt(&mut moved);
+            assert_eq!(moved, move_backward_to_location([100, 200, -30], [10, 20, -3]));
+        });
+        let (login_port, login_thread) = login_server(game_port);
+
+        let handle = spawn("127.0.0.1".into(), login_port, "alice".into(), "pass1".into());
 
         match handle.events.recv_timeout(Duration::from_secs(5)).unwrap() {
             NetEvent::Connecting => {}
             other => panic!("expected Connecting, got {other:?}"),
         }
         match handle.events.recv_timeout(Duration::from_secs(5)).unwrap() {
-            NetEvent::LoginOk(server) => assert_eq!(server.port, game_addr.port()),
+            NetEvent::LoginOk(server) => assert_eq!(server.port, game_port),
             other => panic!("expected LoginOk, got {other:?}"),
         }
         match handle.events.recv_timeout(Duration::from_secs(5)).unwrap() {
@@ -1137,6 +1182,38 @@ mod tests {
             NetEvent::Closed => {}
             other => panic!("expected Closed, got {other:?}"),
         }
+
+        login_thread.join().unwrap();
+        game_thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_command_leaves_at_once_while_the_server_is_silent() {
+        const COMMANDS: u32 = 20;
+        let game_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let game_port = game_listener.local_addr().unwrap().port();
+        let (arrived, arrival) = mpsc::channel();
+        let game_thread = thread::spawn(move || {
+            let (mut socket, _) = accept_player(&game_listener);
+            for _ in 0..COMMANDS {
+                frame::read(&mut socket).unwrap();
+                arrived.send(()).unwrap();
+            }
+        });
+        let (login_port, login_thread) = login_server(game_port);
+        let handle = spawn("127.0.0.1".into(), login_port, "alice".into(), "pass1".into());
+        while !matches!(
+            handle.events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            NetEvent::Session(SessionEvent::Characters(_))
+        ) {}
+
+        let start = Instant::now();
+        for _ in 0..COMMANDS {
+            handle.commands.send(NetCommand::Appearing).unwrap();
+            arrival.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        let mean = start.elapsed() / COMMANDS;
+        assert!(mean < Duration::from_millis(5), "a command took {mean:?} to leave");
 
         login_thread.join().unwrap();
         game_thread.join().unwrap();
