@@ -69,6 +69,12 @@ cargo build --release -p killer
 The first build takes a while (wgpu). On machines with little RAM use
 `CARGO_INCREMENTAL=0 cargo build -j2 --release -p killer`.
 
+On Windows the executable opens no console, so its log does not show in a terminal. Build with the variable
+`KILLER_WINDOWS_GUI=0` to get one that does.
+
+A game client in a folder named `client` beside the executable makes a portable install: it starts without
+arguments and keeps its settings (`config.toml`), its cache and its log (`killer.log`) beside the executable.
+
 ### No server? Run it offline
 
 ```sh
@@ -91,6 +97,9 @@ saved to:
 host = "your.server.example"
 port = 2106
 ```
+
+`KILLER_GAME_HOST` replaces the host that the login server names for the game server, for a client on the
+server's own machine or network.
 
 Type the account and password in the login form. `KILLER_ACCOUNT` pre-fills the account name.
 Credentials are never written to logs.
