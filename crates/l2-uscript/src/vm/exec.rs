@@ -352,6 +352,13 @@ pub fn eval(vm: &mut Vm, host: &mut dyn Host, frame: &mut Frame, expr: &Expr) ->
         Expr::BoolVariable(inner) => Value::Bool(eval(vm, host, frame, inner)?.as_bool()),
         Expr::Skip { expr, .. } | Expr::LineNumber { expr, .. } | Expr::EatString(expr) => eval(vm, host, frame, expr)?,
         Expr::Let { target, value } | Expr::LetBool { target, value } | Expr::LetDelegate { target, value } => {
+            // `x = x++` counts: the engine puts the old value into x first and raises x after that
+            if let Expr::Native { index, args } = value.as_ref()
+                && args.first() == Some(target.as_ref())
+                && super::core::is_postfix(vm, *index)
+            {
+                return eval(vm, host, frame, value);
+            }
             let value = eval(vm, host, frame, value)?;
             if let Expr::DynArrayLength(array) = target.as_ref() {
                 let wanted = value.as_int().max(0) as usize;

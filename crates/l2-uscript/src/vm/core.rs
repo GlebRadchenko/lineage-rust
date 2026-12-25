@@ -278,6 +278,12 @@ pub fn call_core(
     })
 }
 
+/// `x++` or `x--`.
+pub fn is_postfix(vm: &Vm, index: u16) -> bool {
+    let name = vm.core.get(&index).and_then(|global| vm.functions.get(global)).map(|meta| meta.name.as_str());
+    matches!(name, Some("AddAdd_Int" | "AddAdd_Byte" | "SubtractSubtract_Int" | "SubtractSubtract_Byte"))
+}
+
 fn compound(name: &str, current: &Value, operand: &Value) -> (Value, Value) {
     let is_float = name.ends_with("_FloatFloat")
         || name.ends_with("_IntFloat") && name.starts_with("Multiply")
