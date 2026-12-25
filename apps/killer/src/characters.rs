@@ -592,6 +592,15 @@ pub struct WorldSpawn {
     pub cast: Option<(i32, i32)>,
 }
 
+/// The skill of a cubic. The server names the owner as its caster.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CubicCast {
+    pub owner: i32,
+    pub skill_id: i32,
+    pub level: i32,
+    pub target: i32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoneSmoke {
     pub object_id: i32,
@@ -2152,6 +2161,7 @@ pub struct CharacterCache {
     view_shakes: Vec<ViewShakePlan>,
     explosion_shakes: Vec<killer_world::camera_shake::AddShake>,
     arrivals: Vec<Arrival>,
+    cubic_casts: Vec<CubicCast>,
     pawn_lights: HashMap<i32, Vec<killer_assets::pawn_light::PawnLight>>,
     trailer_classes: HashMap<String, killer_assets::client::TrailerClass>,
     event_smokes: Vec<(Vec3, f32)>,
@@ -2287,6 +2297,14 @@ impl CharacterCache {
 
     pub fn nocked_arrows(&self) -> &[NockedArrow] {
         &self.nocked_arrows
+    }
+
+    pub fn push_cubic_cast(&mut self, cast: CubicCast) {
+        self.cubic_casts.push(cast);
+    }
+
+    pub fn take_cubic_casts(&mut self) -> Vec<CubicCast> {
+        std::mem::take(&mut self.cubic_casts)
     }
 
     pub fn push_world_spawn(&mut self, spawn: WorldSpawn) {
@@ -2883,7 +2901,7 @@ pub fn instances_drawn(
                             if visual_effect_of(tables, skill_id, level).is_some() {
                                 instants.push((entity.object_id, key, skill_id, level, target));
                             } else {
-                                shots.push((entity.object_id, key, skill_id));
+                                shots.push((entity.object_id, key, skill_id, level, target));
                             }
                         }
                         AnimEvent::AttackShot(hit) => {
@@ -3149,7 +3167,10 @@ pub fn instances_drawn(
         }
         cache.stop_cast_effects(object_id);
     }
-    for (object_id, key, skill_id) in shots {
+    for (object_id, key, skill_id, level, target) in shots {
+        if crate::pawn_effects::cubic_of_skill(skill_id).is_some() {
+            cache.push_cubic_cast(CubicCast { owner: object_id, skill_id, level, target });
+        }
         cache.spawn_shot_effects(object_id, key, skill_id, &tables.soulshot);
         if killer_world::magic::only_spawns_an_effect(skill_id)
             && let Some(entity) = world.me.iter().chain(world.entities.values()).find(|entity| entity.object_id == object_id)
