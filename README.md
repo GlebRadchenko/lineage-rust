@@ -115,7 +115,7 @@ inventory, skills, unhandled or malformed packets).
 
 ### Controls
 
-- Left click: move / select. Drag with any button: orbit the camera. Wheel: zoom.
+- Left click: move / select. Drag with the right button: turn the camera. Wheel: zoom.
 - The C4 Alt shortcuts open the windows (`Alt+V`, `Alt+K`, `Alt+T`, `Alt+X`, `Alt+B`, `Alt+C`, ...).
 - `F1`-`F12` use the shortcut bar, `Alt+F1`-`Alt+F10` switch its page.
 - `F12` saves a screenshot to `~/Pictures/killer/`.

@@ -16,13 +16,13 @@ test('a tap clicks with the left button where the finger landed',()=>{
     assert.deepEqual(sent.map(([kind,x,y,,,buttons,button])=>[kind,x,y,buttons,button]),[['move',50,60,0,-1],['down',50,60,1,0],['up',50,60,0,0]]);
 });
 
-test('a moving finger drags with the left button',()=>{
+test('a moving finger drags with the left button and holds the right one for the camera',()=>{
     const {sent,touches}=recorder();
     touches.handle('down',1,50,60);
     touches.handle('move',1,80,60);
     touches.handle('up',1,90,60);
     const kinds=sent.map(([kind,,,dx,,buttons,button])=>[kind,dx,buttons,button]);
-    assert.deepEqual(kinds,[['move',0,0,-1],['move',0,0,-1],['down',0,1,0],['move',30,1,-1],['move',10,1,-1],['up',0,0,0]]);
+    assert.deepEqual(kinds,[['move',0,0,-1],['move',0,0,-1],['down',0,2,0],['move',30,2,-1],['move',10,2,-1],['up',0,0,0]]);
 });
 
 test('two fingers drag the camera with the right button and their spread zooms',()=>{
