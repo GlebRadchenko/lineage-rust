@@ -5,6 +5,7 @@ use crate::characters::{self, CharacterCache};
 use crate::interlude_script::minimap_wnd::ZARICHE_ID;
 use crate::world_sound::{SoundPlan, VOLUME_SCALE};
 use killer_assets::client::Client;
+use killer_world::world::{SOCIAL_CURSED_WEAPON, SOCIAL_HERO};
 use killer_world::{EntityKind, World};
 
 pub const EFFECT_CLASS: &str = "LineageEffect.e_u544_levelup_ca";
@@ -13,18 +14,23 @@ pub const EFFECT_CLASS: &str = "LineageEffect.e_u544_levelup_ca";
 pub const AKAMANAH_CLASS: &str = "LineageEffect.e_u540_levelup";
 /// The family of Zariche is `it_zariche_*` (INFERRED from the names).
 pub const ZARICHE_CLASS: &str = "LineageEffect.it_zariche_levelup";
+/// `SocialAction` 20016, sent when a character takes the hero status. The source of the class calls it "becoming a hero".
+pub const HERO_CLASS: &str = "LineageEffect.e_u091_a";
 pub const SOUND: &str = "SkillSound.levelup";
 const SOUND_VOLUME: f32 = 250.0;
 const SOUND_RADIUS: f32 = 40.0;
 
 /// The effect class and the sound of a `SocialAction`.
 fn effect_of(action: i32, kind: &EntityKind) -> (&'static str, Option<&'static str>) {
-    if action != killer_world::world::SOCIAL_CURSED_WEAPON {
-        return (EFFECT_CLASS, Some(SOUND));
+    match action {
+        SOCIAL_CURSED_WEAPON => {
+            let held = killer_world::anim::equipped(kind);
+            let zariche = [held.rhand, held.lrhand].contains(&ZARICHE_ID);
+            (if zariche { ZARICHE_CLASS } else { AKAMANAH_CLASS }, None)
+        }
+        SOCIAL_HERO => (HERO_CLASS, None),
+        _ => (EFFECT_CLASS, Some(SOUND)),
     }
-    let held = killer_world::anim::equipped(kind);
-    let zariche = [held.rhand, held.lrhand].contains(&ZARICHE_ID);
-    (if zariche { ZARICHE_CLASS } else { AKAMANAH_CLASS }, None)
 }
 
 /// The height of the effect over the middle of the pawn, measured as in `skill_visual::place`: the offset (0, 0, -1) with
@@ -59,17 +65,18 @@ pub fn sync(cache: &mut CharacterCache, world: &mut World, client: &mut Client) 
 mod tests {
     use super::*;
     use crate::interlude_script::minimap_wnd::AKAMANAH_ID;
-    use killer_world::world::{SOCIAL_CURSED_WEAPON, SOCIAL_LEVEL_UP, WorldEvent};
+    use killer_world::world::{SOCIAL_LEVEL_UP, WorldEvent};
 
     fn holding(rhand: i32) -> EntityKind {
         EntityKind::Npc { npc_id: 1, rhand, chest: 0, lhand: 0, attackable: false }
     }
 
     #[test]
-    fn each_cursed_weapon_has_the_effect_of_its_own_family() {
+    fn each_social_action_has_the_effect_of_its_own() {
         assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(ZARICHE_ID)), (ZARICHE_CLASS, None));
         assert_eq!(effect_of(SOCIAL_CURSED_WEAPON, &holding(AKAMANAH_ID)), (AKAMANAH_CLASS, None));
         assert_eq!(effect_of(SOCIAL_LEVEL_UP, &holding(ZARICHE_ID)), (EFFECT_CLASS, Some(SOUND)));
+        assert_eq!(effect_of(SOCIAL_HERO, &holding(0)), (HERO_CLASS, None));
     }
 
     #[test]
@@ -109,6 +116,7 @@ mod tests {
             (SOCIAL_LEVEL_UP, 0, EFFECT_CLASS),
             (SOCIAL_CURSED_WEAPON, AKAMANAH_ID, AKAMANAH_CLASS),
             (SOCIAL_CURSED_WEAPON, ZARICHE_ID, ZARICHE_CLASS),
+            (SOCIAL_HERO, 0, HERO_CLASS),
         ] {
             let mut gpu = killer_render::headless::Headless::new(16, 16).unwrap();
             let mut effects = crate::pawn_effects::Effects::default();
