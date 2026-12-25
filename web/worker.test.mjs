@@ -103,6 +103,7 @@ test('lobby frames keep rendering during background preparation without reenteri
     run(`
         client.frame=()=>{state.frames=(state.frames||0)+1;state.inFrame=false;};
         client.settings_revision=()=>0;
+        client.text_caret=()=>undefined;
         client.game_cursor_request=()=>'0';
         client.audio_commands=()=>[];
         client.preferences=()=>'';

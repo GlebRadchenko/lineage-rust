@@ -61,6 +61,9 @@ pub struct WebClient {
     boot_lobby: crate::lobby::Lobby,
     lobby_ui_enabled: bool,
     lobby_shift: bool,
+    lobby_ctrl: bool,
+    /// Where the caret of the text field with the focus was painted last.
+    caret: killer_ui::window::Rect,
     lobby_actions: Vec<serde_json::Value>,
     table_cache: crate::table_cache::SessionTables,
     audio_enabled: bool,
@@ -393,6 +396,7 @@ impl WebClient {
         if focused {return;}
         // A key that goes up in another tab or window sends no event here.
         self.lobby_shift=false;
+        self.lobby_ctrl=false;
         if let Some(runtime) = &mut self.runtime {
             runtime.ui.keys.alt=false;
             runtime.ui.keys.ctrl=false;
@@ -402,6 +406,12 @@ impl WebClient {
     }
 
     pub fn paste(&mut self, text: String) {
+        if self.c4_lobby() {
+            if let Some(lobby)=&mut self.lobby {
+                for c in killer_ui::text_edit::pasted_chars(&text) {lobby.c4_key(c.encode_utf8(&mut [0;4]),false);}
+            }
+            return;
+        }
         let Some(runtime) = &mut self.runtime else {
             self.lobby_ui.input.paste(text);
             return;
@@ -411,6 +421,23 @@ impl WebClient {
                 runtime.ui.key(killer_ui::chat::InputKey::Char(c));
             }
         }
+    }
+
+    /// What the input method is composing.
+    pub fn compose(&mut self, text: &str) {
+        killer_ui::text_edit::set_composition(text);
+    }
+
+    /// The place of the caret and its height, or nothing when no text field has the focus.
+    pub fn text_caret(&mut self) -> Option<Vec<i32>> {
+        let painted=if self.runtime.is_none() && !self.c4_lobby() {self.lobby_ui.caret} else {killer_ui::text_edit::take_caret()};
+        self.caret=painted.unwrap_or(self.caret);
+        let wanted=match &self.runtime {
+            Some(runtime)=>runtime.ui.wants_text(),
+            None if self.c4_lobby()=>self.lobby.as_ref().is_some_and(|lobby|lobby.c4_wants_text()),
+            None=>self.lobby_ui.caret.is_some(),
+        };
+        wanted.then(||vec![self.caret.x,self.caret.y,self.caret.h])
     }
 
     /// What the field that has the keyboard gives to the clipboard.
@@ -516,7 +543,7 @@ impl WebClient {
         Ok(Self { renderer, adapter, surface, config, depth, paced: None, environment: Environment::default(),timeenv:None,
             free_camera: FreeCamera { position: Vec3::new(81000.0,146000.0,-2200.0), yaw: direction.y.atan2(direction.x), pitch: direction.z.asin() },
             movement: Movement::default(),
-            runtime: None, lobby:None, lobby_ui, boot_lobby:crate::lobby::Lobby::new(Default::default()), lobby_ui_enabled:true, lobby_shift:false, lobby_actions:Vec::new(), table_cache:Default::default(), audio_enabled:false, parked_audio:None, entry_events:Default::default(), loading_stats:String::new(), background_loading:false, pending_world:None, loading_art:false, progress:None, pending_events:Vec::new(), render_ms:0.0,hud_ms:0.0,render_frames:0,scale: scale.max(0.1), click: Default::default(), ui_drag: false, right_pressed_at: None,
+            runtime: None, lobby:None, lobby_ui, boot_lobby:crate::lobby::Lobby::new(Default::default()), lobby_ui_enabled:true, lobby_shift:false, lobby_ctrl:false, caret:Default::default(), lobby_actions:Vec::new(), table_cache:Default::default(), audio_enabled:false, parked_audio:None, entry_events:Default::default(), loading_stats:String::new(), background_loading:false, pending_world:None, loading_art:false, progress:None, pending_events:Vec::new(), render_ms:0.0,hud_ms:0.0,render_frames:0,scale: scale.max(0.1), click: Default::default(), ui_drag: false, right_pressed_at: None,
             network: Default::default(),
             validate: Default::default(),
             camera: Camera { eye: Vec3::new(81000.0,146000.0,-2200.0), target: Vec3::new(83400.0,148000.0,-3400.0),
@@ -806,8 +833,11 @@ impl WebClient {
     pub fn keyboard(&mut self, text: &str, vk: u32, alt: bool, pressed: bool, repeat: bool) {
         if self.c4_lobby() {
             if vk==0x10 {self.lobby_shift=pressed;}
+            if vk==0x11 {self.lobby_ctrl=pressed;}
             let shift=self.lobby_shift;
-            if pressed && !alt && let Some(lobby)=&mut self.lobby {lobby.c4_key(text,shift);}
+            // The browser sends a paste as an event of its own.
+            let shortcut=self.lobby_ctrl && text.chars().count()==1;
+            if pressed && !alt && !shortcut && let Some(lobby)=&mut self.lobby {lobby.c4_key(text,shift);}
             return;
         }
         if self.runtime.is_none() && self.lobby_ui_enabled {self.lobby_ui.input.keyboard(text,vk,alt,pressed,repeat);return;}

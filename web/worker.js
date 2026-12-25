@@ -303,6 +303,7 @@ function guarded(target) {
 function beginFrames(initialPreferences) {
     let preferences = initialPreferences;
     let settingsRevision = client.settings_revision();
+    let textCaret = '';
     let measuredAt=performance.now(),frames=0,cpu=0,worst=0;
     const frame = time => {
         if (failed) return;
@@ -332,6 +333,8 @@ function beginFrames(initialPreferences) {
             if (current !== preferences) { preferences = current; postMessage({type:'preferences',text:current}); }
             const revision = client.settings_revision();
             if (revision !== settingsRevision) {settingsRevision=revision;postMessage({type:'settings',text:client.settings()});}
+            const caret = client.text_caret();
+            if (String(caret) !== textCaret) {textCaret=String(caret);postMessage({type:'textCaret',caret});}
             requestAnimationFrame(frame);
         } catch (error) { failure(error); }
     };
@@ -372,6 +375,7 @@ function handle(data) {
         else if (data.type === 'wheel') client.wheel(...data.values);
         else if (data.type === 'keyboard') client.keyboard(...data.values);
         else if (data.type === 'paste') client.paste(data.text);
+        else if (data.type === 'compose') client.compose(data.text);
         else if (data.type === 'copy') {const text=client.copy();if (text) postMessage({type:'copied',text});}
         else if (data.type === 'focus') client.focus(data.focused);
         else if (data.type === 'login') {

@@ -5,6 +5,7 @@ import {upgrade} from './upgrade.mjs';
 import {config} from './config.mjs';
 import {BrowserAudio} from './audio.mjs';
 import {PointerDelta,CursorBank,TouchGestures,copyShortcut} from './pointer.mjs';
+import {TextField} from './text-field.mjs';
 import {readStyle,withStyle} from './hud-style.mjs';
 import {LoadingModel,LoadingView,LOBBY_STAGES,WORLD_STAGES} from './loading.mjs';
 const canvas = document.querySelector('#game');
@@ -155,6 +156,8 @@ worker.addEventListener('message', ({ data }) => {
             const floor=ground.floor===null?'not found':ground.floor.toFixed(1);
             panel.querySelector('pre').textContent+=`\nMap: ${ground.tile} · ${ground.loaded?'loaded':'waiting to load'}\nPosition: ${ground.position.map(value=>value.toFixed(1)).join(', ')}\nFeet: ${ground.feet.toFixed(1)} · floor: ${floor}\nFloor triangles: ${ground.triangles}`;
         }
+    } else if (data.type === 'textCaret') {
+        textField.place(data.caret);
     } else if (data.type === 'copied') {
         navigator.clipboard?.writeText(data.text).catch(()=>warn('The browser did not allow the copy.'));
     } else if (data.type === 'gameCursors') {
@@ -301,23 +304,29 @@ if (window.showDirectoryPicker) savedFolder().then(handle=>{
 addEventListener('resize', () => {
     if (started) worker.postMessage({ type: 'resize', width: Math.max(1, Math.round(innerWidth * devicePixelRatio)), height: Math.max(1, Math.round(innerHeight * devicePixelRatio)) });
 });
+const textInput = document.querySelector('#text-input');
+const textField = new TextField(textInput, canvas, {
+    compose: text => {if (ready) worker.postMessage({type:'compose',text});},
+    commit: text => {if (ready) worker.postMessage({type:'paste',text});},
+});
 const keys = new Set();
 const movement = () => worker.postMessage({ type: 'movement', values: [keys.has('KeyW'), keys.has('KeyS'), keys.has('KeyA'), keys.has('KeyD'), keys.has('ShiftLeft') || keys.has('ShiftRight')] });
 const keyboard = (event, pressed) => {
-    if (!ready || document.activeElement !== canvas) return;
+    if (!ready || !textField.playing) return;
     if (event.altKey || /^F\d+$/.test(event.key) || ['Tab','Backspace',' ','ArrowUp','ArrowDown'].includes(event.key)) event.preventDefault();
     worker.postMessage({type:'keyboard',values:[event.key,event.keyCode,event.altKey,pressed,event.repeat]});
 };
 addEventListener('keydown', event => {
-    if (ready && document.activeElement === canvas && copyShortcut(event)) worker.postMessage({type:'copy'});
+    if (ready && textField.playing && copyShortcut(event)) worker.postMessage({type:'copy'});
     if (event.metaKey) {
         // Cmd belongs to the browser, and macOS sends no keyup for a key that goes up while it is down.
         keys.clear();
         if (ready) movement();
         return;
     }
+    if (textField.takes(event)) return;
     keyboard(event,true);
-    if (ready && document.activeElement === canvas) { keys.add(event.code); movement(); }
+    if (ready && textField.playing) { keys.add(event.code); movement(); }
 });
 addEventListener('keyup', event => { keyboard(event,false); keys.delete(event.code); if (ready) movement(); });
 addEventListener('blur', () => { keys.clear(); if (ready) {movement();worker.postMessage({type:'focus',focused:false});} });
@@ -353,7 +362,7 @@ if (config.clientUrl && (!mode || mode==='demo') && new URLSearchParams(location
     play.click();
 }
 
-canvas.addEventListener('paste',event=>{
+for (const element of [canvas,textInput]) element.addEventListener('paste',event=>{
     if (!ready) return;
     event.preventDefault();
     worker.postMessage({type:'paste',text:event.clipboardData?.getData('text/plain') || ''});

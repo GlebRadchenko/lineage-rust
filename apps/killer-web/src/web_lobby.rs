@@ -233,6 +233,10 @@ impl WebLobby {
         if let Some(key)=key {c4.key(key,shift,&mut self.lobby,&self.font);}
     }
 
+    pub fn c4_wants_text(&self) -> bool {
+        self.c4.as_ref().is_some_and(|c4|c4.wants_text(self.lobby.screen))
+    }
+
     pub fn refusal_text(&self,code: u8) -> Option<String> {
         killer_ui::lobby_login::refusal_text(code,|id|self.tables.systemmsg.get(&id).map(|message|message.text.clone()))
     }
