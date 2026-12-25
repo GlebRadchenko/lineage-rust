@@ -2171,7 +2171,7 @@ impl GameUi {
                 return;
             }
             if let Some(interlude) = self.interlude.as_ref().filter(|interlude| interlude.enabled)
-                && interlude.paint(window.id, list, x, y, (self.cursor.0 - x, self.cursor.1 - y), self.desktop.size, world, target, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, self.zone_tracker.current_id, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha)
+                && interlude.paint(window.id, list, x, y, (self.cursor.0 - x, self.cursor.1 - y), &self.keys.main, world, target, &views.party, &self.keys.inventory, &self.shortcut, &views.abnormal, killer_ui::xdat_view::MinimapState { town: None, player: world.me.as_ref().map(|me| (me.position.x as i32, me.position.y as i32)), yaw: views.radar.camera_yaw, targets: world.windows.radar.map_points.iter().map(|p| (p[0], p[1])).collect(), party: Vec::new() }, self.zone_tracker.current_id, &self.chat.lists, &self.system_msg.list, &self.chat.input, self.chat.focused, self.html_tables.as_deref().map(|tables| &tables.sysstring), &self.small, self.alpha)
             {
                 return;
             }
@@ -3762,7 +3762,7 @@ impl GameUi {
             }
             return true;
         }
-        if let Some(window) = self.desktop.window(id).filter(|_| self.interlude.as_ref().is_some_and(|interlude| interlude.enabled && interlude.handles(id))) {
+        if let Some(window) = self.desktop.window(id).filter(|_| id != WindowId::MAIN && self.interlude.as_ref().is_some_and(|interlude| interlude.enabled && interlude.handles(id))) {
             let (lx, ly) = (x - window.rect.x, y - window.rect.y);
             let on_grip = window.grip.contains(lx, ly);
             let action = self.interlude.as_mut().and_then(|interlude| interlude.mouse_down(id, lx, ly));
@@ -11089,6 +11089,49 @@ pub(crate) mod tests {
         ui.mouse_up();
         ui.resized((1558, 933));
         assert_eq!(ui.desktop.window(WindowId::STATUS).unwrap().rect.x, 330);
+    }
+
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn the_pages_of_the_character_window_of_the_interlude_hud_stay_in_it_and_take_presses() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude = crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        ui.keys.set_sysstrings(&tables);
+        ui.enable_interlude_hud(true);
+        let world = world();
+        ui.sync_windows(&world, Some(&tables), Instant::now());
+        let views = world_views(&world, Some(&tables), Instant::now());
+        let quads = |ui: &GameUi| ui.frame(&world, &[], &[], None, &views).quads;
+        let hidden = quads(&ui).len();
+        let window = ui.desktop.window_mut(WindowId::MAIN).unwrap();
+        window.visible = true;
+        window.rect = Rect { x: 500, y: 300, ..window.rect };
+        let rect = window.rect;
+        ui.desktop.focus_window(WindowId::MAIN);
+        for tab in killer_ui::keys::MainTab::ALL {
+            let place = killer_ui::mainwnd::tab_rect(tab);
+            let (x, y) = (rect.x + place.x + 10, rect.y + place.y + 10);
+            ui.mouse_down(x, y);
+            ui.mouse_move(x, y);
+            ui.mouse_up();
+            assert_eq!(ui.keys.main.tab, tab);
+            // the window is the last one of the frame
+            let quads = quads(&ui);
+            let page: Vec<_> = quads[hidden..].iter().filter(|quad| quad.y as i32 > rect.y + 66).collect();
+            assert!(!page.is_empty(), "{tab:?}");
+            assert!(page.iter().all(|quad| rect.contains(quad.x as i32, quad.y as i32)), "{tab:?} leaves the window");
+        }
+        let actions = killer_ui::mainwnd::tab_rect(killer_ui::keys::MainTab::Actions);
+        ui.mouse_down(rect.x + actions.x + 10, rect.y + actions.y + 10);
+        ui.mouse_up();
+        assert_eq!(ui.keys.actions.pressed, None);
+        let slot = (0..256 * 335).map(|at| (at % 256, at / 256)).find(|(x, y)| ui.keys.actions.hit(*x, *y).is_some()).expect("an action");
+        ui.mouse_down(rect.x + slot.0 + 2, rect.y + 66 + slot.1 + 2);
+        assert!(ui.keys.actions.pressed.is_some());
     }
 
     #[test]
