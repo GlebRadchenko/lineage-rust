@@ -619,6 +619,13 @@ pub struct UserInfoExtrasHighFive {
     pub abnormal_special: i32,
 }
 
+/// High Five has the right to the airship at bit 10, so the rights in the hall and the castle come one bit later than in
+/// Interlude. The clan window has no box for the airship.
+fn powers_of_privileges(privileges: u32) -> [u8; PLEDGE_POWER_BYTES] {
+    const BELOW_AIRSHIP: u32 = (1 << 10) - 1;
+    crate::game::interlude::powers_of_privileges(privileges & BELOW_AIRSHIP | privileges >> 1 & !BELOW_AIRSHIP)
+}
+
 pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFive)> {
     let mut r = Reader::new(body);
     r.read_c()?;
@@ -752,7 +759,7 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
         relation,
         pledge_powers: match clan_id {
             0 => [0; PLEDGE_POWER_BYTES],
-            _ => crate::game::interlude::powers_of_privileges(clan_privileges as u32),
+            _ => powers_of_privileges(clan_privileges as u32),
         },
     };
     let stats = UserStats {
@@ -2808,6 +2815,20 @@ mod tests {
         assert_eq!((extras.agathion, extras.fame, extras.minimap_allowed, extras.vitality), (10, 20000, true, 15000));
         assert_eq!(extras.abnormal_special, 2);
         assert_eq!(head.social.pledge_rights(), [true, true, true, true]);
+    }
+
+    #[test]
+    fn the_rights_in_the_hall_and_the_castle_come_after_the_airship() {
+        use crate::game::interlude::powers_of_privileges as of_interlude;
+        for bit in 0..10 {
+            assert_eq!(powers_of_privileges(1 << bit), of_interlude(1 << bit));
+        }
+        assert_eq!(powers_of_privileges(1 << 10), [0; PLEDGE_POWER_BYTES]);
+        for bit in 11..24 {
+            assert_eq!(powers_of_privileges(1 << bit), of_interlude(1 << (bit - 1)));
+        }
+        // the doors of the hall, the fifth box of the C4 window
+        assert_eq!(powers_of_privileges(1 << 11)[0], 1 << 4);
     }
 
     #[test]
