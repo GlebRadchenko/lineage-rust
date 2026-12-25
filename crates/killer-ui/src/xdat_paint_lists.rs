@@ -496,12 +496,6 @@ pub fn paint_text_list_box(
     rows
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComboLayout {
-    pub button: Rect,
-    pub rows: Vec<Rect>,
-}
-
 pub fn combo_text_y(row_height: i32, char_height: i32) -> i32 {
     row_height / 2 - char_height / 2
 }
@@ -533,15 +527,13 @@ pub fn paint_combo_box(
     rect: Rect,
     items: &[String],
     selected: Option<usize>,
-    hovered: Option<usize>,
-    expanded: bool,
     enabled: bool,
     char_height: i32,
     button_size: (i32, i32),
     has_texture: &dyn Fn(&str) -> bool,
     font: &BitmapFont,
     alpha: f32,
-) -> ComboLayout {
+) {
     let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
     let row_height = COMBO_ROW_HEIGHT;
     let text_offset = combo_text_y(row_height, char_height);
@@ -561,48 +553,61 @@ pub fn paint_combo_box(
     if has_texture(COMBO_BUTTON_NORMAL) {
         list.draw_texture(button.x, button.y, button.w, button.h, 0, 0, button.w, button.h, COMBO_BUTTON_NORMAL, alpha);
     }
-    let mut rows = Vec::new();
-    if expanded {
-        for index in 0..items.len() as i32 {
-            let row_y = y + row_height * index + h;
-            paint_combo_frame(list, x, row_y, w, COMBO_PIECES, has_texture, alpha);
-            rows.push(Rect::new(x, row_y, w, row_height));
-        }
-        for (index, text) in items.iter().enumerate() {
-            let row_y = y + row_height * index as i32 + h;
-            if hovered == Some(index) {
-                if has_texture(LIST_SELECT) {
-                    draw_tiled_h(
-                        list,
-                        x + LIST_SELECT_X,
-                        row_y,
-                        w - COMBO_SELECT_RIGHT_MARGIN,
-                        COMBO_SELECT_HEIGHT,
-                        LIST_SELECT_TEXEL,
-                        LIST_SELECT,
-                        alpha,
-                    );
-                }
-                if has_texture(LIST_SELECT_CAP) {
-                    let (uw, vh) = LIST_SELECT_CAP_TEXEL;
-                    list.draw_texture(
-                        x + w - COMBO_SELECT_RIGHT_MARGIN + 1,
-                        row_y,
-                        uw,
-                        COMBO_SELECT_HEIGHT,
-                        0,
-                        0,
-                        uw,
-                        vh,
-                        LIST_SELECT_CAP,
-                        alpha,
-                    );
-                }
+}
+
+/// Where the open combo box at `combo` shows its lines.
+pub fn combo_lines_rect(combo: Rect, lines: usize) -> Rect {
+    Rect::new(combo.x, combo.y + combo.h, combo.w, COMBO_ROW_HEIGHT * lines as i32)
+}
+
+/// The lines of an open combo box in the place that [`combo_lines_rect`] gives.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_combo_lines(
+    list: &mut DrawList,
+    rect: Rect,
+    items: &[String],
+    hovered: Option<usize>,
+    char_height: i32,
+    has_texture: &dyn Fn(&str) -> bool,
+    font: &BitmapFont,
+    alpha: f32,
+) {
+    let (x, w) = (rect.x, rect.w);
+    for (index, text) in items.iter().enumerate() {
+        let row_y = rect.y + COMBO_ROW_HEIGHT * index as i32;
+        paint_combo_frame(list, x, row_y, w, COMBO_PIECES, has_texture, alpha);
+        if hovered == Some(index) {
+            if has_texture(LIST_SELECT) {
+                draw_tiled_h(
+                    list,
+                    x + LIST_SELECT_X,
+                    row_y,
+                    w - COMBO_SELECT_RIGHT_MARGIN,
+                    COMBO_SELECT_HEIGHT,
+                    LIST_SELECT_TEXEL,
+                    LIST_SELECT,
+                    alpha,
+                );
             }
-            list.draw_text(x + COMBO_TEXT_X, row_y + text_offset, COMBO_TEXT_COLOR, text, font);
+            if has_texture(LIST_SELECT_CAP) {
+                let (uw, vh) = LIST_SELECT_CAP_TEXEL;
+                list.draw_texture(
+                    x + w - COMBO_SELECT_RIGHT_MARGIN + 1,
+                    row_y,
+                    uw,
+                    COMBO_SELECT_HEIGHT,
+                    0,
+                    0,
+                    uw,
+                    vh,
+                    LIST_SELECT_CAP,
+                    alpha,
+                );
+            }
         }
+        let text_y = row_y + combo_text_y(COMBO_ROW_HEIGHT, char_height);
+        list.draw_text(x + COMBO_TEXT_X, text_y, COMBO_TEXT_COLOR, text, font);
     }
-    ComboLayout { button, rows }
 }
 
 #[cfg(test)]
@@ -817,13 +822,11 @@ mod tests {
     fn combo_collapsed_and_expanded() {
         let items = vec!["one".to_string(), "two".to_string()];
         let mut list = capturing();
-        let layout = paint_combo_box(
+        paint_combo_box(
             &mut list,
             Rect::new(0, 0, 100, 21),
             &items,
             Some(1),
-            None,
-            false,
             true,
             10,
             (15, 15),
@@ -835,16 +838,13 @@ mod tests {
         assert_eq!(quads(&list, COMBO_PIECES[1]), vec![(8, 2, 84, 17)]);
         assert_eq!(quads(&list, COMBO_PIECES[2]), vec![(92, 2, 8, 17)]);
         assert_eq!(texts(&list), vec![("two".into(), 5, 2 + 3, 0xFFDCDCDC)]);
-        assert_eq!(layout.button, Rect::new(100 - 1 - 15, 10 - 7, 15, 15));
-        assert!(layout.rows.is_empty());
+        assert_eq!(quads(&list, COMBO_BUTTON_NORMAL), vec![(100 - 1 - 15, 10 - 7, 15, 15)]);
         let mut open = capturing();
-        let layout = paint_combo_box(
+        paint_combo_box(
             &mut open,
             Rect::new(0, 0, 100, 21),
             &items,
             None,
-            Some(1),
-            true,
             false,
             10,
             (15, 15),
@@ -853,7 +853,9 @@ mod tests {
             1.0,
         );
         assert_eq!(quads(&open, COMBO_PIECES_DISABLED[0]), vec![(0, 2, 8, 17)]);
-        assert_eq!(layout.rows, vec![Rect::new(0, 21, 100, 17), Rect::new(0, 38, 100, 17)]);
+        let lines = combo_lines_rect(Rect::new(0, 0, 100, 21), items.len());
+        assert_eq!(lines, Rect::new(0, 21, 100, 34));
+        paint_combo_lines(&mut open, lines, &items, Some(1), 10, &any, &font(), 1.0);
         assert_eq!(quads(&open, COMBO_PIECES[0]), vec![(0, 21, 8, 17), (0, 38, 8, 17)]);
         assert_eq!(quads(&open, LIST_SELECT)[0], (1, 38, 16, 16));
         assert_eq!(quads(&open, LIST_SELECT).iter().map(|q| q.2).sum::<i32>(), 68);

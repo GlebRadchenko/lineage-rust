@@ -110,10 +110,6 @@ impl Overlay {
     pub fn point(&self, key: &str) -> Option<(i32, i32)> {
         Self::lookup(&self.points, key).copied()
     }
-
-    pub fn checked(&self, key: &str) -> Option<bool> {
-        Self::lookup(&self.checks, key).copied()
-    }
 }
 
 #[cfg(test)]

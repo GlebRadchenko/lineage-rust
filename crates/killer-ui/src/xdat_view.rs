@@ -660,6 +660,12 @@ impl Layout {
         self.placed.iter().rev().filter(|p| !hidden.iter().any(|h| p.path.starts_with(h))).find(|p| p.class == "EditBox" && p.rect.contains(x, y))
     }
 
+    pub fn hit_combo(&self, window: &Window, state: &State, x: i32, y: i32) -> Option<&Placed> {
+        let hidden = self.hidden_paths(window, state);
+        let mut shown = self.placed.iter().rev().filter(|p| !hidden.iter().any(|h| p.path.starts_with(h)));
+        shown.find(|p| p.class == "ComboBox" && p.rect.contains(x, y))
+    }
+
     /// The list or tree control under a point: `hit` leaves them out, one is pressed only when no button covers the point.
     pub fn hit_list(&self, window: &Window, state: &State, x: i32, y: i32) -> Option<&Placed> {
         let hidden = self.hidden_paths(window, state);
@@ -1323,9 +1329,7 @@ pub fn paint(
                     rect,
                     &items,
                     selected,
-                    None,
-                    false,
-                    true,
+                    !data.disabled(&key),
                     font.line_height as i32,
                     COMBO_BUTTON_SIZE,
                     &|name| data.has_texture(name),

@@ -3570,6 +3570,7 @@ impl GameUi {
             && let Some(interlude) = self.interlude.as_mut()
         {
             interlude.edit_focus = None;
+            interlude.combo = None;
         }
         let double = over_script_window.is_some() && self.take_double_click(x, y, now);
         if let Some(interlude) = self.interlude.as_mut().filter(|interlude| interlude.scripts_on_screen())
@@ -11372,6 +11373,104 @@ pub(crate) mod tests {
         ui.sync_windows(&world, Some(&tables), Instant::now());
         assert!(ui.keys.quest.quests[0].expanded);
     }
+    #[test]
+    #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
+    fn combo_boxes_and_check_boxes_of_script_windows_answer_the_mouse() {
+        let root = std::env::var_os("KILLER_CLIENT_DIR").expect("KILLER_CLIENT_DIR");
+        let mut client = killer_assets::client::Client::open(std::path::Path::new(&root)).unwrap();
+        let tables = std::sync::Arc::new(client.tables().unwrap());
+        let mut ui = GameUi::load(&mut client, (1024, 768)).unwrap();
+        ui.interlude =
+            crate::ui_interlude::InterludeUi::load(&mut client, &mut ui.texture_bank, false, &ui.windows_info).ok();
+        ui.html_tables = Some(tables.clone());
+        let world = World { me: Some(me()), ..Default::default() };
+        let mut now = Instant::now();
+        let mut sync = |ui: &mut GameUi| {
+            now += Duration::from_secs(1);
+            ui.sync_windows(&world, Some(&tables), now);
+        };
+        let center = |ui: &GameUi, window: &str, control: &str| {
+            let entry = ui.interlude.as_ref().unwrap().generic.iter().find(|entry| entry.name == window).unwrap();
+            let part = entry.layout.placed.iter().find(|part| part.name == control).unwrap();
+            (entry.rect.x + part.rect.x + part.rect.w / 2, entry.rect.y + part.rect.y + part.rect.h / 2)
+        };
+        let press = |ui: &mut GameUi, (x, y): (i32, i32)| {
+            ui.mouse_down_at(x, y, Instant::now(), &world);
+            ui.mouse_up_in(&world);
+        };
+        let rows = |ui: &GameUi| {
+            let lists = &ui.interlude.as_ref().unwrap().runtime.host.controls.list_ctrls;
+            lists.iter().filter(|(name, _)| name.ends_with("QuestListCtrl")).map(|(_, list)| list.records.len()).max()
+        };
+        let open = |ui: &GameUi| ui.interlude.as_ref().unwrap().combo.is_some();
+
+        // the guide of the world map opens in both HUDs
+        ui.show_window(WindowId::MAP_COVER, true);
+        ui.keys.script_clicks.push(("MinimapWnd", "OpenGuideWnd"));
+        (0..3).for_each(|_| sync(&mut ui));
+        let all = rows(&ui).unwrap();
+        let combo = center(&ui, "GuideWnd", "QuestComboBox");
+        press(&mut ui, combo);
+        assert!(open(&ui));
+        press(&mut ui, combo);
+        assert!(!open(&ui), "a second press closes it");
+        press(&mut ui, combo);
+        press(&mut ui, (5, 5));
+        assert!(!open(&ui), "a press elsewhere closes it");
+        press(&mut ui, combo);
+        let line = |line: i32| (combo.0, combo.1 + 9 + killer_ui::xdat_paint_lists::COMBO_ROW_HEIGHT * line + 8);
+        press(&mut ui, line(1));
+        assert!(!open(&ui));
+        assert!(rows(&ui).unwrap() < all, "the quests of one territory");
+        press(&mut ui, combo);
+        press(&mut ui, line(0));
+        assert_eq!(rows(&ui), Some(all), "the first line shows all of them");
+        let list = "GuideWnd.QuestTab.QuestListCtrl";
+        let selected = |ui: &GameUi| ui.interlude.as_ref().unwrap().runtime.host.controls.list_ctrls[list].selected;
+        assert_eq!(selected(&ui), None, "the list under the open lines hears nothing");
+        press(&mut ui, line(4));
+        assert!(selected(&ui).is_some());
+        let disable = |ui: &mut GameUi, value: bool| {
+            let overlay = &mut ui.interlude.as_mut().unwrap().runtime.host.overlay;
+            overlay.disabled.insert("GuideWnd.QuestTab.QuestComboBox".into(), value);
+        };
+        let face = killer_ui::xdat_paint_lists::COMBO_PIECES_DISABLED[0];
+        let grey = |ui: &GameUi| {
+            let list = ui.frame(&world, &[], &[], None, &WorldViews::default());
+            list.quads.iter().any(|quad| quad.texture.as_str() == face)
+        };
+        assert!(!grey(&ui));
+        disable(&mut ui, true);
+        press(&mut ui, combo);
+        assert!(grey(&ui) && !open(&ui), "it is off");
+        ui.texture_bank.texture(client.catalog(), face);
+        assert_eq!(ui.texture_bank.texture_available(face), Some(true));
+        disable(&mut ui, false);
+        press(&mut ui, combo);
+        ui.show_window(WindowId::MAP_COVER, false);
+        (0..3).for_each(|_| sync(&mut ui));
+        assert!(!open(&ui), "it goes with its window");
+
+        ui.enable_interlude_hud(true);
+        fn overlay(ui: &mut GameUi) -> &mut crate::interlude_script::host::Overlay {
+            &mut ui.interlude.as_mut().unwrap().runtime.host.overlay
+        }
+        overlay(&mut ui).shown.insert("ChatFilterWnd".into(), true);
+        sync(&mut ui);
+        let system = center(&ui, "ChatFilterWnd", "CheckBoxSystem");
+        for checked in [true, false] {
+            let before = !checked;
+            overlay(&mut ui).checks.insert("ChatFilterWnd.CheckBoxSystem".into(), before);
+            press(&mut ui, system);
+            assert_eq!(overlay(&mut ui).checks["ChatFilterWnd.CheckBoxSystem"], checked);
+            assert_eq!(overlay(&mut ui).disabled["ChatFilterWnd.CheckBoxDamage"], !checked, "the script heard it");
+        }
+        let damage = center(&ui, "ChatFilterWnd", "CheckBoxDamage");
+        let before = overlay(&mut ui).checks.clone();
+        press(&mut ui, damage);
+        assert_eq!(overlay(&mut ui).checks, before, "it is off");
+    }
+
     #[test]
     #[ignore = "reads the files of an Interlude client (KILLER_CLIENT_DIR)"]
     fn the_trees_of_the_client_windows_are_painted_pressed_and_scrolled() {

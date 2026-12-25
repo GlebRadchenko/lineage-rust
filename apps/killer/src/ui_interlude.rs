@@ -1,3 +1,4 @@
+use crate::interlude_script::vm_host_controls::ComboState;
 use killer_ui::text_input::TextField;
 use killer_assets::client::Client;
 use killer_assets::textures::TextureBank;
@@ -345,6 +346,8 @@ pub struct InterludeUi {
     /// A list control's scroll thumb being dragged.
     pub list_drag: Option<ListDrag>,
     pub tree_drag: Option<TreeDrag>,
+    /// The combo box that shows its lines.
+    pub combo: Option<OpenCombo>,
     buff_size: i32,
     sysstrings: HashMap<u32, String>,
     town_maps: HashMap<u32, TownMap>,
@@ -634,7 +637,7 @@ impl InterludeUi {
         // both sorts keep the order of the file
         generic.sort_by_key(|entry: &GenericWindow| xdat.window(&entry.name).is_some_and(|window| window.base.always_on_top > 0));
         let mut animations = HashMap::new();
-        for entry in generic.iter().filter(|entry| SCRIPT_ONLY_WINDOWS.contains(&entry.name.as_str())) {
+        for entry in &generic {
             let Some(window) = xdat.window(&entry.name) else { continue };
             let names = &mut runtime.host.control_names;
             names.insert(entry.name.to_ascii_lowercase(), entry.name.clone());
@@ -648,6 +651,11 @@ impl InterludeUi {
                 }
                 for name in [&key, &path, &format!("{}.{}", entry.name, part.name)] {
                     names.entry(name.to_ascii_lowercase()).or_insert_with(|| key.clone());
+                }
+                if let Some(Kind::ComboBox(combo)) = xdat_view::node_at(window, &part.path).map(|node| &node.kind)
+                    && !combo.values.is_empty()
+                {
+                    runtime.host.controls.combos.insert(key.clone(), ComboState::from_xdat(combo));
                 }
                 if let Some(Kind::Texture(texture)) = xdat_view::node_at(window, &part.path).map(|node| &node.kind)
                     && texture.anim_tex == 1
@@ -695,6 +703,7 @@ impl InterludeUi {
             generic_drag: None,
             list_drag: None,
             tree_drag: None,
+            combo: None,
             buff_size,
             sysstrings,
             town_maps,
@@ -1264,6 +1273,9 @@ impl InterludeUi {
             entry.rect.y = y;
             entry.placed = true;
         }
+        if self.open_combo().is_none() {
+            self.combo = None;
+        }
     }
 
     pub fn glue_drawer(&mut self, name: &str, owner: Option<Rect>, now: killer_platform::time::Instant) {
@@ -1342,7 +1354,24 @@ impl InterludeUi {
         self.runtime.hide(name);
     }
 
+    /// The combo box that shows its lines, with their place on the screen and their texts.
+    fn open_combo(&self) -> Option<(&OpenCombo, Rect, Vec<String>)> {
+        let combo = self.combo.as_ref()?;
+        let entry = self.generic.get(combo.window).filter(|_| self.generic_shown(combo.window))?;
+        let layout = self.shown_layout(self.xdat.window(&entry.name)?, entry);
+        let part = layout.placed.iter().find(|part| part.path == combo.path)?;
+        let sysstring = |id: i32| self.sysstrings.get(&u32::try_from(id).ok()?).cloned();
+        let (lines, _) = self.runtime.host.controls.combo_items(&combo.name, &sysstring)?;
+        let place = part.rect.offset(entry.rect.x, entry.rect.y);
+        Some((combo, killer_ui::xdat_paint_lists::combo_lines_rect(place, lines.len()), lines))
+    }
+
     pub fn generic_at(&self, x: i32, y: i32) -> Option<usize> {
+        if let Some((combo, lines, _)) = self.open_combo()
+            && lines.contains(x, y)
+        {
+            return Some(combo.window);
+        }
         let hidden_part = |entry: &GenericWindow| self.drawer.as_ref().is_some_and(|drawer| drawer.name == entry.name && x < drawer.edge);
         (0..self.generic.len()).rev().find(|index| self.generic_shown(*index) && !is_notice(&self.generic[*index].name) && self.generic[*index].rect.contains(x, y) && !hidden_part(&self.generic[*index]))
     }
@@ -1369,6 +1398,16 @@ impl InterludeUi {
         let Some(entry) = self.generic.get(index) else { return };
         let name = entry.name.clone();
         let (lx, ly) = (x - entry.rect.x, y - entry.rect.y);
+        let line = self.open_combo().filter(|(_, lines, _)| lines.contains(x, y));
+        let line = line.map(|(_, lines, _)| combo_line(lines, y));
+        let open = self.combo.take();
+        if let (Some(combo), Some(line)) = (&open, line) {
+            if let Some(state) = self.runtime.host.controls.combos.get_mut(&combo.name) {
+                state.selected = Some(line);
+            }
+            self.runtime.select_combo_line(&name, leaf(&combo.name), line);
+            return;
+        }
         let Some(window) = self.xdat.window(&name) else { return };
         if xdat_view::frame_expand_button(window).is_some_and(|button| button.contains(lx, ly)) {
             let entry = &mut self.generic[index];
@@ -1405,9 +1444,20 @@ impl InterludeUi {
             return;
         }
         if hit.is_none()
+            && let Some(part) = layout.hit_combo(window, &self.state, lx, ly)
+        {
+            let key = self.script_key(&name, &xdat_view::key_of(window, &part.path, &part.name));
+            let closed = open.is_some_and(|open| open.name == key);
+            if closed || self.runtime.host.overlay.disabled.get(&key).copied().unwrap_or(false) {
+                return;
+            }
+            self.combo = Some(OpenCombo { window: index, path: part.path.clone(), name: key });
+            return;
+        }
+        if hit.is_none()
             && let Some(hit) = layout.hit_list(window, &self.state, lx, ly).filter(|hit| hit.class == "TreeCtrl")
         {
-            let (rect, names) = (hit.rect, script_list_names(&name, &hit.name));
+            let (rect, names) = (hit.rect, script_list_names(&name, &xdat_view::key_of(window, &hit.path, &hit.name)));
             let Some((tree, state)) = filled_tree(&mut self.runtime.host.controls, &names) else { return };
             match state.press((rect.w, rect.h), lx - rect.x, ly - rect.y, font) {
                 Some(TreePress::Node(node)) => {
@@ -1424,7 +1474,7 @@ impl InterludeUi {
             && let Kind::ListCtrl(ctrl) = &node.kind
         {
             let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
-            let names = script_list_names(&name, &list.name);
+            let names = script_list_names(&name, &xdat_view::key_of(window, &list.path, &list.name));
             if let Some(grab) = thumb_grab(&mut self.runtime.host.controls, &names, &spec, list.rect, lx, ly) {
                 self.list_drag = Some(ListDrag { window: index, names, spec, rect: list.rect, grab });
                 return;
@@ -1441,7 +1491,17 @@ impl InterludeUi {
             && let Some(node) = xdat_view::node_at(window, &hit.path)
         {
             match &node.kind {
-                Kind::Button(_) | Kind::EffectButton(_) | Kind::CheckBox(_) => {
+                Kind::CheckBox(_) => {
+                    let key = self.script_key(&name, &xdat_view::key_of(window, &hit.path, &hit.name));
+                    let overlay = &mut self.runtime.host.overlay;
+                    if !overlay.disabled.get(&key).copied().unwrap_or(false) {
+                        let checked = overlay.checks.entry(key).or_default();
+                        *checked = !*checked;
+                        self.runtime.click_check_box(&name, &hit.name);
+                    }
+                    return;
+                }
+                Kind::Button(_) | Kind::EffectButton(_) => {
                     if name == crate::ui_keys::WAITING_LIST_WINDOW && hit.name == INVITE_BUTTON {
                         // the script would open its own room window: the classic HUD makes the room with the native popup
                         self.invite_request = selected_candidate(&self.runtime.host.controls, &name);
@@ -1498,7 +1558,7 @@ impl InterludeUi {
         let Some(window) = self.xdat.window(&name) else { return false };
         let Some(hit) = entry.layout.hit_list(window, &self.state, lx, ly).cloned() else { return false };
         if hit.class == "TreeCtrl" {
-            let names = script_list_names(&name, &hit.name);
+            let names = script_list_names(&name, &xdat_view::key_of(window, &hit.path, &hit.name));
             let Some((_, tree)) = filled_tree(&mut self.runtime.host.controls, &names) else { return false };
             tree.wheel((hit.rect.w, hit.rect.h), ticks.round() as i32, font);
             return true;
@@ -1506,7 +1566,7 @@ impl InterludeUi {
         let Some(node) = xdat_view::node_at(window, &hit.path) else { return false };
         let Kind::ListCtrl(ctrl) = &node.kind else { return false };
         let spec = killer_ui::xdat_paint_lists::ListCtrlSpec::from_xdat(ctrl);
-        let names = script_list_names(&name, &hit.name);
+        let names = script_list_names(&name, &xdat_view::key_of(window, &hit.path, &hit.name));
         list_wheel(&mut self.runtime.host.controls, &names, &spec, ticks.round() as i32)
     }
 
@@ -1611,6 +1671,20 @@ impl InterludeUi {
                 let visible = (entry.rect.x + entry.rect.w - drawer.edge).max(0);
                 list.clip_from(start, Rect::new(drawer.edge, entry.rect.y, visible, entry.rect.h));
             }
+        }
+        if let Some((_, place, lines)) = self.open_combo() {
+            let hovered = place.contains(cursor.0, cursor.1).then(|| combo_line(place, cursor.1));
+            let has_texture = |name: &str| data.has_texture(name);
+            killer_ui::xdat_paint_lists::paint_combo_lines(
+                list,
+                place,
+                &lines,
+                hovered,
+                font.line_height as i32,
+                &has_texture,
+                font,
+                alpha,
+            );
         }
     }
 
@@ -1936,6 +2010,19 @@ impl WindowData<'_> {
     }
 }
 
+/// A combo box of a script window that shows its lines.
+pub struct OpenCombo {
+    window: usize,
+    path: Vec<usize>,
+    /// The name under which the scripts' state keeps it.
+    name: String,
+}
+
+/// The line of an open combo box at screen `y`.
+fn combo_line(lines: Rect, y: i32) -> usize {
+    ((y - lines.y) / killer_ui::xdat_paint_lists::COMBO_ROW_HEIGHT) as usize
+}
+
 /// A list control's scroll thumb held by the pointer: the window it is in, the list's names, and where on the thumb
 /// the pointer took hold.
 #[derive(Debug, Clone)]
@@ -2142,7 +2229,7 @@ impl Data for WindowData<'_> {
     }
 
     fn checked(&self, key: &str) -> bool {
-        self.overlay.checked(key).unwrap_or(false)
+        self.set(&self.overlay.checks, key).copied().unwrap_or(false)
     }
 
     fn chat_scroll_bar(&self, key: &str) -> (i32, i32, i32) {
