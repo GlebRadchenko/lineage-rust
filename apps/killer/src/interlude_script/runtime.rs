@@ -76,7 +76,7 @@ impl Runtime {
         for name in SCRIPT_PACKAGES {
             let file = format!("{name}.u");
             let path = find_file_by_name(system, &file).unwrap_or_else(|| system.join(file));
-            let raw = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            let raw = killer_platform::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
             let plain = l2_crypto::decrypt(&raw, &path).map_err(|error| format!("{}: {error}", path.display()))?;
             let script = l2_uscript::Script::parse(&plain).map_err(|error| format!("{}: {error}", path.display()))?;
             packages.push((name.to_string(), script));
