@@ -1,6 +1,6 @@
 use killer_assets::client::DatTables;
 use killer_world::{World, WorldEvent};
-use l2_net::game::interlude::{DuelEvent, VariationEvent};
+use l2_net::game::interlude::{DuelEvent, PledgeEvent, VariationEvent};
 use l2_net::game::{self, PartyMember, PledgeMember};
 
 use super::param_add;
@@ -41,6 +41,7 @@ pub const EVENT_HENNA_INFO: i32 = 260;
 pub const EVENT_ATTACK: i32 = 280;
 pub const EVENT_SKILL_USE: i32 = 290;
 pub const EVENT_TARGET_LEVEL_DIFF: i32 = 300;
+pub const EVENT_PLEDGE_HEADER: i32 = 320;
 pub const EVENT_PLEDGE_INFO: i32 = 330;
 pub const EVENT_PLEDGE_RIGHTS: i32 = 340;
 pub const EVENT_PLEDGE_MEMBER_ADD: i32 = 400;
@@ -48,6 +49,9 @@ pub const EVENT_PLEDGE_MEMBER_ADD_ALL: i32 = 410;
 pub const EVENT_PLEDGE_MEMBER_LIST: i32 = 420;
 pub const EVENT_PLEDGE_MEMBER: i32 = 440;
 pub const EVENT_PLEDGE_MEMBER_DELETE: i32 = 450;
+pub const EVENT_PLEDGE_UNIT: i32 = 480;
+pub const EVENT_PLEDGE_SKILLS: i32 = 490;
+pub const EVENT_PLEDGE_SKILL_ADDED: i32 = 500;
 pub const EVENT_PARTY_COUNT: i32 = 520;
 pub const EVENT_CHAT_MESSAGE: i32 = 540;
 pub const EVENT_PARTY_COUNT_CHAT: i32 = 550;
@@ -198,6 +202,54 @@ pub fn clan_rights_param(world: &World) -> String {
         int(&mut param, name, privileges >> bit & 1);
     }
     param
+}
+
+fn pledge_header_param(list: &game::PledgeShowMemberListAll) -> String {
+    let mut param = String::new();
+    int(&mut param, "ClanID", list.pledge_id);
+    int(&mut param, "ClanType", list.pledge_type);
+    param_add(&mut param, "ClanName", &list.name);
+    param_add(&mut param, "ClanMasterName", &list.leader_name);
+    int(&mut param, "CrestID", list.crest_id);
+    int(&mut param, "SkillLevel", list.level);
+    int(&mut param, "CastleID", list.castle_id);
+    int(&mut param, "AgitID", list.hideout_id);
+    int(&mut param, "ClanRank", list.rank);
+    int(&mut param, "ClanNameValue", list.my_level);
+    int(&mut param, "Status", list.dissolving);
+    int(&mut param, "Guilty", list.guilty);
+    int(&mut param, "AllianceID", list.ally_id);
+    param_add(&mut param, "AllianceName", &list.ally_name);
+    int(&mut param, "AllianceCrestID", list.ally_crest_id);
+    int(&mut param, "InWar", flag(list.at_war));
+    param
+}
+
+fn pledge_events(event: &PledgeEvent, out: &mut Vec<(i32, String)>) {
+    let mut param = String::new();
+    let id = match event {
+        PledgeEvent::Skills(skills) => {
+            int(&mut param, "Count", skills.len());
+            for (index, skill) in skills.iter().enumerate() {
+                int(&mut param, &format!("SkillID{index}"), skill.id);
+                int(&mut param, &format!("SkillLevel{index}"), skill.level);
+            }
+            EVENT_PLEDGE_SKILLS
+        }
+        PledgeEvent::SkillAdded(skill) => {
+            int(&mut param, "SkillID", skill.id);
+            int(&mut param, "SkillLevel", skill.level);
+            EVENT_PLEDGE_SKILL_ADDED
+        }
+        PledgeEvent::Unit { pledge_id, pledge_type, name, leader } => {
+            int(&mut param, "ClanID", pledge_id);
+            int(&mut param, "ClanType", pledge_type);
+            param_add(&mut param, "ClanName", name);
+            param_add(&mut param, "MasterName", leader);
+            EVENT_PLEDGE_UNIT
+        }
+    };
+    out.push((id, param));
 }
 
 fn add_pledge_member(param: &mut String, member: &PledgeMember) {
@@ -447,8 +499,10 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "SkillLevel", info.level);
             int(&mut param, "CastleID", info.castle_id);
             int(&mut param, "AgitID", info.hideout_id);
+            int(&mut param, "ClanRank", info.rank);
             int(&mut param, "ClanNameValue", info.leader_level);
             int(&mut param, "Status", info.dissolving);
+            int(&mut param, "Guilty", info.guilty);
             int(&mut param, "AllianceID", info.ally_id);
             param_add(&mut param, "AllianceName", &info.ally_name);
             int(&mut param, "AllianceCrestID", info.ally_crest_id);
@@ -459,6 +513,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             if list.pledge_type == 0 {
                 out.push((EVENT_PLEDGE_MEMBER_LIST, String::new()));
             }
+            out.push((EVENT_PLEDGE_HEADER, pledge_header_param(list)));
             for member in &list.members {
                 let mut param = String::new();
                 int(&mut param, "ClanType", list.pledge_type);
@@ -484,6 +539,7 @@ pub fn bridge(event: &WorldEvent, world: &World, tables: Option<&DatTables>) -> 
             int(&mut param, "HaveMaster", flag(member.has_sponsor));
             out.push((EVENT_PLEDGE_MEMBER, param));
         }
+        WorldEvent::Pledge(event) => pledge_events(event, &mut out),
         WorldEvent::PledgeShowMemberListDelete(delete) => {
             let mut param = String::new();
             param_add(&mut param, "Name", &delete.name);
@@ -793,7 +849,7 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 290, params: &[ParamSpec { name: "AttackerID", kind: ParamKind::Int }, ParamSpec { name: "DefenderID", kind: ParamKind::Int }, ParamSpec { name: "SkillID", kind: ParamKind::Int }], source: "0x10165870#1" },
     EventSpec { id: 300, params: &[ParamSpec { name: "LevelDiff", kind: ParamKind::Int }], source: "0x10158b70#1" },
     EventSpec { id: 310, params: &[], source: "0x1016ca60#1" },
-    EventSpec { id: 320, params: &[], source: "0x10158f37#1" },
+    EventSpec { id: 320, params: &[ParamSpec { name: "ClanID", kind: ParamKind::Int }, ParamSpec { name: "ClanType", kind: ParamKind::Int }, ParamSpec { name: "ClanName", kind: ParamKind::Str }, ParamSpec { name: "ClanMasterName", kind: ParamKind::Str }, ParamSpec { name: "CrestID", kind: ParamKind::Int }, ParamSpec { name: "SkillLevel", kind: ParamKind::Int }, ParamSpec { name: "CastleID", kind: ParamKind::Int }, ParamSpec { name: "AgitID", kind: ParamKind::Int }, ParamSpec { name: "ClanRank", kind: ParamKind::Int }, ParamSpec { name: "ClanNameValue", kind: ParamKind::Int }, ParamSpec { name: "Status", kind: ParamKind::Int }, ParamSpec { name: "Guilty", kind: ParamKind::Int }, ParamSpec { name: "AllianceID", kind: ParamKind::Int }, ParamSpec { name: "AllianceName", kind: ParamKind::Str }, ParamSpec { name: "AllianceCrestID", kind: ParamKind::Int }, ParamSpec { name: "InWar", kind: ParamKind::Int }], source: "0x10158f37#1" },
     EventSpec { id: 330, params: &[ParamSpec { name: "ClanID", kind: ParamKind::Int }, ParamSpec { name: "CrestID", kind: ParamKind::Int }, ParamSpec { name: "SkillLevel", kind: ParamKind::Int }, ParamSpec { name: "CastleID", kind: ParamKind::Int }, ParamSpec { name: "AgitID", kind: ParamKind::Int }, ParamSpec { name: "ClanRank", kind: ParamKind::Int }, ParamSpec { name: "ClanNameValue", kind: ParamKind::Int }, ParamSpec { name: "Status", kind: ParamKind::Int }, ParamSpec { name: "Guilty", kind: ParamKind::Int }, ParamSpec { name: "AllianceID", kind: ParamKind::Int }, ParamSpec { name: "AllianceName", kind: ParamKind::Str }, ParamSpec { name: "AllianceCrestID", kind: ParamKind::Int }, ParamSpec { name: "InWar", kind: ParamKind::Int }, ParamSpec { name: "LargeCrestID", kind: ParamKind::Int }], source: "0x101590a0#1" },
     EventSpec { id: 340, params: &[ParamSpec { name: "ClanMaster", kind: ParamKind::Int }, ParamSpec { name: "Join", kind: ParamKind::Int }, ParamSpec { name: "NickName", kind: ParamKind::Int }, ParamSpec { name: "ClanCrest", kind: ParamKind::Int }, ParamSpec { name: "War", kind: ParamKind::Int }, ParamSpec { name: "Grade", kind: ParamKind::Int }, ParamSpec { name: "ManageMaster", kind: ParamKind::Int }, ParamSpec { name: "OustMember", kind: ParamKind::Int }], source: "0x1015a270#1" },
     EventSpec { id: 350, params: &[ParamSpec { name: "Count", kind: ParamKind::Int }, ParamSpec { name: "GradeID%d", kind: ParamKind::Loop }, ParamSpec { name: "GradeMemberCount%d", kind: ParamKind::Loop }], source: "0x10159760#1" },
@@ -805,6 +861,7 @@ pub const SPECS: &[EventSpec] = &[
     EventSpec { id: 430, params: &[], source: "0x1015a82d#1" },
     EventSpec { id: 440, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }, ParamSpec { name: "Level", kind: ParamKind::Int }, ParamSpec { name: "Class", kind: ParamKind::Int }, ParamSpec { name: "Gender", kind: ParamKind::Int }, ParamSpec { name: "Race", kind: ParamKind::Int }, ParamSpec { name: "ID", kind: ParamKind::Int }, ParamSpec { name: "PledgeType", kind: ParamKind::Int }, ParamSpec { name: "HaveMaster", kind: ParamKind::Int }], source: "0x10159e40#1" },
     EventSpec { id: 450, params: &[ParamSpec { name: "Name", kind: ParamKind::Str }], source: "0x1015a0c0#1" },
+    EventSpec { id: 480, params: &[ParamSpec { name: "ClanID", kind: ParamKind::Int }, ParamSpec { name: "ClanType", kind: ParamKind::Int }, ParamSpec { name: "ClanName", kind: ParamKind::Str }, ParamSpec { name: "MasterName", kind: ParamKind::Str }], source: "0x1015c92a#1" },
     EventSpec { id: 490, params: &[ParamSpec { name: "Count", kind: ParamKind::Int }, ParamSpec { name: "SkillID%d", kind: ParamKind::Loop }, ParamSpec { name: "SkillLevel%d", kind: ParamKind::Loop }], source: "0x10159410#1" },
     EventSpec { id: 500, params: &[ParamSpec { name: "SkillID", kind: ParamKind::Int }, ParamSpec { name: "SkillLevel", kind: ParamKind::Int }], source: "0x10159580#1" },
     EventSpec { id: 520, params: &[ParamSpec { name: "PartyMemberCount", kind: ParamKind::Int }], source: "0x1015d110#2" },
@@ -1017,6 +1074,7 @@ pub const SPECS: &[EventSpec] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use l2_net::game::interlude::PledgeSkill;
     use l2_net::game::{Hit, StatusUpdate};
 
     fn only(event: &WorldEvent) -> Vec<(i32, String)> {
@@ -1067,7 +1125,7 @@ mod tests {
             WorldEvent::PledgeShowMemberListAll(list)
         };
         let ids = |event| only(&event).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
-        assert_eq!((ids(list(0)), ids(list(-1))), (vec![420, 410, 340], vec![410]));
+        assert_eq!((ids(list(0)), ids(list(-1))), (vec![420, 320, 410, 340], vec![320, 410]));
         let param = "Name=\u{7f}Alice\u{7f} Level=0 Class=0 Gender=0 Race=0 ID=0 ClanType=-1";
         assert_eq!(only(&WorldEvent::PledgeShowMemberListAdd(member)), [(400, param.to_string())]);
     }
@@ -1079,7 +1137,8 @@ mod tests {
         world.social.pledge_powers[0] = 1;
         let sent = bridge(&list, &world, None);
         let rights = "ClanMaster=0 Join=1 NickName=0 ClanCrest=0 War=0 Grade=0 ManageMaster=0 OustMember=0";
-        assert_eq!(sent, [(420, String::new()), (340, rights.to_string())]);
+        assert_eq!(sent.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [420, 320, 340]);
+        assert_eq!(sent[2].1, rights);
     }
 
     #[test]
@@ -1094,7 +1153,7 @@ mod tests {
 
     #[test]
     fn every_bridged_id_has_a_spec_from_the_dll_and_the_specs_are_unique_per_shape() {
-        for id in [50, 70, 190, 200, 210, 220, 230, 240, 280, 290, 300, 330, 340, 400, 410, 420, 440, 450, 520, 550, 630, 650, 700, 720, 780, 800, 820, 840, 850, 920, 950, 980, 1050, 1110, 1050, 1110, 1120, 1150, 1160, 1170, 1180, 1230, 1290, 1420, 1510, 1520, 1530, 1550, 1580, 1590, 1610, 1620, 1640, 1660, 1670, 1690, 1730, 1740, 1750, 1770, 1790, 1800, 1810, 1950, 1970, 2430, 2570, 2580, 2590] {
+        for id in [50, 70, 190, 200, 210, 220, 230, 240, 280, 290, 300, 320, 330, 340, 400, 410, 420, 440, 450, 480, 490, 500, 520, 550, 630, 650, 700, 720, 780, 800, 820, 840, 850, 920, 950, 980, 1050, 1110, 1050, 1110, 1120, 1150, 1160, 1170, 1180, 1230, 1290, 1420, 1510, 1520, 1530, 1550, 1580, 1590, 1610, 1620, 1640, 1660, 1670, 1690, 1730, 1740, 1750, 1770, 1790, 1800, 1810, 1950, 1970, 2430, 2570, 2580, 2590] {
             assert!(spec(id).is_some(), "no spec for {id}");
         }
         let shapes: Vec<Vec<&str>> = SPECS.iter().filter(|spec| spec.id == 950).map(|spec| spec.params.iter().map(|p| p.name).collect()).collect();
@@ -1103,9 +1162,7 @@ mod tests {
 
     /// Names of the client's own builders that no packet kept by this client carries. The scripts leave the variable of
     /// a missing name as it was.
-    const NOT_SENT: [(i32, &str); 4] = [
-        (EVENT_PLEDGE_INFO, "ClanRank"),
-        (EVENT_PLEDGE_INFO, "Guilty"),
+    const NOT_SENT: [(i32, &str); 2] = [
         (EVENT_PLEDGE_INFO, "LargeCrestID"),
         (EVENT_CHAT_MESSAGE, "SysType"),
     ];
@@ -1115,7 +1172,11 @@ mod tests {
         let mut names = Vec::new();
         for pair in unquoted.split_whitespace() {
             let (name, value) = pair.split_once('=').unwrap_or_else(|| panic!("no value: {param}"));
+            let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
+            let looped = format!("{stem}%d");
+            let in_specs = || SPECS.iter().flat_map(|spec| spec.params).any(|param| param.name == looped);
             let name = match name.rsplit_once('_') {
+                _ if stem != name && in_specs() => looped,
                 _ if value.contains('=') => pair.to_owned(),
                 Some((stem, index)) if index.parse::<usize>().is_ok() => format!("{stem}_%d"),
                 _ => name.to_owned(),
@@ -1348,8 +1409,10 @@ mod tests {
                 level: 3,
                 castle_id: 4,
                 hideout_id: 5,
+                rank: 0,
                 leader_level: 6,
                 dissolving: 0,
+                guilty: 0,
                 ally_id: 7,
                 ally_name: "Ally".into(),
                 ally_crest_id: 8,
@@ -1364,10 +1427,12 @@ mod tests {
                 level: 3,
                 castle_id: 4,
                 hideout_id: 5,
+                rank: 0,
                 my_level: 6,
                 dissolving: 0,
+                guilty: 0,
                 ally_id: 0,
-                ally_name: String::new(),
+                ally_name: "Ally".into(),
                 ally_crest_id: 0,
                 at_war: false,
                 members: vec![clan_member.clone()],
@@ -1375,6 +1440,14 @@ mod tests {
             WorldEvent::PledgeShowMemberListAdd(clan_member.clone()),
             WorldEvent::PledgeShowMemberListUpdate(clan_member),
             WorldEvent::PledgeShowMemberListDelete(game::PledgeShowMemberListDelete { name: "Alice".into() }),
+            WorldEvent::Pledge(PledgeEvent::Skills(vec![PledgeSkill { id: 370, level: 1 }])),
+            WorldEvent::Pledge(PledgeEvent::SkillAdded(PledgeSkill { id: 370, level: 1 })),
+            WorldEvent::Pledge(PledgeEvent::Unit {
+                pledge_id: 1,
+                pledge_type: 100,
+                name: "Guard".into(),
+                leader: "Bob".into(),
+            }),
             WorldEvent::QuestList(game::QuestList { quests: Vec::new(), extras: Vec::new() }),
             WorldEvent::ShowQuestMark(game::ShowQuestMark { value: 1 }),
             WorldEvent::TutorialShowQuestionMark(game::TutorialShowQuestionMark { mark_id: 1 }),

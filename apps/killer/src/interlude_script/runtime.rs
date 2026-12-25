@@ -350,6 +350,54 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads the client's scripts (KILLER_USCRIPT_DIR)"]
+    fn the_clan_window_shows_what_the_packets_say() {
+        use crate::interlude_script::events::bridge;
+        use killer_world::{World, WorldEvent};
+        use l2_net::game::interlude::{PledgeEvent, PledgeSkill};
+        use l2_net::game::{PledgeMember, PledgeShowMemberListAll};
+        let dir = packages_dir().expect("KILLER_USCRIPT_DIR");
+        let windows = ["ClanWnd", "ClanDrawerWnd"].map(|name| (name.to_string(), name.to_string()));
+        let mut runtime = Runtime::from_vm(Runtime::load_packages(&dir).unwrap(), &windows);
+        runtime.load();
+        runtime.host.player = Some(UserInfo { id: 5, name: "Alice".into(), clan_id: 7, ..Default::default() });
+        let mut world = World::default();
+        world.social.pledge_powers[0] = 1;
+        let member = |name: &str, pledge_type| PledgeMember { name: name.into(), pledge_type, ..Default::default() };
+        let events = [
+            WorldEvent::PledgeShowMemberListAll(PledgeShowMemberListAll {
+                pledge_id: 7,
+                name: "Falcons".into(),
+                leader_name: "Bob".into(),
+                level: 6,
+                members: vec![member("Alice", 0), member("Bob", 0)],
+                ..Default::default()
+            }),
+            WorldEvent::PledgeShowMemberListAdd(member("Carol", 100)),
+            WorldEvent::Pledge(PledgeEvent::Unit {
+                pledge_id: 1,
+                pledge_type: 100,
+                name: "Guard".into(),
+                leader: "Bob".into(),
+            }),
+            WorldEvent::Pledge(PledgeEvent::Skills(vec![PledgeSkill { id: 370, level: 1 }])),
+        ];
+        for (id, param) in events.iter().flat_map(|event| bridge(event, &world, None)) {
+            assert!(runtime.event(id, &param) > 0, "nobody hears {id}");
+        }
+        let texts = &runtime.host.overlay.texts;
+        for (control, text) in [
+            ("ClanWnd.ClanNameText", "Falcons"),
+            ("ClanWnd.ClanMasterNameText", "Bob"),
+            ("ClanWnd.ClanLevelText", "6"),
+        ] {
+            assert_eq!(texts.get(control).map(String::as_str), Some(text), "{control}");
+        }
+        assert_eq!(runtime.script_text("ClanWnd", "m_bJoin").as_deref(), Some("1"));
+        assert!(runtime.errors.is_empty(), "{:?}", runtime.errors);
+    }
+
+    #[test]
     fn the_bytecode_backend_runs_the_real_status_and_chat_scripts_through_the_same_host() {
         let Some(dir) = packages_dir() else { return };
         let vm = Runtime::load_packages(&dir).unwrap();
