@@ -205,6 +205,7 @@ pub mod special_maps;
 pub mod modern_shortcut;
 
 pub mod delivery;
+pub mod script_tooltip;
 pub mod xdat_view;
 pub mod xdat_paint_tree;
 pub mod xdat_paint_items;

@@ -4474,15 +4474,15 @@ impl GameUi {
         if !dragging && let Some(interlude) = &self.interlude && let Some(class) = interlude.clan_member_class_at(&self.desktop, x, y) {
             self.keys.tooltip = Some(self.keys.pledge.class_tooltip(class));
         }
-        if !dragging && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(&self.desktop, x, y, &self.small)) {
-            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
+        if !dragging && let Some(script) = self.interlude.as_ref().and_then(|interlude| interlude.generic_tooltip_at(&self.desktop, x, y, &self.small)) {
+            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { script: Some(script), ..Default::default() });
         }
         let interlude_hud = self.interlude.as_ref().is_some_and(|interlude| interlude.enabled);
         if let Some((id, lx, ly)) = over
             && interlude_hud
-            && let Some(name) = self.interlude.as_ref().and_then(|interlude| interlude.tooltip_at(id, lx, ly, &self.small))
+            && let Some(script) = self.interlude.as_ref().and_then(|interlude| interlude.tooltip_at(id, lx, ly, &self.small))
         {
-            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { name, ..Default::default() });
+            self.keys.tooltip = Some(killer_ui::tooltip::Tooltip { script: Some(script), ..Default::default() });
         }
         if let Some((WindowId::PARTY_STATUS, lx, ly)) = over
             && !interlude_hud
@@ -6277,7 +6277,8 @@ pub(crate) mod tests {
                 assert!(left > -0.1, "the number stays");
             }
             let tip = ui.interlude.as_ref().unwrap().generic_tooltip_at(&ui.desktop, rect.x + 10, rect.y + 28, &ui.small).unwrap();
-            assert!(tip.contains("42"), "{tip}");
+            let points = |item: &killer_ui::script_tooltip::Item| matches!(&item.kind, killer_ui::script_tooltip::Kind::Text { text, .. } if text.contains("42"));
+            assert!(tip.items.iter().any(points), "{tip:?}");
         }
         send(&mut ui, -1500, 2);
         assert_eq!(ui.interlude.as_ref().unwrap().runtime.host.overlay.texts["PCCafeEventWnd.PointAddTextBox"], "-1,500");
@@ -12134,7 +12135,13 @@ pub(crate) mod tests {
         };
         let (x, y) = quad(&ui, "icon.skill").unwrap();
         ui.mouse_move(x, y);
-        assert!(ui.keys.tooltip.as_ref().is_some_and(|tip| !tip.name.is_empty()), "the skill under the pointer has its name");
+        let tip = ui.keys.tooltip.as_ref().and_then(|tip| tip.script.as_ref()).unwrap();
+        let texts: Vec<_> = tip.items.iter().filter_map(|item| match &item.kind {
+            killer_ui::script_tooltip::Kind::Text { text, color, .. } => Some((text.is_empty(), *color, item.line_break, item.offset.1)),
+            _ => None,
+        }).collect();
+        assert_eq!(tip.minimum_width, 144);
+        assert_eq!(texts, [(false, killer_ui::color::Argb(0xFFFF_FFFF), false, 0), (false, killer_ui::color::Argb(0xFFB2_BECF), true, 6)], "the name and under it the description");
 
         // the list of dyes: a window that a script shows
         ui.interlude_event(crate::interlude_script::events::EVENT_HENNA_EQUIP_LIST, "Adena=1000");

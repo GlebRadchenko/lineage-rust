@@ -5062,10 +5062,7 @@ impl KeyWindows {
                 description: item.description.clone(),
                 set_lines: self.item_set_lines(item, &tip.set),
                 item: true,
-                row: false,
-                row_style: 0,
-                compact: false,
-                anchor: None,
+                ..Default::default()
             };
         }
         let grade = u32::try_from(item.item_id).ok().and_then(|id| self.item_grades.get(&id)).and_then(|&grade| self.grade_texture(grade));
