@@ -176,6 +176,7 @@ pub struct UserSocial {
     pub ally_id: i32,
     pub ally_crest_id: i32,
     pub mount_type: u8,
+    pub mount_npc_id: i32,
     pub private_store: u8,
     pub dwarven_craft: bool,
     pub pk_kills: i32,
@@ -409,7 +410,7 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
     }
     let recom_left = r.read_h()?;
     let recom_have = r.read_h()?;
-    r.read_d()?;
+    let mount_npc_id = r.read_d()?;
     let inventory_limit = r.read_h()? as i32;
     r.read_d()?;
     r.read_d()?;
@@ -431,6 +432,7 @@ pub fn read_user_info_head(body: &[u8]) -> Result<UserInfoHead> {
         ally_id,
         ally_crest_id,
         mount_type,
+        mount_npc_id,
         private_store,
         dwarven_craft,
         pk_kills,
@@ -2664,8 +2666,8 @@ mod tests {
         for _ in 0..5 {
             w.write_d(0);
         }
-        w.write_c(0);
-        w.write_c(0);
+        w.write_c(1);
+        w.write_c(3);
         w.write_c(0);
         w.write_d(0);
         w.write_d(0);
@@ -2680,7 +2682,7 @@ mod tests {
         }
         w.write_h(0);
         w.write_h(0);
-        w.write_d(0);
+        w.write_d(1_012_526);
         w.write_h(0);
         w.write_d(0);
         w.write_d(0);
@@ -2689,6 +2691,7 @@ mod tests {
         w.write_c(20);
         w.write_b(&[0u8; 300]);
         let head = read_user_info_head(&w.into_bytes()).unwrap();
+        assert_eq!((head.social.mount_type, head.social.mount_npc_id, head.social.private_store), (1, 1_012_526, 3));
         assert_eq!((head.level, head.exp, head.stats.sp), (1, 12345, 777));
         assert_eq!((head.max_hp, head.hp, head.max_mp, head.mp), (900, 400, 300, 200));
         assert_eq!((head.max_cp, head.cp), (500, 450));

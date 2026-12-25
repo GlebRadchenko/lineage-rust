@@ -747,6 +747,7 @@ pub fn read_user_info(body: &[u8]) -> Result<(UserInfoHead, UserInfoExtrasHighFi
         ally_id,
         ally_crest_id,
         mount_type,
+        mount_npc_id,
         private_store,
         dwarven_craft,
         pk_kills,
@@ -2799,6 +2800,7 @@ mod tests {
         assert_eq!((head.social.clan_id, head.social.clan_crest_id, head.social.ally_id, head.social.ally_crest_id), (77, 78, 79, 80));
         assert_eq!(head.social.relation, 0x40);
         assert_eq!((head.social.mount_type, head.social.private_store, head.social.dwarven_craft), (1, 0, true));
+        assert_eq!(head.social.mount_npc_id, extras.mount_npc_id);
         assert_eq!((head.social.pk_kills, head.social.pvp_kills), (9, 8));
         assert_eq!(head.social.cubic_ids, vec![11, 12]);
         assert_eq!(head.abnormal_effect, 0x1000);

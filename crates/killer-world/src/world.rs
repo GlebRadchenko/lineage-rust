@@ -94,6 +94,18 @@ pub struct Mount {
     pub ride_class_id: i32,
 }
 
+impl Mount {
+    /// The mount of `CharInfo` and `UserInfo`: a strider (1) or a wyvern (2).
+    fn from_info(mount_type: u8, npc_id: i32) -> Option<Mount> {
+        matches!(mount_type, 1 | 2).then_some(Mount { ride_type: i32::from(mount_type), ride_class_id: npc_id })
+    }
+
+    /// The `CharInfo` of Interlude servers has no mount id, the `Ride` before it does.
+    fn or_known(self, known: Option<Mount>) -> Mount {
+        known.filter(|known| self.ride_class_id == 0 && self.ride_type == known.ride_type).unwrap_or(self)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rotation {
     pub degree: i32,
@@ -398,7 +410,7 @@ impl Entity {
             store_type: head.social.private_store,
             in_combat: false,
             fishing: 0,
-            mount: None,
+            mount: Mount::from_info(head.social.mount_type, head.social.mount_npc_id),
             vehicle: None,
             chair: None,
             rotation: None,
@@ -480,7 +492,7 @@ impl Entity {
             store_type: c.store_type,
             fishing: u8::from(c.fishing != 0),
             in_combat: c.in_combat,
-            mount: matches!(c.mount_type, 1 | 2).then_some(Mount { ride_type: i32::from(c.mount_type), ride_class_id: c.mount_npc_id }),
+            mount: Mount::from_info(c.mount_type, c.mount_npc_id),
             vehicle: None,
             chair: None,
             rotation: None,
@@ -728,6 +740,7 @@ impl Entity {
         self.karma = fresh.karma;
         self.pvp_flag = fresh.pvp_flag;
         self.name_color = fresh.name_color;
+        self.mount = fresh.mount.map(|mount| mount.or_known(self.mount));
         self.recommendations = fresh.recommendations;
         self.store_type = fresh.store_type;
         self.clan_id = fresh.clan_id;
@@ -2843,13 +2856,7 @@ impl World {
                 let known_mount = existing.mount;
                 *existing = fresh;
                 existing.anim = anim;
-                // The `CharInfo` of Interlude servers has no mount id, the `Ride` before it does.
-                if let (Some(mount), Some(known)) = (&mut existing.mount, known_mount)
-                    && mount.ride_class_id == 0
-                    && mount.ride_type == known.ride_type
-                {
-                    *mount = known;
-                }
+                existing.mount = existing.mount.map(|mount| mount.or_known(known_mount));
                 existing.spawned = spawned;
                 (existing.name_blink, existing.name_blink_elapsed) = name_blink;
                 existing.hp = hp;
@@ -3259,6 +3266,29 @@ mod tests {
         assert_eq!(Entity::from_char_info(&info).mount.map(|mount| mount.ride_type), Some(2));
         info.mount_type = 3;
         assert_eq!(Entity::from_char_info(&info).mount, None);
+    }
+
+    #[test]
+    fn user_info_mounts_and_dismounts_the_own_character() {
+        let me = head();
+        let mut world = World::default();
+        let object_id = me.object_id;
+        let mut mount_after = |event: Option<WorldEvent>, mount_type, mount_npc_id| {
+            if let Some(event) = event {
+                world.apply_world(&event);
+            }
+            let mut info = me.clone();
+            (info.social.mount_type, info.social.mount_npc_id) = (mount_type, mount_npc_id);
+            world.apply(&SessionEvent::UserInfo(Box::new(info)));
+            world.me.as_ref().unwrap().mount.map(|mount| (mount.ride_type, mount.ride_class_id))
+        };
+        // The first packet is the one of entering the world.
+        assert_eq!(mount_after(None, 1, 1_012_526), Some((1, 1_012_526)));
+        assert_eq!(mount_after(None, 0, 0), None);
+        let ride = WorldEvent::Ride(Ride { object_id, mounted: true, ride_type: 2, ride_class_id: 1_012_621 });
+        assert_eq!(mount_after(Some(ride), 2, 0), Some((2, 1_012_621)));
+        let dismount = WorldEvent::Ride(Ride { object_id, mounted: false, ride_type: 0, ride_class_id: 1_000_000 });
+        assert_eq!(mount_after(Some(dismount), 0, 0), None);
     }
 
     #[test]
