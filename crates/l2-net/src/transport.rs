@@ -222,6 +222,9 @@ fn run_login(
     }
 }
 
+/// On Windows a read that already waits does not notice that its own side closed the socket; the next read does.
+const READER_WAKE: Duration = Duration::from_secs(1);
+
 /// Reads the frames of a [`GameConnection`] on another thread while its owner sends. It ends with the connection.
 pub struct FrameReader {
     stream: TcpStream,
@@ -258,7 +261,7 @@ impl GameConnection {
 
     /// Gives the receiving side away. The connection then only sends and decrypts.
     pub fn reader(&mut self) -> io::Result<FrameReader> {
-        self.stream.set_read_timeout(None)?;
+        self.stream.set_read_timeout(Some(READER_WAKE))?;
         Ok(FrameReader { stream: self.stream.try_clone()?, incoming: std::mem::take(&mut self.incoming) })
     }
 
@@ -665,5 +668,19 @@ mod tests {
         let err = authenticate_for(Chronicle::HighFive, "127.0.0.1", addr.port(), "alice", "pass1", Duration::from_secs(2))
             .unwrap_err();
         assert!(matches!(err, TransportError::Cipher(_)));
+    }
+
+    #[test]
+    fn a_waiting_frame_reader_ends_with_its_connection_though_the_server_stays() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let mut game = GameConnection::connect(&addr, Duration::from_secs(5)).unwrap();
+        let (_server, _) = listener.accept().unwrap();
+        let mut reader = game.reader().unwrap();
+        let (ended, end) = mpsc::channel();
+        thread::spawn(move || ended.send(reader.read().is_err()));
+        thread::sleep(Duration::from_millis(100));
+        drop(game);
+        assert_eq!(end.recv_timeout(Duration::from_secs(5)), Ok(true));
     }
 }
