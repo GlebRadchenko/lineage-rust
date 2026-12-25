@@ -37,7 +37,7 @@ impl Renderer {
             let Some(mut gpu) = self.gpu_draw(draw, textures, index) else { continue };
             gpu.spawned = Some(key);
             if moves {
-                gpu.set_moving(None, None, &draw.vertices);
+                self.set_moving(&mut gpu, None, None);
             }
             if let Some(view) = gpu.view
                 && let Some(state) = self.tiles[index].views.get_mut(view)
@@ -57,7 +57,7 @@ impl Renderer {
     pub fn move_spawned(&mut self, key: u64, origin: Placement, pose: Placement) -> bool {
         let mut found = false;
         for draw in self.draws.iter_mut().filter(|draw| draw.spawned == Some(key)) {
-            draw.place(&self.queue, origin, pose);
+            draw.place(origin, pose);
             found = true;
         }
         found

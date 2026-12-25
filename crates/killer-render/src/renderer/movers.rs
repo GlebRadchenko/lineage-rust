@@ -1,6 +1,7 @@
-use super::{GpuDraw, Renderer, TextureSource};
-use glam::{Mat3, Mat4, Vec3};
-use killer_assets::scene::{Vertex, movers::MovingAsset, transform::placement_matrix};
+use super::{GpuDraw, Renderer, TextureSource, turn_instance};
+use crate::pipeline::{PipelineKey, TurnInstance};
+use glam::{Mat4, Vec3};
+use killer_assets::scene::{movers::MovingAsset, transform::placement_matrix};
 use ue2_level::{
     Placement,
     movers::{MovementState, MoverSound, MoverState, spun},
@@ -35,11 +36,14 @@ pub(super) struct MovingState {
 }
 
 pub(super) struct MovingDraw {
-    last_matrix: Option<Mat4>,
+    pose: Option<Placement>,
+    /// The way from the pose of the vertices to [`Self::pose`], when they are not the same.
+    pub(super) turn: Option<TurnInstance>,
+    /// Where this frame's buffer has the turn.
+    pub(super) turn_slot: Option<u32>,
     /// The mover of the tile that moves it, `None` for a spawned actor.
     slot: Option<usize>,
     grade: Option<usize>,
-    vertices: Vec<Vertex>,
     index_count: u32,
     center: Vec3,
 }
@@ -52,31 +56,15 @@ impl MovingState {
 }
 
 impl GpuDraw {
-    pub(super) fn set_moving(&mut self, slot: Option<usize>, grade: Option<usize>, vertices: &[Vertex]) {
-        let (index_count, center) = (self.index_count, self.center);
-        self.moving = Some(MovingDraw { last_matrix: None, slot, grade, vertices: vertices.to_vec(), index_count, center });
-    }
-
     /// Moves the draw from the pose its vertices were built at to `pose`.
-    pub(super) fn place(&mut self, queue: &wgpu::Queue, origin: Placement, pose: Placement) {
+    pub(super) fn place(&mut self, origin: Placement, pose: Placement) {
         let Some(moving) = &mut self.moving else { return };
-        let matrix = delta_matrix(origin, pose);
-        if moving.last_matrix == Some(matrix) {
+        if moving.pose == Some(pose) {
             return;
         }
-        moving.last_matrix = Some(matrix);
-        let normal = Mat3::from_mat4(matrix).inverse().transpose();
-        let vertices: Vec<_> = moving
-            .vertices
-            .iter()
-            .map(|v| Vertex {
-                position: matrix.transform_point3(Vec3::from(v.position)).to_array(),
-                normal: (normal * Vec3::from(v.normal)).normalize_or(Vec3::Z).to_array(),
-                ..*v
-            })
-            .collect();
-        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
-        self.center = matrix.transform_point3(moving.center);
+        moving.pose = Some(pose);
+        moving.turn = (pose != origin).then(|| turn_instance(origin, pose));
+        self.center = delta_matrix(origin, pose).transform_point3(moving.center);
         self.bounds = (self.center - self.radius, self.center + self.radius);
         self.chunks.clear();
         if let Some(actor) = &mut self.actor {
@@ -86,6 +74,14 @@ impl GpuDraw {
 }
 
 impl Renderer {
+    pub(super) fn set_moving(&mut self, draw: &mut GpuDraw, slot: Option<usize>, grade: Option<usize>) {
+        let (index_count, center) = (draw.index_count, draw.center);
+        draw.moving = Some(MovingDraw { pose: None, turn: None, turn_slot: None, slot, grade, index_count, center });
+        for pass in &draw.material.passes {
+            self.pipelines.prepare(&self.device, PipelineKey { turned: true, ..pass.key }, false);
+        }
+    }
+
     /// The sounds of the doors since the last call.
     pub fn take_door_sounds(&mut self) -> Vec<DoorSound> {
         std::mem::take(&mut self.door_sounds)
@@ -119,7 +115,7 @@ impl Renderer {
             {
                 for source in sources {
                     if let Some(mut draw) = self.gpu_draw(source, textures, tile) {
-                        draw.set_moving(Some(slot), grade, &source.vertices);
+                        self.set_moving(&mut draw, Some(slot), grade);
                         if grade.is_some() {
                             draw.index_count = 0;
                         }
@@ -222,26 +218,20 @@ impl Renderer {
                 }
             }
         }
-        self.refresh_moving_draws();
     }
 
     /// `bUseBillBoard` meshes (the flames of braziers and torches): the actor's yaw follows the viewer every frame.
     pub(super) fn face_billboards(&mut self, eye: Vec3) {
-        let mut turned = false;
         for state in self.tiles.iter_mut().flat_map(|t| &mut t.moving).filter(|s| s.asset.billboard) {
             let origin = state.asset.origin;
             let offset = eye - Vec3::from(origin.location);
             let yaw = (offset.y.atan2(offset.x) * (32768.0 / std::f32::consts::PI)).round() as i32 + BILLBOARD_YAW;
-            let pose = Placement { location: origin.location, rotation: [origin.rotation[0], yaw, origin.rotation[2]] };
-            turned |= pose != state.pose;
-            state.pose = pose;
-        }
-        if turned {
-            self.refresh_moving_draws();
+            state.pose = Placement { rotation: [origin.rotation[0], yaw, origin.rotation[2]], ..origin };
         }
     }
 
-    fn refresh_moving_draws(&mut self) {
+    /// Puts the draws of the movers at the poses that the actors have now.
+    pub(super) fn place_movers(&mut self) {
         for draw in &mut self.draws {
             let Some(moving) = &draw.moving else {
                 continue;
@@ -252,7 +242,7 @@ impl Renderer {
             if draw.index_count == 0 {
                 continue;
             }
-            draw.place(&self.queue, state.asset.origin, state.pose);
+            draw.place(state.asset.origin, state.pose);
         }
     }
 

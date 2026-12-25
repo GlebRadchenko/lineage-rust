@@ -1,5 +1,6 @@
 use crate::skinned::{ObjectUniform, SkinnedVertex};
 use bytemuck::{Pod, Zeroable};
+use glam::{Mat3, Vec3, Vec4};
 use killer_assets::scene::sky::SkyTint;
 use killer_assets::scene::{DrawKind, Vertex, ZoneLighting};
 use l2_catalog::{AlphaOp, BlendFactor, ColorOp, CoordSource, FogMode, Material, Pass, StageSource};
@@ -264,8 +265,8 @@ pub struct PipelineKey {
     pub pawn_shadow: bool,
     pub instanced: bool,
     pub faded: bool,
-    /// A `bSwayObject` actor: the vertices turn about the actor by the rotation of the sway instance.
-    pub swayed: bool,
+    /// A `bSwayObject` actor or a moved one: the vertices go where the [`TurnInstance`] puts them.
+    pub turned: bool,
     /// The pass can drop pixels: by its alpha test, outside a projector, or as a stealthed character's screen door.
     pub discards: bool,
 }
@@ -288,7 +289,7 @@ impl PipelineKey {
             pawn_shadow: false,
             instanced: false,
             faded: false,
-            swayed: false,
+            turned: false,
             discards: pass.alpha_test.is_some() || kind == DrawKind::Projector,
         }
     }
@@ -370,18 +371,38 @@ fn fade_instance_layout() -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout { array_stride: size_of::<f32>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &ATTRIBUTES }
 }
 
-/// One [`SwayInstance`] per swaying actor: the pivot and the three rows of the turn.
-fn sway_instance_layout() -> wgpu::VertexBufferLayout<'static> {
+/// One [`TurnInstance`] per swaying or moved actor.
+fn turn_instance_layout() -> wgpu::VertexBufferLayout<'static> {
     const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![12 => Float32x4, 13 => Float32x4, 14 => Float32x4, 15 => Float32x4];
-    wgpu::VertexBufferLayout { array_stride: size_of::<SwayInstance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &ATTRIBUTES }
+    wgpu::VertexBufferLayout { array_stride: size_of::<TurnInstance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &ATTRIBUTES }
 }
 
-/// The turn of a swaying actor this frame: `rows` rotate a world position about `pivot`.
+/// The turn of a swaying or moved actor this frame: `rows` rotate a world position about `pivot`, and their `w` is
+/// where the pivot comes to lie.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct SwayInstance {
+pub struct TurnInstance {
     pub pivot: [f32; 4],
     pub rows: [[f32; 4]; 3],
+}
+
+impl TurnInstance {
+    pub fn new(pivot: Vec3, turn: Mat3, to: Vec3) -> Self {
+        let row = |axis: usize| turn.row(axis).extend(to[axis]).to_array();
+        Self { pivot: pivot.extend(1.0).to_array(), rows: [row(0), row(1), row(2)] }
+    }
+
+    /// This turn and `next` after it.
+    pub fn then(self, next: Self) -> Self {
+        let parts = |turn: Self| {
+            let rows = turn.rows.map(Vec4::from);
+            let [x, y, z] = rows.map(|row| row.truncate());
+            (Mat3::from_cols(x, y, z).transpose(), Vec3::from(rows.map(|row| row.w)))
+        };
+        let pivot = |turn: Self| Vec4::from(turn.pivot).truncate();
+        let ((first, to), (second, place)) = (parts(self), parts(next));
+        Self::new(pivot(self), second * first, place + second * (to - pivot(next)))
+    }
 }
 
 fn skinned_vertex_layout() -> wgpu::VertexBufferLayout<'static> {
@@ -411,15 +432,15 @@ impl Variant {
             let mut buffers = vec![Some(self.vertex.clone())];
             if key.instanced { buffers.push(Some(decoration_instance_layout())); }
             if key.faded { buffers.push(Some(fade_instance_layout())); }
-            if key.swayed { buffers.push(Some(sway_instance_layout())); }
+            if key.turned { buffers.push(Some(turn_instance_layout())); }
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(self.label),
                 layout: Some(&self.layout),
-                vertex: wgpu::VertexState { module: &self.shader, entry_point: Some(match (key.instanced, key.faded, key.swayed) {
+                vertex: wgpu::VertexState { module: &self.shader, entry_point: Some(match (key.instanced, key.faded, key.turned) {
                     (true, _, _) => "vs_instanced",
-                    (false, true, true) => "vs_faded_swayed",
+                    (false, true, true) => "vs_faded_turned",
                     (false, true, false) => "vs_faded",
-                    (false, false, true) => "vs_swayed",
+                    (false, false, true) => "vs_turned",
                     (false, false, false) => "vs_main",
                 }), buffers: &buffers, compilation_options: Default::default() },
                 fragment: Some(wgpu::FragmentState {
@@ -642,6 +663,20 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_after_another_puts_a_point_where_the_two_would() {
+        let put = |turn: TurnInstance, at: Vec3| {
+            let offset = at - Vec4::from(turn.pivot).truncate();
+            Vec3::from(turn.rows.map(|row| Vec4::from(row).dot(offset.extend(1.0))))
+        };
+        let pivot = Vec3::new(10.0, 20.0, 30.0);
+        let moved = TurnInstance::new(pivot, Mat3::from_rotation_z(0.7), Vec3::new(15.0, 18.0, 31.0));
+        let swayed = TurnInstance::new(pivot, Mat3::from_rotation_x(0.2), pivot);
+        let at = Vec3::new(-3.0, 40.0, 90.0);
+        assert!(put(moved.then(swayed), at).distance(put(swayed, put(moved, at))) < 0.001);
+        assert!(put(swayed.then(moved), at).distance(put(moved, put(swayed, at))) < 0.001);
+    }
+
+    #[test]
     fn the_material_uniform_fits_its_stride_and_packs_the_first_stage() {
         assert!(size_of::<MaterialGpu>() as u64 <= MATERIAL_STRIDE);
         assert_eq!(size_of::<MaterialGpu>() % 16, 0);
@@ -686,7 +721,7 @@ mod tests {
     fn the_pipeline_key_carries_blend_depth_and_cull_from_the_pass() {
         let material = texture_material("Pack.Tex");
         let key = PipelineKey::of(&material.passes[0], DrawKind::Bsp);
-        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, pawn_shadow: false, instanced: false, faded: false, swayed: false, discards: false });
+        assert_eq!(key, PipelineKey { src: BlendFactor::One, dst: BlendFactor::Zero, alpha_blend: false, z_write: true, z_test: true, cull: CullMode::Front, bsp_projector: false, pawn_shadow: false, instanced: false, faded: false, turned: false, discards: false });
         let mut bsp_two_sided = material.passes[0].clone();
         bsp_two_sided.two_sided = true;
         assert_eq!(PipelineKey::of(&bsp_two_sided, DrawKind::Bsp).cull, CullMode::None);
