@@ -277,6 +277,8 @@ pub struct WalkState {
     grounded: std::collections::HashSet<i32>,
     /// The pawns whose ground is not loaded: the physics leaves them where the world puts them.
     waiting: std::collections::HashSet<i32>,
+    /// Where the physics left each pawn: one that is somewhere else has been put there by the world.
+    left: std::collections::HashMap<i32, Vec3>,
     swimming: std::collections::HashSet<i32>,
     surfaced: std::collections::HashSet<i32>,
     pub calls: Vec<(i32, ControllerCall)>,
@@ -290,6 +292,7 @@ impl WalkState {
         self.fell_from.remove(&object_id);
         self.grounded.remove(&object_id);
         self.waiting.remove(&object_id);
+        self.left.remove(&object_id);
         self.swimming.remove(&object_id);
         self.surfaced.remove(&object_id);
     }
@@ -302,6 +305,7 @@ impl WalkState {
         self.swim.retain(|id, _| present(id));
         self.grounded.retain(|id| present(id));
         self.waiting.retain(|id| present(id));
+        self.left.retain(|id, _| present(id));
         self.swimming.retain(|id| present(id));
         self.surfaced.retain(|id| present(id));
     }
@@ -393,6 +397,14 @@ fn stand_on_collision(sweep: &mut WorldSweep<'_>, entity: &mut killer_world::Ent
     }
 }
 
+/// Where the physics takes a pawn from. One that the world has put where it is (a spawn, a teleport, a position from
+/// the server) may stand in a slope or in a wall, and a sweep does not see what it starts in: it gets a free spot
+/// first, as the engine gives one to an actor it places.
+fn start_spot<S: Sweep>(sweep: &mut S, placed: bool, from: Vec3, extent: Vec3) -> Vec3 {
+    let mut spot = from;
+    if placed && killer_world::walk::find_spot(sweep, extent, &mut spot) == Some(true) { spot } else { from }
+}
+
 fn volume_of(props: &killer_assets::collision::resources::PhysicsProps) -> killer_world::walk::Volume {
     killer_world::walk::Volume {
         gravity: Vec3::from(props.gravity),
@@ -475,6 +487,8 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
         if killer_world::walk::pawn_blocks_mover(killer_world::walk::LINEAGE_PAWN_CAN_IGNORE_COLLISION, killer_world::walk::LINEAGE_PAWN_CAN_BE_IGNORED_COLLISION) {
             sweep.targets.extend(bodies.iter().filter(|(id, _)| **id != object_id).map(|(_, target)| *target));
         }
+        let extent = Vec3::new(entity.collision_radius, entity.collision_radius, entity.collision_height);
+        let from = start_spot(&mut sweep, state.left.get(&object_id) != Some(&from), from, extent);
         let mut walker = Walker::new(from, entity.collision_radius, entity.collision_height);
         walker.on_world = state.grounded.contains(&object_id);
         walker.velocity = velocity;
@@ -644,6 +658,12 @@ pub fn walk_entities(client: &mut Client, resources: &mut Resources, state: &mut
             Outcome::Landed { .. } | Outcome::Surfaced { .. } => {}
         }
     }
+    for &object_id in &handled {
+        let pawn = if world_me == Some(object_id) { world.me.as_ref() } else { world.entities.get(&object_id) };
+        if let Some(pawn) = pawn {
+            state.left.insert(object_id, pawn.position);
+        }
+    }
     state.calls.append(&mut sweep.calls);
     (handled, sweep.error.take())
 }
@@ -673,6 +693,47 @@ mod tests {
     }
 
     use super::*;
+
+    /// A level floor at height zero, solid under it.
+    struct Floor(u32);
+
+    impl Sweep for Floor {
+        fn water_surface_crossed(&mut self, _from: Vec3, _to: Vec3) -> bool {
+            false
+        }
+
+        fn sweep(&mut self, start: Vec3, end: Vec3, extent: Vec3, flags: u32) -> Option<SweepHit> {
+            self.line_check(start, end, extent, flags).map(|(hit, _)| hit)
+        }
+
+        fn line_check(&mut self, start: Vec3, end: Vec3, extent: Vec3, _flags: u32) -> Option<(SweepHit, Vec3)> {
+            self.0 += 1;
+            let time = (start.z - extent.z) / (start.z - end.z);
+            (0.0..1.0).contains(&time).then(|| (SweepHit::world(time, Vec3::Z), start + (end - start) * time))
+        }
+
+        fn encroaching(&mut self, location: Vec3, extent: Vec3) -> Option<bool> {
+            self.0 += 1;
+            Some(location.z - extent.z < 0.0)
+        }
+
+        fn controller_call(&mut self, _call: ControllerCall) {}
+    }
+
+    #[test]
+    fn a_pawn_put_into_the_floor_by_the_world_starts_from_a_free_spot() {
+        let extent = Vec3::new(9.0, 9.0, 23.0);
+        let sunk = Vec3::new(0.0, 0.0, 18.0);
+        let mut floor = Floor(0);
+        // Where the physics itself left the pawn nothing is asked.
+        assert_eq!(start_spot(&mut floor, false, sunk, extent), sunk);
+        assert_eq!(floor.0, 0);
+        let spot = start_spot(&mut floor, true, sunk, extent);
+        assert!(spot.z >= extent.z && spot.z < extent.z + 3.0 && spot.truncate() == sunk.truncate(), "{spot}");
+        // A pawn that stands free stays where it was put.
+        let free = Vec3::new(0.0, 0.0, 25.0);
+        assert_eq!(start_spot(&mut floor, true, free, extent), free);
+    }
 
     #[test]
     fn a_pawn_keeps_its_place_until_the_ground_under_it_is_loaded() {
