@@ -323,7 +323,6 @@ pub struct App {
     effects: crate::pawn_effects::Effects,
     abnormal: crate::abnormal_host::AbnormalStates,
     appendix: crate::appendix_effects::AppendixEffects,
-    level_ups: crate::level_up::LevelUpEffects,
     last_login: Option<(ServerConfig, String, String)>,
     last_slot: i32,
     server_transfer: Option<ServerTransfer>,
@@ -508,7 +507,6 @@ impl App {
             effects: Default::default(),
             abnormal: Default::default(),
             appendix: Default::default(),
-            level_ups: Default::default(),
             last_login: None,
             last_slot: 0,
             server_transfer: None,
@@ -700,7 +698,6 @@ impl App {
         let removed = self.cache.drain();
         self.abnormal.clear();
         self.appendix.clear();
-        self.level_ups.clear();
         if let Some(stage) = self.stage.as_mut() {
             self.effects.clear(&mut stage.renderer);
             stage.renderer.clear();
@@ -815,7 +812,6 @@ impl App {
         let removed = self.cache.drain();
         self.abnormal.clear();
         self.appendix.clear();
-        self.level_ups.clear();
         if let Some(stage) = self.stage.as_mut() {
             self.effects.clear(&mut stage.renderer);
             stage.renderer.clear();
@@ -2720,7 +2716,7 @@ impl App {
             self.effects.set_viewer(shaken.eye,killer_assets::scene::transform::vector_rotation(shaken.target-shaken.eye),view.zone_at(shaken.eye));
             if let Some(tables) = self.tables.as_deref() { self.abnormal.sync(&mut self.cache,&mut self.world,&drawn,client,tables,dt); }
             self.appendix.sync(&mut self.cache, &mut self.world, client);
-            self.level_ups.sync(&mut self.cache, &mut self.world, client, Instant::now());
+            crate::level_up::sync(&mut self.cache, &mut self.world, client);
             self.effects.sync(&mut stage.renderer,&mut self.cache,client,&self.world,&view.options);
             self.effects.fly(&mut stage.renderer,&mut self.cache,&self.world,dt);
             self.effects.firecrackers(&mut stage.renderer,&mut self.cache,client,&mut self.world,&view.options,dt);
